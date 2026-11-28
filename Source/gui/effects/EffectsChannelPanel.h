@@ -49,6 +49,7 @@ public:
         setupColumn1();
         setupFeedColumn();
         setupReturnColumn();
+        setupHover();
         setupFieldEditing();
 
         // A click on an empty patch of the panel closes an open field
@@ -414,6 +415,79 @@ private:
 
         ctx.helpTextMap[&linkModeCombo]   = LOC ("effects.help.linkMode");
         ctx.helpTextMap[&groupMuteButton] = LOC ("effects.help.groupMute");
+        ctx.oscMethodMap[&linkModeCombo]  = EffectsTabContext::oscLine (WFSParameterIDs::effectLinkMode);
+    }
+
+    /** Hover help and OSC lines for the three columns. Called once the
+        columns exist; the position boxes are refreshed per coordinate mode
+        in loadPositionEditors. */
+    void setupHover()
+    {
+        using namespace WFSParameterIDs;
+        using C = EffectsTabContext;
+        auto add = [this] (juce::Component& c, const char* helpKey, const juce::Identifier& id)
+        {
+            ctx.helpTextMap[&c]  = LOC (juce::String ("effects.help.") + helpKey);
+            ctx.oscMethodMap[&c] = C::oscLine (id);
+        };
+
+        add (attenuationSlider,          "attenuation",          effectAttenuation);
+        add (delayLatencySlider,         "delayLatency",         effectDelayLatency);
+        add (minimalLatencyButton,       "minimalLatency",       effectMinimalLatency);
+        add (coordModeCombo,             "coordinateMode",       effectCoordinateMode);
+        add (directionalDial,            "orientation",          effectOrientation);
+        add (angleOnSlider,              "angleOn",              effectAngleOn);
+        add (angleOffSlider,             "angleOff",             effectAngleOff);
+        add (pitchSlider,                "pitch",                effectPitch);
+        add (hfDampingSlider,            "hfDamping",            effectHFdamping);
+        add (distanceAttenPercentSlider, "distanceAttenPercent", effectDistanceAttenPercent);
+        add (feedMiniLatencyButton,      "feedMiniLatency",      effectFeedMiniLatency);
+        add (attenuationLawButton,       "attenuationLaw",       effectAttenuationLaw);
+        add (distanceAttenDial,          "distanceAttenuation",  effectDistanceAttenuation);
+        add (distanceRatioDial,          "distanceRatio",        effectDistanceRatio);
+        add (commonAttenDial,            "commonAtten",          effectCommonAtten);
+        add (hfShelfSlider,              "hfShelf",              effectHFshelf);
+        add (muteMacroCombo,             "muteMacro",            effectMuteMacro);
+        add (muteReverbSendsButton,      "muteReverbSends",      effectMuteReverbSends);
+
+        // One packed row on the wire for the whole grid, so every button
+        // shows the same line.
+        for (auto& b : muteButtons)
+            add (b, "outputMute", effectMutes);
+
+        for (int i = 0; i < 10; ++i)
+        {
+            ctx.helpTextMap[&arrayAttenDials[i]]  = LOC ("effects.help.arrayAtten").replace ("{num}", juce::String (i + 1));
+            ctx.oscMethodMap[&arrayAttenDials[i]] = C::oscLine (WFSValueTreeState::getEffectArrayAttenId (i));
+        }
+
+        updatePositionHover();
+    }
+
+    /** The boxes show the coordinate mode's values, but the wire only ever
+        carries the Cartesian triple; a polar box says so. */
+    void updatePositionHover()
+    {
+        using namespace WFSParameterIDs;
+        const int mode = ctx.readInt (effectCoordinateMode, 0);
+        const juce::Identifier* pos[3] = { &effectPositionX, &effectPositionY, &effectPositionZ };
+        const juce::Identifier* off[3] = { &effectReturnOffsetX, &effectReturnOffsetY, &effectReturnOffsetZ };
+
+        for (int axis = 0; axis < 3; ++axis)
+        {
+            const auto name = positionLabels[axis].getText().trimCharactersAtEnd (":").trim();
+            const auto unit = positionUnits[axis].getText();
+            ctx.helpTextMap[&positionEditors[axis]] = LOC ("effects.help.position")
+                                                          .replace ("{name}", name).replace ("{unit}", unit);
+            ctx.oscMethodMap[&positionEditors[axis]] = mode == 0
+                ? EffectsTabContext::oscLine (*pos[axis])
+                : juce::String (WFSNetwork::OSCPaths::EFFECT_PREFIX) + "positionX|positionY|positionZ <ID> <value>  ("
+                      + LOC ("effects.help.cartesianOnly") + ")";
+
+            const auto offName = offsetLabels[axis].getText().trimCharactersAtEnd (":").trim();
+            ctx.helpTextMap[&offsetEditors[axis]] = LOC ("effects.help.returnOffset").replace ("{name}", offName);
+            ctx.oscMethodMap[&offsetEditors[axis]] = EffectsTabContext::oscLine (*off[axis]);
+        }
     }
 
     void updateLinkModeEnabled()
@@ -523,6 +597,8 @@ private:
             const bool angle = units[axis][0] != 'm';
             positionEditors[axis].setText (juce::String (shown[static_cast<size_t> (axis)], angle ? 1 : 2), false);
         }
+
+        updatePositionHover();
 
         const juce::Identifier* offs[3] = { &effectReturnOffsetX, &effectReturnOffsetY, &effectReturnOffsetZ };
         for (int axis = 0; axis < 3; ++axis)

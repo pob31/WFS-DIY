@@ -55,6 +55,7 @@ public:
             refreshChainBypass();
         };
         ctx.helpTextMap[&chainBypassButton] = LOC ("effects.help.chainBypass");
+        ctx.oscMethodMap[&chainBypassButton] = EffectsTabContext::oscLine (WFSParameterIDs::effectChainBypass);
 
         addAndMakeVisible (hintLabel);
         hintLabel.setText (LOC ("effects.chain.reorderHint"), juce::dontSendNotification);
@@ -70,6 +71,7 @@ public:
             tiles[static_cast<size_t> (s)] = std::make_unique<Tile> (*this, s);
             addAndMakeVisible (*tiles[static_cast<size_t> (s)]);
             ctx.helpTextMap[tiles[static_cast<size_t> (s)].get()] = LOC ("effects.help.chainTile");
+            ctx.oscMethodMap[tiles[static_cast<size_t> (s)].get()] = EffectsTabContext::oscLine (WFSParameterIDs::effectChainOrder);
 
             panels[static_cast<size_t> (s)] = std::make_unique<EffectsModulePanel> (ctx, s);
             addChildComponent (*panels[static_cast<size_t> (s)]);

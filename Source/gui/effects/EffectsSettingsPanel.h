@@ -52,6 +52,7 @@ public:
             ed.addListener (this);
             addAndMakeVisible (ed);
             ctx.helpTextMap[&ed] = LOC ("effects.help.settingsLinkNames");
+            ctx.oscMethodMap[&ed] = juce::String (WFSNetwork::OSCPaths::CONFIG_EFFECTS_LINK_NAMES) + " \"<name1,...,name8>\"";
         }
 
         addLabel (linkModeLabel, LOC ("effects.settings.defaultLinkMode"));
@@ -65,6 +66,7 @@ public:
             writeConfig ("effectsGlobalLinkMode", linkModeCombo.getSelectedId() - 1, "Effects Default Link Mode");
         };
         ctx.helpTextMap[&linkModeCombo] = LOC ("effects.help.settingsLinkMode");
+        ctx.oscMethodMap[&linkModeCombo] = juce::String (WFSNetwork::OSCPaths::CONFIG_EFFECTS_LINK_MODE) + " <value>";
 
         // Not a link-group control: it has its own heading so it does not
         // read as "reorder the groups" under the names above it.
@@ -94,10 +96,12 @@ public:
             loadParameters();
         };
         ctx.helpTextMap[&fxFeedButton] = LOC ("effects.help.settingsFxFeed");
+        ctx.oscMethodMap[&fxFeedButton] = juce::String (WFSNetwork::OSCPaths::CONFIG_EFFECTS_FX_FEED_GEOMETRIC) + " <value>";
 
         addLabel (workerThreadsLabel, LOC ("effects.settings.workerThreads"));
         setupNumberBox (workerThreadsEditor, true);
         ctx.helpTextMap[&workerThreadsEditor] = LOC ("effects.help.settingsWorkerThreads");
+        ctx.oscMethodMap[&workerThreadsEditor] = juce::String (WFSNetwork::OSCPaths::CONFIG_EFFECTS_WORKER_THREADS) + " <value>";
 
         addLabel (cushionLabel, LOC ("effects.settings.returnCushion"));
         addAndMakeVisible (cushionCombo);
@@ -111,6 +115,7 @@ public:
             writeConfig ("effectsGlobalReturnCushion", cushionCombo.getSelectedId() - 1, "Effects Return Cushion");
         };
         ctx.helpTextMap[&cushionCombo] = LOC ("effects.help.settingsReturnCushion");
+        ctx.oscMethodMap[&cushionCombo] = juce::String (WFSNetwork::OSCPaths::CONFIG_EFFECTS_RETURN_CUSHION) + " <value>";
 
         addLabel (loopGuardLabel, LOC ("effects.settings.loopGuard"));
         addAndMakeVisible (loopGuardButton);
@@ -121,6 +126,7 @@ public:
             loadParameters();
         };
         ctx.helpTextMap[&loopGuardButton] = LOC ("effects.help.settingsLoopGuard");
+        ctx.oscMethodMap[&loopGuardButton] = juce::String (WFSNetwork::OSCPaths::CONFIG_EFFECTS_LOOP_GUARD) + " <value>";
 
         addLabel (ceilingLabel, LOC ("effects.settings.loopGuardCeiling"));
         ceilingSlider.setTrackColours (juce::Colour (0xFF1E1E1E), juce::Colour (0xFFFF5722));
@@ -137,10 +143,12 @@ public:
         addLabel (ceilingValue, "6.0 dBFS");
         ceilingValue.setJustificationType (juce::Justification::centredRight);
         ctx.helpTextMap[&ceilingSlider] = LOC ("effects.help.settingsLoopGuardCeiling");
+        ctx.oscMethodMap[&ceilingSlider] = juce::String (WFSNetwork::OSCPaths::CONFIG_EFFECTS_LOOP_GUARD_CEILING) + " <value>";
 
         addLabel (maxDelayLabel, LOC ("effects.settings.maxDelay"));
         setupNumberBox (maxDelayEditor, false);
         ctx.helpTextMap[&maxDelayEditor] = LOC ("effects.help.settingsMaxDelay");
+        ctx.oscMethodMap[&maxDelayEditor] = juce::String (WFSNetwork::OSCPaths::CONFIG_EFFECTS_MAX_DELAY_SECONDS) + " <value>";
         addLabel (maxDelayUnit, LOC ("units.seconds"));
 
         addLabel (deviceLabel, LOC ("effects.settings.feedDevice"));
@@ -157,6 +165,7 @@ public:
             writeConfig ("effectsGlobalFeedGpuDevice", devId, "Effects Feed Device");
         };
         ctx.helpTextMap[&deviceCombo] = LOC ("effects.help.settingsFeedDevice");
+        ctx.oscMethodMap[&deviceCombo] = juce::String (WFSNetwork::OSCPaths::CONFIG_EFFECTS_FEED_GPU_DEVICE) + " \"<value>\"";
 
         addAndMakeVisible (noteLabel);
         noteLabel.setText (LOC ("effects.settings.note"), juce::dontSendNotification);

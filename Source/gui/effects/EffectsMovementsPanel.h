@@ -498,11 +498,20 @@ private:
             ctx.helpTextMap[&a.rateSlider]    = LOC ("effects.help.lfoRate" + ax);
             ctx.helpTextMap[&a.ampSlider]     = LOC ("effects.help.lfoAmplitude" + ax);
             ctx.helpTextMap[&a.phaseDial]     = LOC ("effects.help.lfoPhase" + ax);
+
+            ctx.oscMethodMap[&a.shapeSelector] = EffectsTabContext::oscLine (shapeId (axis));
+            ctx.oscMethodMap[&a.rateSlider]    = EffectsTabContext::oscLine (rateId (axis));
+            ctx.oscMethodMap[&a.ampSlider]     = EffectsTabContext::oscLine (amplitudeId (axis));
+            ctx.oscMethodMap[&a.phaseDial]     = EffectsTabContext::oscLine (axisPhaseId (axis));
         }
 
         ctx.helpTextMap[&lfoActiveButton] = LOC ("effects.help.lfoActive");
         ctx.helpTextMap[&lfoPeriodDial]   = LOC ("effects.help.lfoPeriod");
         ctx.helpTextMap[&lfoPhaseDial]    = LOC ("effects.help.lfoPhase");
+
+        ctx.oscMethodMap[&lfoActiveButton] = EffectsTabContext::oscLine (WFSParameterIDs::effectLFOactive);
+        ctx.oscMethodMap[&lfoPeriodDial]   = EffectsTabContext::oscLine (WFSParameterIDs::effectLFOperiod);
+        ctx.oscMethodMap[&lfoPhaseDial]    = EffectsTabContext::oscLine (WFSParameterIDs::effectLFOphase);
     }
 
     void loadLfo()
@@ -804,6 +813,27 @@ private:
         ctx.helpTextMap[&stopAllButton]        = LOC ("effects.help.otomoStopAll");
         ctx.helpTextMap[&pauseResumeAllButton] = LOC ("effects.help.otomoPauseResumeAll");
 
+        {
+            using namespace WFSParameterIDs;
+            using C = EffectsTabContext;
+            // The transport verbs are not parameters, so they have no table:
+            // spelt as OSCManager::handleOtomoTransport reads them.
+            const juce::String fx (WFSNetwork::OSCPaths::EFFECT_PREFIX);
+            ctx.oscMethodMap[&coordModeSelector]    = C::oscLine (effectOtomoCoordinateMode);
+            ctx.oscMethodMap[&absRelButton]         = C::oscLine (effectOtomoAbsoluteRelative);
+            ctx.oscMethodMap[&durationDial]         = C::oscLine (effectOtomoDuration);
+            ctx.oscMethodMap[&curveDial]            = C::oscLine (effectOtomoCurve);
+            ctx.oscMethodMap[&speedProfileDial]     = C::oscLine (effectOtomoSpeedProfile);
+            ctx.oscMethodMap[&triggerButton]        = C::oscLine (effectOtomoTrigger);
+            ctx.oscMethodMap[&thresholdDial]        = C::oscLine (effectOtomoThreshold);
+            ctx.oscMethodMap[&resetDial]            = C::oscLine (effectOtomoReset);
+            ctx.oscMethodMap[&startButton]          = fx + "otomoStart <ID>";
+            ctx.oscMethodMap[&stopButton]           = fx + "otomoStop <ID>";
+            ctx.oscMethodMap[&pauseButton]          = fx + "otomoPauseResume <ID> [0|1]";
+            ctx.oscMethodMap[&stopAllButton]        = fx + "otomoStopAll";
+            ctx.oscMethodMap[&pauseResumeAllButton] = fx + "otomoPauseResumeAll [0|1]";
+        }
+
         updateOtomoLabelsAndValues();
     }
 
@@ -874,6 +904,13 @@ private:
             ctx.helpTextMap[&destEditors[axis]] = LOC ("effects.help.otomoDest")
                                                       .replace ("{name}", names[axis])
                                                       .replace ("{unit}", units[axis]);
+
+        // The address follows the mode: X/Y/Z, r/theta/Z or r/theta/phi.
+        const juce::Identifier* ids[3];
+        int decimals[3];
+        destinationIds (ids, decimals);
+        for (int axis = 0; axis < 3; ++axis)
+            ctx.oscMethodMap[&destEditors[axis]] = EffectsTabContext::oscLine (*ids[axis]);
     }
 
     /** The three destination ids the current coordinate mode edits. */

@@ -4,6 +4,8 @@
 #include "../../WfsParameters.h"
 #include "../../Parameters/WFSParameterIDs.h"
 #include "../StatusBar.h"
+#include "../../Network/OSCMessageBuilder.h"
+#include "../../Network/OSCMessageRouter.h"
 
 /**
     What every Effects panel shares with the tab that owns it.
@@ -53,6 +55,67 @@ struct EffectsTabContext
         over. The tab owns the maps; each panel fills in its own rows. */
     std::map<juce::Component*, juce::String> helpTextMap;
     std::map<juce::Component*, juce::String> oscMethodMap;
+
+    /** The tab's hover handler, set once the tab has attached it to every map
+        entry. A widget created LATER (the EQ graph is rebuilt per channel)
+        goes through addHover so it gets the listener too. */
+    juce::MouseListener* hoverListener = nullptr;
+
+    void addHover (juce::Component* c, const juce::String& help, const juce::String& osc = {})
+    {
+        if (c == nullptr)
+            return;
+        if (help.isNotEmpty()) helpTextMap[c] = help;
+        if (osc.isNotEmpty())  oscMethodMap[c] = osc;
+        if (hoverListener != nullptr)
+        {
+            c->removeMouseListener (hoverListener);
+            c->addMouseListener (hoverListener, true);
+        }
+    }
+
+    /** Drop a widget that is about to be destroyed, so no map keeps a
+        dangling key that a new widget at the same address would inherit. */
+    void removeHover (juce::Component* c)
+    {
+        helpTextMap.erase (c);
+        oscMethodMap.erase (c);
+    }
+
+    /** The status-bar OSC line for an effect parameter, read from the
+        router's own tables so the GUI can never spell an address the router
+        does not accept. `index1` is the instance (Instanced, Band) or the tap
+        (Tap); `index2` is the band. Both 1-based, as on the wire. Empty for an
+        id the effects family does not address. */
+    static juce::String oscLine (const juce::Identifier& paramId, int index1 = 0, int index2 = 0)
+    {
+        using Kind = WFSNetwork::OSCMessageRouter::ParsedEffectMessage::Kind;
+
+        const auto kind = WFSNetwork::OSCMessageRouter::getEffectParamKind (paramId);
+        if (kind == Kind::Global)
+        {
+            // mapVisible is the one global under /wfs/effect/; the other
+            // globals are /wfs/config/effects/* and are spelt by their panel.
+            if (paramId == WFSParameterIDs::effectsMapVisible)
+                return juce::String (WFSNetwork::OSCPaths::EFFECT_PREFIX) + "mapVisible <value>";
+            return {};
+        }
+
+        const auto& mappings = WFSNetwork::OSCMessageBuilder::getEffectMappings();
+        const auto it = mappings.find (paramId);
+        if (it == mappings.end())
+            return {};
+
+        const auto& path = it->second.oscPath;
+        switch (kind)
+        {
+            case Kind::Instanced: return path + " <ID> " + juce::String (index1) + " <value>";
+            case Kind::Band:      return path + " <ID> " + juce::String (index1) + " " + juce::String (index2) + " <value>";
+            case Kind::Tap:       return path + " <ID> " + juce::String (index1) + " <value>";
+            case Kind::Row:       return path + " <ID> \"<csv>\"";
+            default:              return path + " <ID> <value>";
+        }
+    }
 
     /** Open one undo transaction for the gesture that is starting. Call from
         a widget's onGestureStart, never per delta. */

@@ -92,6 +92,15 @@ public:
     bool isReverb() const noexcept { return slot == 8; }
     int eqInstance() const noexcept { return slot == 2 ? 1 : 0; }
 
+    /** The 1-based <instance> argument of the doubled modules on the wire:
+        EQ 1/2 and Dynamics 1/2. 0 (unused) for every single module. */
+    int wireInstance() const noexcept
+    {
+        if (isEq())  return eqInstance() + 1;
+        if (isDyn()) return slot - 2;
+        return 0;
+    }
+
     /** One hue per module, in declared slot order (spatcore::effects::kSlots),
         shared by the chain tiles and the panel so the tile picked and the
         panel it opens read as the same thing. The doubled modules differ by
@@ -400,6 +409,7 @@ private:
         addAndMakeVisible (row->value);
         row->value.setJustificationType (juce::Justification::centredRight);
         ctx.helpTextMap[row->control.get()] = LOC ("effects.help." + key);
+        ctx.oscMethodMap[row->control.get()] = EffectsTabContext::oscLine (d.id, wireInstance());
 
         if (isReverb())
             row->presetOwned = WFSValueTreeState::isEffectReverbPresetOwned (d.id);
@@ -1098,6 +1108,8 @@ private:
 
             ctx.helpTextMap[&row.time]  = LOC ("effects.help.tapTime");
             ctx.helpTextMap[&row.level] = LOC ("effects.help.tapLevel");
+            ctx.oscMethodMap[&row.time]  = EffectsTabContext::oscLine (WFSParameterIDs::effectDelayTapTime, t + 1);
+            ctx.oscMethodMap[&row.level] = EffectsTabContext::oscLine (WFSParameterIDs::effectDelayTapLevel, t + 1);
         }
     }
 
@@ -1291,6 +1303,8 @@ private:
                 updateBandAppearance (b);
             };
             ctx.helpTextMap[&band.toggle] = LOC ("effects.help.eqBandToggle");
+            // On/off IS the shape on the wire: 0 switches the band off.
+            ctx.oscMethodMap[&band.toggle] = EffectsTabContext::oscLine (WFSParameterIDs::effectEQshape, wireInstance(), b + 1);
 
             // The OUTPUT EQ's numbering (the CSV's): Off 0, Low Cut 1, Low Shelf 2,
             // Peak 3, Band Pass 4, High Shelf 5, High Cut 6, All Pass 7; the
@@ -1314,6 +1328,7 @@ private:
                 TTSManager::getInstance().announceValueChange ("EQ Band " + juce::String (b + 1) + " Shape", bd.shape.getText());
             };
             ctx.helpTextMap[&band.shape] = LOC ("effects.help.eqShape");
+            ctx.oscMethodMap[&band.shape] = EffectsTabContext::oscLine (WFSParameterIDs::effectEQshape, wireInstance(), b + 1);
 
             addAndMakeVisible (band.reset);
             band.reset.setButtonText (LOC ("eq.buttons.resetBand"));
@@ -1336,6 +1351,7 @@ private:
             addAndMakeVisible (band.freqValue);
             band.freqValue.setJustificationType (juce::Justification::centred);
             ctx.helpTextMap[&band.freq] = LOC ("effects.help.eqFreq");
+            ctx.oscMethodMap[&band.freq] = EffectsTabContext::oscLine (WFSParameterIDs::effectEQfreq, wireInstance(), b + 1);
 
             setupBandDial (band.gainLabel, band.gain, band.gainValue, LOC ("eq.labels.gain"), colour, b,
                            WFSParameterIDs::effectEQgain, EffectsUi::descEQgain(), "Gain");
@@ -1373,6 +1389,7 @@ private:
         addAndMakeVisible (value);
         value.setJustificationType (juce::Justification::centred);
         ctx.helpTextMap[&dial] = LOC ("effects.help." + juce::String (desc.key));
+        ctx.oscMethodMap[&dial] = EffectsTabContext::oscLine (id, wireInstance(), b + 1);
     }
 
     void loadEq()
@@ -1384,6 +1401,9 @@ private:
 
         if (eqTree.isValid() && (eqDisplay == nullptr || eqDisplayChannel != ctx.slot()))
         {
+            // The old graph is destroyed here: its map keys go with it, or a
+            // new component at the same address inherits a dead entry.
+            ctx.removeHover (eqDisplay.get());
             eqDisplay = std::make_unique<EQDisplayComponent> (eqTree, numEqBands, EQDisplayConfig::forEffectEQ());
             addAndMakeVisible (*eqDisplay);
             eqDisplay->ownerPersistsValue = true;
@@ -1393,7 +1413,9 @@ private:
                 ctx.writeBand (eqInstance(), band, id, v);
                 refreshBand (band);
             };
-            ctx.helpTextMap[eqDisplay.get()] = LOC ("effects.help.eqDisplay");
+            // Built after the tab attached its hover listener, so addHover
+            // attaches it to this one too.
+            ctx.addHover (eqDisplay.get(), LOC ("effects.help.eqDisplay"));
             eqDisplayChannel = ctx.slot();
             resized();
         }

@@ -1155,12 +1155,34 @@ private:
         ctx.helpTextMap[&reloadBackupButton]  = LOC ("effects.help.reloadBackup");
         ctx.helpTextMap[&importButton]        = LOC ("effects.help.import");
         ctx.helpTextMap[&exportButton]        = LOC ("effects.help.export");
+        ctx.helpTextMap[&subTabBar]           = LOC ("effects.help.subTabs");
+
+        for (auto* b : { &channelHelpButton, &chainHelpButton, &sendsHelpButton,
+                         &movementsHelpButton, &settingsHelpButton })
+            ctx.helpTextMap[b] = LOC ("effects.help.helpCard");
+
+        using namespace WFSParameterIDs;
+        const juce::String fx (WFSNetwork::OSCPaths::EFFECT_PREFIX);
+        ctx.oscMethodMap[&channelSelector]     = fx + "selected <ID>";
+        ctx.oscMethodMap[&nameEditor]          = EffectsTabContext::oscLine (effectName);
+        ctx.oscMethodMap[&linkGroupCombo]      = EffectsTabContext::oscLine (effectLinkGroup);
+        ctx.oscMethodMap[&muteButton]          = EffectsTabContext::oscLine (effectMute);
+        ctx.oscMethodMap[&soloButton]          = EffectsTabContext::oscLine (effectSolo);
+        ctx.oscMethodMap[&mapVisibilityButton] = EffectsTabContext::oscLine (effectsMapVisible);
+        ctx.oscMethodMap[&mapEditButton]       = fx + "editOnMap <0|1>";
+        ctx.oscMethodMap[&clearButton]         = fx + "clear <ID>  |  " + fx + "clearAll";
     }
 
     void setupMouseListeners()
     {
-        for (auto& entry : ctx.helpTextMap)
-            entry.first->addMouseListener (this, true);
+        // Both maps: a control may have an OSC line and no help text yet.
+        std::set<juce::Component*> hovered;
+        for (auto& entry : ctx.helpTextMap)  hovered.insert (entry.first);
+        for (auto& entry : ctx.oscMethodMap) hovered.insert (entry.first);
+        for (auto* c : hovered)
+            c->addMouseListener (this, true);
+
+        ctx.hoverListener = this;
     }
 
     void mouseEnter (const juce::MouseEvent& e) override
@@ -1168,13 +1190,16 @@ private:
         if (ctx.statusBar == nullptr)
             return;
 
-        // Walk up: a ComboBox hands us its internal child, not itself.
+        // Walk up: a ComboBox hands us its internal child, not itself. The
+        // first ancestor in EITHER map is the control; both lines come from it.
         for (auto* c = e.eventComponent; c != nullptr && c != this; c = c->getParentComponent())
         {
-            const auto it = ctx.helpTextMap.find (c);
-            if (it != ctx.helpTextMap.end())
+            const auto help = ctx.helpTextMap.find (c);
+            const auto osc  = ctx.oscMethodMap.find (c);
+            if (help != ctx.helpTextMap.end() || osc != ctx.oscMethodMap.end())
             {
-                ctx.statusBar->setHelpText (it->second);
+                ctx.statusBar->setHelpText (help != ctx.helpTextMap.end() ? help->second : juce::String());
+                ctx.statusBar->setOscMethod (osc != ctx.oscMethodMap.end() ? osc->second : juce::String());
                 return;
             }
         }
