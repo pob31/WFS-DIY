@@ -402,6 +402,25 @@ private:
             order = o;
         else
             order = defaultOrder();
+
+        refreshTileOscLines();
+    }
+
+    /** The chain order travels as ONE string, so a bare "<csv>" tells an
+        operator nothing. Each tile shows the order as it stands - a string
+        that can be sent back as is - and its own token in it. */
+    void refreshTileOscLines()
+    {
+        const auto path = WFSNetwork::OSCMessageBuilder::getEffectMappings()
+                              .at (WFSParameterIDs::effectChainOrder).oscPath;
+        const auto current = orderToString (order);
+
+        for (int s = 0; s < numSlots; ++s)
+            ctx.oscMethodMap[tiles[static_cast<size_t> (s)].get()]
+                = path + " <ID> \"" + current + "\"  ("
+                  + LOC ("effects.help.chainOrderOsc")
+                        .replace ("{token}", spatcore::effects::kSlots[static_cast<size_t> (s)].token)
+                  + ")";
     }
 
     int positionOf (int slot) const

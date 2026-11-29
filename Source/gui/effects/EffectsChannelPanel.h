@@ -455,6 +455,12 @@ private:
         for (auto& b : muteButtons)
             add (b, "outputMute", effectMutes);
 
+        // The packed row spelt out: one 0/1 per output, in output order.
+        const auto mutesLine = juce::String (WFSNetwork::OSCPaths::EFFECT_PREFIX)
+                             + "mutes <ID> \"<0|1 per output, e.g. 0,1,0,0>\"";
+        for (auto& b : muteButtons)
+            ctx.oscMethodMap[&b] = mutesLine;
+
         for (int i = 0; i < 10; ++i)
         {
             ctx.helpTextMap[&arrayAttenDials[i]]  = LOC ("effects.help.arrayAtten").replace ("{num}", juce::String (i + 1));

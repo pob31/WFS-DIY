@@ -1961,6 +1961,7 @@
       "crushFilter": "Alias freely, or low-pass before the hold.",
       "crushDither": "Dither level before the quantiser (-96 = off).",
       "crushMix": "Dry/wet mix of the bitcrusher (wet %).",
+      "chainOrderOsc": "the current order: all 11 module tokens, each once, in processing order; this module is {token}",
       "chainTile": "Click to edit this module; drag left or right to move it in the chain. The dot shows whether the module is ON, the bar its output level (gain reduction for Dynamics).",
       "chainBypass": "Bypass the whole chain: the feed passes straight to the return with the chain's latency held, so switching back is click-free.",
       "chainLatency": "The chain's current latency, from the modules that are on (oversampling, lookahead, delay lines). Applied at the next block.",

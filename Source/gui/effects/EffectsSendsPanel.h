@@ -86,7 +86,6 @@ public:
         // The matrix is one widget, so it gets one line naming both cell
         // families: an input row is an InputCell, an effect row an FxCell.
         {
-            using C = EffectsTabContext;
             using namespace WFSParameterIDs;
             ctx.helpTextMap[&matrix]       = LOC ("effects.help.sendsMatrix");
             ctx.helpTextMap[&allOnButton]  = LOC ("effects.help.sendsAllOn");
@@ -95,7 +94,8 @@ public:
             ctx.oscMethodMap[&matrix] = fx + "sendLevel|sendOn <ID> <input> <value>  |  "
                                       + fx + "fxSendLevel|fxSendOn <ID> <source effect> <value>";
             // Every send INTO the column: the input row and the effect row.
-            const auto rows = C::oscLine (effectSendOns) + "  |  " + C::oscLine (effectFxSendOns);
+            const auto rows = fx + "sendOns <ID> \"<0|1 per input, e.g. 1,0,1>\"  |  "
+                            + fx + "fxSendOns <ID> \"<0|1 per effect>\"";
             ctx.oscMethodMap[&allOnButton]  = rows;
             ctx.oscMethodMap[&allOffButton] = rows;
         }
