@@ -377,6 +377,30 @@ public:
         label.setFont(getComboBoxFont(box));
     }
 
+    // A box outside the display's usable area (full screen covers the taskbar /
+    // Dock, so the status bar sits there) makes JUCE's "keep the selected item
+    // over the box" step trim the top of the menu and hide an item. Drop that
+    // step there; the menu then simply opens above the box at full height.
+    juce::PopupMenu::Options getOptionsForComboBoxPopupMenu(juce::ComboBox& box, juce::Label& label) override
+    {
+        auto options = LookAndFeel_V4::getOptionsForComboBoxPopupMenu(box, label);
+
+        const auto boxArea = box.getScreenBounds();
+
+        if (auto* display = juce::Desktop::getInstance().getDisplays().getDisplayForRect(boxArea))
+        {
+            const auto& insets = display->safeAreaInsets;
+            const juce::BorderSize<float> safe((float) insets.getTop(), (float) insets.getLeft(),
+                                               (float) insets.getBottom(), (float) insets.getRight());
+            const auto usable = display->userBounds.getIntersection(safe.subtractedFrom(display->logicalBounds));
+
+            if (! usable.contains(boxArea.toFloat()))
+                options = options.withItemThatMustBeVisible(0);
+        }
+
+        return options;
+    }
+
     //==========================================================================
     // Toggle button drawing - scale tick box size for high-DPI
 
