@@ -377,15 +377,23 @@ public:
         label.setFont(getComboBoxFont(box));
     }
 
-    // A box outside the display's usable area (full screen covers the taskbar /
-    // Dock, so the status bar sits there) makes JUCE's "keep the selected item
-    // over the box" step trim the top of the menu and hide an item. Drop that
-    // step there; the menu then simply opens above the box at full height.
+    // JUCE opens a combo menu with the selected item laid over the box. Near the
+    // bottom of the screen (the status bar in full screen) the rest of the menu
+    // does not fit below, JUCE pushes the menu up, then trims its top and shows
+    // a scroll arrow over an item. When the menu would spill past the bottom of
+    // the usable area (or the box lies outside it, under a hidden taskbar /
+    // Dock), drop that step: the menu then opens above the box at full height.
     juce::PopupMenu::Options getOptionsForComboBoxPopupMenu(juce::ComboBox& box, juce::Label& label) override
     {
         auto options = LookAndFeel_V4::getOptionsForComboBoxPopupMenu(box, label);
 
         const auto boxArea = box.getScreenBounds();
+        const int selectedIndex = juce::jmax(0, box.getSelectedItemIndex());
+        const int itemsFromSelected = juce::jmax(1, box.getNumItems() - selectedIndex);
+        const int itemHeight = juce::jmax(label.getHeight(), box.getHeight());
+        const int overlaidMenuBottom = boxArea.getY() + itemsFromSelected * itemHeight
+                                       + 2 * getPopupMenuBorderSizeWithOptions(options)
+                                       + 24; // JUCE's scroll zone
 
         if (auto* display = juce::Desktop::getInstance().getDisplays().getDisplayForRect(boxArea))
         {
@@ -394,7 +402,7 @@ public:
                                                (float) insets.getBottom(), (float) insets.getRight());
             const auto usable = display->userBounds.getIntersection(safe.subtractedFrom(display->logicalBounds));
 
-            if (! usable.contains(boxArea.toFloat()))
+            if (! usable.contains(boxArea.toFloat()) || (float) overlaidMenuBottom > usable.getBottom())
                 options = options.withItemThatMustBeVisible(0);
         }
 
