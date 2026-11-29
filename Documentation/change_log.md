@@ -2,6 +2,17 @@
 
 All notable changes to WFS DIY are documented in this file, organized by release tag (newest first). Sections marked "also tagged" note commits that carry more than one tag (e.g. a plugin-track tag and an app beta tag landing on the same commit). A leading **Unreleased** section, when present, collects work that has landed but not yet been tagged; it is renamed to the tag at release.
 
+## v1.0.0beta71 — 2026-11-29
+
+### Fixed
+- **The status bar's OSC mode works on the Effects tab.** Hovering an Effects control now shows its OSC address, with the effect, band or tap number filled in. Before, the whole tab showed nothing. The addresses come from the same tables the OSC router uses, so what the status bar shows is what the app accepts. Rows that take a packed value spell out what to send: the chain tiles show the channel's current module order as a ready-to-send string plus the hovered tile's own token, and the output mutes and the All Sends On/Off rows say what each value is (0 or 1 per output, input or effect).
+- **More Effects controls have help text in the status bar**: Channel Parameters, the send matrix, the sub-tab bar, the help card buttons and the EQ graph, whose help never showed.
+- **Help panels scroll long text and stay inside the window.** Long help texts were squashed or ran off the edge of the window. A scrollbar now appears when the text doesn't fit (a touch drag scrolls too). A card that would run past the top or bottom of the visible area is moved and limited in height, and grows back when there is room again.
+- **The status bar's Help/OSC menu shows both choices in full screen.** Near the bottom of the screen, a dropdown menu lost an item behind a scroll arrow. It now opens above its box at full height.
+
+### Chore / Internal
+- spatcore unchanged (main 7bdf4ab).
+
 ## v1.0.0beta70 — 2026-11-24
 
 ### Changed
