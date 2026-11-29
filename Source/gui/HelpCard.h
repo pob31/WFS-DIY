@@ -7,6 +7,71 @@
 
 //==============================================================================
 /**
+ * Keeps a floating help card between the top and bottom of the area its
+ * ancestors can actually show (in practice the window). Call sites size and
+ * place cards from their ideal height without clamping, so a long text (or a
+ * small window) used to push the card past an edge, where it was clipped.
+ * The card remembers where and how tall it was asked to be, moves down if
+ * its top is above the visible area, and shrinks to the visible height; its
+ * body then scrolls.
+ */
+struct HelpCardFit
+{
+    /** Vertical span every ancestor shows, in the card's parent coordinates,
+        inset by a margin so the border and shadow stay on screen. */
+    static juce::Range<int> visibleSpan (const juce::Component& card)
+    {
+        constexpr int margin = 8;
+        auto* parent = card.getParentComponent();
+        if (parent == nullptr)
+            return {};
+        auto area = parent->getLocalBounds();
+        for (auto* a = parent->getParentComponent(); a != nullptr; a = a->getParentComponent())
+            area = area.getIntersection (parent->getLocalArea (a, a->getLocalBounds()));
+        return { area.getY() + margin, juce::jmax (area.getY() + margin, area.getBottom() - margin) };
+    }
+
+    /** Call first thing in resized() and in moved(). Returns true when it
+        changed the card's size (the nested resized() has then done the
+        layout already). */
+    bool onBoundsChanged (juce::Component& card)
+    {
+        // A bounds change we made, or a direct resized() call at the bounds
+        // we fitted to, is not a new request: keep the one we remember.
+        if (fitting)
+            return false;
+        if (card.getY() != fitted.getY() || card.getHeight() != fitted.getHeight())
+            requested = { card.getY(), card.getY() + card.getHeight() };
+        return refit (card);
+    }
+
+    /** Re-applies the limits, e.g. before showing. */
+    bool refit (juce::Component& card)
+    {
+        if (fitting || requested.isEmpty())
+            return false;
+        const auto span = visibleSpan (card);
+        if (span.getLength() < minimumHeight)
+            return false; // parent not laid out yet: leave the card alone
+        const int h = juce::jmin (requested.getLength(), span.getLength());
+        const int y = juce::jlimit (span.getStart(), span.getEnd() - h, requested.getStart());
+        if (y == card.getY() && h == card.getHeight())
+            return false;
+        const bool sizeChanged = h != card.getHeight();
+        fitted = { card.getX(), y, card.getWidth(), h };
+        const juce::ScopedValueSetter<bool> guard (fitting, true);
+        card.setBounds (fitted);
+        return sizeChanged;
+    }
+
+    static constexpr int minimumHeight = 80;
+    juce::Range<int> requested;
+    juce::Rectangle<int> fitted { 0, -1, 0, -1 };
+    bool fitting = false;
+};
+
+//==============================================================================
+/**
  * Reusable help card that displays a title, body text, and optional illustration.
  * Appears as a floating card with drop shadow, toggled by a HelpCardButton.
  */
@@ -22,8 +87,13 @@ public:
         addAndMakeVisible(titleLabel);
         titleLabel.setJustificationType(juce::Justification::centredLeft);
 
-        addAndMakeVisible(bodyLabel);
         bodyLabel.setJustificationType(juce::Justification::topLeft);
+        // The body scrolls when it does not fit (long text, small window);
+        // the scrollbar only appears when needed.
+        bodyViewport.setViewedComponent(&bodyLabel, false);
+        bodyViewport.setScrollBarsShown(true, false);
+        bodyViewport.setScrollOnDragMode(juce::Viewport::ScrollOnDragMode::nonHover);
+        addAndMakeVisible(bodyViewport);
 
         updateColors();
         ColorScheme::Manager::getInstance().addListener(this);
@@ -40,6 +110,9 @@ public:
     {
         titleLabel.setText(newTitle, juce::dontSendNotification);
         bodyLabel.setText(newBody, juce::dontSendNotification);
+        bodyViewport.setViewPosition(0, 0);
+        if (! bodyViewport.getBounds().isEmpty())
+            layoutBody(bodyViewport.getBounds());
     }
 
     /** Set a custom font scale multiplier (default 1.0) */
@@ -87,6 +160,8 @@ public:
     /** Show the card and register click-outside listener on parent. */
     void show()
     {
+        fit.refit(*this);
+        bodyViewport.setViewPosition(0, 0);
         setVisible(true);
         toFront(false);
         if (auto* p = getParentComponent())
@@ -136,8 +211,11 @@ public:
 
     void resized() override
     {
+        if (fit.onBoundsChanged(*this)) return;
         layoutHeader (getLocalBounds().reduced(14));
     }
+
+    void moved() override { fit.onBoundsChanged(*this); }
 
 protected:
     /** Lays out title + illustration into `area` and writes the remainder
@@ -159,7 +237,38 @@ protected:
             area.removeFromTop(imgH + 10);
         }
 
-        bodyLabel.setBounds(area);
+        layoutBody(area);
+    }
+
+    /** Puts the body viewport in `area` and sizes the label to its whole
+        text, so the viewport scrolls instead of the label squashing it. */
+    void layoutBody (juce::Rectangle<int> area)
+    {
+        bodyViewport.setBounds(area);
+
+        const auto font = bodyLabel.getFont();
+        const auto border = bodyLabel.getBorderSize();
+        const auto text = bodyLabel.getText();
+        auto neededHeight = [&](int w)
+        {
+            juce::GlyphArrangement glyphs;
+            glyphs.addJustifiedText(font, text, 0.0f, 0.0f,
+                                    (float)juce::jmax(1, w - border.getLeftAndRight()),
+                                    juce::Justification::left);
+            const float bottom = glyphs.getNumGlyphs() > 0
+                ? glyphs.getBoundingBox(0, -1, true).getBottom() : 0.0f;
+            // One spare line so Label's fitted text never squashes the body
+            return (int)std::ceil(bottom + font.getHeight()) + border.getTopAndBottom();
+        };
+
+        int w = area.getWidth();
+        int h = neededHeight(w);
+        if (h > area.getHeight())
+        {
+            w -= bodyViewport.getScrollBarThickness();
+            h = neededHeight(w);
+        }
+        bodyLabel.setSize(juce::jmax(0, w), juce::jmax(area.getHeight(), h));
     }
 
 public:
@@ -189,6 +298,8 @@ protected:
     float fontScale = 1.0f;
     juce::Label titleLabel;
     juce::Label bodyLabel;
+    juce::Viewport bodyViewport;
+    HelpCardFit fit;
     juce::Image illustration;
     juce::Component* toggleButton = nullptr;
 
@@ -208,6 +319,8 @@ protected:
 
         bodyLabel.setColour(juce::Label::textColourId, palette.textSecondary);
         bodyLabel.setFont(juce::FontOptions().withHeight(juce::jmax(15.0f, 19.0f * scale * fontScale)));
+        if (! bodyViewport.getBounds().isEmpty())
+            layoutBody(bodyViewport.getBounds());
     }
 
 private:
@@ -301,6 +414,7 @@ public:
 
     void resized() override
     {
+        if (fit.onBoundsChanged(*this)) return;
         auto area = getLocalBounds().reduced(14);
         if (codeEditor.isVisible())
         {
@@ -374,6 +488,7 @@ public:
 
         viewport.setViewedComponent(&bodyContent, false);
         viewport.setScrollBarsShown(true, false);
+        viewport.setScrollOnDragMode(juce::Viewport::ScrollOnDragMode::nonHover);
         addAndMakeVisible(viewport);
 
         updateColors();
@@ -438,6 +553,8 @@ public:
 
     void show()
     {
+        fit.refit(*this);
+        viewport.setViewPosition(0, 0);
         setVisible(true);
         toFront(false);
         if (auto* p = getParentComponent())
@@ -469,6 +586,7 @@ public:
 
     void resized() override
     {
+        if (fit.onBoundsChanged(*this)) return;
         auto area = getLocalBounds().reduced(14);
         float scale = WfsLookAndFeel::uiScale;
 
@@ -502,9 +620,12 @@ public:
         }
     }
 
+    void moved() override { fit.onBoundsChanged(*this); }
+
     std::function<void()> onDismissed;
 
 private:
+    HelpCardFit fit;
     juce::String title, body;
     juce::Label titleLabel;
     juce::Component* toggleButton = nullptr;
