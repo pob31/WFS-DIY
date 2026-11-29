@@ -2,6 +2,14 @@
 
 All notable changes to WFS DIY are documented in this file, organized by release tag (newest first). Sections marked "also tagged" note commits that carry more than one tag (e.g. a plugin-track tag and an app beta tag landing on the same commit). A leading **Unreleased** section, when present, collects work that has landed but not yet been tagged; it is renamed to the tag at release.
 
+## v1.0.0beta72 — 2026-11-29
+
+### Fixed
+- **USB touch screens work in WFS-DIY on macOS again.** Since beta68 a touch screen could do nothing in WFS-DIY while still working as a mouse in macOS, which looked like a missing permission. WFS-DIY remembers which display each touch screen covers, and it used a number macOS gives each display; macOS can renumber a display when cables, ports or a restart change, and the touch screen then matched no display and every touch was dropped. A touch screen now finds its display by the display's own identity, and with a single display connected it always goes to it. Settings already saved work as they are.
+
+### Chore / Internal
+- spatcore pinned to main 99c32ce (PR #39).
+
 ## v1.0.0beta71 — 2026-11-29
 
 ### Fixed
