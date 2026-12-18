@@ -273,6 +273,14 @@ protected:
 
 public:
 
+    // The card floats over a tab (the Map zooms on the wheel). Whatever wheel
+    // or pinch reaches the card itself - the viewport at either end of its
+    // text, a body that fits, the title - stops here: the default would pass
+    // it on to the parent underneath. The listener copies from the parent
+    // (eventComponent != this) are ignored the same way, which is a no-op.
+    void mouseWheelMove(const juce::MouseEvent&, const juce::MouseWheelDetails&) override {}
+    void mouseMagnify(const juce::MouseEvent&, float) override {}
+
     void mouseUp(const juce::MouseEvent& e) override
     {
         // Dismiss when clicking outside the card (but not on the toggle button)
@@ -603,6 +611,10 @@ public:
             : bodyContent.calculateHeight(contentW);
         bodyContent.setSize(contentW, bodyHeight);
     }
+
+    // Same as HelpCard: no wheel or pinch leaks through to the tab underneath.
+    void mouseWheelMove(const juce::MouseEvent&, const juce::MouseWheelDetails&) override {}
+    void mouseMagnify(const juce::MouseEvent&, float) override {}
 
     void mouseUp(const juce::MouseEvent& e) override
     {
