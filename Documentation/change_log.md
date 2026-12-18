@@ -2,6 +2,14 @@
 
 All notable changes to WFS DIY are documented in this file, organized by release tag (newest first). Sections marked "also tagged" note commits that carry more than one tag (e.g. a plugin-track tag and an app beta tag landing on the same commit). A leading **Unreleased** section, when present, collects work that has landed but not yet been tagged; it is renamed to the tag at release.
 
+## v1.0.0beta73 — 2026-12-18
+
+### Fixed
+- **Scrolling an open help card no longer zooms the Map.** With the Map's help card open, the mouse wheel zoomed the map behind it even while the card's text was scrolling, and again once the text reached its top or bottom. An open help card now keeps the wheel (and a trackpad pinch) to itself, on every tab. While a card is open, the wheel elsewhere on the Map zooms at its normal speed again instead of twice as fast.
+
+### Chore / Internal
+- spatcore unchanged (main 99c32ce).
+
 ## v1.0.0beta72 — 2026-11-29
 
 ### Fixed
