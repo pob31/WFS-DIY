@@ -5075,6 +5075,22 @@ void MainComponent::runValueGatesSelfTest()
             juce::Thread::sleep (20);
             vts.setInputParameter (0, inputAttenuation, -24.0f);
             check (fm.saveCompleteConfig(), "G16: (set-up) a save at -24 dB, which backs the first one up");
+            // The algorithm and its device come back with the show: every choice
+            // but the first was refused on load as out of range.
+            {
+                const auto algorithmBefore = parameters.getConfigParam ("ProcessingAlgorithm");
+                for (int choice = 1; choice <= 4; ++choice)
+                {
+                    parameters.setConfigParam ("ProcessingAlgorithm", 1);
+                    fm.exportSystemConfig (scratch.getChildFile ("algorithm.xml"));
+                    auto file = scratch.getChildFile ("algorithm.xml");
+                    file.replaceWithText (file.loadFileAsString().replace ("algorithmDSP=\"1\"", "algorithmDSP=\"" + juce::String (choice) + "\""));
+                    check (fm.importSystemConfig (file)
+                               && static_cast<int> (parameters.getConfigParam ("ProcessingAlgorithm")) == choice,
+                           "G16: algorithm " + juce::String (choice) + " is restored from the file");
+                }
+                parameters.setConfigParam ("ProcessingAlgorithm", algorithmBefore);
+            }
             const int complete = fm.getCompleteBackups().size();
             juce::Thread::sleep (20);
             check (fm.saveSystemConfig() && fm.getCompleteBackups().size() == complete && complete == 3,
@@ -15872,6 +15888,40 @@ void MainComponent::handleAlgorithmSelectionChange(int selectedId)
     }
 }
 
+#if WFS_GPU_NATIVE
+bool MainComponent::fallBackFromFailedGpu()
+{
+    const bool scatter = currentAlgorithm == ProcessingAlgorithm::NativeGpuOutputBuffer;
+    if (! scatter && currentAlgorithm != ProcessingAlgorithm::NativeGpuWfs)
+        return false;
+
+    if (! (scatter ? nativeGpuOutputAlgorithm.hasFailed() : nativeGpuAlgorithm.hasFailed()))
+        return false;
+
+    const auto reason = scatter ? nativeGpuOutputAlgorithm.getFailureReason() : nativeGpuAlgorithm.getFailureReason();
+    WFSLogger::getInstance().logWarning ("The GPU stopped (" + reason + ") - switching to the CPU "
+                                         + (scatter ? "OutputBuffer" : "InputBuffer") + " algorithm");
+
+    // The CPU twin of the algorithm that failed, started again if it was
+    // running. Not a dialog: this can happen in the middle of a show.
+    const int cpuAlgorithm = scatter ? 2 : 1;
+    parameters.setConfigParam ("ProcessingAlgorithm", cpuAlgorithm);
+    parameters.setConfigParam ("ProcessingAlgorithmDevice", "cpu");
+    handleAlgorithmSelectionChange (cpuAlgorithm);
+
+    showGpuFallback (reason);
+    return true;
+}
+
+void MainComponent::showGpuFallback (const juce::String& reason)
+{
+    // Held against the reverb dropout message, which the swap itself can cause.
+    gpuFallbackShownMs = juce::Time::getMillisecondCounter();
+    if (statusBar != nullptr)
+        statusBar->showTemporaryMessage (LOC ("reverbs.algorithm.irGpuFallback").replace ("{error}", reason), gpuFallbackMessageMs);
+}
+#endif
+
 void MainComponent::handleGpuDepthChange(int depthBlocks)
 {
 #if WFS_GPU_NATIVE
@@ -16324,6 +16374,22 @@ void MainComponent::handleConfigReloaded()
     //
     // A load that changes none of them - every snapshot recall - reshapes
     // nothing, so a cue cannot put a dropout into the show.
+
+    // The show's algorithm, when the engine is running another one. By id alone,
+    // and only for a choice that was made: a recall never changes it.
+    if (audioEngineStarted)
+    {
+        const int wanted = static_cast<int> (parameters.getConfigParam ("ProcessingAlgorithm"));
+        const int running = currentAlgorithm == ProcessingAlgorithm::InputBuffer ? 1
+                          : currentAlgorithm == ProcessingAlgorithm::OutputBuffer ? 2
+#if WFS_GPU_NATIVE
+                          : currentAlgorithm == ProcessingAlgorithm::NativeGpuWfs ? 3
+#endif
+                          : 4;
+        if (wanted > 0 && wanted != running)
+            handleAlgorithmSelectionChange (wanted);
+    }
+
     const int newInputChannels  = parameters.getNumInputChannels();
     const int newOutputChannels = parameters.getNumOutputChannels();
     const int newReverbChannels = parameters.getNumReverbChannels();
@@ -18689,6 +18755,11 @@ void MainComponent::timerCallback()
     }
 
 #if WFS_GPU_NATIVE
+    // Before anything below reads the algorithm: a GPU that stopped leaves the
+    // whole PA silent, and nothing else says so.
+    if (audioEngineStarted && fallBackFromFailedGpu())
+        return;
+
     // Once per second: surface GPU pipeline underruns (silence-filled blocks).
     // They never trip the device xrun counter (the callback doesn't wait on
     // the GPU), so without this log a too-shallow depth would fail silently.
@@ -19901,6 +19972,18 @@ void MainComponent::timerCallback()
 
 #if WFS_GPU_NATIVE
             // Push IR convolution backend status (GPU active / CPU fallback)
+            // A GPU reverb that stopped is replaced by the engine; say so.
+            {
+                using Status = ReverbEngine::ReverbGpuStatus;
+                const auto gpuStatus = reverbEngine->getReverbGpuStatus();
+                if (gpuStatus.mode == Status::GpuFallback && lastReverbGpuMode == Status::GpuActive)
+                {
+                    WFSLogger::getInstance().logWarning ("The GPU reverb stopped (" + gpuStatus.error + ") - using the CPU");
+                    showGpuFallback (gpuStatus.error);
+                }
+                lastReverbGpuMode = gpuStatus.mode;
+            }
+
             if (windowVisible && reverbTab != nullptr)
             {
                 auto gpuStatus = reverbEngine->getReverbGpuStatus();
@@ -19921,7 +20004,12 @@ void MainComponent::timerCallback()
                     // reverbs a single late engine block reads as 23.
                     WFSLogger::getInstance().logWarning ("Reverb feed underran: " + juce::String (drops)
                                                          + " node pull(s) zero-padded in the last second");
-                    if (statusBar != nullptr)
+                    bool gpuMessageShowing = false;
+#if WFS_GPU_NATIVE
+                    gpuMessageShowing = gpuFallbackShownMs != 0
+                        && juce::Time::getMillisecondCounter() - gpuFallbackShownMs < (juce::uint32) gpuFallbackMessageMs;
+#endif
+                    if (statusBar != nullptr && ! gpuMessageShowing)
                         statusBar->showTemporaryMessage (
                             "Reverb dropout detected - consider reducing reverb channels, IR length, or switching to SDN/FDN",
                             5000);

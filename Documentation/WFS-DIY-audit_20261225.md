@@ -43,10 +43,14 @@ The replay drivers are written for Windows; they ran here through a scratch adap
 
 ### Status: what has been fixed since
 
-Groups 1 to 3 of section 6 are fixed on `claude/epic-tesla-bzcaiz` (and the branch of the same name in spatcore): **audio-N1, network-N1 to N4, gui-N1 to N4, gui-N16 and state-N1 to N6**, with the earlier items state-O2, O3 and O4. What differs from the fix proposed in section 7:
+Groups 1 to 4 of section 6 are fixed on `claude/epic-tesla-bzcaiz` (and the branch of the same name in spatcore): **audio-N1 to N3 and N8, network-N1 to N4, gui-N1 to N4, gui-N16 and state-N1 to N6**, with the earlier items state-O2, O3 and O4. What differs from the fix proposed in section 7:
 
 | Item | Note |
 |---|---|
+| **New: algorithm lost on load** (High) | Found while testing audio-N8. The load gate accepted `algorithmDSP` 0 to 1, while the menu stores 1 to 4, so a show saved with Output Buffer or a GPU algorithm reopened on the CPU Input Buffer. Range corrected; a reload with processing running now also switches the engine to the show's algorithm. |
+| audio-N2 | The rings were too small as well below 32 samples, in both CPU algorithms. |
+| audio-N3 | The limit applies only to the callers whose targets arrive unsmoothed. The speaker paths keep the old arithmetic, which the GPU kernels carry verbatim. Limiting the ramp alone would have made the change after the next rest start with a click; the transition now starts from the output as it stands. |
+| audio-N8 | GPU reverbs had the same silent failure and are covered. Tested on Linux with a stand-in GPU plug-in that fails on command, not with a real driver reset. |
 | network-N1 | The reverb pre-EQ had the same loss of bands in a burst; fixed with it, as is the outbound collapse (network-N18). Still open: the OSCQuery *push* of an EQ change carries no band. |
 | network-N4 | The ingest queue now drains in one arrival order, bundles included, and a start is a barrier: a later write to the same parameter queues behind it instead of replacing the value it was sent to use. |
 | gui-N1 | The drawn thumb no longer changes the position the Clusters tab polls. The Inputs tab now shows the deflection, so its Z slider ignores it while a hand is on it. |

@@ -21,11 +21,16 @@ All notable changes to WFS DIY are documented in this file, organized by release
 - **A damaged project file no longer leaves half of one show and half of another.** Opening or reloading a project first checks that its files can be read; if one cannot, the status bar names it and nothing changes. With a file missing, the others still load, the audio engine now follows them, and the status bar says what is missing.
 - **Reload Complete Backup works.** It always answered that there were no backups. It brings back the files as they were before the last complete save, from existing backup folders too.
 
+- **A show reopens with the algorithm it was saved with.** Only the CPU Input Buffer came back: Output Buffer and both GPU algorithms were refused on load as out of range, with nothing but a log line, and the show ran on the CPU Input Buffer.
+- **Output Buffer plays with audio buffers under 64 samples.** With 32 or 48 samples it was silent, with no message. At 16 samples both CPU algorithms were.
+- **A single change of an effect delay glides for the Glide time** (at least 100 ms), not for as long as the delay had been still: after five minutes at one value the next change took five minutes to arrive. The same goes for the binaural monitor and the reverb and effects feeds when a source jumps a short way.
+- **A GPU that stops no longer leaves the PA silent.** When the GPU fails while running, or does not come back after a change of buffer size or device, WFS-DIY switches to the CPU version of the same algorithm, restarts processing, and says so in the status bar and the session log. A GPU reverb is replaced by its CPU version in the same way. Check that the CPU can carry the show before relying on it.
+
 ### Changed
 - Reverb pre-EQ and post-EQ slopes range from 0.1 to 1 (was 20). The app has no dial for it; only OSC, MCP and project files could set it. A higher value in a project file is not loaded (the band keeps 0.7 in a new session), and the session log says so.
 
 ### Chore / Internal
-- spatcore: OSC ingest in arrival order with sub-indexed and barrier addresses, shelf slope limit, controller disconnect event, load validator applied to appended nodes.
+- spatcore: OSC ingest in arrival order with sub-indexed and barrier addresses, shelf slope limit, controller disconnect event, load validator applied to appended nodes, optional longest ramp in `DelayTargetSmoother`, GPU failure reporting. Offline renders: every speaker and reverb path is bit-identical; `effects/delay` and `effects/engine` change with the glide fix, so each machine's baseline needs `offline-render --path effects --check <file> --update`.
 - New control-replay driver `osc_routing_check.py`; `osc_replay.py` covers EQ bands and AutomOtion order.
 
 ## v1.0.0beta73 — 2026-12-18

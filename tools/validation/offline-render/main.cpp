@@ -624,7 +624,7 @@ ChannelData renderCpuScatter (scenario::Id id, const Config& cfg)
             rings[static_cast<size_t> (in)]->write (inChan.data(), cfg.block);
         }
         for (auto& p : procs)
-            p->notifyInputAvailable (cfg.block);
+            p->notifyInputAvailable();
 
         // Drain-pull each output fully (no cross-channel summation in scatter).
         for (int outCh = 0; outCh < cfg.numOut; ++outCh)

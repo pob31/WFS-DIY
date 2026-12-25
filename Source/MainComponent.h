@@ -320,6 +320,9 @@ private:
     NativeGpuOutputBufferAlgorithm nativeGpuOutputAlgorithm;
     int gpuPipelineStatTick = 0;          // 5 ms timer ticks -> 1 s underrun-stat cadence
     uint32_t gpuUnderrunsLogged = 0;      // last pipeline underrun total surfaced in the log
+    int lastReverbGpuMode = 0;   // ReverbEngine::ReverbGpuStatus::Mode
+    static constexpr int gpuFallbackMessageMs = 30000;
+    juce::uint32 gpuFallbackShownMs = 0;   // 0 = never
     uint32_t reverbGpuUnderrunsLogged = 0; // last reverb-pump underrun total surfaced in the log
 #endif
     int reverbLivenessTick = 0;           // 5 ms timer ticks -> 1 s reverb-liveness cadence
@@ -900,6 +903,11 @@ private:
     void handleChannelCountChange();
     void handleAlgorithmSelectionChange(int selectedId);
     void handleGpuDepthChange(int depthBlocks);
+#if WFS_GPU_NATIVE
+    /** Replace a GPU algorithm that failed with its CPU twin. True when it did. */
+    bool fallBackFromFailedGpu();
+    void showGpuFallback (const juce::String& reason);
+#endif
     void handleConfigReloaded();
     void applySamplerSetPosition (int channelIndex, const juce::ValueTree& samplerNode, int setIndex);
 
