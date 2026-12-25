@@ -123,7 +123,13 @@ namespace
             const auto address = m.getAddressPattern().toString();
             const std::lock_guard<std::mutex> sl (lock);
             if (m.size() == 2)
+            {
                 received.push_back ({ address + " " + juce::String (m[0].getInt32()), m[1].getFloat32() });
+
+                // Kept, as the app does: a fetch made after this holds it.
+                values["/wfs/input/" + juce::String (m[0].getInt32())
+                       + address.fromFirstOccurrenceOf ("/wfs/input", false, false)] = m[1].getFloat32();
+            }
             else if (m.size() == 3)
                 received.push_back ({ address, m[0].getFloat32() });
         }
