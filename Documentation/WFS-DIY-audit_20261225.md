@@ -4,7 +4,7 @@
 
 ## 1. Summary
 
-**92 new findings: 16 High, 55 Medium, 21 Low. No Critical.** I found no single packet or ordinary action that crashes the app or gives full-scale output. The earlier fixes re-checked here hold. What remains is mostly wrong behaviour: a value that lands in the wrong place, a source that keeps moving, a setting that survives from the previous show.
+**92 new findings: 16 High, 55 Medium, 21 Low. No Critical.** The nearest are audio-N1, where one message with an unusual but accepted value turns a reverb to NaN, and gui-N12 and audio-N12, which can access memory out of bounds in narrow cases. The earlier fixes re-checked here hold. What remains is mostly wrong behaviour: a value that lands in the wrong place, a source that keeps moving, a setting that survives from the previous show.
 
 ### Scope decision: network access control
 
@@ -31,7 +31,7 @@ Network bugs that can occur with well-behaved devices on such a network are kept
 | Self-tests under Xvfb: value gates, channel list, mutes, map shapes, stereo geometry, tamer and array persistence, MCP surface | Pass |
 | Value gates and engine reconfiguration on a live dummy JACK device (64 in, 64 out) | Pass (168 and 21 checks) |
 | Replay drivers: tablet mock, session round trip, fade ramp, tracking, OSCQuery echo, MCP coverage | Pass |
-| Replay drivers that relaunch the app: `osc_replay`, `mcp_replay`, `network_threads_check` | At first stopped by network-N25: the port stayed closed on relaunch. **Rerun with a wait before each relaunch: pending.** |
+| Replay drivers that relaunch the app: `osc_replay`, `mcp_replay`, `network_threads_check` | First run: stopped by network-N25, the port stayed closed on relaunch. With a wait before each relaunch, `osc_replay` and `network_threads_check` pass. `mcp_replay` differs from its golden file only in the project path, because the golden holds one developer's Windows temp folder; normalising that path would let it pass anywhere. |
 | spatcore unit tests under ASan and UBSan | **Pending: still building.** |
 | `midi_snapshot_check` | Not run: it needs a Windows virtual MIDI driver |
 
