@@ -2,7 +2,7 @@
 
 All notable changes to WFS DIY are documented in this file, organized by release tag (newest first). Sections marked "also tagged" note commits that carry more than one tag (e.g. a plugin-track tag and an app beta tag landing on the same commit). A leading **Unreleased** section, when present, collects work that has landed but not yet been tagged; it is renamed to the tag at release.
 
-## Unreleased
+## v1.0.0beta74 — 2026-12-25 (also tagged plugins-v0.0.11)
 
 ### Fixed
 - **Output EQ over OSC reaches the band it names.** `/wfs/output/EQgain <ID> <band> <value>` and its siblings always wrote band 1, and several bands sent together kept only one. A band outside 1 to 6 is now refused. The app also sends EQ changes with their band, one message per band, so another WFS-DIY can follow them. The same burst fix covers the reverb pre-EQ.
@@ -14,20 +14,16 @@ All notable changes to WFS DIY are documented in this file, organized by release
 - **A Space Mouse unplugged or switched off while pushed stops moving its source.**
 - **Stream Deck: the Map's Inputs button opens the Inputs tab on the selected channel.**
 - The Getting Started wizard ends on the Map, not on the Clusters tab.
-
 - **Undo on System Config and Network takes back one edit.** One Ctrl+Z took back every edit since the last load, output and reverb counts and the Processing button included, while the audio engine kept running as it was. Changing the output or reverb count is now like changing the input count: it cannot be undone, and it clears the undo history. Undo now also leaves alone the settings it could only change on screen: processing, the algorithm, the project folder, tracking, and the controller and sampler device choices.
 - **Opening a show no longer keeps parts of the one before it.** Extra gradient map shapes, sampler sets and network targets of the previous show stayed, the targets still connected, and were saved into the new show. The same goes for reloading a show over unsaved additions.
 - **Sampler sets are no longer lost on reload** after one is deleted and another added. A project saved in that state loads with all its sets, as long as it has not been loaded and saved again since.
 - **A damaged project file no longer leaves half of one show and half of another.** Opening or reloading a project first checks that its files can be read; if one cannot, the status bar names it and nothing changes. With a file missing, the others still load, the audio engine now follows them, and the status bar says what is missing.
 - **Reload Complete Backup works.** It always answered that there were no backups. It brings back the files as they were before the last complete save, from existing backup folders too.
-
 - **A show reopens with the algorithm it was saved with.** Only the CPU Input Buffer came back: Output Buffer and both GPU algorithms were refused on load as out of range, with nothing but a log line, and the show ran on the CPU Input Buffer.
 - **Output Buffer plays with audio buffers under 64 samples.** With 32 or 48 samples it was silent, with no message. At 16 samples both CPU algorithms were.
 - **A single change of an effect delay glides for the Glide time** (at least 100 ms), not for as long as the delay had been still: after five minutes at one value the next change took five minutes to arrive. The same goes for the binaural monitor and the reverb and effects feeds when a source jumps a short way.
 - **A GPU that stops no longer leaves the PA silent.** When the GPU fails while running, or does not come back after a change of buffer size or device, WFS-DIY switches to the CPU version of the same algorithm, restarts processing, and says so in the status bar and the session log. A GPU reverb is replaced by its CPU version in the same way. Check that the CPU can carry the show before relying on it.
-
 - **Linux: the app plays for a user without realtime rights.** Where the system refuses realtime priority, no audio worker started and every algorithm was silent, with no message. They now run at normal priority, and the session log says so.
-
 - **DAW plugins show the app's values after a project is opened.** They could not read the values of a loaded project, nor follow a snapshot recall, and kept their own. The first touch of one position control then sent all three axes, and the source jumped. Both the app and the plugins are corrected; plugins of this version also read an older app when they connect.
 - **DAW automation returning to a value it has already sent is sent again** when the operator, a snapshot or a restart of the app has changed it in between. The channel stayed where the operator had left it. The same goes for an ADM Track returning to the position the app last gave it.
 - **Disconnecting or removing the Master plugin right after connecting no longer risks crashing the DAW**, and changing a Track's Input ID no longer freezes it while the app is slow to answer. The plugins now ask for all current values in one request, in the background.
@@ -36,7 +32,8 @@ All notable changes to WFS DIY are documented in this file, organized by release
 - Reverb pre-EQ and post-EQ slopes range from 0.1 to 1 (was 20). The app has no dial for it; only OSC, MCP and project files could set it. A higher value in a project file is not loaded (the band keeps 0.7 in a new session), and the session log says so.
 
 ### Chore / Internal
-- spatcore: OSC ingest in arrival order with sub-indexed and barrier addresses, shelf slope limit, controller disconnect event, load validator applied to appended nodes, optional longest ramp in `DelayTargetSmoother`, GPU failure reporting. Offline renders: every speaker and reverb path is bit-identical; `effects/delay` and `effects/engine` change with the glide fix, so each machine's baseline needs `offline-render --path effects --check <file> --update`.
+- DAW plugins 0.0.11: the three plugin fixes above.
+- spatcore pinned to main 3aba869 (PRs #40 to #42): OSC ingest in arrival order with sub-indexed and barrier addresses, shelf slope limit, controller disconnect event, load validator applied to appended nodes, optional longest ramp in `DelayTargetSmoother`, GPU failure reporting. Offline renders: every speaker and reverb path is bit-identical; `effects/delay` and `effects/engine` change with the glide fix, so each machine's baseline needs `offline-render --path effects --check <file> --update`.
 - New plugin test `WFSPluginLinkTest` (CMake target, not in the packages): the Master and Track processors against a stand-in for the app.
 - New control-replay driver `osc_routing_check.py`; `osc_replay.py` covers EQ bands and AutomOtion order.
 
