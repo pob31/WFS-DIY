@@ -788,8 +788,7 @@ inline ToolDescriptor describeSamplerSetDelete (WFSValueTreeState& state,
     d.description = juce::String (
         "Remove a sampler set from an input channel by its 1-based number. Later "
         "sets shift down by one, exactly as they do when a set is deleted from the "
-        "Sampler tab - their stored ids were never reliable for this, which is why "
-        "every consumer counts positions instead.")
+        "Sampler tab.")
         + juce::String (kTier2DescriptionSuffix);
     d.inputSchema   = samplerSetDeleteSchema();
     d.modifiesState = true;

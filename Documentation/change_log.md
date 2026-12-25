@@ -15,11 +15,17 @@ All notable changes to WFS DIY are documented in this file, organized by release
 - **Stream Deck: the Map's Inputs button opens the Inputs tab on the selected channel.**
 - The Getting Started wizard ends on the Map, not on the Clusters tab.
 
+- **Undo on System Config and Network takes back one edit.** One Ctrl+Z took back every edit since the last load, output and reverb counts and the Processing button included, while the audio engine kept running as it was. Changing the output or reverb count is now like changing the input count: it cannot be undone, and it clears the undo history. Undo now also leaves alone the settings it could only change on screen: processing, the algorithm, the project folder, tracking, and the controller and sampler device choices.
+- **Opening a show no longer keeps parts of the one before it.** Extra gradient map shapes, sampler sets and network targets of the previous show stayed, the targets still connected, and were saved into the new show. The same goes for reloading a show over unsaved additions.
+- **Sampler sets are no longer lost on reload** after one is deleted and another added. A project saved in that state loads with all its sets, as long as it has not been loaded and saved again since.
+- **A damaged project file no longer leaves half of one show and half of another.** Opening or reloading a project first checks that its files can be read; if one cannot, the status bar names it and nothing changes. With a file missing, the others still load, the audio engine now follows them, and the status bar says what is missing.
+- **Reload Complete Backup works.** It always answered that there were no backups. It brings back the files as they were before the last complete save, from existing backup folders too.
+
 ### Changed
 - Reverb pre-EQ and post-EQ slopes range from 0.1 to 1 (was 20). The app has no dial for it; only OSC, MCP and project files could set it. A higher value in a project file is not loaded (the band keeps 0.7 in a new session), and the session log says so.
 
 ### Chore / Internal
-- spatcore: OSC ingest in arrival order with sub-indexed and barrier addresses, shelf slope limit, controller disconnect event.
+- spatcore: OSC ingest in arrival order with sub-indexed and barrier addresses, shelf slope limit, controller disconnect event, load validator applied to appended nodes.
 - New control-replay driver `osc_routing_check.py`; `osc_replay.py` covers EQ bands and AutomOtion order.
 
 ## v1.0.0beta73 — 2026-12-18

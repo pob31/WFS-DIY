@@ -443,9 +443,9 @@ bool WFSFileManager::saveCompleteConfig()
 
     // Every backup first, then every write (re-audit 2026-09-29, R3). A section
     // whose backup failed used to be skipped while the others were written,
-    // which left files of different generations on disk, and gave the skipped
-    // one a backup fewer, so Reload Complete Backup, which pairs backups by
-    // index, mixed generations too. Now the first backup that fails stops the
+    // which left files of different generations on disk, and in the backup set
+    // (getCompleteBackups groups them by the time of the system.xml copy, so
+    // that one goes first). Now the first backup that fails stops the
     // save before anything is written or latched, and the backups this save
     // had already made are removed again.
     {
@@ -532,6 +532,12 @@ bool WFSFileManager::loadCompleteConfig()
 
     // Clear any previous errors
     lastError = juce::String();
+
+    // Before anything is applied. A damaged file used to be found half way: the
+    // sections before it were this show's, the ones after it the last show's,
+    // and the exit auto-save wrote the mixture down.
+    if (! areSectionFilesReadable (projectFolder))
+        return false;
 
     // Checked as a PAIR: a consistent system.xml + inputs.xml is safe whatever
     // the session looks like (inputs.xml overwrites everything by number after
@@ -632,26 +638,31 @@ bool WFSFileManager::loadCompleteConfigBackup (int backupIndex)
     // Clear any previous errors
     lastError = juce::String();
 
-    // Same pair rule as loadCompleteConfig, against the backup set. A backup set
-    // with no inputs file degenerates to a system-only load and is checked as
-    // one against the live session.
+    const auto sets = getCompleteBackups();
+    if (! juce::isPositiveAndBelow (backupIndex, sets.size()))
+    {
+        setError (LOC ("fileManager.errors.backupNotFound"));
+        return false;
+    }
+    const auto set = sets[backupIndex];
+
+    if (! isBackupReadable (set))
+        return false;
+
+    WFSLogger::getInstance().logInfo ("Loading the complete backup of "
+                                      + juce::Time (set.timeMs).toString (true, true, true, true));
+
+    // Same pair rule as loadCompleteConfig, against the backup set.
     if (channelIdentityBypassDepth == 0)
     {
-        const auto sysBackups = getBackups ("system");
-        const auto insBackups = getBackups ("inputs");
-        const juce::File sysFile = backupIndex < sysBackups.size() ? sysBackups[backupIndex] : juce::File();
-        const juce::File insFile = backupIndex < insBackups.size() ? insBackups[backupIndex] : juce::File();
-
-        if (sysFile != juce::File() && channelIdentityClearance == sysFile)
+        if (channelIdentityClearance == set.system)
             channelIdentityClearance = juce::File();
-        else if (sysFile != juce::File())
+        else
         {
-            const bool havePair = insFile.existsAsFile();
-            const auto diff = havePair ? preflightProjectChannelIdentity (sysFile, insFile)
-                                       : preflightChannelIdentity (sysFile, LoadKind::systemConfig);
-            if (! isChannelIdentitySafe (diff, havePair ? LoadKind::projectPair : LoadKind::systemConfig))
+            const auto diff = preflightProjectChannelIdentity (set.system, set.inputs);
+            if (! isChannelIdentitySafe (diff, LoadKind::projectPair))
             {
-                setError (LOC ("fileManager.errors.channelListMismatchNotConfirmed").replace ("{path}", sysFile.getFullPathName()));
+                setError (LOC ("fileManager.errors.channelListMismatchNotConfirmed").replace ("{path}", set.system.getFullPathName()));
                 WFSLogger::getInstance().logWarning ("Backup load refused: channel list mismatch ("
                                                      + summariseChannelIdentityDiff (diff) + ") and not confirmed");
                 return false;
@@ -660,45 +671,45 @@ bool WFSFileManager::loadCompleteConfigBackup (int backupIndex)
     }
     ScopedChannelIdentityBypass innerLoadsBypass (*this);
 
-    // Load most recent backups for each file type
     bool success = true;
     juce::StringArray errors;
 
     // Note: No undo transaction needed for config reload - changes are intentional and don't need undo
 
-    if (!loadSystemConfigBackup (backupIndex))
+    if (importSystemConfig (set.system))
+        systemConfigSynced = true;
+    else
     {
         success = false;
         errors.add (LOC ("fileManager.errors.prefixSystem") + lastError);
     }
 
-    if (!loadNetworkConfigBackup (backupIndex))
+    if (!importNetworkConfig (set.network))
     {
         success = false;
         errors.add (LOC ("fileManager.errors.prefixNetwork") + lastError);
     }
 
-    if (!loadInputConfigBackup (backupIndex))
+    if (!importInputConfig (set.inputs))
     {
         success = false;
         errors.add (LOC ("fileManager.errors.prefixInputs") + lastError);
     }
 
-    if (!loadOutputConfigBackup (backupIndex))
+    if (!importOutputConfig (set.outputs))
     {
         success = false;
         errors.add (LOC ("fileManager.errors.prefixOutputs") + lastError);
     }
 
-    if (!loadReverbConfigBackup (backupIndex))
+    if (!importReverbConfig (set.reverbs))
     {
         success = false;
         errors.add (LOC ("fileManager.errors.prefixReverbs") + lastError);
     }
 
-    // An empty effects backup set is SUCCESS - every backup folder that predates
-    // the family has one, and the latch below is gated on `success` too.
-    if (!loadEffectsConfigBackup (backupIndex))
+    // A set without an effects file is of a project that had none.
+    if (set.effects != juce::File() && !importEffectsConfig (set.effects))
     {
         success = false;
         errors.add (LOC ("fileManager.errors.prefixEffects") + lastError);
@@ -713,6 +724,110 @@ bool WFSFileManager::loadCompleteConfigBackup (int backupIndex)
         valueTreeState.markChannelNumbersUserOwned ("complete config backup load");
 
     return success;
+}
+
+bool WFSFileManager::isBackupReadable (const CompleteBackup& set)
+{
+    return areFilesReadable ({ set.system, set.network, set.inputs, set.outputs, set.reverbs, set.effects });
+}
+
+bool WFSFileManager::areFilesReadable (const juce::Array<juce::File>& files)
+{
+    for (const auto& file : files)
+        if (file.existsAsFile() && ! readFromXmlFile (file).isValid())
+        {
+            WFSLogger::getInstance().logWarning ("Load refused, nothing was changed: " + lastError);
+            return false;
+        }
+    return true;
+}
+
+static juce::Array<juce::File> sectionFilesIn (const juce::File& folder)
+{
+    juce::Array<juce::File> files;
+    for (const auto* name : { "system", "network", "inputs", "outputs", "reverbs", "effects" })
+        files.add (folder.getChildFile (juce::String (name) + WFSFileManager::systemConfigExtension));
+    return files;
+}
+
+bool WFSFileManager::areSectionFilesReadable (const juce::File& folder)
+{
+    return areFilesReadable (sectionFilesIn (folder));
+}
+
+bool WFSFileManager::hasSectionFiles (const juce::File& folder)
+{
+    for (const auto& file : sectionFilesIn (folder))
+        if (file.existsAsFile())
+            return true;
+    return false;
+}
+
+/** The time in a backup's name, `<prefix>_yyyymmdd_hhmmss[_mmm]`, with or
+    without the suffix a name clash adds; -1 for any other name. Not the
+    modification time: a copy keeps the source's on some systems. */
+static juce::int64 backupTimeFromName (const juce::File& file, const juce::String& prefix)
+{
+    const auto stamp = file.getFileNameWithoutExtension().substring (prefix.length() + 1);
+    const auto digits = [&stamp] (int start, int length)
+    {
+        const auto part = stamp.substring (start, start + length);
+        return part.length() == length && part.containsOnly ("0123456789") ? part.getIntValue() : -1;
+    };
+
+    const int year = digits (0, 4), month = digits (4, 2), day = digits (6, 2);
+    const int hour = digits (9, 2), minute = digits (11, 2), second = digits (13, 2);
+    if (year < 0 || month < 1 || day < 1 || hour < 0 || minute < 0 || second < 0
+        || stamp[8] != '_' || (stamp.length() > 15 && ! juce::String ("_ (").containsChar (stamp[15])))
+        return -1;
+
+    return juce::Time (year, month - 1, day, hour, minute, second, juce::jmax (0, digits (16, 3))).toMilliseconds();
+}
+
+juce::Array<WFSFileManager::CompleteBackup> WFSFileManager::getCompleteBackups() const
+{
+    using Dated = std::pair<juce::int64, juce::File>;
+    const auto dated = [this] (const juce::String& prefix)
+    {
+        std::vector<Dated> out;
+        for (const auto& file : getBackups (prefix))
+            if (const auto time = backupTimeFromName (file, prefix); time >= 0)
+                out.emplace_back (time, file);
+        std::sort (out.begin(), out.end(), [] (const Dated& a, const Dated& b) { return a.first < b.first; });
+        return out;
+    };
+
+    const auto systems = dated ("system"), networks = dated ("network"), inputs = dated ("inputs"),
+               outputs = dated ("outputs"), reverbs = dated ("reverbs"), effects = dated ("effects");
+
+    // A complete save copies system.xml first and the others straight after it.
+    // Generous for a slow disk; two saves this close hold the same show.
+    static constexpr juce::int64 windowMs = 5000;
+    const auto after = [] (const std::vector<Dated>& list, juce::int64 start)
+    {
+        for (const auto& [time, file] : list)
+            if (time >= start)
+                return time <= start + windowMs ? file : juce::File();
+        return juce::File();
+    };
+
+    juce::Array<CompleteBackup> sets;
+    for (auto it = systems.rbegin(); it != systems.rend(); ++it)
+    {
+        CompleteBackup set;
+        set.timeMs  = it->first;
+        set.system  = it->second;
+        set.network = after (networks, set.timeMs);
+        set.inputs  = after (inputs,   set.timeMs);
+        set.outputs = after (outputs,  set.timeMs);
+        set.reverbs = after (reverbs,  set.timeMs);
+        set.effects = after (effects,  set.timeMs);
+
+        if (set.network != juce::File() && set.inputs != juce::File()
+            && set.outputs != juce::File() && set.reverbs != juce::File())
+            sets.add (set);
+    }
+    return sets;
 }
 
 bool WFSFileManager::exportCompleteConfig (const juce::File& file)
@@ -1321,8 +1436,7 @@ bool WFSFileManager::loadEffectsConfigBackup (int backupIndex)
     auto backups = getBackups ("effects");
 
     // The same rule as an absent effects.xml, against the backup set: every
-    // backup folder written before this family existed holds no effects_*.xml,
-    // and failing here would fail loadCompleteConfigBackup wholesale for them.
+    // backup folder written before this family existed holds no effects_*.xml.
     // An index out of range within a NON-empty set is still an error.
     if (backups.isEmpty())
     {
@@ -3782,6 +3896,53 @@ bool WFSFileManager::applyConfigSection (const juce::ValueTree& configTree)
     return true;
 }
 
+/** The gradient shapes and sampler sets of a channel are LISTS: the merge
+    matches children one by one and keeps any the file does not have, so a show
+    opened over another kept the other's surplus shapes, which went on
+    attenuating, and its sampler sets. For each channel in the file, a list the
+    file has empties the live one, and the merge then appends the file's.
+
+    Returns the file's tree with the sampler sets renumbered, because the merge
+    matches those by id and files exist in which two sets share one. */
+static juce::ValueTree takeOverInputLists (juce::ValueTree& liveInputs, const juce::ValueTree& inputsTree)
+{
+    const auto removeAll = [] (juce::ValueTree parent, const juce::Identifier& type)
+    {
+        for (int i = parent.getNumChildren(); --i >= 0;)
+            if (parent.getChild (i).hasType (type))
+                parent.removeChild (i, nullptr);   // every load ends by clearing the undo histories
+    };
+
+    auto file = inputsTree.createCopy();
+    for (int c = 0; c < file.getNumChildren(); ++c)
+    {
+        auto fileChannel = file.getChild (c);
+        auto fileSampler = fileChannel.getChildWithName (Sampler);
+        WFSValueTreeState::renumberSamplerSets (fileSampler);
+
+        const auto number = static_cast<int> (fileChannel.getProperty (WFSParameterIDs::id, 0));
+        for (int slot = 0; slot < liveInputs.getNumChildren(); ++slot)
+        {
+            auto live = liveInputs.getChild (slot);
+            if (! live.hasType (Input) || static_cast<int> (live.getProperty (WFSParameterIDs::id, 0)) != number)
+                continue;
+
+            if (fileSampler.isValid())
+                removeAll (live.getChildWithName (Sampler), SamplerSet);
+
+            const auto fileMaps = fileChannel.getChildWithName (GradientMaps);
+            auto liveMaps = live.getChildWithName (GradientMaps);
+            for (int l = 0; l < fileMaps.getNumChildren(); ++l)
+                if (auto layer = liveMaps.getChildWithProperty (WFSParameterIDs::id,
+                                                                fileMaps.getChild (l).getProperty (WFSParameterIDs::id));
+                    layer.isValid())
+                    removeAll (layer, GradientShape);
+            break;
+        }
+    }
+    return file;
+}
+
 bool WFSFileManager::applyInputsSection (const juce::ValueTree& inputsTree)
 {
     auto existingInputs = valueTreeState.getInputsState();
@@ -3800,7 +3961,8 @@ bool WFSFileManager::applyInputsSection (const juce::ValueTree& inputsTree)
         // path has to say so on its own.
         valueTreeState.markChannelNumbersUserOwned ("inputs config load");
 
-        mergeTreeRecursive (existingInputs, inputsTree, valueTreeState.getUndoManager());
+        const auto fileInputs = takeOverInputLists (existingInputs, inputsTree);
+        mergeTreeRecursive (existingInputs, fileInputs, valueTreeState.getUndoManager());
 
         // The fingerprints rode in with the merge. They describe the file's
         // patching, not the live one, and would go stale on the next re-patch.
@@ -3918,6 +4080,7 @@ bool WFSFileManager::applyInputsSection (const juce::ValueTree& inputsTree)
         // types on file children the merge brought in (tree order is kept —
         // it is the user's display order, restored above).
         valueTreeState.migrateInputChannelModel();
+        valueTreeState.backfillChannelsFromTemplate (Input);   // after it: the template is mono
 
         // Last, because this is the point at which slots finally mean what the
         // system config meant by them: the prune above deletes channels (which
@@ -3942,6 +4105,7 @@ bool WFSFileManager::applyOutputsSection (const juce::ValueTree& outputsTree)
         // entries belong to outputs that are new.
         const int countBeforeMerge = existingOutputs.getNumChildren();
         mergeTreeRecursive (existingOutputs, outputsTree, valueTreeState.getUndoManager());
+        valueTreeState.backfillChannelsFromTemplate (Output);
 
         // Sync outputChannels count with actual number of output children
         int actualCount = existingOutputs.getNumChildren();
@@ -3958,6 +4122,7 @@ bool WFSFileManager::applyReverbsSection (const juce::ValueTree& reverbsTree)
     if (existingReverbs.isValid())
     {
         mergeTreeRecursive (existingReverbs, reverbsTree, valueTreeState.getUndoManager());
+        valueTreeState.backfillChannelsFromTemplate (Reverb);
         // The merge carries every attribute the file has, including ones the
         // schema no longer knows; drop those rather than re-save them.
         valueTreeState.stripObsoleteReverbProperties();
@@ -4036,6 +4201,23 @@ bool WFSFileManager::applyNetworkSection (const juce::ValueTree& networkContaine
         auto existingNetwork = config.getChildWithName (Network);
         if (existingNetwork.isValid())
         {
+            // The targets are a list: one the file does not have belongs to the
+            // show before, and the merge would keep it, connected.
+            for (int i = existingNetwork.getNumChildren(); --i >= 0;)
+            {
+                const auto live = existingNetwork.getChild (i);
+                bool inFile = ! live.hasType (NetworkTarget);
+                for (int j = 0; j < loadedNetwork.getNumChildren() && ! inFile; ++j)
+                {
+                    const auto stored = loadedNetwork.getChild (j);
+                    // As ints: a loaded id is a string, a live one may not be.
+                    inFile = stored.hasType (NetworkTarget)
+                          && static_cast<int> (stored.getProperty (WFSParameterIDs::id)) == static_cast<int> (live.getProperty (WFSParameterIDs::id));
+                }
+                if (! inFile)
+                    existingNetwork.removeChild (i, nullptr);
+            }
+
             mergeTreeRecursive (existingNetwork, loadedNetwork, undoManager);
             success = true;
         }
