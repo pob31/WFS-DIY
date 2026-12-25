@@ -575,7 +575,7 @@ namespace wfs::plugin
                                                 juce::uint32 fetchStarted)
     {
         // The limiter's 20 ms and the network, for a value sent just before.
-        constexpr int inTransitMs = 200;
+        static constexpr int inTransitMs = 200;   // static: MSVC wants a capture otherwise
         const auto isRecent = [fetchStarted] (juce::uint32 time)
         {
             return static_cast<int> (time - fetchStarted) > -inTransitMs;
