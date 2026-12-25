@@ -53,6 +53,24 @@ public:
         return {};
     }
 
+    /** Whether Undo may take a config parameter back: only one whose readers
+        follow the tree. The others are applied by the call after the write - an
+        engine started, a receiver or a controller opened, a folder switched -
+        and an undo replays on the tree alone. With processing it turned the
+        button off and left the audio running. */
+    static bool isUndoableConfigParam (const juce::Identifier& id)
+    {
+        using namespace WFSParameterIDs;
+        for (const auto& followed : { showName, showLocation,
+                                      stageShape, stageWidth, stageDepth, stageHeight, stageDiameter, domeElevation,
+                                      originWidth, originDepth, originHeight, speedOfSound, temperature,
+                                      masterLevel, systemLatency, haasEffect,
+                                      reverbsMapVisible, effectsMapVisible, effectsGlobalLoopGuardCeiling })
+            if (id == followed)
+                return true;
+        return false;
+    }
+
     /** Set config parameter value */
     void setConfigParam (const juce::String& paramName, const juce::var& value)
     {
@@ -68,7 +86,7 @@ public:
             auto child = config.getChild (i);
             if (child.hasProperty (id))
             {
-                child.setProperty (id, value, valueTreeState.getUndoManager());
+                child.setProperty (id, value, undoManagerForConfigEdit (id, child.getProperty (id) != value));
                 return;
             }
         }
@@ -406,8 +424,31 @@ private:
             targetSection = config.getChildWithName (WFSParameterIDs::IO);
 
         if (targetSection.isValid())
-            targetSection.setProperty (id, value, valueTreeState.getUndoManager());
+            targetSection.setProperty (id, value, undoManagerForConfigEdit (id, targetSection.getProperty (id) != value));
     }
+
+    /** The undo manager for one config write, with a step opened for it. Writes
+        less than half a second apart are one edit: a dial being turned, or a
+        button that sets three origins. Without a step of its own every edit
+        since the last load joined one, and a single undo took them all back. */
+    juce::UndoManager* undoManagerForConfigEdit (const juce::Identifier& id, bool changes)
+    {
+        if (! isUndoableConfigParam (id))
+            return nullptr;
+
+        if (changes)
+        {
+            const auto now = juce::Time::getMillisecondCounter();
+            if (! configEditOpen || now - lastConfigEditMs > 500)
+                valueTreeState.beginUndoTransaction ("Config " + id.toString());
+            configEditOpen = true;
+            lastConfigEditMs = now;
+        }
+        return valueTreeState.getUndoManager();
+    }
+
+    bool configEditOpen = false;
+    juce::uint32 lastConfigEditMs = 0;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (WfsParameters)
 };

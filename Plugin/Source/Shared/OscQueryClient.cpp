@@ -1,4 +1,5 @@
 #include "OscQueryClient.h"
+#include <cmath>
 #include "../../../spatcore/control/osc/NetworkJson.h"
 
 #if ! JUCE_WINDOWS
@@ -47,6 +48,8 @@ namespace wfs::plugin
 
     void OscQueryClient::setStructureCallback (StructureCallback cb) { structureCallback = std::move (cb); }
 
+    void OscQueryClient::setConnectionCallback (ConnectionCallback cb) { connectionCallback = std::move (cb); }
+
     juce::String OscQueryClient::getLastHostInfo() const
     {
         return cachedHostInfo;
@@ -75,7 +78,7 @@ namespace wfs::plugin
         }
 
         juce::StreamingSocket socket;
-        if (! socket.connect (host, port, 2000))
+        if (cancelled.load() || ! socket.connect (host, port, 2000))
             return false;
 
         const juce::String request =
@@ -100,7 +103,12 @@ namespace wfs::plugin
 
         while (juce::Time::getMillisecondCounter() < deadline)
         {
-            if (socket.waitUntilReady (true, 500) != 1)
+            if (cancelled.load())
+                return false;
+            const int ready = socket.waitUntilReady (true, 100);
+            if (ready < 0)
+                break;
+            if (ready == 0)
                 continue;
             const int n = socket.read (buffer, sizeof (buffer), false);
             if (n <= 0) break;
@@ -145,6 +153,7 @@ namespace wfs::plugin
             currentHttpPort = httpPort;
         }
 
+        cancelled.store (false);
         setState (State::Connecting);
 
         juce::String body;
@@ -157,26 +166,32 @@ namespace wfs::plugin
 
         setState (State::Handshaking);
 
-        ws = std::make_unique<SimpleWebSocketClient>();
-        ws->addWebSocketListener (this);
+        auto socket = std::make_shared<SimpleWebSocketClient>();
+        socket->addWebSocketListener (this);
+        {
+            std::lock_guard<std::mutex> sl (lock);
+            ws = socket;
+        }
         // SocketClientBase (Simple-Web-Server) parses this as "host:port/path";
         // passing a `ws://` prefix would make it read "ws:" as the host.
-        ws->start (host + ":" + juce::String (httpPort));
+        socket->start (host + ":" + juce::String (httpPort));
         return true;
     }
 
     void OscQueryClient::disconnect()
     {
-        if (ws != nullptr)
-        {
-            ws->removeWebSocketListener (this);
-            ws->stop();
-            ws.reset();
-        }
-
+        std::shared_ptr<SimpleWebSocketClient> socket;
         {
             std::lock_guard<std::mutex> sl (lock);
+            socket.swap (ws);
             subscribedPaths.clear();
+        }
+
+        if (socket != nullptr)
+        {
+            // Its thread first: it may be calling us at this moment.
+            socket->stop();
+            socket->removeWebSocketListener (this);
         }
 
         setState (State::Idle);
@@ -184,14 +199,19 @@ namespace wfs::plugin
 
     void OscQueryClient::sendCommand (const juce::String& command, const juce::String& path)
     {
-        if (ws == nullptr || ! ws->isConnected)
+        std::shared_ptr<SimpleWebSocketClient> socket;
+        {
+            std::lock_guard<std::mutex> sl (lock);
+            socket = ws;
+        }
+        if (socket == nullptr || ! socket->isConnected)
             return;
 
         auto obj = new juce::DynamicObject();
         obj->setProperty ("COMMAND", command);
         obj->setProperty ("DATA",    path);
         const juce::String payload = juce::JSON::toString (juce::var (obj), true);
-        ws->send (payload);
+        socket->send (payload);
     }
 
     bool OscQueryClient::listen (const juce::String& oscPath)
@@ -219,33 +239,26 @@ namespace wfs::plugin
         return true;
     }
 
-    bool OscQueryClient::fetchCurrentValue (const juce::String& oscPath)
+    bool OscQueryClient::numericValue (const juce::var& node, float& outValue)
     {
-        // The WFS-DIY OSCQuery server responds to `GET /path?VALUE` with a
-        // JSON body of the form { "VALUE": [ <number> ], ... }. Parse the
-        // first element and hand it to the usual OSC callback so the rest
-        // of the plugin treats it like a subscription push.
-        juce::String body;
-        if (! httpGet (oscPath + "?VALUE", body))
+        const auto values = node.getProperty ("VALUE", juce::var());
+        if (! values.isArray() || values.getArray()->isEmpty())
             return false;
 
-        const auto parsed = spatcore::control::osc::parseNetworkJson (body);
-        if (! parsed.isObject())
+        const auto& first = values.getArray()->getReference (0);
+        if (first.isString())
+        {
+            const auto text = first.toString().trim();
+            if (text.isEmpty() || ! text.containsOnly ("0123456789+-.eE"))
+                return false;
+        }
+        else if (! (first.isDouble() || first.isInt() || first.isInt64() || first.isBool()))
+        {
             return false;
+        }
 
-        const auto valueNode = parsed.getProperty ("VALUE", juce::var());
-        if (! valueNode.isArray() || valueNode.getArray()->isEmpty())
-            return false;
-
-        const auto& first = valueNode.getArray()->getReference (0);
-        if (! (first.isDouble() || first.isInt() || first.isInt64()
-               || first.isBool()))
-            return false;
-
-        const auto floatVal = static_cast<float> (static_cast<double> (first));
-        if (oscCallback)
-            oscCallback (oscPath, floatVal);
-        return true;
+        outValue = static_cast<float> (static_cast<double> (first));
+        return std::isfinite (outValue);
     }
 
     bool OscQueryClient::fetchNamespace (const juce::String& oscPath, juce::var& outJson)
@@ -270,10 +283,12 @@ namespace wfs::plugin
         for (auto& path : toResubscribe)
             sendCommand ("LISTEN", path);
 
-        // The server doesn't push current values on LISTEN, so poll each
-        // subscribed path once to populate fresh state.
-        for (auto& path : toResubscribe)
-            fetchCurrentValue (path);
+        // The server doesn't push current values on LISTEN. The owner fetches
+        // them, on a thread of its own: doing it here kept this thread for as
+        // long as it took, and disconnect() kills it after a second - inside
+        // the DAW, with whatever lock it held.
+        if (connectionCallback)
+            connectionCallback (true);
     }
 
     void OscQueryClient::messageReceived (const juce::String& message)
@@ -305,11 +320,15 @@ namespace wfs::plugin
     void OscQueryClient::connectionClosed (int /*status*/, const juce::String& /*reason*/)
     {
         setState (State::Idle);
+        if (connectionCallback)
+            connectionCallback (false);
     }
 
     void OscQueryClient::connectionError (int /*status*/, const juce::String& /*message*/)
     {
         setState (State::Error);
+        if (connectionCallback)
+            connectionCallback (false);
     }
 
     namespace

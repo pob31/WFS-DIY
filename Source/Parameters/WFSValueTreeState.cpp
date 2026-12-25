@@ -793,12 +793,8 @@ bool WFSValueTreeState::canWriteParameter (const juce::Identifier& paramId, int 
 
 void WFSValueTreeState::setParameterWithoutUndo (const juce::Identifier& paramId, const juce::var& value, int channelIndex)
 {
-    // Same channel-count routing as setParameter — but setNumXChannels
-    // always uses getActiveUndoManager(). When the caller asked for "no
-    // undo", the count subtree resize still needs to happen; we just
-    // accept the slightly redundant undo bookkeeping for these
-    // structural writes (the alternative is duplicating ~80 lines of
-    // setNumXChannels with `nullptr` undo, which isn't worth it).
+    // Same channel-count routing as setParameter: a count write has to resize
+    // the subtrees too. None of the four is undoable either way.
     if (paramId == inputChannels)  { setNumInputChannels  (static_cast<int> (value)); return; }
     if (paramId == outputChannels) { setNumOutputChannels (static_cast<int> (value)); return; }
     if (paramId == reverbChannels) { setNumReverbChannels (static_cast<int> (value)); return; }
@@ -1021,8 +1017,7 @@ juce::ValueTree WFSValueTreeState::getInputSamplerSet (int channelIndex, int set
     if (! sampler.isValid() || setIndex < 0)
         return {};
 
-    // Ordinal, not id: SamplerSubTab::onDeleteSet removes a child without
-    // renumbering the rest, so the id property goes stale on the survivors.
+    // Ordinal, not id: a tree from an older snapshot can hold stale ids.
     int seen = 0;
     for (int i = 0; i < sampler.getNumChildren(); ++i)
     {
@@ -1094,6 +1089,14 @@ juce::ValueTree WFSValueTreeState::addInputSamplerSet (int channelIndex, const j
     return set;
 }
 
+void WFSValueTreeState::renumberSamplerSets (juce::ValueTree sampler)
+{
+    int ordinal = 0;
+    for (int i = 0; i < sampler.getNumChildren(); ++i)
+        if (auto child = sampler.getChild (i); child.hasType (SamplerSet))
+            child.setProperty (id, ordinal++, nullptr);
+}
+
 bool WFSValueTreeState::removeInputSamplerSet (int channelIndex, int setIndex)
 {
     auto set = getInputSamplerSet (channelIndex, setIndex);
@@ -1102,6 +1105,7 @@ bool WFSValueTreeState::removeInputSamplerSet (int channelIndex, int setIndex)
 
     auto sampler = getInputSamplerSection (channelIndex);
     sampler.removeChild (set, nullptr);
+    renumberSamplerSets (sampler);
     return true;
 }
 
@@ -3058,8 +3062,12 @@ bool WFSValueTreeState::getBinauralEnabled() const
 void WFSValueTreeState::setBinauralEnabled (bool isEnabled)
 {
     auto binaural = getBinauralState();
-    if (binaural.isValid())
+    if (binaural.isValid() && binaural.getProperty (binauralEnabled) != juce::var (isEnabled))
+    {
+        // A step of its own, or it joins the last edit made on System Config.
+        beginUndoTransaction ("Binaural");
         binaural.setProperty (binauralEnabled, isEnabled, getActiveUndoManager());
+    }
 }
 
 int WFSValueTreeState::getBinauralSoloMode() const
@@ -3074,8 +3082,12 @@ int WFSValueTreeState::getBinauralSoloMode() const
 void WFSValueTreeState::setBinauralSoloMode (int mode)
 {
     auto binaural = getBinauralState();
-    if (binaural.isValid())
+    if (binaural.isValid() && binaural.getProperty (binauralSoloMode) != juce::var (mode))
+    {
+        // A step of its own, or it joins the last edit made on System Config.
+        beginUndoTransaction ("Binaural Solo Mode");
         binaural.setProperty (binauralSoloMode, mode, getActiveUndoManager());
+    }
 }
 
 // Solo lives ON the channel (Channel.inputSolo) so it travels with the node:
@@ -3138,8 +3150,12 @@ int WFSValueTreeState::getBinauralOutputChannel() const
 void WFSValueTreeState::setBinauralOutputChannel (int channel)
 {
     auto binaural = getBinauralState();
-    if (binaural.isValid())
+    if (binaural.isValid() && binaural.getProperty (binauralOutputChannel) != juce::var (channel))
+    {
+        // A step of its own, or it joins the last edit made on System Config.
+        beginUndoTransaction ("Binaural Output");
         binaural.setProperty (binauralOutputChannel, channel, getActiveUndoManager());
+    }
 }
 
 //==============================================================================
@@ -4430,19 +4446,20 @@ void WFSValueTreeState::setNumOutputChannels (int numChannels, int previousCount
     if (previousCount < 0)
         previousCount = currentCount;
 
-    beginUndoTransaction ("Set Output Channel Count");
-
+    // Not undoable, like the input and effect counts. The global undo replays
+    // on the tree alone: it took outputs away under a running engine, which
+    // kept its old shape until the next cue found the difference and stopped.
     if (numChannels > currentCount)
     {
         // Add new channels
         for (int i = currentCount; i < numChannels; ++i)
-            outputs.appendChild (createDefaultOutputChannel (i), getActiveUndoManager());
+            outputs.appendChild (createDefaultOutputChannel (i), nullptr);
     }
     else if (numChannels < currentCount)
     {
         // Remove excess channels
         while (outputs.getNumChildren() > numChannels)
-            outputs.removeChild (outputs.getNumChildren() - 1, getActiveUndoManager());
+            outputs.removeChild (outputs.getNumChildren() - 1, nullptr);
     }
 
     // Update the count property directly (NOT via setParameter) so the
@@ -4451,9 +4468,9 @@ void WFSValueTreeState::setNumOutputChannels (int numChannels, int previousCount
     {
         auto io = getIOState();
         if (io.isValid())
-            io.setProperty (outputChannels, numChannels, getActiveUndoManager());
+            io.setProperty (outputChannels, numChannels, nullptr);
     }
-    outputs.setProperty (count, numChannels, getActiveUndoManager());
+    outputs.setProperty (count, numChannels, nullptr);
 
     // Update input mute arrays. The old mute grid wrote every one of its
     // buttons, hidden ones included: 128 entries, 64 before the output cap was
@@ -4490,7 +4507,7 @@ void WFSValueTreeState::setNumOutputChannels (int numChannels, int previousCount
                                                   oldGridList ? numChannels
                                                               : perOutputRowWidth (list, numChannels),
                                                   oldGridList ? previousCount : std::numeric_limits<int>::max()),
-                               getActiveUndoManager());
+                               nullptr);
     }
 
     // THE OTHER TWO FAMILIES THAT CARRY THE SAME ROW, and until now neither was
@@ -4522,7 +4539,7 @@ void WFSValueTreeState::setNumOutputChannels (int numChannels, int previousCount
         const auto stored = returnSection.getProperty (rowId);
         returnSection.setProperty (rowId,
                                    normaliseMuteList (stored, perOutputRowWidth (stored, numChannels)),
-                                   getActiveUndoManager());
+                                   nullptr);
     };
 
     for (int i = 0; i < getNumReverbChannels(); ++i)
@@ -4530,6 +4547,10 @@ void WFSValueTreeState::setNumOutputChannels (int numChannels, int previousCount
 
     for (int i = 0; i < getNumEffectChannels(); ++i)
         refitPerOutputRow (getEffectReturnSection (i), effectMutes);
+
+    // Entries recorded before the change can name channels that are gone.
+    if (numChannels != currentCount)
+        clearAllUndoHistories();
 }
 
 void WFSValueTreeState::setNumReverbChannels (int numChannels)
@@ -4551,13 +4572,12 @@ void WFSValueTreeState::setNumReverbChannels (int numChannels)
             ++currentCount;
     const int originalCount = currentCount;   // the removal loop below mutates currentCount
 
-    beginUndoTransaction ("Set Reverb Channel Count");
-
+    // Not undoable, for the reason setNumOutputChannels gives.
     if (numChannels > currentCount)
     {
         // Add new channels
         for (int i = currentCount; i < numChannels; ++i)
-            reverbs.appendChild (createDefaultReverbChannel (i, numChannels), getActiveUndoManager());
+            reverbs.appendChild (createDefaultReverbChannel (i, numChannels), nullptr);
     }
     else if (numChannels < currentCount)
     {
@@ -4566,7 +4586,7 @@ void WFSValueTreeState::setNumReverbChannels (int numChannels)
         {
             if (reverbs.getChild (i).hasType (Reverb))
             {
-                reverbs.removeChild (i, getActiveUndoManager());
+                reverbs.removeChild (i, nullptr);
                 --currentCount;
             }
         }
@@ -4594,9 +4614,9 @@ void WFSValueTreeState::setNumReverbChannels (int numChannels)
     {
         auto io = getIOState();
         if (io.isValid())
-            io.setProperty (reverbChannels, numChannels, getActiveUndoManager());
+            io.setProperty (reverbChannels, numChannels, nullptr);
     }
-    reverbs.setProperty (count, numChannels, getActiveUndoManager());
+    reverbs.setProperty (count, numChannels, nullptr);
 
     // The arc layout depends on the total node count, so channels created under
     // an earlier count sit on the wrong arc — re-lay the whole set. Gated on
@@ -4604,6 +4624,10 @@ void WFSValueTreeState::setNumReverbChannels (int numChannels)
     // default arc and everything else stays put (same rule as the input grid).
     if (originalCount != numChannels && ! arePositionsUserOwned())
         redistributeAllReverbPositions();
+
+    // Last: the re-lay above records a step of its own.
+    if (originalCount != numChannels)
+        clearAllUndoHistories();
 }
 
 void WFSValueTreeState::setNumEffectChannels (int numChannels)
@@ -4674,11 +4698,10 @@ void WFSValueTreeState::setNumEffectChannels (int numChannels)
         // That this is the setter a remote surface reaches (setParameter routes
         // effectChannels straight into it) argues FOR the clear, not against it:
         // a write of inputChannels over that same route already empties the
-        // stack today, through addInputChannel / removeInputChannel. The two
-        // count setters that clear nothing - setNumOutputChannels,
-        // setNumReverbChannels - make their structural writes undoable instead;
-        // this family's pass nullptr, so the only alternative to clearing is an
-        // undo stack whose entries replay onto renumbered nodes.
+        // stack today, through addInputChannel / removeInputChannel, and so do
+        // the output and reverb counts. The structural writes pass nullptr, so
+        // the only alternative to clearing is an undo stack whose entries
+        // replay onto renumbered nodes.
         clearAllUndoHistories();
     }
 }
@@ -5290,6 +5313,29 @@ namespace
             else
                 target.appendChild (tmplChild.createCopy(), um);
         }
+    }
+}
+
+void WFSValueTreeState::backfillChannelsFromTemplate (const juce::Identifier& channelType)
+{
+    auto family = state.getChildWithName (channelType == Input ? Inputs : channelType == Output ? Outputs : Reverbs);
+
+    int total = 0;
+    for (const auto& child : family)
+        total += child.hasType (channelType) ? 1 : 0;
+
+    int index = 0;
+    for (int i = 0; i < family.getNumChildren(); ++i)
+    {
+        auto child = family.getChild (i);
+        if (! child.hasType (channelType))
+            continue;
+
+        const auto tmpl = channelType == Input  ? createDefaultInputChannel (index)
+                        : channelType == Output ? createDefaultOutputChannel (index)
+                                                : createDefaultReverbChannel (index, total);
+        backfillFromTemplate (child, tmpl, nullptr);
+        ++index;
     }
 }
 

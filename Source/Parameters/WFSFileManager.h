@@ -143,10 +143,36 @@ public:
     /** Save complete configuration to project folder */
     bool saveCompleteConfig();
 
-    /** Load complete configuration from project folder */
+    /** Load complete configuration from project folder. A section file that is
+        there and cannot be read stops the load before anything is applied; a
+        missing one is reported and the others are loaded. */
     bool loadCompleteConfig();
 
-    /** Load complete configuration from backup */
+    /** False, with the error set, when one of the folder's section files is
+        there and cannot be read. Applies nothing: a caller about to leave the
+        current project asks this first. */
+    bool areSectionFilesReadable (const juce::File& folder);
+
+    /** Whether the folder holds any section file at all. */
+    static bool hasSectionFiles (const juce::File& folder);
+
+    /** The backups one complete save made of the files it was replacing. */
+    struct CompleteBackup
+    {
+        juce::int64 timeMs = 0;
+        juce::File system, network, inputs, outputs, reverbs;
+        juce::File effects;   // none when the project had no effects.xml yet
+    };
+
+    /** Every complete backup set, newest first. Grouped by the time in the file
+        names: other saves back up single files (the exit auto-save copies
+        system.xml alone), so the nth of each list are not of one save. */
+    juce::Array<CompleteBackup> getCompleteBackups() const;
+
+    /** False, with the error set, when a file of the set cannot be read. */
+    bool isBackupReadable (const CompleteBackup& set);
+
+    /** Load a complete backup set, an index into getCompleteBackups(). */
     bool loadCompleteConfigBackup (int backupIndex = 0);
 
     /** Export complete configuration to specified file */
@@ -294,9 +320,8 @@ public:
     bool loadEffectsConfig();
 
     /** Load effects configuration from backup. An empty backup set is SUCCESS,
-        for the same reason an absent effects.xml is: every backup set written
-        before this family existed has no effects_*.xml, and failing here would
-        fail loadCompleteConfigBackup for all of them. */
+        for the same reason an absent effects.xml is: a backup folder written
+        before this family existed has no effects_*.xml. */
     bool loadEffectsConfigBackup (int backupIndex = 0);
 
     /** Export effects configuration to specified file */
@@ -757,6 +782,8 @@ private:
     // folder (loaded from it, or explicitly saved to it). Gates autoSaveSystemConfig
     // so background saves can't clobber a config the user hasn't loaded yet.
     bool systemConfigSynced = false;
+
+    bool areFilesReadable (const juce::Array<juce::File>& files);
 
     // Set by saveCompleteConfig while it writes: it has already backed up all
     // six section files, so createBackup must not make a second copy.

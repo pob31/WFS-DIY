@@ -25,8 +25,8 @@ public:
 	virtual ~SimpleWebSocketClientBase();
 
 	juce::String serverPath;
-	bool isConnected;
-	bool isClosing;
+	std::atomic<bool> isConnected;
+	std::atomic<bool> isClosing;
 
 	virtual void start(const juce::String& _serverPath, int timeOutInSeconds = 1000);
 
@@ -71,8 +71,10 @@ class SimpleWebSocketClient :
 
 public:
 
-	std::unique_ptr<WsClient> ws;
+	// Set by the client's thread, used by whichever sends or stops: under clientLock.
+	std::shared_ptr<WsClient> ws;
 	std::shared_ptr<WsClient::Connection> connection;
+	juce::CriticalSection clientLock;
 
 	SimpleWebSocketClient();
 	~SimpleWebSocketClient();

@@ -35,7 +35,14 @@ public:
         Does not trigger onValueChanged or onPositionPolled callbacks. */
     void setThumbDeflection (float v)
     {
-        value = juce::jlimit (minValue, maxValue, v);
+        const float shown = juce::jlimit (minValue, maxValue, v);
+
+        // A hand on the slider wins: this comes 50 times a second, and the
+        // value it would put back is the one the drag is polled for.
+        if (isMouseButtonDown() || juce::exactlyEqual (shown, value))
+            return;
+
+        value = shown;
         repaint();
     }
 

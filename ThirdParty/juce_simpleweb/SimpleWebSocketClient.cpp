@@ -30,7 +30,14 @@ void SimpleWebSocketClientBase::stop()
 	
 	stopInternal();
 
-	if (Thread::getCurrentThreadId() != this->getThreadId()) stopThread(1000);
+	if (Thread::getCurrentThreadId() != this->getThreadId())
+	{
+		// A stop that lands before the thread has entered its loop is lost, and
+		// stopThread would then kill the thread after its time limit. Ask again
+		// until it has gone.
+		for (int i = 0; i < 50 && !waitForThreadToExit(100); ++i) stopInternal();
+		stopThread(1000);
+	}
 	this->isClosing = false;
 }
 
@@ -79,36 +86,57 @@ SimpleWebSocketClient::~SimpleWebSocketClient()
 
 void SimpleWebSocketClient::send(const String& message)
 {
-	if (this->connection != nullptr) this->connection->send(message.toStdString());
+	std::shared_ptr<WsClient::Connection> c;
+	{
+		const ScopedLock sl(clientLock);
+		c = this->connection;
+	}
+	if (c != nullptr) c->send(message.toStdString());
 }
 
 void SimpleWebSocketClient::send(const char* data, int numData)
 {
 	std::shared_ptr<WsClient::OutMessage> out_message = std::make_shared<WsClient::OutMessage>();
 	out_message->write(data, numData);
-	if (this->connection != nullptr) this->connection->send(out_message, nullptr, 130);
+	std::shared_ptr<WsClient::Connection> c;
+	{
+		const ScopedLock sl(clientLock);
+		c = this->connection;
+	}
+	if (c != nullptr) c->send(out_message, nullptr, 130);
 }
 
 void SimpleWebSocketClient::stopInternal()
 {
-	if (this->connection != nullptr) this->connection->send_close(1000, "Time to split my friend");
-	if (ws != nullptr) ws->stop();
+	std::shared_ptr<WsClient> client;
+	std::shared_ptr<WsClient::Connection> c;
+	{
+		const ScopedLock sl(clientLock);
+		client = ws;
+		c = this->connection;
+	}
+	if (c != nullptr) c->send_close(1000, "Time to split my friend");
+	if (client != nullptr) client->stop();
 
 }
 
 void SimpleWebSocketClient::initWS()
 {
-	ws.reset(new WsClient(serverPath.toStdString()));
+	auto client = std::make_shared<WsClient>(serverPath.toStdString());
 
-	ws->config.timeout_request = requestTimeOut;
-	ws->config.timeout_idle = 1000;
+	client->config.timeout_request = requestTimeOut;
+	client->config.timeout_idle = 1000;
 
-	ws->on_message = std::bind(&SimpleWebSocketClient::onMessageCallback, this, std::placeholders::_1, std::placeholders::_2);
-	ws->on_error = std::bind(&SimpleWebSocketClient::onErrorCallback, this, std::placeholders::_1, std::placeholders::_2);
-	ws->on_open = std::bind(&SimpleWebSocketClient::onNewConnectionCallback, this, std::placeholders::_1);
-	ws->on_close = std::bind(&SimpleWebSocketClient::onConnectionCloseCallback, this, std::placeholders::_1, std::placeholders::_2, std::placeholders::_3);
+	client->on_message = std::bind(&SimpleWebSocketClient::onMessageCallback, this, std::placeholders::_1, std::placeholders::_2);
+	client->on_error = std::bind(&SimpleWebSocketClient::onErrorCallback, this, std::placeholders::_1, std::placeholders::_2);
+	client->on_open = std::bind(&SimpleWebSocketClient::onNewConnectionCallback, this, std::placeholders::_1);
+	client->on_close = std::bind(&SimpleWebSocketClient::onConnectionCloseCallback, this, std::placeholders::_1, std::placeholders::_2, std::placeholders::_3);
 
-	ws->start();
+	{
+		const ScopedLock sl(clientLock);
+		ws = client;
+	}
+	client->start();
 }
 
 void SimpleWebSocketClient::onMessageCallback(std::shared_ptr<WsClient::Connection> connection, std::shared_ptr<WsClient::InMessage> in_message)
@@ -127,10 +155,13 @@ void SimpleWebSocketClient::onMessageCallback(std::shared_ptr<WsClient::Connecti
 
 void SimpleWebSocketClient::onNewConnectionCallback(std::shared_ptr<WsClient::Connection> _connection)
 {
-	this->connection = _connection;
+	{
+		const ScopedLock sl(clientLock);
+		this->connection = _connection;
+	}
 
 	asio::ip::tcp::socket::keep_alive kaOption(true);
-	this->connection->get_socket()->set_option(kaOption);
+	_connection->get_socket()->set_option(kaOption);
 
 	handleNewConnectionCallback();
 }

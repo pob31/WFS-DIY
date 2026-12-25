@@ -144,7 +144,10 @@ namespace wfs::plugin
         VariantConfig variant;
         juce::AudioProcessorValueTreeState state;
         WfsBridgeTrackHandle* bridgeHandle = nullptr;
-        std::atomic<bool> isApplyingRemoteChange { false };
+        // The thread writing the app's values into the parameters, if any: what
+        // it changes is not sent back. Only that thread, so that a move the DAW
+        // makes at the same moment on another one still is.
+        std::atomic<juce::Thread::ThreadID> applyingThread { nullptr };
 
         std::atomic<int>  channelPresence { 0 };   // 0 unknown, 1 missing, 2 present
         std::atomic<bool> channelIsStereo { false };
@@ -152,6 +155,10 @@ namespace wfs::plugin
         juce::String       channelName;
 
         DiagnosticLog diagLog;
+
+        // Made once, in the constructor: the first weak reference to an object
+        // creates what all the others share, and two threads must not both do it.
+        juce::WeakReference<TrackProcessor> weakThis;
 
         JUCE_DECLARE_WEAK_REFERENCEABLE (TrackProcessor)
         JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (TrackProcessor)

@@ -844,6 +844,8 @@ private:
     void applyPendingClusterGesture();
     void handleClusterLFOMessage(const juce::OSCMessage& message);
     void handleADMOSCMessage(const juce::OSCMessage& message);
+    /** The position half of the above; message thread only. */
+    void applyADMOSCPosition (int channelIndex, const OSCMessageRouter::ParsedADMOSCMessage& parsed);
 
     /** Resolve an input channel NUMBER that arrived from outside the app to its slot.
      *  Inbound resolution only: the transmit side must keep calling
@@ -1018,7 +1020,8 @@ private:
         juce::String senderIP;
         OSCMessageRouter::ParsedEffectMessage::Kind effectKind
             = OSCMessageRouter::ParsedEffectMessage::Kind::Unknown;
-        int subA = 0;   // EQ/Dyn instance, delay tap, or send column (1-based, as sent)
+        int subA = 0;   // EQ/Dyn instance, delay tap, or send column (1-based, as sent);
+                        // with Kind::Unknown, the band of an output EQ write
         int subB = 0;   // EQ band (1-based, as sent)
         // The address exactly as it arrived. Kept because a refusal raised
         // during the drain has to name what the sender typed: rebuilding a path
@@ -1044,9 +1047,24 @@ private:
         return key;
     }
 
-    std::map<juce::String, PendingParamUpdate> pendingParamUpdates;  // key = coalesceKey(), latest value + sender win
+    /** Coalesced writes that land together, in one message-loop callback. Key =
+        coalesceKey(), latest value + sender win.
+
+        A command that READS parameters (an AutomOtion start) closes the batch:
+        what arrived before it is applied before it runs, what arrives after it
+        goes into the next batch and cannot reach it. Guarded by
+        pendingParamLock. */
+    struct ParamBatch
+    {
+        std::map<juce::String, PendingParamUpdate> updates;
+        bool scheduled = false;
+    };
+    std::shared_ptr<ParamBatch> openParamBatch { std::make_shared<ParamBatch>() };
     juce::CriticalSection pendingParamLock;
-    std::atomic<bool> paramDrainScheduled { false };
+
+    void queueParamUpdate (const juce::String& key, PendingParamUpdate update);
+    std::shared_ptr<ParamBatch> closeParamBatch();
+    void applyParamBatch (ParamBatch& batch);
 
     // Smooth ramps for input parameters that accept an optional 3rd OSC float
     // argument ("transition time in seconds"). Stepped at 50 Hz by MainComponent.

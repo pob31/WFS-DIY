@@ -10,6 +10,7 @@
 #include "../../spatcore/effects/EffectParams.h"
 #include "../../spatcore/effects/EffectPresets.h"
 #include "../../spatcore/effects/EffectsTypes.h"
+#include "../../spatcore/rt/AudioThreadStart.h"
 #include "../../spatcore/rt/SharedInputRingBuffer.h"
 #include "../../spatcore/rt/AudioWorkgroupCoordinator.h"
 
@@ -206,7 +207,7 @@ public:
     void startRealtimeThread (const juce::Thread::RealtimeOptions& options)
     {
         if (isPrepared())
-            engine.startRealtimeThread (options);
+            spatcore::rt::startAudioThread (engine, options);
     }
 
     /** Joins the driver and frees. Idempotent. Must run BEFORE the rings the

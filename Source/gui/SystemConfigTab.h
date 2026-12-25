@@ -4548,6 +4548,13 @@ public:
             return;
         }
 
+        // A file that cannot be read stops it here, with nothing changed.
+        if (! fileManager.areSectionFilesReadable (fileManager.getProjectFolder()))
+        {
+            showStatusMessage(LocalizationManager::getInstance().get("systemConfig.messages.error", {{"error", fileManager.getLastError()}}));
+            return;
+        }
+
         // The pair (system.xml vs inputs.xml) is checked BEFORE anything is
         // applied. The dirty-tracker suppression lives inside the load so it
         // can never stay armed across the async dialog.
@@ -4587,21 +4594,20 @@ public:
             return;
         }
 
-        auto backups = fileManager.getBackups("complete");
+        const auto backups = fileManager.getCompleteBackups();
         if (backups.isEmpty())
         {
             showStatusMessage(LOC("systemConfig.messages.noBackupFilesFound"));
             return;
         }
+        const auto newest = backups[0];
+        if (! fileManager.isBackupReadable (newest))
+        {
+            showStatusMessage(LocalizationManager::getInstance().get("systemConfig.messages.error", {{"error", fileManager.getLastError()}}));
+            return;
+        }
 
-        // The backup set's own pair; an inputs backup that is missing makes
-        // the preflight fall back to system-vs-session on its own.
-        const auto sysBackups = fileManager.getBackups("system");
-        const auto insBackups = fileManager.getBackups("inputs");
-        const juce::File sysFile = sysBackups.isEmpty() ? juce::File() : sysBackups[0];
-        const juce::File insFile = insBackups.isEmpty() ? juce::File() : insBackups[0];
-
-        ChannelIdentityGate::confirmThenLoadProject (makeChannelIdentityContext(), sysFile, insFile,
+        ChannelIdentityGate::confirmThenLoadProject (makeChannelIdentityContext(), newest.system, newest.inputs,
             [safe = juce::Component::SafePointer<SystemConfigTab> (this)]
             {
                 if (safe == nullptr) return;

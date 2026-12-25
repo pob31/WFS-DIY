@@ -4,6 +4,7 @@
 #include "BinauralCalculationEngine.h"
 #include "../../spatcore/rt/SharedInputRingBuffer.h"
 #include "../../spatcore/dsp/WFSHighShelfFilter.h"
+#include "../../spatcore/rt/AudioThreadStart.h"
 #include "../../spatcore/rt/LockFreeRingBuffer.h"
 #include "../../spatcore/rt/AudioWorkgroupCoordinator.h"
 #include "../../spatcore/binaural/BinauralEngine.h"
@@ -191,7 +192,7 @@ public:
     void startProcessing()
     {
         if (!isThreadRunning())
-            startRealtimeThread (juce::Thread::RealtimeOptions{}
+            spatcore::rt::startAudioThread (*this, juce::Thread::RealtimeOptions{}
                                      .withApproximateAudioProcessingTime (currentBlockSize, sampleRate));
     }
 
@@ -311,7 +312,7 @@ public:
             bool wasRunning = isThreadRunning();
             if (wasRunning) stopThread (1000);
             prepareToPlay (sampleRate, currentBlockSize, numInputs);
-            if (wasRunning) startRealtimeThread (juce::Thread::RealtimeOptions{}
+            if (wasRunning) spatcore::rt::startAudioThread (*this, juce::Thread::RealtimeOptions{}
                                                      .withApproximateAudioProcessingTime (currentBlockSize, sampleRate));
         }
     }

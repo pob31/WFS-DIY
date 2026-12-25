@@ -294,8 +294,8 @@ public:
     juce::ValueTree getInputSamplerCell (int channelIndex, int cellIndex);
 
     /** One sampler set, by ORDINAL among the SamplerSet children — deliberately
-        not by its `id`, because deleting a set does not renumber the survivors,
-        so ids go stale while positions do not. Every existing consumer counts
+        not by its `id`, which files and snapshots written before
+        renumberSamplerSets can hold stale. Every existing consumer counts
         the nth SamplerSet child; this is that walk, once. A fresh input has no
         sets at all, so an invalid tree here means "no set at that index". */
     juce::ValueTree getInputSamplerSet (int channelIndex, int setIndex);
@@ -306,10 +306,14 @@ public:
         from what the Sampler tab creates. */
     juce::ValueTree addInputSamplerSet (int channelIndex, const juce::String& setName);
 
-    /** Remove a sampler set by ORDINAL. Survivors are NOT renumbered — the id
-        property is already unreliable for that reason, and every consumer counts
-        positions. Returns false when there is no set at that index. */
+    /** Remove a sampler set by ORDINAL, renumbering the survivors. Returns
+        false when there is no set at that index. */
     bool removeInputSamplerSet (int channelIndex, int setIndex);
+
+    /** Make every SamplerSet's id its ordinal. A file load matches sets by id,
+        so two sets sharing one were merged into one: delete the first of three
+        and add another, and the third was lost on the next load. */
+    static void renumberSamplerSets (juce::ValueTree sampler);
 
     /** How many sampler sets an input currently has. */
     int getNumInputSamplerSets (int channelIndex);
@@ -462,6 +466,12 @@ public:
         ADDS only, like the schema backfill it is made of. Retired names are the
         other direction: stripObsoleteEffectProperties, which runs beside it. */
     void backfillEffectChannelsFromTemplate();
+
+    /** The same for the Input, Output or Reverb channels: adds what a channel
+        lacks and changes nothing it has. After a file merge, for channels the
+        file appended without a value the load gate refused - the setters write
+        only where a property already exists. */
+    void backfillChannelsFromTemplate (const juce::Identifier& channelType);
     juce::ValueTree getReverbEQSection (int channelIndex);
     juce::ValueTree ensureReverbEQSection (int channelIndex);  // Creates if missing
     /** One pre-EQ band - the nth <Band> BY TYPE; see getOutputEQBand. This is
@@ -1207,10 +1217,7 @@ public:
         same end through addInputChannel / removeInputChannel, which clear on
         every call - so a remote write of inputChannels already empties the
         stack today, over the same setParameter route effectChannels will use.
-        setNumOutputChannels and setNumReverbChannels clear nothing because
-        their structural writes go through getActiveUndoManager and sit on the
-        stack like any other edit; a family whose writes pass nullptr has no
-        such option. Leaving the old history standing here would let entries
+        setNumOutputChannels and setNumReverbChannels do the same. Leaving the old history standing here would let entries
         recorded above a removal replay onto nodes that have since been
         renumbered - ids in this family are dense - which is precisely what the
         clear buys out. */

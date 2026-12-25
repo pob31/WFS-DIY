@@ -1390,6 +1390,7 @@ private:
                     setCount++;
                 }
             }
+            WFSValueTreeState::renumberSamplerSets (samplerTree);
         }
 
         sets.erase (sets.begin() + activeSetIndex);

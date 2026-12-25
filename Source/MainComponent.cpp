@@ -1880,12 +1880,12 @@ MainComponent::MainComponent()
                 int channel = itemIndex + 1;
                 switch (tabIndex)
                 {
-                    case 4:
+                    case TabIndex::Inputs:
                         if (inputsTab)
                             inputsTab->selectChannel (parameters.getValueTreeState().getInputChannelNumber (itemIndex));
                         break;
-                    case 2:  if (outputsTab)  outputsTab->selectChannel (channel);  break;
-                    case 3:  if (reverbTab)   reverbTab->selectChannel (channel);   break;
+                    case TabIndex::Outputs:  if (outputsTab)  outputsTab->selectChannel (channel);  break;
+                    case TabIndex::Reverb:   if (reverbTab)   reverbTab->selectChannel (channel);   break;
                     default: break;
                 }
             });
@@ -1897,7 +1897,7 @@ MainComponent::MainComponent()
             juce::MessageManager::callAsync ([this, subTabIndex]()
             {
                 int tab = tabbedComponent.getCurrentTabIndex();
-                if (tab == 2 && outputsTab != nullptr)
+                if (tab == TabIndex::Outputs && outputsTab != nullptr)
                     outputsTab->setSubTabIndex (subTabIndex);
             });
         };
@@ -2117,12 +2117,17 @@ MainComponent::MainComponent()
 
         controllerManager->callbacks.axisDeflection = [this] (float x, float y, float z)
         {
-            // Visual-only: show SpaceMouse deflection on the active tab's joystick
-            int tab = tabbedComponent.getCurrentTabIndex();
-            if (tab == 4 && inputsTab)
-                inputsTab->setControllerDeflection (x, y, z);
-            else if (tab == 5 && clustersTab)
-                clustersTab->setControllerDeflection (x, y, z);
+            // Visual-only: show SpaceMouse deflection on the active tab's
+            // joystick, and centre the other's - it may have been left deflected
+            // by a tab change in the middle of a push.
+            const int tab = tabbedComponent.getCurrentTabIndex();
+            const auto show = [x, y, z] (auto& panel, bool active)
+            {
+                if (panel)
+                    panel->setControllerDeflection (active ? x : 0.0f, active ? y : 0.0f, active ? z : 0.0f);
+            };
+            show (inputsTab,   tab == TabIndex::Inputs);
+            show (clustersTab, tab == TabIndex::Clusters);
         };
 
         controllerManager->callbacks.getNumInputs = [this]()
@@ -2149,11 +2154,11 @@ MainComponent::MainComponent()
         auto getActiveCluster = [this]() -> int
         {
             int tab = tabbedComponent.getCurrentTabIndex();
-            if (tab == 5)
+            if (tab == TabIndex::Clusters)
                 return clustersTab ? clustersTab->getSelectedCluster() : 0;
 
             // Map tab: check for barycenter or cluster reference input
-            if (tab == 6 && mapTab)
+            if (tab == TabIndex::Map && mapTab)
             {
                 // Barycenter selection
                 int bary = mapTab->getSelectedBarycenter();
@@ -4934,6 +4939,224 @@ void MainComponent::runValueGatesSelfTest()
         calculationEngine->markAllInputsDirty();
         calculationEngine->recalculateMatrix (lsTamerEngine->getLSGains());
         check (! calculationEngine->hadNonFiniteMatrix(), "G15 F10: ...and the next clean recalculation clears the report");
+    }
+
+    //--------------------------------------------------------------------------
+    // G16: audit 2026-12-25, state-N1 to N6. What a show keeps: over an undo,
+    // over a second show opened in its place, and out of its backups. In a
+    // scratch project, with this session's own state saved first and loaded
+    // back last.
+    {
+        const auto previousFolder = fm.getProjectFolder();
+        auto scratch = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("wfs-selftest-showdata");
+        auto original = scratch.getChildFile ("original");
+        auto show = scratch.getChildFile ("show");
+        scratch.deleteRecursively();
+        for (const auto& folder : { original, show })
+        {
+            folder.createDirectory();
+            fm.setProjectFolder (folder);
+            fm.createProjectFolderStructure();
+            check (fm.saveCompleteConfig(), "G16: (set-up) the session saves to " + folder.getFileName());
+        }
+
+        // N1: Undo on System Config.
+        {
+            WFSValueTreeState::ScopedUndoDomain domain (vts, UndoDomain::Config);
+            const auto masterBefore = parameters.getConfigParam ("MasterLevel");
+            const auto processingBefore = parameters.getConfigParam ("ProcessingEnabled");
+            const int outputsBefore = vts.getNumOutputChannels(), reverbsBefore = vts.getNumReverbChannels();
+
+            parameters.setConfigParam ("MasterLevel", -5.0f);
+            vts.setNumOutputChannels (outputsBefore + 1);
+            check (! vts.canUndo() && vts.getNumOutputChannels() == outputsBefore + 1,
+                   "G16 N1: an output count change is not undoable and clears the history before it");
+            vts.setNumReverbChannels (reverbsBefore + 1);
+            check (! vts.canUndo(), "G16 N1: ...nor is a reverb count change");
+
+            parameters.setConfigParam ("MasterLevel", -10.0f);
+            parameters.setConfigParam ("MasterLevel", -11.0f);
+            juce::Thread::sleep (600);
+            parameters.setConfigParam ("ProcessingEnabled", ! static_cast<bool> (processingBefore));
+            parameters.setConfigParam ("MasterLevel", -20.0f);
+            const auto level = [this] { return WFSVar::toFloat (parameters.getConfigParam ("MasterLevel"), 99.0f); };
+            vts.undo();
+            check (level() == -11.0f && static_cast<bool> (parameters.getConfigParam ("ProcessingEnabled")) != static_cast<bool> (processingBefore),
+                   "G16 N1: one undo takes back one System Config edit, and never the processing state");
+            vts.undo();
+            check (level() == -5.0f, "G16 N1: ...and two quick writes were one edit (got " + juce::String (level()) + ")");
+            check (vts.getNumOutputChannels() == outputsBefore + 1 && vts.getNumReverbChannels() == reverbsBefore + 1,
+                   "G16 N1: the channel counts stay");
+
+            // The binaural solo mode is an edit too, and a receiver's setting,
+            // which an undo cannot apply, is not one.
+            const int soloBefore = vts.getBinauralSoloMode();
+            const auto portBefore = parameters.getConfigParam ("trackingPort");
+            parameters.setConfigParam ("MasterLevel", -30.0f);
+            vts.setBinauralSoloMode (soloBefore == 0 ? 1 : 0);
+            parameters.setConfigParam ("trackingPort", 5999);
+            vts.undo();
+            check (vts.getBinauralSoloMode() == soloBefore && level() == -30.0f
+                       && static_cast<int> (parameters.getConfigParam ("trackingPort")) == 5999,
+                   "G16 N1: undoing the binaural solo mode leaves the level set before it, and the tracking port");
+            parameters.setConfigParam ("trackingPort", portBefore);
+
+            parameters.setConfigParam ("ProcessingEnabled", processingBefore);
+            parameters.setConfigParam ("MasterLevel", masterBefore);
+            vts.setNumOutputChannels (outputsBefore);
+            vts.setNumReverbChannels (reverbsBefore);
+        }
+
+        // N2, N3, N5: the lists of the file replace the live ones.
+        {
+            const auto shapesIn = [&vts]
+            {
+                int n = 0;
+                for (const auto& child : vts.getInputGradientLayer (0, 0))
+                    n += child.hasType (GradientShape) ? 1 : 0;
+                return n;
+            };
+            const auto setNames = [&vts]
+            {
+                juce::StringArray names;
+                for (int i = 0; i < vts.getNumInputSamplerSets (0); ++i)
+                    names.add (vts.getInputSamplerSet (0, i).getProperty (samplerSetName).toString());
+                return names.joinIntoString (",");
+            };
+            const auto addShape = [&vts] (float x)
+            {
+                juce::ValueTree shape (GradientShape);
+                shape.setProperty ("x", x, nullptr);
+                vts.getInputGradientLayer (0, 0).appendChild (shape, nullptr);
+            };
+
+            vts.ensureInputGradientMapsSection (0);
+            auto layer = vts.getInputGradientLayer (0, 0);
+            for (int i = layer.getNumChildren(); --i >= 0;)
+                layer.removeChild (i, nullptr);
+            while (vts.getNumInputSamplerSets (0) > 0)
+                vts.removeInputSamplerSet (0, 0);
+            while (vts.getNetworkTargetState (0).isValid() && vts.getNetworkTargetState (1).isValid())
+                vts.removeNetworkTarget (1);
+
+            addShape (1.0f);
+            for (const char* name : { "A", "B", "C" })
+                vts.addInputSamplerSet (0, name);
+            vts.removeInputSamplerSet (0, 0);
+            vts.addInputSamplerSet (0, "D");
+            check (static_cast<int> (vts.getInputSamplerSet (0, 0).getProperty (WFSParameterIDs::id)) == 0
+                       && static_cast<int> (vts.getInputSamplerSet (0, 2).getProperty (WFSParameterIDs::id)) == 2,
+                   "G16 N3: a set deleted and one added leaves the ids 0, 1, 2");
+
+            // As an older build wrote it: two sets under one id.
+            vts.getInputSamplerSet (0, 0).setProperty (WFSParameterIDs::id, 1, nullptr);
+            vts.getInputSamplerSet (0, 1).setProperty (WFSParameterIDs::id, 2, nullptr);
+            check (fm.saveCompleteConfig(), "G16: (set-up) the show is saved");
+
+            addShape (2.0f);
+            addShape (3.0f);
+            vts.addInputSamplerSet (0, "stranger");
+            const int strangerTarget = vts.addNetworkTarget();
+            check (shapesIn() == 3 && strangerTarget >= 0, "G16: (set-up) the session holds more than the file");
+
+            check (fm.loadCompleteConfig(), "G16: the show loads: " + fm.getLastError());
+            check (shapesIn() == 1, "G16 N2: the shapes are the file's, not the session's surplus (got " + juce::String (shapesIn()) + ")");
+            check (setNames() == "B,C,D", "G16 N2, N3: so are the sampler sets, two that shared an id included (got " + setNames() + ")");
+            check (! vts.getNetworkTargetState (strangerTarget).isValid(), "G16 N5: a network target the file does not have is gone");
+            check (vts.getNetworkTargetState (0).isValid(), "G16 N5: ...and the file's is there");
+        }
+
+        // N6: the files as they were before the last complete save, whatever
+        // was backed up on its own since.
+        {
+            const auto attenuation = [&vts] { return WFSVar::toFloat (vts.getInputParameter (0, inputAttenuation), 99.0f); };
+            vts.setInputParameter (0, inputAttenuation, -12.0f);
+            check (fm.saveCompleteConfig(), "G16: (set-up) a save at -12 dB");
+            juce::Thread::sleep (20);
+            vts.setInputParameter (0, inputAttenuation, -24.0f);
+            check (fm.saveCompleteConfig(), "G16: (set-up) a save at -24 dB, which backs the first one up");
+            // The algorithm and its device come back with the show: every choice
+            // but the first was refused on load as out of range.
+            {
+                const auto algorithmBefore = parameters.getConfigParam ("ProcessingAlgorithm");
+                for (int choice = 1; choice <= 4; ++choice)
+                {
+                    parameters.setConfigParam ("ProcessingAlgorithm", 1);
+                    fm.exportSystemConfig (scratch.getChildFile ("algorithm.xml"));
+                    auto file = scratch.getChildFile ("algorithm.xml");
+                    file.replaceWithText (file.loadFileAsString().replace ("algorithmDSP=\"1\"", "algorithmDSP=\"" + juce::String (choice) + "\""));
+                    check (fm.importSystemConfig (file)
+                               && static_cast<int> (parameters.getConfigParam ("ProcessingAlgorithm")) == choice,
+                           "G16: algorithm " + juce::String (choice) + " is restored from the file");
+                }
+                parameters.setConfigParam ("ProcessingAlgorithm", algorithmBefore);
+            }
+            const int complete = fm.getCompleteBackups().size();
+            juce::Thread::sleep (20);
+            check (fm.saveSystemConfig() && fm.getCompleteBackups().size() == complete && complete == 3,
+                   "G16 N6: three complete backups, and a system.xml saved alone adds none (got " + juce::String (complete) + ")");
+            check (fm.getBackups ("complete").isEmpty(), "G16 N6: (no file is named complete_*, which the button looked for)");
+            check (fm.loadCompleteConfigBackup (0) && attenuation() == -12.0f,
+                   "G16 N6: the newest one brings back -12 dB (got " + juce::String (attenuation()) + ") " + fm.getLastError());
+
+            // Names of the builds before milliseconds, and names that are not dates.
+            const auto backups = fm.getBackupFolder();
+            for (const char* section : { "system", "network", "inputs", "outputs", "reverbs" })
+                show.getChildFile (juce::String (section) + ".xml").copyFileTo (backups.getChildFile (juce::String (section) + "_20250101_120000.xml"));
+            show.getChildFile ("system.xml").copyFileTo (backups.getChildFile ("system_of_a_down.xml"));
+            const auto sets = fm.getCompleteBackups();
+            check (sets.size() == complete + 1 && juce::Time (sets.getLast().timeMs).getYear() == 2025
+                       && sets.getLast().effects == juce::File(),
+                   "G16 N6: a set without milliseconds or effects is found, and is the oldest");
+        }
+
+        // N4: a damaged file stops a load before it starts.
+        {
+            const auto outputsFile = show.getChildFile ("outputs.xml");
+            const auto intact = outputsFile.loadFileAsString();
+            outputsFile.replaceWithText (intact.substring (0, intact.length() / 2));
+            vts.setInputParameter (0, inputAttenuation, -33.0f);
+            check (! fm.loadCompleteConfig() && fm.getLastError().contains ("outputs.xml"),
+                   "G16 N4: a cut-off outputs.xml refuses the load and is named");
+            check (WFSVar::toFloat (vts.getInputParameter (0, inputAttenuation), 0.0f) == -33.0f,
+                   "G16 N4: ...and nothing before it was applied");
+            check (! fm.areSectionFilesReadable (show) && fm.areSectionFilesReadable (original),
+                   "G16 N4: the check a caller makes before leaving its project agrees");
+            outputsFile.deleteFile();
+            check (fm.areSectionFilesReadable (show) && ! fm.loadCompleteConfig()
+                       && WFSVar::toFloat (vts.getInputParameter (0, inputAttenuation), 0.0f) != -33.0f,
+                   "G16 N4: a missing outputs.xml is reported, and the other files are loaded");
+        }
+
+        // O2: an output the session lacks, appended with a value the load gate
+        // refuses, comes in with the default, and can be set.
+        {
+            const auto outputsFile = original.getChildFile ("outputs.xml");
+            const auto intact = outputsFile.loadFileAsString();
+            const int count = vts.getNumOutputChannels();
+            if (count > 1 && vts.getNumReverbChannels() >= 0)
+            {
+                fm.setProjectFolder (original);
+                check (fm.loadCompleteConfig(), "G16: (set-up) the session is loaded back");
+                auto damaged = juce::ValueTree::fromXml (intact);
+                auto outputs = damaged.getChildWithName (Outputs);
+                auto last = outputs.getChild (outputs.getNumChildren() - 1);
+                last.getChildWithName (Channel).setProperty (outputAttenuation, "nan", nullptr);
+                outputsFile.replaceWithText (damaged.toXmlString());
+                vts.setNumOutputChannels (count - 1);
+                check (fm.importOutputConfig (outputsFile) && vts.getNumOutputChannels() == count,
+                       "G16 O2: (set-up) the file brings the last output back");
+                vts.setOutputParameter (count - 1, outputAttenuation, -7.0f);
+                check (WFSVar::toFloat (vts.getOutputParameter (count - 1, outputAttenuation), 99.0f) == -7.0f,
+                       "G16 O2: an output whose attenuation was NaN in the file can still be trimmed");
+                outputsFile.replaceWithText (intact);
+            }
+        }
+
+        fm.setProjectFolder (original);
+        check (fm.loadCompleteConfig(), "G16: the session is put back: " + fm.getLastError());
+        fm.setProjectFolder (previousFolder);
+        scratch.deleteRecursively();
     }
 
     // G14: re-audit A1. A sampler switched on or a set chosen by OSC, MCP, a
@@ -8040,6 +8263,40 @@ void MainComponent::runChannelListSelfTest()
             const bool mapPushOnly = approx(posX(), onInputs);
             vts.undo();
             check(mapPushOnly && approx(posX(), x0), "SM: a change of tab starts a new step");
+
+            // A device lost while pushed, or switched off while pushed, stops:
+            // plugged in again and at rest it has no change to report, so
+            // nothing else would take the last push back (audit 2026-12-25).
+            cm.activeTab = TabIndex::Inputs;
+            auto stillAfter = [&](const std::function<void()>& lose)
+            {
+                push(2);
+                lose();
+                const float at = posX();
+                for (int i = 0; i < 5; ++i) cm.tickForTest();
+                return approx(posX(), at);
+            };
+            ControllerEvent gone;
+            gone.type = ControllerEvent::Disconnected;
+            gone.deviceId = testDevice;
+            const float beforeLosses = posX();
+            check(stillAfter([&] { cm.injectEventForTest(gone); }), "SM: a puck unplugged while pushed stops moving the input");
+            check(stillAfter([&] { cm.injectEventForTest(gone); cm.injectEventForTest(connect); }),
+                  "SM: ...and stays still when it comes back at rest");
+            check(stillAfter([&] { cm.setEnabled(false); cm.setEnabled(true); }),
+                  "SM: position control switched off and on again forgets the push");
+            parameters.setInputParam(ch, "inputPositionX", beforeLosses);
+
+            // The deflection drawn on a joystick is a picture: the Clusters tab
+            // polls the joystick's position and moves the cluster by it.
+            {
+                auto& joystick = clustersTab->getPositionJoystickForTest();
+                clustersTab->setControllerDeflection(1.0f, 1.0f, 0.0f);
+                const auto polled = joystick.getCurrentPosition();
+                clustersTab->setControllerDeflection(0.0f, 0.0f, 0.0f);
+                check(polled.first == 0.0f && polled.second == 0.0f,
+                      "SM: a deflection shown on the Clusters joystick does not move the cluster");
+            }
 
             rest(1);
             cm.forgetDeviceForTest(testDevice);
@@ -15631,6 +15888,40 @@ void MainComponent::handleAlgorithmSelectionChange(int selectedId)
     }
 }
 
+#if WFS_GPU_NATIVE
+bool MainComponent::fallBackFromFailedGpu()
+{
+    const bool scatter = currentAlgorithm == ProcessingAlgorithm::NativeGpuOutputBuffer;
+    if (! scatter && currentAlgorithm != ProcessingAlgorithm::NativeGpuWfs)
+        return false;
+
+    if (! (scatter ? nativeGpuOutputAlgorithm.hasFailed() : nativeGpuAlgorithm.hasFailed()))
+        return false;
+
+    const auto reason = scatter ? nativeGpuOutputAlgorithm.getFailureReason() : nativeGpuAlgorithm.getFailureReason();
+    WFSLogger::getInstance().logWarning ("The GPU stopped (" + reason + ") - switching to the CPU "
+                                         + (scatter ? "OutputBuffer" : "InputBuffer") + " algorithm");
+
+    // The CPU twin of the algorithm that failed, started again if it was
+    // running. Not a dialog: this can happen in the middle of a show.
+    const int cpuAlgorithm = scatter ? 2 : 1;
+    parameters.setConfigParam ("ProcessingAlgorithm", cpuAlgorithm);
+    parameters.setConfigParam ("ProcessingAlgorithmDevice", "cpu");
+    handleAlgorithmSelectionChange (cpuAlgorithm);
+
+    showGpuFallback (reason);
+    return true;
+}
+
+void MainComponent::showGpuFallback (const juce::String& reason)
+{
+    // Held against the reverb dropout message, which the swap itself can cause.
+    gpuFallbackShownMs = juce::Time::getMillisecondCounter();
+    if (statusBar != nullptr)
+        statusBar->showTemporaryMessage (LOC ("reverbs.algorithm.irGpuFallback").replace ("{error}", reason), gpuFallbackMessageMs);
+}
+#endif
+
 void MainComponent::handleGpuDepthChange(int depthBlocks)
 {
 #if WFS_GPU_NATIVE
@@ -15667,6 +15958,21 @@ void MainComponent::openProjectFromFile (const juce::File& folder)
 
     WFSLogger::getInstance().logInfo ("Opening project from: " + folder.getFullPathName());
 
+    const auto tell = [this] (const juce::String& messageKey)
+    {
+        const auto text = LocalizationManager::getInstance().get (messageKey, {{ "error", parameters.getFileManager().getLastError() }});
+        WFSLogger::getInstance().logWarning ("openProjectFromFile: " + text);
+        if (statusBar != nullptr)
+            statusBar->showTemporaryMessage (text, 10000);
+    };
+
+    // A damaged file stops it here: the show that is open stays, whole.
+    if (! parameters.getFileManager().areSectionFilesReadable (folder))
+    {
+        tell ("systemConfig.messages.error");
+        return;
+    }
+
     // The folder switches only once the load is confirmed. A Cancel in the
     // channel-identity dialog below used to leave it on the project that was
     // not opened -- its snapshot list, its MIDI note bindings (armed against
@@ -15692,7 +15998,7 @@ void MainComponent::openProjectFromFile (const juce::File& folder)
     };
 
     ChannelIdentityGate::confirmThenLoadProject (ctx, systemFile, inputsFile,
-        [this, folder]
+        [this, folder, tell]
         {
             auto& fm = parameters.getFileManager();
 
@@ -15710,11 +16016,17 @@ void MainComponent::openProjectFromFile (const juce::File& folder)
             auto& tracker = parameters.getDirtyTracker();
             tracker.beginSuppression();
             const bool loaded = fm.loadCompleteConfig();
-            if (loaded)
+            const bool hadFiles = WFSFileManager::hasSectionFiles (folder);
+            // With a section missing the others were applied, channel counts
+            // included, so the engine has to follow them all the same.
+            if (hadFiles)
                 handleConfigReloaded();
             tracker.endSuppressionAndClear();
 
-            if (loaded)
+            if (hadFiles && ! loaded)
+                tell ("systemConfig.messages.partialLoad");
+
+            if (hadFiles)
             {
                 // Update window title with project name
                 if (auto* window = findParentComponentOfClass<juce::DocumentWindow>())
@@ -16062,6 +16374,22 @@ void MainComponent::handleConfigReloaded()
     //
     // A load that changes none of them - every snapshot recall - reshapes
     // nothing, so a cue cannot put a dropout into the show.
+
+    // The show's algorithm, when the engine is running another one. By id alone,
+    // and only for a choice that was made: a recall never changes it.
+    if (audioEngineStarted)
+    {
+        const int wanted = static_cast<int> (parameters.getConfigParam ("ProcessingAlgorithm"));
+        const int running = currentAlgorithm == ProcessingAlgorithm::InputBuffer ? 1
+                          : currentAlgorithm == ProcessingAlgorithm::OutputBuffer ? 2
+#if WFS_GPU_NATIVE
+                          : currentAlgorithm == ProcessingAlgorithm::NativeGpuWfs ? 3
+#endif
+                          : 4;
+        if (wanted > 0 && wanted != running)
+            handleAlgorithmSelectionChange (wanted);
+    }
+
     const int newInputChannels  = parameters.getNumInputChannels();
     const int newOutputChannels = parameters.getNumOutputChannels();
     const int newReverbChannels = parameters.getNumReverbChannels();
@@ -17114,7 +17442,7 @@ void MainComponent::openGettingStartedWizard()
     // Step 11: Explore Inputs — final step on the Map tab, free interaction with fade-out
     {
         WizardStep exploreStep;
-        exploreStep.tabIndex = 6; // Map tab
+        exploreStep.tabIndex = TabIndex::Map;
         exploreStep.titleKey = "wizard.steps.exploreInputs.title";
         exploreStep.descriptionKey = "wizard.steps.exploreInputs.description";
         exploreStep.getSpotlightBounds = nullptr;
@@ -17222,7 +17550,7 @@ void MainComponent::setupSharedInputFeed (int blockSize, double sampleRate)
                                        calculationEngine->getNumReverbs(),
                                        numRenderSources, numReverbs,
                                        blockSize, reverbSRRatio, sampleRate);
-            reverbFeedThread->startRealtimeThread (juce::Thread::RealtimeOptions{}
+            spatcore::rt::startAudioThread (*reverbFeedThread, juce::Thread::RealtimeOptions{}
                                                        .withApproximateAudioProcessingTime (blockSize, sampleRate));
         }
     }
@@ -17267,6 +17595,13 @@ void MainComponent::setupSharedInputFeed (int blockSize, double sampleRate)
         levelMeteringManager->setEffectsSource (
             effectsHost != nullptr ? effectsHost->getCore() : nullptr,
             sampleRate > 0.0 ? (float) (1000.0 * blockSize / sampleRate) : 0.0f);
+
+    // The workers run all the same, but a busy computer can now interrupt them.
+    static bool refusalLogged = false;
+    if (spatcore::rt::realtimePriorityRefused().load() && ! std::exchange (refusalLogged, true))
+        WFSLogger::getInstance().logWarning ("The system does not allow realtime priority: audio runs at normal"
+                                             " priority and may drop out under load. On Linux, give this user an"
+                                             " rtprio limit (group \"audio\", /etc/security/limits.d)");
 }
 
 void MainComponent::startAudioEngine()
@@ -18427,6 +18762,11 @@ void MainComponent::timerCallback()
     }
 
 #if WFS_GPU_NATIVE
+    // Before anything below reads the algorithm: a GPU that stopped leaves the
+    // whole PA silent, and nothing else says so.
+    if (audioEngineStarted && fallBackFromFailedGpu())
+        return;
+
     // Once per second: surface GPU pipeline underruns (silence-filled blocks).
     // They never trip the device xrun counter (the callback doesn't wait on
     // the GPU), so without this log a too-shallow depth would fail silently.
@@ -19639,6 +19979,18 @@ void MainComponent::timerCallback()
 
 #if WFS_GPU_NATIVE
             // Push IR convolution backend status (GPU active / CPU fallback)
+            // A GPU reverb that stopped is replaced by the engine; say so.
+            {
+                using Status = ReverbEngine::ReverbGpuStatus;
+                const auto gpuStatus = reverbEngine->getReverbGpuStatus();
+                if (gpuStatus.mode == Status::GpuFallback && lastReverbGpuMode == Status::GpuActive)
+                {
+                    WFSLogger::getInstance().logWarning ("The GPU reverb stopped (" + gpuStatus.error + ") - using the CPU");
+                    showGpuFallback (gpuStatus.error);
+                }
+                lastReverbGpuMode = gpuStatus.mode;
+            }
+
             if (windowVisible && reverbTab != nullptr)
             {
                 auto gpuStatus = reverbEngine->getReverbGpuStatus();
@@ -19659,7 +20011,12 @@ void MainComponent::timerCallback()
                     // reverbs a single late engine block reads as 23.
                     WFSLogger::getInstance().logWarning ("Reverb feed underran: " + juce::String (drops)
                                                          + " node pull(s) zero-padded in the last second");
-                    if (statusBar != nullptr)
+                    bool gpuMessageShowing = false;
+#if WFS_GPU_NATIVE
+                    gpuMessageShowing = gpuFallbackShownMs != 0
+                        && juce::Time::getMillisecondCounter() - gpuFallbackShownMs < (juce::uint32) gpuFallbackMessageMs;
+#endif
+                    if (statusBar != nullptr && ! gpuMessageShowing)
                         statusBar->showTemporaryMessage (
                             "Reverb dropout detected - consider reducing reverb channels, IR length, or switching to SDN/FDN",
                             5000);

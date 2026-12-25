@@ -1511,6 +1511,19 @@ bool OSCMessageRouter::isInputParamRampCapable(const juce::Identifier& paramId)
     return rampCapable.find (paramId) != rampCapable.end();
 }
 
+namespace
+{
+    bool outputBandInRange (int band, juce::String& reason)
+    {
+        if (band >= 1 && band <= WFSParameterDefaults::numEQBands)
+            return true;
+
+        reason = "EQ band " + juce::String (band) + " does not exist (bands are 1 to "
+               + juce::String (WFSParameterDefaults::numEQBands) + ")";
+        return false;
+    }
+}
+
 OSCMessageRouter::ParsedOutputMessage OSCMessageRouter::parseOutputMessage(const juce::OSCMessage& message)
 {
     ParsedOutputMessage result;
@@ -1542,6 +1555,8 @@ OSCMessageRouter::ParsedOutputMessage OSCMessageRouter::parseOutputMessage(const
                 {
                     result.isEQparam = true;
                     result.bandIndex = extractInt(message[0]);
+                    if (! outputBandInRange (result.bandIndex, result.invalidReason))
+                        return result;
                     if (! readValueArgument (result.paramId, message[1], result.value, result.invalidReason))
                         return result;
                     if (! valueWithinBounds (result.paramId, result.value, result.invalidReason))
@@ -1576,6 +1591,8 @@ OSCMessageRouter::ParsedOutputMessage OSCMessageRouter::parseOutputMessage(const
             result.isEQparam = true;
             result.channelId = extractInt(message[0]);
             result.bandIndex = extractInt(message[1]);
+            if (! outputBandInRange (result.bandIndex, result.invalidReason))
+                return result;
 
             if (! readValueArgument (result.paramId, message[2], result.value, result.invalidReason))
                 return result;

@@ -373,9 +373,9 @@ void OSCQueryServer::pushValueChange(const juce::String& oscPath, const juce::va
     // Type tag. Same hazard as the descriptor above: a recalled or freshly loaded
     // value is a string var, so without the parameter-derived check the WS push
     // emits ",s" for a numeric parameter and clients reject or mis-read it.
-    const bool paramIsInt = paramId.isValid()
-                            && [&] { const auto b = WFSNetwork::getBounds (paramId);
-                                     return b && b->isInt; } ();
+    const auto bounds = paramId.isValid() ? WFSNetwork::getBounds (paramId) : std::nullopt;
+    const bool paramIsInt   = bounds && bounds->isInt;
+    const bool paramIsFloat = bounds && ! bounds->isInt;
     if (paramIsInt || ((! paramId.isValid()) && (value.isInt() || value.isInt64())))
     {
         stream.write(",i\0\0", 4);
@@ -387,7 +387,7 @@ void OSCQueryServer::pushValueChange(const juce::String& oscPath, const juce::va
         };
         stream.write(bytes, 4);
     }
-    else if (value.isString())
+    else if (value.isString() && ! paramIsFloat)
     {
         stream.write(",s\0\0", 4);
         auto str = value.toString().toStdString();
@@ -678,8 +678,15 @@ juce::DynamicObject* OSCQueryServer::makeParamNode(const juce::String& fullPath,
     node->setProperty("TYPE", type);
     node->setProperty("ACCESS", 3);
 
+    // As the type says. A loaded project holds its numbers as text, and a
+    // client that trusted TYPE could not read them.
     juce::Array<juce::var> valueArr;
-    valueArr.add(value);
+    if (value.isString() && type == "f")
+        valueArr.add(static_cast<double>(value));
+    else if (value.isString() && type == "i")
+        valueArr.add(static_cast<int>(value));
+    else
+        valueArr.add(value);
     node->setProperty("VALUE", valueArr);
 
     if (rangeMin != rangeMax) // sentinel: equal means no range
@@ -1233,12 +1240,13 @@ juce::DynamicObject* OSCQueryServer::buildOutputChannelJson(int channelIndex)
             node->setProperty("FULL_PATH", fullPath);
             node->setProperty("TYPE", "if");
             node->setProperty("ACCESS", 3);
-            node->setProperty("DESCRIPTION", oscName + " (first arg: band index 0-5)");
+            node->setProperty("DESCRIPTION", oscName + " (first arg: band index 1-"
+                                  + juce::String(WFSParameterDefaults::numEQBands) + ")");
             if (range.hasRange)
             {
                 auto* rangeObj0 = new juce::DynamicObject();
-                rangeObj0->setProperty("MIN", 0);
-                rangeObj0->setProperty("MAX", WFSParameterDefaults::numEQBands - 1);
+                rangeObj0->setProperty("MIN", 1);
+                rangeObj0->setProperty("MAX", WFSParameterDefaults::numEQBands);
                 auto* rangeObj1 = new juce::DynamicObject();
                 rangeObj1->setProperty("MIN", range.min);
                 rangeObj1->setProperty("MAX", range.max);

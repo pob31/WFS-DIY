@@ -173,8 +173,17 @@ public:
 
         if (enabled && ! isTimerRunning())
             startTimer (20);  // 50 Hz velocity integration
-        else if (! enabled && isTimerRunning())
+        else if (! enabled)
+        {
             stopTimer();
+
+            // Events are dropped while disabled, so what was held now could be
+            // released unseen and still be held when enabled again.
+            latestAxisValues.clear();
+            buttonStates.clear();
+            if (callbacks.axisDeflection)
+                callbacks.axisDeflection (0.0f, 0.0f, 0.0f);
+        }
     }
 
     bool isEnabled() const { return enabled; }
@@ -193,10 +202,7 @@ public:
     void tickForTest() { timerCallback(); }
     void forgetDeviceForTest (int deviceId)
     {
-        for (auto it = latestAxisValues.begin(); it != latestAxisValues.end(); )
-            it = it->first.first == deviceId ? latestAxisValues.erase (it) : std::next (it);
-        for (auto it = buttonStates.begin(); it != buttonStates.end(); )
-            it = it->first.first == deviceId ? buttonStates.erase (it) : std::next (it);
+        forgetDeviceState (deviceId);
         profiles.erase (deviceId);
         restTicks = kGestureRestTicks;
         gestureTab = -1;
@@ -213,10 +219,12 @@ private:
         switch (event.type)
         {
             case ControllerEvent::Connected:
+                forgetDeviceState (event.deviceId);
                 handleConnection (event);
                 return;
 
             case ControllerEvent::Disconnected:
+                forgetDeviceState (event.deviceId);
                 DBG ("Controller disconnected: " + event.deviceName);
                 return;
 
@@ -242,6 +250,18 @@ private:
             default:
                 break;
         }
+    }
+
+    /** Drop what a device was holding. An axis keeps its last value until the
+        device reports another, so a puck unplugged while pushed would go on
+        moving its source; back at rest when plugged in again, it has no change
+        to report and could not stop it either. */
+    void forgetDeviceState (int deviceId)
+    {
+        for (auto it = latestAxisValues.begin(); it != latestAxisValues.end(); )
+            it = it->first.first == deviceId ? latestAxisValues.erase (it) : std::next (it);
+        for (auto it = buttonStates.begin(); it != buttonStates.end(); )
+            it = it->first.first == deviceId ? buttonStates.erase (it) : std::next (it);
     }
 
     void handleAxisEvent (const ControllerEvent& event)

@@ -72,6 +72,14 @@ public:
         int bandIndex,
         float value);
 
+    /** The same three-argument form for an output EQ band:
+     *  /wfs/output/EQgain <channel> <band> <value>, both indices 1-based. */
+    static std::optional<juce::OSCMessage> buildOutputBandMessage(
+        const juce::Identifier& paramId,
+        int channelId,
+        int bandIndex,
+        float value);
+
     /**
      * Build an OSC message for a config parameter change.
      * Config parameters are global (no channel ID).

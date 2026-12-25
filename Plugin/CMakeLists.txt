@@ -218,3 +218,27 @@ add_custom_target(WFSPluginsAll
         WFSPluginTrackSph_All
         WFSPluginTrackAdmC_All
         WFSPluginTrackAdmP_All)
+
+# ---------------------------------------------------------------------------
+# Test: the processors against a stand-in for the app. Not part of any
+# package; build and run WFSPluginLinkTest by name.
+# ---------------------------------------------------------------------------
+juce_add_console_app(WFSPluginLinkTest PRODUCT_NAME "WFSPluginLinkTest")
+set_target_properties(WFSPluginLinkTest PROPERTIES EXCLUDE_FROM_ALL TRUE)
+target_sources(WFSPluginLinkTest PRIVATE
+    Tests/PluginLinkTest.cpp
+    Source/Master/MasterProcessor.cpp
+    Source/Master/MasterEditor.cpp
+    Source/Track/TrackProcessor.cpp
+    Source/Track/TrackEditor.cpp)
+target_link_libraries(WFSPluginLinkTest PRIVATE
+    WFSPluginShared
+    juce::juce_gui_extra)
+# The test turns the message loop itself, a few milliseconds at a time.
+target_compile_definitions(WFSPluginLinkTest PRIVATE JUCE_MODAL_LOOPS_PERMITTED=1)
+add_dependencies(WFSPluginLinkTest WFSPluginBridge)
+# Beside the test: that is where the plugins look for it first, and Visual Studio
+# builds it in a folder they do not search.
+add_custom_command(TARGET WFSPluginLinkTest POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        $<TARGET_FILE:WFSPluginBridge> $<TARGET_FILE_DIR:WFSPluginLinkTest>)

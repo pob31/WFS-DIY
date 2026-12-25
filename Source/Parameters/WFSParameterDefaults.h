@@ -98,9 +98,13 @@ namespace WFSParameterDefaults
     constexpr int outputChannelsDefault     = 16;
     constexpr int reverbChannelsDefault     = 0;
     constexpr int effectChannelsDefault     = 0;   // a show that uses no effects is unchanged
-    constexpr int algorithmDSPDefault       = 0;  // 0=Input Buffer CPU, 1=Output Buffer CPU
+    // The System Config menu's ids: 1 = Input Buffer CPU, 2 = Output Buffer CPU,
+    // 3 = Input Buffer GPU, 4 = Output Buffer GPU; 0 = never chosen, runs as 1.
+    // The load gate reads the range: with a maximum of 1 it refused every saved
+    // choice but the first, and the show came back on the CPU Input Buffer.
+    constexpr int algorithmDSPDefault       = 0;
     constexpr int algorithmDSPMin           = 0;
-    constexpr int algorithmDSPMax           = 1;
+    constexpr int algorithmDSPMax           = 4;
     constexpr int runDSPDefault             = 0;  // 0=stopped, 1=running
 
     //==========================================================================
@@ -967,7 +971,7 @@ namespace WFSParameterDefaults
 
     constexpr float reverbPreEQslopeDefault      = 0.7f;
     constexpr float reverbPreEQslopeMin          = 0.1f;
-    constexpr float reverbPreEQslopeMax          = 20.0f;
+    constexpr float reverbPreEQslopeMax          = 1.0f;   // steepest stable shelf
 
     // Default EQ band frequencies for reverb pre-processing (4 bands)
     inline const int reverbPreEQBandFrequencies[4] = { 200, 800, 2000, 5000 };
@@ -1074,7 +1078,7 @@ namespace WFSParameterDefaults
 
     constexpr float reverbPostEQslopeDefault       = 0.7f;
     constexpr float reverbPostEQslopeMin           = 0.1f;
-    constexpr float reverbPostEQslopeMax           = 20.0f;
+    constexpr float reverbPostEQslopeMax           = 1.0f;   // steepest stable shelf
 
     // Default Post-EQ band frequencies (4 bands)
     inline const int reverbPostEQBandFrequencies[4] = { 200, 800, 2000, 5000 };

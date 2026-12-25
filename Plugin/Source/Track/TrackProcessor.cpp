@@ -134,6 +134,7 @@ namespace wfs::plugin
           variant (std::move (cfg)),
           state (*this, nullptr, "TrackState", buildLayout())
     {
+        weakThis = this;
         state.addParameterListener ("inputId", this);
 
         for (const auto& spec : getSharedTrackParams())
@@ -313,7 +314,7 @@ namespace wfs::plugin
 
         // Batch the in-flight guard around the whole set so async listener
         // callbacks can't slip through in the gap between axis updates.
-        isApplyingRemoteChange.store (true);
+        applyingThread.store (juce::Thread::getCurrentThreadId());
         for (int i = 0; i < 3; ++i)
         {
             auto* param = state.getParameter (variant.positions[(size_t) i].paramID);
@@ -324,7 +325,7 @@ namespace wfs::plugin
             param->setValueNotifyingHost (
                 juce::jlimit (0.0f, 1.0f, param->convertTo0to1 (d[i])));
         }
-        isApplyingRemoteChange.store (false);
+        applyingThread.store (nullptr);
     }
 
     void TrackProcessor::sendCartesianPositionsToApp()
@@ -379,6 +380,12 @@ namespace wfs::plugin
             && std::abs (v[2] - rx2) < eps)
             return;
 
+        // This takes the app away from what it last told us, and it does not
+        // report the move back to us: a return to that position is a move to send.
+        lastRxAdmV1.store (std::numeric_limits<float>::quiet_NaN());
+        lastRxAdmV2.store (std::numeric_limits<float>::quiet_NaN());
+        lastRxAdmV3.store (std::numeric_limits<float>::quiet_NaN());
+
         loader.trackSendOutbound3f (bridgeHandle,
                                     admCombinedPath().toRawUTF8(),
                                     static_cast<double> (v[0]),
@@ -422,7 +429,7 @@ namespace wfs::plugin
         // 0.01 interval, so storing the raw received value here would leave
         // lastRx out of sync with what the param reads back on echo.
         const double values[3] = { v1, v2, v3 };
-        self->isApplyingRemoteChange.store (true);
+        self->applyingThread.store (juce::Thread::getCurrentThreadId());
         for (int i = 0; i < 3; ++i)
         {
             auto* param = self->state.getParameter (self->variant.positions[(size_t) i].paramID);
@@ -435,7 +442,7 @@ namespace wfs::plugin
                 juce::jlimit (0.0f, 1.0f,
                               param->convertTo0to1 (static_cast<float> (values[i]))));
         }
-        self->isApplyingRemoteChange.store (false);
+        self->applyingThread.store (nullptr);
 
         // Read back what actually got stored (after step quantization) so
         // the echo-suppression compare in sendAdmPositionsToApp matches.
@@ -454,7 +461,7 @@ namespace wfs::plugin
     {
         // Input ID change: re-register with the bridge under the new channel
         // so Master's subscription list and dispatch routing both follow.
-        // This happens regardless of isApplyingRemoteChange — the ID is local
+        // This happens regardless of applyingThread — the ID is local
         // plugin state, never pushed from the app.
         if (paramID == "inputId")
         {
@@ -483,7 +490,7 @@ namespace wfs::plugin
             return;
         }
 
-        if (isApplyingRemoteChange.load())
+        if (applyingThread.load() == juce::Thread::getCurrentThreadId())
             return;
         if (bridgeHandle == nullptr)
             return;
@@ -598,10 +605,10 @@ namespace wfs::plugin
                 const float currentNat = param->convertFrom0to1 (param->getValue());
                 if (std::abs (static_cast<float> (value) - currentNat) < kInboundApplyEpsilon)
                     return;
-                self->isApplyingRemoteChange.store (true);
+                self->applyingThread.store (juce::Thread::getCurrentThreadId());
                 const auto norm = param->convertTo0to1 (static_cast<float> (value));
                 param->setValueNotifyingHost (norm);
-                self->isApplyingRemoteChange.store (false);
+                self->applyingThread.store (nullptr);
             }
         };
 
@@ -616,8 +623,9 @@ namespace wfs::plugin
 
         // Incoming positions always arrive as Cartesian (only paths the
         // app's OSC router + OSCQuery tree expose). Update the cache and
-        // re-derive the variant's display params.
-        if (self->variant.positionsWired)
+        // re-derive the variant's display params. An ADM Track gets its position
+        // as ADM; these metres are for the Master's record of what the app holds.
+        if (self->variant.positionsWired && ! self->isAdmVariant())
         {
             auto updateAxis = [self] (std::atomic<float>& axis, double v)
             {
@@ -683,7 +691,7 @@ namespace wfs::plugin
     {
         // Bridge dispatches arrive on whichever thread the Master's OSCQuery
         // client is using; the editor must be touched on the message thread.
-        juce::MessageManager::callAsync ([safe = juce::WeakReference<TrackProcessor> (this)]
+        juce::MessageManager::callAsync ([safe = weakThis]
         {
             if (safe != nullptr && safe->onChannelInfoChanged)
                 safe->onChannelInfoChanged();

@@ -158,7 +158,7 @@ OSCManager::OSCManager(WFSValueTreeState& valueTreeState)
     // (/wfs/effect/sendLevels and its three siblings), which is one message
     // whatever the width.
     //
-    // KNOWN AND LEFT: the instanced, band and tap addresses have the same
+    // KNOWN AND LEFT: the effects' instanced, band and tap addresses have the same
     // first-stage collapse (every band of one effect keys on the effect), so a
     // burst of band writes inside one tick keeps only the last. They are not in
     // this list because there are 31 of them and the FIFO is shared; the
@@ -168,9 +168,7 @@ OSCManager::OSCManager(WFSValueTreeState& valueTreeState)
     //
     // /wfs/effect/mapVisible is a GLOBAL under a channel prefix, so the "first
     // int32 is the channel" rule would key it on its own VALUE - two keys, two
-    // survivors, and the coalesce map drains in unspecified order, so the last
-    // one written need not be the last one applied. One entry here is cheaper
-    // than a second classifier rule.
+    // survivors. One entry here is cheaper than a second classifier rule.
     ingestClassifier.bypassAddresses = {
         "/wfs/input/mutes",
         "/wfs/effect/sendLevel",
@@ -178,6 +176,28 @@ OSCManager::OSCManager(WFSValueTreeState& valueTreeState)
         "/wfs/effect/fxSendLevel",
         "/wfs/effect/fxSendOn",
         "/wfs/effect/mapVisible"
+    };
+
+    // One EQ band per message: the band is the second int32, and without it in
+    // the key a cue setting six bands of one output kept only the last.
+    ingestClassifier.subIndexedAddresses = {
+        "/wfs/output/EQshape",
+        "/wfs/output/EQfreq",
+        "/wfs/output/EQgain",
+        "/wfs/output/EQq",
+        "/wfs/output/EQslope",
+        "/wfs/reverb/preEQshape",
+        "/wfs/reverb/preEQfreq",
+        "/wfs/reverb/preEQgain",
+        "/wfs/reverb/preEQq",
+        "/wfs/reverb/preEQslope"
+    };
+
+    // A start reads its destination from the tree: the next cue's, sent right
+    // behind it, must not take the place of the one sent ahead of it.
+    ingestClassifier.barrierAddresses = {
+        "/wfs/input/otomoStart",
+        "/wfs/effect/otomoStart"
     };
     ingestQueue = std::make_unique<OSCIngestQueue>(std::move(ingestClassifier));
 
@@ -1292,8 +1312,14 @@ void OSCManager::valueTreePropertyChanged(juce::ValueTree& tree, const juce::Ide
             }
             else if (isOutput && isNumeric)
             {
-                msg = OSCMessageBuilder::buildOutputMessage(property, channelId,
-                                                            static_cast<float>(static_cast<double>(value)));
+                // An EQ band names itself, as the reverb pre-EQ does below: the
+                // app's own parser refuses an EQ write without a band.
+                if (bandId > 0)
+                    msg = OSCMessageBuilder::buildOutputBandMessage(property, channelId, bandId,
+                                                                    static_cast<float>(static_cast<double>(value)));
+                else
+                    msg = OSCMessageBuilder::buildOutputMessage(property, channelId,
+                                                                static_cast<float>(static_cast<double>(value)));
             }
             else if (isReverb && isNumeric)
             {
@@ -1334,9 +1360,10 @@ void OSCManager::valueTreePropertyChanged(juce::ValueTree& tree, const juce::Ide
 
                 if (isPositionXY)
                 {
-                    // Buffer X/Y for combined sending - handled outside the target loop
-                    // (we only need to buffer once, not per-target)
-                    break;  // Exit target loop - buffering handled below
+                    // Buffered and sent as one XY message, below the target loop.
+                    // Only this target is done with: a plain OSC target further
+                    // down the table still has to get its own message.
+                    continue;
                 }
                 else if (isMapChannelState)
                 {
@@ -1838,7 +1865,7 @@ void OSCManager::dispatchIngestedItem(const juce::MemoryBlock& data,
     // Mirrors the legacy parseOSCData -> notifyMessage flow but routes
     // straight into handleIncomingMessage/Bundle so we keep IP filter,
     // NaN gate, range gate, OriginTagScope, and the existing
-    // pendingParamUpdates coalesce behaviour intact.
+    // queueParamUpdate coalesce behaviour intact.
     try
     {
         const char* dataPtr = static_cast<const char*>(data.getData());
@@ -2376,8 +2403,18 @@ bool OSCManager::handleOtomoTransport (const juce::OSCMessage& message, const ju
     logger.logText ("AutomOtion " + address + ": " + what);
     WFSLogger::getInstance().logInfo ("OSC accepted " + address + " - " + what);
 
-    juce::MessageManager::callAsync ([this, effects, action, slot, value, senderIP]
+    // The start reads its destination, duration and mode from the tree, so the
+    // ones sent just ahead of it have to be there - and those of the next cue,
+    // sent just behind it, must not be. The other verbs read nothing.
+    std::shared_ptr<ParamBatch> sentBefore;
+    if (action == OtomoTransport::Start)
+        sentBefore = closeParamBatch();
+
+    juce::MessageManager::callAsync ([this, effects, action, slot, value, senderIP, sentBefore]
     {
+        if (sentBefore != nullptr)
+            applyParamBatch (*sentBefore);
+
         // The callback re-syncs the pause latches; like any OSC write they are
         // not echoed back to the client that caused them.
         ScopedIncomingProtocol incomingGuard (*this, Protocol::OSC);
@@ -2465,8 +2502,7 @@ void OSCManager::applyEffectUpdate (const PendingParamUpdate& upd)
     // types are skipped, <Band> and <Tap> are never descended into, and no node
     // carries a cell pseudo-identifier at all. That refusal is the feature. A
     // dispatch that reached for the generic path here would be handed instance
-    // 1, band 1 or nothing, and would report success either way - which is
-    // exactly what the output EQ still does today.
+    // 1, band 1 or nothing, and would report success either way.
     WFSValueTreeState::ScopedUndoDomain scope (state, UndoDomain::Effects);
 
     switch (upd.effectKind)
@@ -2580,13 +2616,36 @@ void OSCManager::receiveBurstForSelfTest (const std::vector<juce::OSCMessage>& b
     drainPendingParamUpdates();
 }
 
+void OSCManager::queueParamUpdate (const juce::String& key, PendingParamUpdate update)
+{
+    const juce::ScopedLock sl (pendingParamLock);
+    openParamBatch->updates[key] = std::move (update);
+
+    if (! openParamBatch->scheduled)
+    {
+        openParamBatch->scheduled = true;
+        juce::MessageManager::callAsync ([this, batch = openParamBatch] { applyParamBatch (*batch); });
+    }
+}
+
+std::shared_ptr<OSCManager::ParamBatch> OSCManager::closeParamBatch()
+{
+    const juce::ScopedLock sl (pendingParamLock);
+    return std::exchange (openParamBatch, std::make_shared<ParamBatch>());
+}
+
 void OSCManager::drainPendingParamUpdates()
+{
+    applyParamBatch (*closeParamBatch());
+}
+
+void OSCManager::applyParamBatch (ParamBatch& batch)
 {
     std::map<juce::String, PendingParamUpdate> updates;
     {
         const juce::ScopedLock sl(pendingParamLock);
-        updates.swap(pendingParamUpdates);
-        paramDrainScheduled = false;
+        updates.swap(batch.updates);
+        batch.scheduled = false;
     }
 
     if (updates.empty())
@@ -2605,12 +2664,19 @@ void OSCManager::drainPendingParamUpdates()
     // (a QLab cue replaying a state, a controller sending both at once) would
     // otherwise land in whatever order the keys sort, and the tweak could be
     // erased by the preset it was meant to follow. Preset, then tweaks: the
-    // result reads as the operator meant it in either arrival order.
+    // result reads as the operator meant it in either arrival order. (Within
+    // one batch: a start between the two keeps them in the order they came.)
     auto apply = [this] (const PendingParamUpdate& upd)
     {
         if (oscQueryServer) oscQueryServer->beginIncomingOSC(upd.senderIP);
         if (upd.effectKind != OSCMessageRouter::ParsedEffectMessage::Kind::Unknown)
             applyEffectUpdate (upd);
+        else if (upd.subA > 0)
+            // The generic path below stops at the first <Band> that carries the
+            // name, which is band 1 whatever was asked for. No array
+            // propagation, like every other output parameter that comes by OSC.
+            state.setOutputEQBandParameterWithArrayPropagation (upd.channelId, upd.subA - 1,
+                                                                upd.paramId, upd.value, false);
         else
             state.setParameter(upd.paramId, upd.value, upd.channelId);
         if (oscQueryServer) oscQueryServer->endIncomingOSC();
@@ -3004,14 +3070,7 @@ void OSCManager::handleStandardOSCMessage(const juce::OSCMessage& message,
             {
                 // Generic parameters: coalesce — only the latest value per param+channel is applied
                 juce::String key = parsed.paramId.toString() + ":" + juce::String(channelIndex);
-                {
-                    const juce::ScopedLock sl(pendingParamLock);
-                    pendingParamUpdates[key] = { parsed.paramId, channelIndex, parsed.value, senderIP };
-                }
-                if (!paramDrainScheduled.exchange(true))
-                {
-                    juce::MessageManager::callAsync([this]() { drainPendingParamUpdates(); });
-                }
+                queueParamUpdate (key, { parsed.paramId, channelIndex, parsed.value, senderIP });
             }
         }
         else
@@ -3032,13 +3091,11 @@ void OSCManager::handleStandardOSCMessage(const juce::OSCMessage& message,
             int channelIndex = parsed.channelId - 1;
             if (channelIndex >= 0 && (parsed.value.isDouble() || parsed.value.isString()))
             {
-                juce::String key = parsed.paramId.toString() + ":" + juce::String(channelIndex);
-                {
-                    const juce::ScopedLock sl(pendingParamLock);
-                    pendingParamUpdates[key] = { parsed.paramId, channelIndex, parsed.value, senderIP };
-                }
-                if (!paramDrainScheduled.exchange(true))
-                    juce::MessageManager::callAsync([this]() { drainPendingParamUpdates(); });
+                PendingParamUpdate upd { parsed.paramId, channelIndex, parsed.value, senderIP };
+                if (parsed.isEQparam)
+                    upd.subA = parsed.bandIndex;
+
+                queueParamUpdate (coalesceKey (parsed.paramId, channelIndex, upd.subA), upd);
             }
         }
         else
@@ -3061,12 +3118,7 @@ void OSCManager::handleStandardOSCMessage(const juce::OSCMessage& message,
             {
                 // Coalesce generic reverb params
                 juce::String key = parsed.paramId.toString() + ":" + juce::String(channelIndex);
-                {
-                    const juce::ScopedLock sl(pendingParamLock);
-                    pendingParamUpdates[key] = { parsed.paramId, channelIndex, parsed.value, senderIP };
-                }
-                if (!paramDrainScheduled.exchange(true))
-                    juce::MessageManager::callAsync([this]() { drainPendingParamUpdates(); });
+                queueParamUpdate (key, { parsed.paramId, channelIndex, parsed.value, senderIP });
             }
             else if (parsed.isEQparam)
             {
@@ -3194,12 +3246,7 @@ void OSCManager::handleStandardOSCMessage(const juce::OSCMessage& message,
 
                 const juce::String key = coalesceKey (parsed.paramId, channelIndex,
                                                       upd.subA, upd.subB);
-                {
-                    const juce::ScopedLock sl(pendingParamLock);
-                    pendingParamUpdates[key] = upd;
-                }
-                if (!paramDrainScheduled.exchange(true))
-                    juce::MessageManager::callAsync([this]() { drainPendingParamUpdates(); });
+                queueParamUpdate (key, upd);
             }
         }
         else
@@ -7015,6 +7062,17 @@ void OSCManager::handleADMOSCMessage (const juce::OSCMessage& message)
         return;
     }
 
+    // Position, on the message thread. The whole read-modify-write goes in one
+    // callback: a message that moves one axis takes the other two from the tree,
+    // and an /x and a /y that arrive together must each see what the other did.
+    juce::MessageManager::callAsync ([this, channelIndex, parsed]
+    {
+        applyADMOSCPosition (channelIndex, parsed);
+    });
+}
+
+void OSCManager::applyADMOSCPosition (int channelIndex, const OSCMessageRouter::ParsedADMOSCMessage& parsed)
+{
     // Get input's ADM mapping assignment
     juce::var mappingVar = state.getInputParameter (channelIndex, WFSParameterIDs::inputAdmMapping);
     int mapping = static_cast<int> (mappingVar);
@@ -7117,20 +7175,16 @@ void OSCManager::handleADMOSCMessage (const juce::OSCMessage& message)
     z = applyConstraintZ (channelIndex, z);
     applyConstraintDistance (channelIndex, x, y, z);
 
-    // Set position (on message thread)
-    juce::MessageManager::callAsync ([this, channelIndex, x, y, z]()
-    {
-        admReceiving = true;
-        ScopedIncomingProtocol incomingGuard (*this, Protocol::ADMOSC);
-        WFSValueTreeState::ScopedUndoDomain scope (state, UndoDomain::Input);
-        state.beginUndoTransaction ("ADM-OSC Input");
+    admReceiving = true;
+    ScopedIncomingProtocol incomingGuard (*this, Protocol::ADMOSC);
+    WFSValueTreeState::ScopedUndoDomain scope (state, UndoDomain::Input);
+    state.beginUndoTransaction ("ADM-OSC Input");
 
-        state.setInputParameter (channelIndex, WFSParameterIDs::inputPositionX, x);
-        state.setInputParameter (channelIndex, WFSParameterIDs::inputPositionY, y);
-        state.setInputParameter (channelIndex, WFSParameterIDs::inputPositionZ, z);
+    state.setInputParameter (channelIndex, WFSParameterIDs::inputPositionX, x);
+    state.setInputParameter (channelIndex, WFSParameterIDs::inputPositionY, y);
+    state.setInputParameter (channelIndex, WFSParameterIDs::inputPositionZ, z);
 
-        admReceiving = false;
-    });
+    admReceiving = false;
 }
 
 void OSCManager::sendADMOSCPosition (int channelIndex)
