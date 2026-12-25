@@ -237,3 +237,8 @@ target_link_libraries(WFSPluginLinkTest PRIVATE
 # The test turns the message loop itself, a few milliseconds at a time.
 target_compile_definitions(WFSPluginLinkTest PRIVATE JUCE_MODAL_LOOPS_PERMITTED=1)
 add_dependencies(WFSPluginLinkTest WFSPluginBridge)
+# Beside the test: that is where the plugins look for it first, and Visual Studio
+# builds it in a folder they do not search.
+add_custom_command(TARGET WFSPluginLinkTest POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        $<TARGET_FILE:WFSPluginBridge> $<TARGET_FILE_DIR:WFSPluginLinkTest>)

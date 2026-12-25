@@ -48,6 +48,7 @@ Groups 1 to 5 of section 6, which include every High finding, are fixed on `clau
 | Item | Note |
 |---|---|
 | **New: algorithm lost on load** (High) | Found while testing audio-N8. The load gate accepted `algorithmDSP` 0 to 1, while the menu stores 1 to 4, so a show saved with Output Buffer or a GPU algorithm reopened on the CPU Input Buffer. Range corrected; a reload with processing running now also switches the engine to the show's algorithm. |
+| **New: no audio without realtime rights** (High, Linux) | Found by CI, which runs as an ordinary user. `startRealtimeThread` starts nothing when refused, so every engine was silent. The workers now fall back to normal priority. |
 | audio-N2 | The rings were too small as well below 32 samples, in both CPU algorithms. |
 | audio-N3 | The limit applies only to the callers whose targets arrive unsmoothed. The speaker paths keep the old arithmetic, which the GPU kernels carry verbatim. Limiting the ramp alone would have made the change after the next rest start with a click; the transition now starts from the output as it stands. |
 | audio-N8 | GPU reverbs had the same silent failure and are covered. Tested on Linux with a stand-in GPU plug-in that fails on command, not with a real driver reset. |

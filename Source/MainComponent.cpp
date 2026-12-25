@@ -17550,7 +17550,7 @@ void MainComponent::setupSharedInputFeed (int blockSize, double sampleRate)
                                        calculationEngine->getNumReverbs(),
                                        numRenderSources, numReverbs,
                                        blockSize, reverbSRRatio, sampleRate);
-            reverbFeedThread->startRealtimeThread (juce::Thread::RealtimeOptions{}
+            spatcore::rt::startAudioThread (*reverbFeedThread, juce::Thread::RealtimeOptions{}
                                                        .withApproximateAudioProcessingTime (blockSize, sampleRate));
         }
     }
@@ -17595,6 +17595,13 @@ void MainComponent::setupSharedInputFeed (int blockSize, double sampleRate)
         levelMeteringManager->setEffectsSource (
             effectsHost != nullptr ? effectsHost->getCore() : nullptr,
             sampleRate > 0.0 ? (float) (1000.0 * blockSize / sampleRate) : 0.0f);
+
+    // The workers run all the same, but a busy computer can now interrupt them.
+    static bool refusalLogged = false;
+    if (spatcore::rt::realtimePriorityRefused().load() && ! std::exchange (refusalLogged, true))
+        WFSLogger::getInstance().logWarning ("The system does not allow realtime priority: audio runs at normal"
+                                             " priority and may drop out under load. On Linux, give this user an"
+                                             " rtprio limit (group \"audio\", /etc/security/limits.d)");
 }
 
 void MainComponent::startAudioEngine()
