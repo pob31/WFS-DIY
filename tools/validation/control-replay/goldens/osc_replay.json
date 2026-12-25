@@ -65,6 +65,10 @@
   "input8.mutes": [
     "0,1,0,0,0,0,1,0,0,0,0,0,0,0,0,0"
   ],
+  "output1.EQgain.band1": 0.0,
+  "output1.EQgain.band2": -2.5,
+  "output1.EQgain.band5": -5.5,
+  "output1.EQgain.band6": 3.5,
   "output1.attenuation": [
     -6.5
   ],
@@ -81,7 +85,9 @@
     2.25
   ],
   "reverb1.preEQfreq.band3": 250.0,
+  "reverb1.preEQgain.band1": 1.5,
   "reverb1.preEQgain.band2": -6.5,
+  "reverb1.preEQgain.band4": -4.5,
   "stage.width": [
     14.0
   ]

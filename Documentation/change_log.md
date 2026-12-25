@@ -2,6 +2,26 @@
 
 All notable changes to WFS DIY are documented in this file, organized by release tag (newest first). Sections marked "also tagged" note commits that carry more than one tag (e.g. a plugin-track tag and an app beta tag landing on the same commit). A leading **Unreleased** section, when present, collects work that has landed but not yet been tagged; it is renamed to the tag at release.
 
+## Unreleased
+
+### Fixed
+- **Output EQ over OSC reaches the band it names.** `/wfs/output/EQgain <ID> <band> <value>` and its siblings always wrote band 1, and several bands sent together kept only one. A band outside 1 to 6 is now refused. The app also sends EQ changes with their band, one message per band, so another WFS-DIY can follow them. The same burst fix covers the reverb pre-EQ.
+- **An AutomOtion start uses the destination sent just before it.** Sent together, as a QLab group does, the start could run first and fly to the previous cue's destination. The next cue's values, sent right after a start, no longer reach it either.
+- **ADM-OSC messages for single axes no longer undo each other** when they arrive together (`/x` and `/y`, or `/azim`, `/elev` and `/dist`).
+- **OSC targets listed after a tablet receive X and Y positions.** They received everything else.
+- **A steep reverb EQ shelf can no longer silence the reverb and the outputs it feeds.** Slopes above 1, which OSC and MCP accepted, made the filter unstable or gave it no valid settings at all. The slope now stops at 1, and an EQ band that receives an invalid sample recovers by itself.
+- **The Space Mouse moves only what is on screen.** On the Inputs tab it also moved the whole cluster last selected on the Clusters tab. Cluster handles selected on the Map now follow it, and on the Clusters tab it moves the cluster shown there.
+- **A Space Mouse unplugged or switched off while pushed stops moving its source.**
+- **Stream Deck: the Map's Inputs button opens the Inputs tab on the selected channel.**
+- The Getting Started wizard ends on the Map, not on the Clusters tab.
+
+### Changed
+- Reverb pre-EQ and post-EQ slopes range from 0.1 to 1 (was 20). The app has no dial for it; only OSC, MCP and project files could set it. A higher value in a project file is not loaded (the band keeps 0.7 in a new session), and the session log says so.
+
+### Chore / Internal
+- spatcore: OSC ingest in arrival order with sub-indexed and barrier addresses, shelf slope limit, controller disconnect event.
+- New control-replay driver `osc_routing_check.py`; `osc_replay.py` covers EQ bands and AutomOtion order.
+
 ## v1.0.0beta73 — 2026-12-18
 
 ### Fixed

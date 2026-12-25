@@ -41,6 +41,17 @@ The replay drivers are written for Windows; they ran here through a scratch adap
 **Not covered:** macOS and Windows builds, real GPUs, the DAW plugins in a host, hardware controllers, the GPU kernels, most of the HIP and Metal backends, vendored libraries. Findings there come from reading only. Most scenarios other than those marked "running app" or "test program" were not reproduced live.
 
 
+### Status: what has been fixed since
+
+Groups 1 and 2 of section 6 are fixed on `claude/epic-tesla-bzcaiz` (and the branch of the same name in spatcore): **audio-N1, network-N1 to N4, gui-N1 to N4 and gui-N16.** What differs from the fix proposed in section 7:
+
+| Item | Note |
+|---|---|
+| network-N1 | The reverb pre-EQ had the same loss of bands in a burst; fixed with it, as is the outbound collapse (network-N18). Still open: the OSCQuery *push* of an EQ change carries no band. |
+| network-N4 | The ingest queue now drains in one arrival order, bundles included, and a start is a barrier: a later write to the same parameter queues behind it instead of replacing the value it was sent to use. |
+| gui-N1 | The drawn thumb no longer changes the position the Clusters tab polls. The Inputs tab now shows the deflection, so its Z slider ignores it while a hand is on it. |
+| audio-N1 | The filters also start again from rest after a non-finite sample. There is no finite check on the reverb node outputs themselves. |
+
 ## 2. High: fix first
 
 | ID | Checked by hand | Where | Issue |

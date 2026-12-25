@@ -1233,12 +1233,13 @@ juce::DynamicObject* OSCQueryServer::buildOutputChannelJson(int channelIndex)
             node->setProperty("FULL_PATH", fullPath);
             node->setProperty("TYPE", "if");
             node->setProperty("ACCESS", 3);
-            node->setProperty("DESCRIPTION", oscName + " (first arg: band index 0-5)");
+            node->setProperty("DESCRIPTION", oscName + " (first arg: band index 1-"
+                                  + juce::String(WFSParameterDefaults::numEQBands) + ")");
             if (range.hasRange)
             {
                 auto* rangeObj0 = new juce::DynamicObject();
-                rangeObj0->setProperty("MIN", 0);
-                rangeObj0->setProperty("MAX", WFSParameterDefaults::numEQBands - 1);
+                rangeObj0->setProperty("MIN", 1);
+                rangeObj0->setProperty("MAX", WFSParameterDefaults::numEQBands);
                 auto* rangeObj1 = new juce::DynamicObject();
                 rangeObj1->setProperty("MIN", range.min);
                 rangeObj1->setProperty("MAX", range.max);

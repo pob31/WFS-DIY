@@ -50,8 +50,9 @@ public:
 
     std::pair<float, float> getCurrentPosition() const noexcept { return { normalizedPosition.x, normalizedPosition.y }; }
 
-    /** Set the thumb position externally (visual only, does NOT trigger onPositionChanged).
-        Values are -1..+1 for both axes. Used to show controller deflection. */
+    /** Draw the thumb at a controller's deflection, -1..+1 on both axes. Visual
+        only: it neither triggers onPositionChanged nor changes
+        getCurrentPosition(), which an owner may be polling to move things. */
     void setThumbPosition (float x, float y)
     {
         if (dragging)
@@ -65,10 +66,12 @@ public:
         const auto thumbRadius = radius * thumbRatio;
         const auto maxThumbDistance = juce::jmax (0.0f, radius - thumbRadius);
 
-        normalizedPosition = { juce::jlimit (-1.0f, 1.0f, x),
-                               juce::jlimit (-1.0f, 1.0f, y) };
-        thumbOffset = { normalizedPosition.x * maxThumbDistance,
-                       -normalizedPosition.y * maxThumbDistance };  // Y inverted for screen coords
+        const juce::Point<float> offset { juce::jlimit (-1.0f, 1.0f, x) * maxThumbDistance,
+                                          -juce::jlimit (-1.0f, 1.0f, y) * maxThumbDistance };  // Y inverted for screen coords
+        if (offset == thumbOffset)
+            return;
+
+        thumbOffset = offset;
         repaint();
     }
 

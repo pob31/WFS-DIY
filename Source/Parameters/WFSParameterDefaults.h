@@ -967,7 +967,7 @@ namespace WFSParameterDefaults
 
     constexpr float reverbPreEQslopeDefault      = 0.7f;
     constexpr float reverbPreEQslopeMin          = 0.1f;
-    constexpr float reverbPreEQslopeMax          = 20.0f;
+    constexpr float reverbPreEQslopeMax          = 1.0f;   // steepest stable shelf
 
     // Default EQ band frequencies for reverb pre-processing (4 bands)
     inline const int reverbPreEQBandFrequencies[4] = { 200, 800, 2000, 5000 };
@@ -1074,7 +1074,7 @@ namespace WFSParameterDefaults
 
     constexpr float reverbPostEQslopeDefault       = 0.7f;
     constexpr float reverbPostEQslopeMin           = 0.1f;
-    constexpr float reverbPostEQslopeMax           = 20.0f;
+    constexpr float reverbPostEQslopeMax           = 1.0f;   // steepest stable shelf
 
     // Default Post-EQ band frequencies (4 bands)
     inline const int reverbPostEQBandFrequencies[4] = { 200, 800, 2000, 5000 };

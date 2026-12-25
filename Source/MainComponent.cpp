@@ -1880,12 +1880,12 @@ MainComponent::MainComponent()
                 int channel = itemIndex + 1;
                 switch (tabIndex)
                 {
-                    case 4:
+                    case TabIndex::Inputs:
                         if (inputsTab)
                             inputsTab->selectChannel (parameters.getValueTreeState().getInputChannelNumber (itemIndex));
                         break;
-                    case 2:  if (outputsTab)  outputsTab->selectChannel (channel);  break;
-                    case 3:  if (reverbTab)   reverbTab->selectChannel (channel);   break;
+                    case TabIndex::Outputs:  if (outputsTab)  outputsTab->selectChannel (channel);  break;
+                    case TabIndex::Reverb:   if (reverbTab)   reverbTab->selectChannel (channel);   break;
                     default: break;
                 }
             });
@@ -1897,7 +1897,7 @@ MainComponent::MainComponent()
             juce::MessageManager::callAsync ([this, subTabIndex]()
             {
                 int tab = tabbedComponent.getCurrentTabIndex();
-                if (tab == 2 && outputsTab != nullptr)
+                if (tab == TabIndex::Outputs && outputsTab != nullptr)
                     outputsTab->setSubTabIndex (subTabIndex);
             });
         };
@@ -2117,12 +2117,17 @@ MainComponent::MainComponent()
 
         controllerManager->callbacks.axisDeflection = [this] (float x, float y, float z)
         {
-            // Visual-only: show SpaceMouse deflection on the active tab's joystick
-            int tab = tabbedComponent.getCurrentTabIndex();
-            if (tab == 4 && inputsTab)
-                inputsTab->setControllerDeflection (x, y, z);
-            else if (tab == 5 && clustersTab)
-                clustersTab->setControllerDeflection (x, y, z);
+            // Visual-only: show SpaceMouse deflection on the active tab's
+            // joystick, and centre the other's - it may have been left deflected
+            // by a tab change in the middle of a push.
+            const int tab = tabbedComponent.getCurrentTabIndex();
+            const auto show = [x, y, z] (auto& panel, bool active)
+            {
+                if (panel)
+                    panel->setControllerDeflection (active ? x : 0.0f, active ? y : 0.0f, active ? z : 0.0f);
+            };
+            show (inputsTab,   tab == TabIndex::Inputs);
+            show (clustersTab, tab == TabIndex::Clusters);
         };
 
         controllerManager->callbacks.getNumInputs = [this]()
@@ -2149,11 +2154,11 @@ MainComponent::MainComponent()
         auto getActiveCluster = [this]() -> int
         {
             int tab = tabbedComponent.getCurrentTabIndex();
-            if (tab == 5)
+            if (tab == TabIndex::Clusters)
                 return clustersTab ? clustersTab->getSelectedCluster() : 0;
 
             // Map tab: check for barycenter or cluster reference input
-            if (tab == 6 && mapTab)
+            if (tab == TabIndex::Map && mapTab)
             {
                 // Barycenter selection
                 int bary = mapTab->getSelectedBarycenter();
@@ -8040,6 +8045,40 @@ void MainComponent::runChannelListSelfTest()
             const bool mapPushOnly = approx(posX(), onInputs);
             vts.undo();
             check(mapPushOnly && approx(posX(), x0), "SM: a change of tab starts a new step");
+
+            // A device lost while pushed, or switched off while pushed, stops:
+            // plugged in again and at rest it has no change to report, so
+            // nothing else would take the last push back (audit 2026-12-25).
+            cm.activeTab = TabIndex::Inputs;
+            auto stillAfter = [&](const std::function<void()>& lose)
+            {
+                push(2);
+                lose();
+                const float at = posX();
+                for (int i = 0; i < 5; ++i) cm.tickForTest();
+                return approx(posX(), at);
+            };
+            ControllerEvent gone;
+            gone.type = ControllerEvent::Disconnected;
+            gone.deviceId = testDevice;
+            const float beforeLosses = posX();
+            check(stillAfter([&] { cm.injectEventForTest(gone); }), "SM: a puck unplugged while pushed stops moving the input");
+            check(stillAfter([&] { cm.injectEventForTest(gone); cm.injectEventForTest(connect); }),
+                  "SM: ...and stays still when it comes back at rest");
+            check(stillAfter([&] { cm.setEnabled(false); cm.setEnabled(true); }),
+                  "SM: position control switched off and on again forgets the push");
+            parameters.setInputParam(ch, "inputPositionX", beforeLosses);
+
+            // The deflection drawn on a joystick is a picture: the Clusters tab
+            // polls the joystick's position and moves the cluster by it.
+            {
+                auto& joystick = clustersTab->getPositionJoystickForTest();
+                clustersTab->setControllerDeflection(1.0f, 1.0f, 0.0f);
+                const auto polled = joystick.getCurrentPosition();
+                clustersTab->setControllerDeflection(0.0f, 0.0f, 0.0f);
+                check(polled.first == 0.0f && polled.second == 0.0f,
+                      "SM: a deflection shown on the Clusters joystick does not move the cluster");
+            }
 
             rest(1);
             cm.forgetDeviceForTest(testDevice);
@@ -17114,7 +17153,7 @@ void MainComponent::openGettingStartedWizard()
     // Step 11: Explore Inputs — final step on the Map tab, free interaction with fade-out
     {
         WizardStep exploreStep;
-        exploreStep.tabIndex = 6; // Map tab
+        exploreStep.tabIndex = TabIndex::Map;
         exploreStep.titleKey = "wizard.steps.exploreInputs.title";
         exploreStep.descriptionKey = "wizard.steps.exploreInputs.description";
         exploreStep.getSpotlightBounds = nullptr;

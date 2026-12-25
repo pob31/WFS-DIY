@@ -1,6 +1,6 @@
 {
   "schema_version": "1.0",
-  "input_hash": "45c56a181cf5dcb6dab81f53f6d6bbd61ee1804e6f44f983106e3f4fc431a25b",
+  "input_hash": "4425a22d5b6c7b7a2d6dab793f3ea7a7f4dd7617971fdc64fc2bd362847b5b5c",
   "source_csvs": [
     "WFS-UI_config.csv",
     "WFS-UI_input.csv",
@@ -15717,7 +15717,7 @@
           "value": {
             "type": "number",
             "minimum": 0.1,
-            "maximum": 20.0,
+            "maximum": 1.0,
             "description": "EQ Slope.",
             "default": 0.7
           }
@@ -17789,7 +17789,7 @@
     },
     {
       "name": "reverb_post_processing_eq_set_post_eq_slope",
-      "description": "Post-EQ Band <Band ID> slope (0.1 - 20.0). Use `session_get_state()` first if unsure which channels exist.",
+      "description": "Post-EQ Band <Band ID> slope (0.1 - 1.0). Use `session_get_state()` first if unsure which channels exist.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -17808,7 +17808,7 @@
           "value": {
             "type": "number",
             "minimum": 0.1,
-            "maximum": 20.0,
+            "maximum": 1.0,
             "description": "Post EQ Slope.",
             "default": 0.7
           }
@@ -18422,7 +18422,7 @@
           "value": {
             "type": "number",
             "minimum": 0.1,
-            "maximum": 20.0,
+            "maximum": 1.0,
             "description": "EQ Slope.",
             "default": 0.7
           }

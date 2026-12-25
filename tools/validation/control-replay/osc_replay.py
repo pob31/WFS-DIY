@@ -343,7 +343,66 @@ MUTE_BURST = [
 EQ_READS = [
     ("reverb1.preEQgain.band2", "reverbPreEQgain", 1, 2, -6.5),
     ("reverb1.preEQfreq.band3", "reverbPreEQfreq", 1, 3, 250.0),
+    # AUDIT 2026-12-25, network-N1: output EQ writes all landed on band 1, and
+    # a burst kept one band of them. Band 1 was not named and keeps its 0 dB.
+    ("output1.EQgain.band1", "eqGain", 1, 1, 0.0),
+    ("output1.EQgain.band2", "eqGain", 1, 2, -2.5),
+    ("output1.EQgain.band5", "eqGain", 1, 5, -5.5),
+    ("output1.EQgain.band6", "eqGain", 1, 6, 3.5),
+    ("reverb1.preEQgain.band1", "reverbPreEQgain", 1, 1, 1.5),
+    ("reverb1.preEQgain.band4", "reverbPreEQgain", 1, 4, -4.5),
 ]
+
+# Sent back to back, no spacing: several bands of one channel in one drain.
+# Band 7 does not exist and must be refused, not written somewhere else.
+EQ_BURST = [
+    ("/wfs/output/EQgain",   [("i", 1), ("i", 2), ("f", -2.5)]),
+    ("/wfs/output/EQgain",   [("i", 1), ("i", 5), ("f", -5.5)]),
+    ("/wfs/output/1/EQgain", [("i", 6), ("f", 3.5)]),
+    ("/wfs/output/EQgain",   [("i", 1), ("i", 7), ("f", 9.0)]),
+    ("/wfs/reverb/preEQgain", [("i", 1), ("i", 1), ("f", 1.5)]),
+    ("/wfs/reverb/preEQgain", [("i", 1), ("i", 4), ("f", -4.5)]),
+]
+
+
+def check_otomo_order() -> list[str]:
+    """AUDIT 2026-12-25, network-N4: a start sent right behind its destination
+    ran before it and flew to the previous cue's. And the other way round: the
+    next cue's destination, sent right behind a start, must not redirect it."""
+    problems: list[str] = []
+
+    def fly(expected: float, what: str, send) -> None:
+        # Input 3 moves; nothing else reads its position back.
+        with_settle = common.OSCSender(delay=0.3)
+        with_settle.send("/wfs/input/otomoStop", [("i", 3)])
+        with_settle.send("/wfs/input/positionX", [("i", 3), ("f", 0.0)])
+        with_settle.close()
+        train = common.OSCSender(delay=0.0)
+        send(train)
+        train.close()
+        time.sleep(1.2)
+        landed = common.oscquery_get("/wfs/input/3/positionX")
+        if not landed or abs(landed[0] - expected) > 0.01:
+            problems.append(f"{what}: landed at {landed}, expected {expected}")
+
+    duration = ("/wfs/input/otomoDuration", [("i", 3), ("f", 0.3)])
+    start = ("/wfs/input/otomoStart", [("i", 3)])
+
+    def to(x: float):
+        return ("/wfs/input/otomoX", [("i", 3), ("f", x)])
+
+    for x in (3.0, -3.0):
+        fly(x, "otomoStart sent right behind its destination",
+            lambda train, x=x: [train.send(*m) for m in (to(x), duration, start)])
+
+    # The next cue's destination behind the start: as datagrams, then in one
+    # bundle, which takes the queue's other path.
+    fly(-2.0, "otomoStart with the next destination right behind it",
+        lambda train: [train.send(*m) for m in (to(-2.0), duration, start, to(1.0))])
+    fly(2.0, "otomoStart with the next destination right behind it, bundled",
+        lambda train: train.send_raw(corpus.osc_bundle(
+            *(common.encode_message(*m) for m in (to(2.0), duration, start, to(-1.0))))))
+    return problems
 
 # OSCQuery read-back paths for every touched value.
 READS = [
@@ -664,6 +723,8 @@ def run_stopped_pass(exe: Path, keep_temp: bool, failures: list[str]) -> dict:
         burst = common.OSCSender(delay=0.0)
         for address, osc_args in MUTE_BURST:
             burst.send(address, osc_args)
+        for address, osc_args in EQ_BURST:
+            burst.send(address, osc_args)
         # One datagram train, no spacing: this is the case the bypass list and
         # the sub-indexed coalesce key exist for.
         for address, osc_args in CELL_BURST:
@@ -719,6 +780,8 @@ def run_stopped_pass(exe: Path, keep_temp: bool, failures: list[str]) -> dict:
         payload = common.tool_payload(final)
         if not (isinstance(payload, dict) and payload.get("saved") is True):
             failures.append(f"session_save failed, effects unreadable: {payload}")
+
+        failures.extend(check_otomo_order())
 
         # AUDIT 2026-09-28, N1, LAST OF ALL: three malformed bundles. The first
         # crashed the app and the second hung its message thread, so they come
@@ -965,7 +1028,7 @@ def main() -> int:
     for label, _variable, _channel_id, band, expected in EQ_READS:
         got = readbacks.get(label)
         if got != expected:
-            print(f"[osc-replay] HARD FAIL: reverb pre-EQ band {band} write did "
+            print(f"[osc-replay] HARD FAIL: EQ band {band} write did "
                   f"not land ({label}): expected {expected}, got {got}",
                   file=sys.stderr)
             ok = False
