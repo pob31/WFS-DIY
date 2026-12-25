@@ -43,7 +43,7 @@ The replay drivers are written for Windows; they ran here through a scratch adap
 
 ### Status: what has been fixed since
 
-Groups 1 to 4 of section 6 are fixed on `claude/epic-tesla-bzcaiz` (and the branch of the same name in spatcore): **audio-N1 to N3 and N8, network-N1 to N4, gui-N1 to N4, gui-N16 and state-N1 to N6**, with the earlier items state-O2, O3 and O4. What differs from the fix proposed in section 7:
+Groups 1 to 5 of section 6, which include every High finding, are fixed on `claude/epic-tesla-bzcaiz` (and the branch of the same name in spatcore): **audio-N1 to N3 and N8, network-N1 to N4, gui-N1 to N4, gui-N16, state-N1 to N6 and network-N5, N6, N7, N9 and N17**, with the earlier items state-O2, O3 and O4. What differs from the fix proposed in section 7:
 
 | Item | Note |
 |---|---|
@@ -57,6 +57,11 @@ Groups 1 to 4 of section 6 are fixed on `claude/epic-tesla-bzcaiz` (and the bran
 | state-N2 | A list is replaced only when the file has that channel's section; a file without it keeps what is live, as for every other missing value. |
 | state-N4, O4 | A file that is there and cannot be read refuses the whole load. A missing one still gives a partial load, because a folder holding only system.xml is legitimate; it is now reported and the engine follows it. |
 | state-N6, O3 | Backups are grouped by the time in their names, within 5 seconds of the system.xml copy that starts each complete save. |
+| network-N7 | Now reproduced: with the old code, disconnecting while the app was slow to answer killed the thread and aborted the test program. The initial values come from one request on a worker, with no time limit after which it is killed. The WebSocket thread's own stop could also be lost just after a connect; it is now repeated, and the socket's pointers are guarded. ThreadSanitizer still reports a race inside asio when a connection is closed in the instant it opens; that is how the bundled library closes sockets. |
+| network-N9 | A snapshot recall or a reload reached the plugins as text too, and they ignored it. Seen fixed on the running app. An older app still sends recalls as text, so those need the app updated as well. |
+| network-N5, N6 | An ADM Track's position leaves in metres under the WFS-DIY profile, so the Master now also follows the app's metres for ADM Tracks. |
+| network-N8 | Still open in the app: each request builds the whole tree. The plugins now make one or two requests per connection instead of 15 per Track. |
+| Plugins in general | Tested on Linux as the real Master and Track processors in a test program (`Plugin/Tests`), not in a DAW. Still open: network-N20 (azimuth mirrored) and N21. |
 | audio-N1 | The filters also start again from rest after a non-finite sample. There is no finite check on the reverb node outputs themselves. |
 
 ## 2. High: fix first

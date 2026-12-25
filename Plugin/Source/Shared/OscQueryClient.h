@@ -24,11 +24,17 @@ namespace wfs::plugin
             e.g. "/wfs/input"; refetch it to see what it now holds. */
         using StructureCallback = std::function<void (const juce::String& /*oscPath*/)>;
 
+        /** Fired on the WebSocket's thread when the connection opens (true) and
+            when it closes or fails (false). Must not block: disconnect() waits
+            for that thread, and only for a second. */
+        using ConnectionCallback = std::function<void (bool /*open*/)>;
+
         OscQueryClient();
         ~OscQueryClient() override;
 
         void setOscCallback (OscCallback cb);
         void setStructureCallback (StructureCallback cb);
+        void setConnectionCallback (ConnectionCallback cb);
 
         bool connect (const juce::String& host, int httpPort);
         void disconnect();
@@ -36,15 +42,22 @@ namespace wfs::plugin
         bool listen (const juce::String& oscPath);
         bool ignore (const juce::String& oscPath);
 
-        /** HTTP-GET `<oscPath>?VALUE` and if the server returns a numeric
-            current value, fire the regular oscCallback with it. Useful to
-            populate fresh state immediately after subscribe. */
-        bool fetchCurrentValue (const juce::String& oscPath);
-
         /** HTTP-GET a whole container and return its parsed OSCQuery JSON —
-            FULL_PATH/CONTENTS/VALUE and the rest. One request for a subtree, as
-            against fetchCurrentValue's one request per leaf. */
+            FULL_PATH/CONTENTS/VALUE and the rest. One request for a subtree: the
+            app builds its whole tree for every request, so one per parameter
+            stalled its message thread, and the plugin, for seconds. Blocks; for
+            a worker thread. */
         bool fetchNamespace (const juce::String& oscPath, juce::var& outJson);
+
+        /** A node's VALUE as a number. False for a node without one, and for
+            text that is not a number. An app that has loaded a project may
+            publish its numbers as text. */
+        static bool numericValue (const juce::var& node, float& outValue);
+
+        /** Make a fetch in progress on another thread return, and the next ones
+            fail, until connect(). Within 100 ms, or the 2 s of a connection
+            attempt to a host that does not answer. */
+        void cancelRequests() noexcept { cancelled.store (true); }
 
         State         getState() const        { return state.load(); }
         juce::String  getLastHostInfo() const;
@@ -67,6 +80,8 @@ namespace wfs::plugin
         std::atomic<State> state { State::Idle };
         OscCallback       oscCallback;
         StructureCallback structureCallback;
+        ConnectionCallback connectionCallback;
+        std::atomic<bool> cancelled { false };
 
         std::mutex lock;
         juce::String currentHost;
@@ -74,6 +89,6 @@ namespace wfs::plugin
         juce::String cachedHostInfo;
         std::vector<juce::String> subscribedPaths;
 
-        std::unique_ptr<SimpleWebSocketClient> ws;
+        std::shared_ptr<SimpleWebSocketClient> ws;     // guarded by lock
     };
 }

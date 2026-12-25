@@ -26,6 +26,19 @@ namespace wfs::plugin
                    float value,
                    float epsilon);
 
+        /** The app holds this value now. A post is dropped when it repeats what
+            was last sent, which is only right while the app still has it: with
+            the channel moved by an operator or a snapshot, automation returning
+            to the last value it had sent never arrived. */
+        void noteRemoteValue (const juce::String& path, int channelId, float value);
+
+        /** Nothing is known of what the app holds (a new connection, or a lost
+            one): the next post of every value is sent. */
+        void forgetSentValues();
+
+        /** The same for one channel. */
+        void forgetSentValues (int channelId);
+
     private:
         void timerCallback() override;
 

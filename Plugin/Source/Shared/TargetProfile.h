@@ -84,6 +84,10 @@ namespace wfs::plugin
 
         void setVariantTag   (int channelId, const juce::String& tag);
         void clearVariantTag (int channelId);
+
+        /** One axis (0 X, 1 Y, 2 Z) as the app reports it. A single-axis send
+            carries the other two from this cache, which started at zero. */
+        void noteRemotePosition (int channelId, int axis, float value) { updateCacheAxis (channelId, axis, value); }
         void clearAll();
 
         /** Single-float events from the bridge (typically /wfs/input/<param>). */

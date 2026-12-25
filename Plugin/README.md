@@ -82,6 +82,15 @@ Produces `Plugin/Installer/Output/WFS-DIY-Plugins-Linux-x86_64-0.0.2.tar.gz` con
     pwsh Plugin/Scripts/build-all.ps1 -SkipInstaller
     Plugin/Scripts/build-all.sh --skip-installer
 
+### Test
+
+`WFSPluginLinkTest` runs the Master and Track processors against a stand-in for
+the app. It is not part of `WFSPluginsAll`; it needs a display (or `xvfb-run`):
+
+```bash
+cmake --build <build folder> --target WFSPluginLinkTest
+```
+
 ## CI and releases
 
 `.github/workflows/plugins-ci.yml` build-checks all three OSes on every

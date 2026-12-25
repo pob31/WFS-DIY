@@ -43,9 +43,13 @@ namespace wfs::plugin
             "/wfs/input/positionY",
             "/wfs/input/positionZ"
         };
+        // An ADM Track is sent its position as ADM, but the WFS-DIY profile
+        // sends it on in metres, and what the app holds of those decides what
+        // may be left out as a repeat.
         if (variantTag == "cartesian"
             || variantTag == "cylindrical"
-            || variantTag == "spherical")
+            || variantTag == "spherical"
+            || variantTag.startsWith ("adm-"))
             return nativeXYZ;
         return none;
     }
@@ -60,6 +64,14 @@ namespace wfs::plugin
         }
         else
         {
+            if (evt.path.startsWith ("/wfs/input/"))
+            {
+                const auto fullPath = "/wfs/input/" + juce::String (evt.channelId)
+                                      + evt.path.fromFirstOccurrenceOf ("/wfs/input", false, false);
+                std::lock_guard<std::mutex> sl (lock);
+                lastSent[fullPath] = { juce::Time::getMillisecondCounter(), evt.v1 };
+            }
+
             const auto epsilon = 0.0001f;
             rateLimiter.post (evt.path, evt.channelId, evt.v1, epsilon);
         }
@@ -137,6 +149,7 @@ namespace wfs::plugin
         {
             onQueryOscPush (path, value);
         });
+        query.setConnectionCallback ([this] (bool open) { onQueryConnectionChanged (open); });
         query.setStructureCallback ([this] (const juce::String& containerPath)
         {
             onQueryStructureChanged (containerPath);
@@ -151,9 +164,9 @@ namespace wfs::plugin
         MasterProcessor::releaseResources();
 
         disconnectFromApp();
-        // Belt and braces: disconnectFromApp already stops it, but the worker
-        // holds a reference to *this and must be joined before any member dies.
-        inventoryWorker.stopThread (4000);
+        // disconnectFromApp has joined the worker, which holds a reference to
+        // *this and must be gone before any member dies.
+        jassert (! inventoryWorker.isThreadRunning());
     }
 
     void MasterProcessor::prepareToPlay (double, int)
@@ -166,6 +179,11 @@ namespace wfs::plugin
                                                   &bridgeLifecycleCallback);
             if (bridgeHandle != nullptr && loader.masterSetOutbound3f != nullptr)
                 loader.masterSetOutbound3f (bridgeHandle, &bridgeOutbound3fCallback);
+
+            // The Tracks already there registered during that call, before there
+            // was a handle to answer them through, and heard nothing while the
+            // Master was released.
+            requestCurrentValues();
         }
     }
 
@@ -226,6 +244,8 @@ namespace wfs::plugin
     {
         if (! transport.connect (host, udpPort))
             return false;
+
+        rateLimiter.forgetSentValues();
 
         const auto& profile = profileRegistry.active();
         const bool wantOscQuery = (profile.flow == ProfileFlow::Bidirectional);
@@ -299,8 +319,11 @@ namespace wfs::plugin
             admReceiverOpen = false;
         }
         // Stopped before the inventory is cleared, so a fetch in flight cannot
-        // repopulate what we are about to discard.
-        inventoryWorker.stopThread (4000);
+        // repopulate what we are about to discard. Without a time limit: JUCE
+        // kills a thread that overruns one, and this one runs inside the DAW.
+        // Cancelled, it returns within 100 ms, or 2 s if it is still connecting.
+        query.cancelRequests();
+        inventoryWorker.stopThread (-1);
 
         query.disconnect();
         transport.disconnect();
@@ -312,7 +335,11 @@ namespace wfs::plugin
             std::lock_guard<std::mutex> sl (lock);
             channelInventory.clear();
             inventoryKnown = false;
+            inputsAwaitingValues.clear();
+            lastHeard.clear();
+            lastSent.clear();
         }
+        rateLimiter.forgetSentValues();
     }
 
     bool MasterProcessor::isConnected() const
@@ -354,28 +381,33 @@ namespace wfs::plugin
             auto [it, inserted] = subscribedInputs.emplace (inputId, variantTag);
             if (! inserted)
                 it->second = variantTag;
+            inputsAwaitingValues.insert (inputId);
+
+            // This Track has heard none of what the app said of the input before.
+            for (const auto& path : fullPathsFor (inputId, variantTag))
+                lastHeard.erase (path);
         }
 
         // OscQueryClient::listen() records the path and sends the LISTEN
         // command lazily once the WebSocket is ready, so we can safely call
-        // it regardless of current connection state. After subscribing, also
-        // fetch the current value over HTTP so the plugin shows fresh state
-        // immediately — the app's OSCQuery server doesn't push on LISTEN.
-        const bool wsReady = (query.getState() == OscQueryClient::State::Ready);
+        // it regardless of current connection state.
+        for (const auto& path : fullPathsFor (inputId, variantTag))
+            query.listen (path);
 
-        auto subscribe = [&] (const juce::String& base)
-        {
-            const auto tail = base.fromFirstOccurrenceOf ("/wfs/input", false, false);
-            const auto fullPath = "/wfs/input/" + juce::String (inputId) + tail;
-            query.listen (fullPath);
-            if (wsReady)
-                query.fetchCurrentValue (fullPath);
-        };
+        // The app doesn't push a value on LISTEN, so fetch it. On the worker:
+        // this can be the thread a Track's Input ID was changed on, the host's
+        // UI or audio thread, and it used to wait here for fifteen requests.
+        inventoryWorker.trigger();
+    }
 
-        for (const auto& base : sharedNonPositionPaths())
-            subscribe (base);
-        for (const auto& base : positionPathsFor (variantTag))
-            subscribe (base);
+    std::vector<juce::String> MasterProcessor::fullPathsFor (int inputId, const juce::String& variantTag) const
+    {
+        std::vector<juce::String> paths;
+        for (const auto* bases : { &sharedNonPositionPaths(), &positionPathsFor (variantTag) })
+            for (const auto& base : *bases)
+                paths.push_back ("/wfs/input/" + juce::String (inputId)
+                                 + base.fromFirstOccurrenceOf ("/wfs/input", false, false));
+        return paths;
     }
 
     void MasterProcessor::unsubscribeInput (int inputId)
@@ -388,19 +420,33 @@ namespace wfs::plugin
                 return;
             tag = it->second;
             subscribedInputs.erase (it);
+            inputsAwaitingValues.erase (inputId);
         }
 
-        auto unsubscribe = [&] (const juce::String& base)
-        {
-            const auto tail = base.fromFirstOccurrenceOf ("/wfs/input", false, false);
-            const auto fullPath = "/wfs/input/" + juce::String (inputId) + tail;
-            query.ignore (fullPath);
-        };
+        for (const auto& path : fullPathsFor (inputId, tag))
+            query.ignore (path);
+    }
 
-        for (const auto& base : sharedNonPositionPaths())
-            unsubscribe (base);
-        for (const auto& base : positionPathsFor (tag))
-            unsubscribe (base);
+    void MasterProcessor::onQueryConnectionChanged (bool open)
+    {
+        // Another session of the app, or the same one after we missed changes.
+        rateLimiter.forgetSentValues();
+        if (! open)
+            return;
+
+        // The subscriptions are in place now, so whatever changes after this
+        // fetch arrives as a push.
+        requestCurrentValues();
+    }
+
+    void MasterProcessor::requestCurrentValues()
+    {
+        {
+            std::lock_guard<std::mutex> sl (lock);
+            for (const auto& [inputId, tag] : subscribedInputs)
+                inputsAwaitingValues.insert (inputId);
+        }
+        inventoryWorker.trigger();
     }
 
     void MasterProcessor::onQueryStructureChanged (const juce::String& containerPath)
@@ -416,8 +462,17 @@ namespace wfs::plugin
     {
         while (! threadShouldExit())
         {
-            if (pending.exchange (false))
-                owner.refreshChannelInventory();
+            if (pending.exchange (false) && ! owner.refreshChannelInventory())
+            {
+                // Tried again while there is something to try: Tracks would keep
+                // showing their own values as if they were the app's.
+                if (owner.query.getState() == OscQueryClient::State::Ready)
+                {
+                    wait (2000);
+                    pending = true;
+                    continue;
+                }
+            }
 
             // Coalesces a second notification that lands mid-fetch: the flag is
             // set again and this returns immediately rather than waiting.
@@ -425,8 +480,25 @@ namespace wfs::plugin
         }
     }
 
-    void MasterProcessor::refreshChannelInventory()
+    bool MasterProcessor::refreshChannelInventory()
     {
+        const auto fetchStarted = juce::Time::getMillisecondCounter();
+
+        // Taken before the request. An input added while it is under way may have
+        // changed after this reply was made and before its subscription was in
+        // place; it waits for the next one.
+        std::set<int> toFill;
+        {
+            std::lock_guard<std::mutex> sl (lock);
+            toFill.swap (inputsAwaitingValues);
+        }
+        const auto failed = [&]
+        {
+            std::lock_guard<std::mutex> sl (lock);
+            inputsAwaitingValues.insert (toFill.begin(), toFill.end());
+            return false;
+        };
+
         // HTTP, not the WebSocket — so this works from the moment connect()
         // succeeds, without waiting for the socket to open. One request for the
         // whole subtree rather than one per leaf.
@@ -438,12 +510,12 @@ namespace wfs::plugin
             // such channel" because a fetch timed out would be a worse lie than a
             // slightly stale name.
             diagLog.add ("Channel inventory fetch failed - keeping last known list");
-            return;
+            return failed();
         }
 
         const auto contents = tree.getProperty ("CONTENTS", juce::var());
         if (! contents.isObject())
-            return;
+            return failed();
 
         std::map<int, ChannelInfo> fresh;
         const auto* channels = contents.getDynamicObject();
@@ -477,11 +549,79 @@ namespace wfs::plugin
 
         {
             std::lock_guard<std::mutex> sl (lock);
+
+            // A channel that was not there before is another channel, even under
+            // a number a Track already points at, and none of its values changed
+            // as far as the app is concerned, so none was pushed.
+            if (inventoryKnown)
+                for (const auto& [number, info] : fresh)
+                    if (channelInventory.count (number) == 0 && subscribedInputs.count (number) != 0)
+                    {
+                        rateLimiter.forgetSentValues (number);
+                        toFill.insert (number);
+                    }
+
             channelInventory.swap (fresh);
             inventoryKnown = true;
         }
 
+        // First: a Track drops the stereo parameters until it knows its channel.
         publishChannelInfoToAllTracks();
+        publishCurrentValues (contents, toFill, fetchStarted);
+        return true;
+    }
+
+    void MasterProcessor::publishCurrentValues (const juce::var& inputTree, const std::set<int>& inputs,
+                                                juce::uint32 fetchStarted)
+    {
+        // The limiter's 20 ms and the network, for a value sent just before.
+        constexpr int inTransitMs = 200;
+        const auto isRecent = [fetchStarted] (juce::uint32 time)
+        {
+            return static_cast<int> (time - fetchStarted) > -inTransitMs;
+        };
+
+        for (const int inputId : inputs)
+        {
+            juce::String tag;
+            {
+                std::lock_guard<std::mutex> sl (lock);
+                const auto it = subscribedInputs.find (inputId);
+                if (it == subscribedInputs.end())
+                    continue;
+                tag = it->second;
+            }
+
+            const auto leaves = inputTree.getProperty (juce::Identifier (juce::String (inputId)), juce::var())
+                                         .getProperty ("CONTENTS", juce::var());
+            for (const auto& path : fullPathsFor (inputId, tag))
+            {
+                float value = 0.0f;
+                const auto leaf = path.fromLastOccurrenceOf ("/", false, false);
+                if (! OscQueryClient::numericValue (leaves.getProperty (juce::Identifier (leaf), juce::var()), value))
+                    continue;
+
+                const juce::ScopedLock inbound (inboundLock);
+                bool overtaken = false;
+                {
+                    std::lock_guard<std::mutex> sl (lock);
+                    if (const auto heard = lastHeard.find (path); heard != lastHeard.end() && isRecent (heard->second))
+                        continue;
+                    if (const auto sent = lastSent.find (path); sent != lastSent.end() && isRecent (sent->second.time))
+                    {
+                        overtaken = true;
+                        value = sent->second.value;
+                    }
+                }
+
+                // Another Track on this input has just moved it: that is the
+                // value to show. Not noted as the app's, which may not have it yet.
+                if (overtaken)
+                    sendToTracks (inputId, "/wfs/input/" + leaf, value);
+                else
+                    applyAppValue (path, value);
+            }
+        }
     }
 
     void MasterProcessor::publishChannelInfo (int inputId)
@@ -564,6 +704,12 @@ namespace wfs::plugin
         const int inputId = idStr.getIntValue();
         const juce::String param = tail.substring (slashIdx + 1);
 
+        const juce::ScopedLock inbound (inboundLock);
+
+        // The app has moved this source, in ADM units. The WFS-DIY profile sends
+        // an ADM Track's position on in metres, and this is no value of those.
+        rateLimiter.forgetSentValues (inputId);
+
         auto argFloat = [] (const juce::OSCArgument& a) -> float
         {
             if (a.isFloat32())  return a.getFloat32();
@@ -609,6 +755,16 @@ namespace wfs::plugin
 
     void MasterProcessor::onQueryOscPush (const juce::String& oscPath, float value)
     {
+        const juce::ScopedLock inbound (inboundLock);
+        {
+            std::lock_guard<std::mutex> sl (lock);
+            lastHeard[oscPath] = juce::Time::getMillisecondCounter();
+        }
+        applyAppValue (oscPath, value);
+    }
+
+    void MasterProcessor::applyAppValue (const juce::String& oscPath, float value)
+    {
         // Server pushes in OSCQuery canonical form: /wfs/input/<id>/<param>.
         // Strip the input id out so Track plugins receive the generic path that
         // matches their parameter table.
@@ -626,6 +782,20 @@ namespace wfs::plugin
         const int inputId = idStr.getIntValue();
         const juce::String genericPath = "/wfs/input/" + tail.substring (slashIdx + 1);
 
+        // Before the Tracks hear of it: a host can answer the change with the
+        // same value, which is then no news to the app.
+        rateLimiter.noteRemoteValue (genericPath, inputId, value);
+        const int axis = genericPath == "/wfs/input/positionX" ? 0
+                       : genericPath == "/wfs/input/positionY" ? 1
+                       : genericPath == "/wfs/input/positionZ" ? 2 : -1;
+        if (axis >= 0)
+            translator.noteRemotePosition (inputId, axis, value);
+
+        sendToTracks (inputId, genericPath, value);
+    }
+
+    void MasterProcessor::sendToTracks (int inputId, const juce::String& genericPath, float value)
+    {
         auto& loader = BridgeLoader::getInstance();
         if (! loader.isLoaded() || loader.masterDispatch == nullptr || bridgeHandle == nullptr)
             return;

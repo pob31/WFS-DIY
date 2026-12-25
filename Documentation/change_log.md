@@ -26,11 +26,16 @@ All notable changes to WFS DIY are documented in this file, organized by release
 - **A single change of an effect delay glides for the Glide time** (at least 100 ms), not for as long as the delay had been still: after five minutes at one value the next change took five minutes to arrive. The same goes for the binaural monitor and the reverb and effects feeds when a source jumps a short way.
 - **A GPU that stops no longer leaves the PA silent.** When the GPU fails while running, or does not come back after a change of buffer size or device, WFS-DIY switches to the CPU version of the same algorithm, restarts processing, and says so in the status bar and the session log. A GPU reverb is replaced by its CPU version in the same way. Check that the CPU can carry the show before relying on it.
 
+- **DAW plugins show the app's values after a project is opened.** They could not read the values of a loaded project, nor follow a snapshot recall, and kept their own. The first touch of one position control then sent all three axes, and the source jumped. Both the app and the plugins are corrected; plugins of this version also read an older app when they connect.
+- **DAW automation returning to a value it has already sent is sent again** when the operator, a snapshot or a restart of the app has changed it in between. The channel stayed where the operator had left it. The same goes for an ADM Track returning to the position the app last gave it.
+- **Disconnecting or removing the Master plugin right after connecting no longer risks crashing the DAW**, and changing a Track's Input ID no longer freezes it while the app is slow to answer. The plugins now ask for all current values in one request, in the background.
+
 ### Changed
 - Reverb pre-EQ and post-EQ slopes range from 0.1 to 1 (was 20). The app has no dial for it; only OSC, MCP and project files could set it. A higher value in a project file is not loaded (the band keeps 0.7 in a new session), and the session log says so.
 
 ### Chore / Internal
 - spatcore: OSC ingest in arrival order with sub-indexed and barrier addresses, shelf slope limit, controller disconnect event, load validator applied to appended nodes, optional longest ramp in `DelayTargetSmoother`, GPU failure reporting. Offline renders: every speaker and reverb path is bit-identical; `effects/delay` and `effects/engine` change with the glide fix, so each machine's baseline needs `offline-render --path effects --check <file> --update`.
+- New plugin test `WFSPluginLinkTest` (CMake target, not in the packages): the Master and Track processors against a stand-in for the app.
 - New control-replay driver `osc_routing_check.py`; `osc_replay.py` covers EQ bands and AutomOtion order.
 
 ## v1.0.0beta73 — 2026-12-18

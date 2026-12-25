@@ -2,6 +2,7 @@
 
 #include <map>
 #include <mutex>
+#include <set>
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <juce_osc/juce_osc.h>
 #include "../Shared/BridgeLoader.h"
@@ -66,6 +67,13 @@ namespace wfs::plugin
 
         void onQueryOscPush (const juce::String& oscPath, float value);
         void onQueryStructureChanged (const juce::String& containerPath);
+        void onQueryConnectionChanged (bool open);
+        void requestCurrentValues();
+        void applyAppValue (const juce::String& oscPath, float value);
+        void sendToTracks (int inputId, const juce::String& genericPath, float value);
+        std::vector<juce::String> fullPathsFor (int inputId, const juce::String& variantTag) const;
+        void publishCurrentValues (const juce::var& inputTree, const std::set<int>& inputs,
+                                   juce::uint32 fetchStarted);
         void onTrackRegistered (int inputId, const juce::String& variantTag);
         void onTrackUnregistered (int inputId);
         void subscribeInput (int inputId, const juce::String& variantTag);
@@ -79,7 +87,7 @@ namespace wfs::plugin
         // whether the stereo image parameters apply to it. This is the plugin's
         // equivalent of the /remote/channelList the Android remote gets.
         struct ChannelInfo { juce::String name; bool stereo = false; };
-        void refreshChannelInventory();
+        bool refreshChannelInventory();
         void publishChannelInfo (int inputId);
         void publishChannelInfoToAllTracks();
 
@@ -114,17 +122,33 @@ namespace wfs::plugin
         RateLimiter     rateLimiter;
         AdmOscReceiver    admReceiver;
         bool              admReceiverOpen = false;
-        WfsBridgeMasterHandle* bridgeHandle = nullptr;
+        std::atomic<WfsBridgeMasterHandle*> bridgeHandle { nullptr };
 
         TargetProfileRegistry   profileRegistry;
         TargetProfileTranslator translator { profileRegistry };
 
         void dispatchOutEvent (const OutEvent& evt);
 
+        // Held while a value from the app goes to the Tracks. They come from the
+        // WebSocket's thread, the ADM receiver's and the worker, and a fetched
+        // value must not overtake a push. Never taken with 'lock' held.
+        juce::CriticalSection inboundLock;
+
         std::mutex  lock;
         std::map<int, juce::String> subscribedInputs;
         std::map<int, ChannelInfo>  channelInventory;   // key = permanent channel number
         bool                        inventoryKnown = false;
+
+        // Inputs whose Tracks have not been given the app's current values yet.
+        // The inventory fetch brings them: they are in the same reply.
+        std::set<int>               inputsAwaitingValues;
+
+        // When each path was last written, by the app and by a Track. A fetch's
+        // reply can be older than a write made since, or just before and still
+        // on its way to the app, and must not put the old value back.
+        struct SentValue { juce::uint32 time = 0; float value = 0.0f; };
+        std::map<juce::String, juce::uint32> lastHeard;
+        std::map<juce::String, SentValue>    lastSent;
         DiagnosticLog diagLog;
 
         JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (MasterProcessor)
