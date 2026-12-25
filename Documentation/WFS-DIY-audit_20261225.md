@@ -32,7 +32,7 @@ Network bugs that can occur with well-behaved devices on such a network are kept
 | Value gates and engine reconfiguration on a live dummy JACK device (64 in, 64 out) | Pass (168 and 21 checks) |
 | Replay drivers: tablet mock, session round trip, fade ramp, tracking, OSCQuery echo, MCP coverage | Pass |
 | Replay drivers that relaunch the app: `osc_replay`, `mcp_replay`, `network_threads_check` | First run: stopped by network-N25, the port stayed closed on relaunch. With a wait before each relaunch, `osc_replay` and `network_threads_check` pass. `mcp_replay` differs from its golden file only in the project path, because the golden holds one developer's Windows temp folder; normalising that path would let it pass anywhere. |
-| spatcore unit tests under ASan and UBSan | **Pending: still building.** |
+| spatcore unit tests under ASan and UBSan | All pass, no sanitizer report (leak checking off) |
 | `midi_snapshot_check` | Not run: it needs a Windows virtual MIDI driver |
 
 The replay drivers are written for Windows; they ran here through a scratch adaptation (window close, process time, `lang/` and `MCP/` staged beside the binary). Nothing in the repository was changed for it.
