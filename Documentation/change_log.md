@@ -2,7 +2,7 @@
 
 All notable changes to WFS DIY are documented in this file, organized by release tag (newest first). Sections marked "also tagged" note commits that carry more than one tag (e.g. a plugin-track tag and an app beta tag landing on the same commit). A leading **Unreleased** section, when present, collects work that has landed but not yet been tagged; it is renamed to the tag at release.
 
-## Unreleased
+## v1.0.0beta75 — 2026-12-26 (also tagged plugins-v0.0.12)
 
 ### Changed
 - **Shows with a stored pitch sound different.** The pitch of a speaker, a reverb node or an effect feed tilted its directivity the wrong way: a speaker aimed down played as if aimed up. +90 is straight up now, as documented. Check the pitches that were set by ear.
@@ -75,6 +75,7 @@ All notable changes to WFS DIY are documented in this file, organized by release
 - Linux: uninstalling the plugins for the current user leaves the app's launcher. The uninstallers already released still delete it; running the app's `install.sh` again brings it back.
 
 ### Chore / Internal
+- DAW plugins 0.0.12: the plugin changes above.
 - New control-replay drivers `tracking_protocols_check.py`, `shared_cluster_check.py`, `adm_osc_check.py` and `cue_order_check.py`; self-tests G17 to G23, N15 and E11; `WFSPluginLinkTest` covers ADM Tracks, the Master's saved state, Enabled and bypass.
 - The five Metal backends are compiled with ARC (`metalArc` compiler flag scheme in the `.jucer`).
 - spatcore pinned to main b5172c6 (PR #43). Offline renders: every CPU speaker and reverb path and every effects module unchanged; `effects/engine` changed as intended, because sends glide to a new level (the Windows baseline is updated, others are recorded on their machines).
