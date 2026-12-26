@@ -5153,6 +5153,80 @@ void MainComponent::runValueGatesSelfTest()
             }
         }
 
+        // G17: a file can list more channels than the engine has slots for. Every
+        // fixed-size array behind the channel counts relies on the load to cap them.
+        {
+            const auto family = scratch.getChildFile ("family.xml");
+            const auto crowd = [&family] (const juce::Identifier& section, const juce::Identifier& type, int total, bool withIds)
+            {
+                auto tree = juce::ValueTree::fromXml (family.loadFileAsString());
+                auto parent = tree.hasType (section) ? tree : tree.getChildWithName (section);
+                const auto pattern = parent.getChildWithName (type).createCopy();
+                for (int i = parent.getNumChildren(); --i >= 0;)
+                    if (parent.getChild (i).hasType (type))
+                        parent.removeChild (i, nullptr);
+                for (int n = 1; n <= total && pattern.isValid(); ++n)
+                {
+                    auto channel = pattern.createCopy();
+                    if (withIds)
+                        channel.setProperty (WFSParameterIDs::id, n, nullptr);
+                    else
+                        channel.removeProperty (WFSParameterIDs::id, nullptr);
+                    parent.appendChild (channel, nullptr);
+                }
+                return pattern.isValid() && family.replaceWithText (tree.toXmlString());
+            };
+            const auto storedCount = [&vts] (const juce::Identifier& countId)
+            {
+                return static_cast<int> (vts.getIOState().getProperty (countId, -1));
+            };
+
+            bool loaded = false;   // apart from the message, which reads the counts after it
+            for (const bool withIds : { true, false })
+            {
+                const juce::String kind = withIds ? " numbered" : " unnumbered";
+
+                vts.setNumReverbChannels (2);
+                loaded = fm.exportReverbConfig (family) && crowd (Reverbs, Reverb, 40, withIds) && fm.importReverbConfig (family)
+                           && vts.getNumReverbChannels() == WFSParameterDefaults::maxReverbChannels
+                           && storedCount (reverbChannels) == vts.getNumReverbChannels();
+                check (loaded, "G17: 40" + kind + " reverbs in a file load as 32 (got " + juce::String (vts.getNumReverbChannels())
+                           + ", stored " + juce::String (storedCount (reverbChannels)) + ")");
+
+                check (fm.exportInputConfig (family) && crowd (Inputs, Input, 80, withIds), "G17: (set-up) 80" + kind + " inputs");
+                fm.grantChannelIdentityClearance (family);
+                loaded = fm.importInputConfig (family) && vts.getNumInputChannels() == WFSParameterDefaults::maxInputChannels
+                           && storedCount (inputChannels) == vts.getNumInputChannels()
+                           && vts.getSlotForChannelNumber (64) == 63;
+                check (loaded, "G17: 80" + kind + " inputs in a file load as 64 (got " + juce::String (vts.getNumInputChannels())
+                           + ", stored " + juce::String (storedCount (inputChannels)) + ") " + fm.getLastError());
+
+                loaded = fm.exportOutputConfig (family) && crowd (Outputs, Output, 140, withIds) && fm.importOutputConfig (family)
+                           && vts.getNumOutputChannels() == WFSParameterDefaults::maxOutputChannels;
+                check (loaded, "G17: 140" + kind + " outputs in a file load as 128 (got " + juce::String (vts.getNumOutputChannels()) + ")");
+
+                vts.setNumEffectChannels (2);
+                loaded = fm.exportEffectsConfig (family) && crowd (Effects, Effect, 40, withIds) && fm.importEffectsConfig (family)
+                           && vts.getNumEffectChannels() == WFSParameterDefaults::maxEffectChannels;
+                check (loaded, "G17: 40" + kind + " effects in a file load as 32 (got " + juce::String (vts.getNumEffectChannels()) + ")");
+            }
+
+            vts.setNumReverbChannels (4);
+            check (fm.exportReverbConfig (family), "G17: (set-up) a file of 4 reverbs");
+            vts.setNumReverbChannels (2);
+            loaded = fm.importReverbConfig (family) && vts.getNumReverbChannels() == 4 && storedCount (reverbChannels) == 4;
+            check (loaded, "G17: a file with more reverbs than the session updates the stored count too (got "
+                       + juce::String (storedCount (reverbChannels)) + ")");
+
+            loaded = fm.exportCompleteConfig (family) && crowd (Reverbs, Reverb, 40, true) && fm.importCompleteConfig (family)
+                       && vts.getNumReverbChannels() == WFSParameterDefaults::maxReverbChannels
+                       && storedCount (reverbChannels) == vts.getNumReverbChannels();
+            check (loaded, "G17: ...and so does a whole state with 40 (got " + juce::String (vts.getNumReverbChannels()) + ")");
+            loaded = fm.exportCompleteConfig (family) && crowd (Inputs, Input, 80, false) && fm.importCompleteConfig (family)
+                       && vts.getNumInputChannels() == WFSParameterDefaults::maxInputChannels;
+            check (loaded, "G17: ...or 80 inputs (got " + juce::String (vts.getNumInputChannels()) + ") " + fm.getLastError());
+        }
+
         fm.setProjectFolder (original);
         check (fm.loadCompleteConfig(), "G16: the session is put back: " + fm.getLastError());
         fm.setProjectFolder (previousFolder);
@@ -19898,8 +19972,10 @@ void MainComponent::timerCallback()
             {
                 ReverbPreProcessor::PreProcessorParams preParams;
 
-                // Per-node EQ bands
-                for (int n = 0; n < numReverbs; ++n)
+                // Per-node EQ bands. The loads cap the node count; the arrays
+                // written here are fixed-size, so they are bounded here too.
+                jassert (numReverbs <= ReverbPreProcessor::MAX_NODES);
+                for (int n = 0; n < juce::jmin (numReverbs, (int) ReverbPreProcessor::MAX_NODES); ++n)
                 {
                     auto eqSection = vts.getReverbEQSection(n);
                     preParams.eqEnabled[static_cast<size_t>(n)] =

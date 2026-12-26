@@ -4418,7 +4418,18 @@ void WFSValueTreeState::setNumInputChannels (int numChannels)
     auto inputs = getInputsState();
 
     while (inputs.getNumChildren() > numChannels)
-        if (! removeInputChannel (getHighestChannelNumber()).wasOk()) break;
+    {
+        if (removeInputChannel (getHighestChannelNumber()).wasOk())
+            continue;
+
+        // A file's channels can lack a number (migrateInputChannelModel repairs
+        // that, later), so they cannot be removed by one. Giving up here would
+        // leave more channels than the engine has slots for.
+        const int last = inputs.getNumChildren() - 1;
+        inputs.removeChild (last, nullptr);
+        removeInputPatchRow (last);
+        remapClusterInputOrders ([last] (int slot) { return slot == last ? -1 : slot; });
+    }
     while (inputs.getNumChildren() < numChannels)
         if (! addInputChannel (false).wasOk()) break;
 
@@ -5193,6 +5204,13 @@ void WFSValueTreeState::replaceState (const juce::ValueTree& newState)
         // is the whole backward-compatibility story, and it must run after
         // ensureCompleteSchema so the IO node exists to hold the flag.
         markChannelNumbersUserOwned ("project load (state replace)");
+
+        // The file can list more channels than the engine has slots for; each
+        // setter caps its family and stores the true count.
+        setNumInputChannels (getNumInputChannels());
+        setNumOutputChannels (getNumOutputChannels());
+        setNumReverbChannels (getNumReverbChannels());
+        setNumEffectChannels (getNumEffectChannels());
 
         // A wholesale replace brings <Clusters> and <Inputs> in together, so a
         // slot-keyed clusterInputOrder is internally consistent and needs nothing

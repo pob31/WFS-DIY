@@ -4126,6 +4126,15 @@ bool WFSFileManager::applyReverbsSection (const juce::ValueTree& reverbsTree)
         // The merge carries every attribute the file has, including ones the
         // schema no longer knows; drop those rather than re-save them.
         valueTreeState.stripObsoleteReverbProperties();
+
+        // The merge appends every <Reverb> the session lacks, however many the
+        // file lists, and the engine's per-node arrays hold maxReverbChannels.
+        // Also writes the true count back to Config/IO, as the other families do.
+        const int merged = valueTreeState.getNumReverbChannels();
+        valueTreeState.setNumReverbChannels (merged);
+        if (const int kept = valueTreeState.getNumReverbChannels(); kept < merged)
+            WFSLogger::getInstance().logWarning ("File load: " + juce::String (merged) + " reverb nodes, the first "
+                                                 + juce::String (kept) + " kept");
         return true;
     }
     return false;
