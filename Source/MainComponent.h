@@ -715,7 +715,9 @@ private:
     juce::String lastSavedDeviceName;
 
     // IR parameter change tracking (avoid redundant pushes every timer tick)
-    juce::String lastPushedIRFile;
+    std::optional<juce::String> lastPushedIRName;   // ir/ folder and stored name
+    std::optional<juce::String> lastPushedIRKey;    // the file itself: path, size, time; empty = no IR
+    bool irRecheckPending = false;                  // a reload may have replaced the file
     float lastPushedIRTrim = -1.0f;
     float lastPushedIRLength = -1.0f;
 
@@ -929,7 +931,23 @@ private:
     bool fallBackFromFailedGpu();
     void showGpuFallback (const juce::String& reason);
 #endif
-    void handleConfigReloaded();
+    /** `recallLeavesPosition`: for a snapshot recall, whether it left this
+        slot's stored position alone. Null for every other reload. */
+    void handleConfigReloaded (std::function<bool (int slot)> recallLeavesPosition = nullptr);
+
+    /** The calculation engine's delays, levels, HF and floor reflections into
+        the arrays the renderers read, and the floor reflections' filters into
+        the running algorithm. The 50 Hz tick does both after a recalculation,
+        and so must everything that recalculates by itself, which takes the
+        dirty flag away from the tick. */
+    void publishCalculatedMatrix();
+    void pushFloorReflectionFilters();
+
+    /** 50 Hz: rebuilds what is laid out over the stage when its size, shape or
+        origin changed, whoever changed it. */
+    void followStageGeometry();
+    std::optional<std::array<float, 9>> lastStageGeometry;
+
     void applySamplerSetPosition (int channelIndex, const juce::ValueTree& samplerNode, int setIndex);
 
     /** applySamplerSetPosition, skipped when that set's position is what was
@@ -937,11 +955,24 @@ private:
         property used to snap the input back to the set's base (re-audit A5). */
     void applySamplerSetPositionIfChanged (int channelIndex, const juce::ValueTree& samplerNode, int setIndex);
 
+    /** What a sync does with the input's position. */
+    enum class SamplerPosition
+    {
+        apply,         // move it to the set's base: the sampler or the set was switched
+        ifSetChanged,  // the same, unless the input was on this set already
+        leave          // a load or a device restart: it stays where it is
+    };
+
+    /** {set, x, y, z} of a sampler set, or nothing past the last one. */
+    static std::optional<std::array<float, 4>> readSamplerSetPosition (const juce::ValueTree& samplerNode, int setIndex);
+
+    /** Take the active set's position as applied, without moving the input. */
+    void noteSamplerSetPosition (int channelIndex);
+
     /** Brings SamplerManager in line with an input's STORED sampler state:
-        active or not, and the stored active set loaded and its position
-        applied. `reloadCells` reads the cells' audio again (a load, a device
+        active or not, and the stored active set loaded. `reloadCells` reads the cells' audio again (a load, a device
         restart); otherwise only a channel becoming active does. */
-    void syncSamplerChannel (int slot, bool reloadCells);
+    void syncSamplerChannel (int slot, bool reloadCells, SamplerPosition position);
 
     /** Syncs every input samplerSyncPending holds (the timer, and the self-test). */
     void drainSamplerSync();

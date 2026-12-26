@@ -998,8 +998,10 @@ int WFSCalculationEngine::getOwningEffectChannel (int sourceIndex) const
 float WFSCalculationEngine::coneAttenuation (int orientationDeg, int pitchDeg, int angleOnDeg, int angleOffDeg,
                                              const Position& sourcePos, const Position& nodePos)
 {
-    // The reverb-feed law, operation for operation
-    // (calculateReverbFeedAngularAttenuation), on explicit parameters.
+    // Only an On cone of 180 degrees takes in every direction. The shortcut
+    // used to fire from 90, which switched the front mute cone off for any
+    // On angle past 90: at On 90 / Off 90 a source straight in front of the
+    // speaker played at full level. The zones below need no help past 90.
     if (angleOnDeg >= 180)
         return 1.0f;
 
@@ -1012,9 +1014,13 @@ float WFSCalculationEngine::coneAttenuation (int orientationDeg, int pitchDeg, i
     const float cosPitch = std::cos (pitchRad);
     const float sinPitch = std::sin (pitchRad);
 
+    // The rear axis, opposite to where the node points on all three axes.
+    // Orientation 0 faces the audience (-Y); pitch +90 is straight up (+Z), so
+    // the front is (cosP sinO, -cosP cosO, sinP). Z used to keep the front's
+    // sign, which tilted every pitched cone the wrong way.
     const float rearDirX = -cosPitch * std::sin (orientationRad);
     const float rearDirY = cosPitch * std::cos (orientationRad);
-    const float rearDirZ = sinPitch;
+    const float rearDirZ = -sinPitch;
 
     const float dx = sourcePos.x - nodePos.x;
     const float dy = sourcePos.y - nodePos.y;
@@ -1210,76 +1216,7 @@ float WFSCalculationEngine::calculateAngularAttenuation (int /*inputIndex*/, int
     int angleOnDeg = positionSection.getProperty (outputAngleOn, outputAngleOnDefault);
     int angleOffDeg = positionSection.getProperty (outputAngleOff, outputAngleOffDefault);
 
-    // Only an On cone of 180 degrees takes in every direction. The shortcut
-    // used to fire from 90, which switched the front mute cone off for any
-    // On angle past 90: at On 90 / Off 90 a source straight in front of the
-    // speaker played at full level. The zones below need no help past 90.
-    if (angleOnDeg >= 180)
-        return 1.0f;
-
-    // Convert to radians
-    constexpr float degToRad = juce::MathConstants<float>::pi / 180.0f;
-    float orientationRad = static_cast<float> (orientationDeg) * degToRad;
-    float pitchRad = static_cast<float> (pitchDeg) * degToRad;
-    float angleOnRad = static_cast<float> (angleOnDeg) * degToRad;
-    float angleOffRad = static_cast<float> (angleOffDeg) * degToRad;
-
-    // Calculate speaker's rear axis direction vector
-    // Orientation: 0° = facing audience (toward -Y), positive = clockwise from above
-    // Pitch: 0° = horizontal, positive = up, negative = down
-    // Rear axis is opposite of front direction
-    float cosPitch = std::cos (pitchRad);
-    float sinPitch = std::sin (pitchRad);
-
-    // Rear axis direction (opposite of where speaker points)
-    // Front direction for orientation=0, pitch=0 is (0, -1, 0) pointing toward audience
-    // So rear direction is (0, +1, 0)
-    // With orientation rotation: positive angles point right (clockwise from above)
-    // rear = (-sin(orientation), cos(orientation), 0) for pitch=0
-    // With pitch: z component from pitch, xy components scaled by cos(pitch)
-    float rearDirX = -cosPitch * std::sin (orientationRad);
-    float rearDirY = cosPitch * std::cos (orientationRad);
-    float rearDirZ = sinPitch;
-
-    // Vector from speaker to input
-    float dx = inputPos.x - speakerPos.x;
-    float dy = inputPos.y - speakerPos.y;
-    float dz = inputPos.z - speakerPos.z;
-    float distance = std::sqrt (dx * dx + dy * dy + dz * dz);
-
-    // Avoid division by zero
-    if (distance < 0.001f)
-        return 1.0f;  // Input at speaker position - full contribution
-
-    // Dot product between rear axis and input direction (normalized)
-    float dotProduct = (dx * rearDirX + dy * rearDirY + dz * rearDirZ) / distance;
-
-    // Clamp to valid range for acos
-    dotProduct = juce::jlimit (-1.0f, 1.0f, dotProduct);
-
-    // Angle between rear axis and input direction (0 = directly behind, π = directly in front)
-    float angle = std::acos (dotProduct);
-
-    // Calculate attenuation based on angle zones
-    // angle <= angleOn: full contribution (1.0)
-    // angle >= (π - angleOff): muted (0.0)
-    // In between: linear interpolation
-
-    if (angle <= angleOnRad)
-        return 1.0f;
-
-    float muteAngle = juce::MathConstants<float>::pi - angleOffRad;
-
-    if (angle >= muteAngle)
-        return 0.0f;
-
-    // Linear interpolation in transition zone
-    float transitionWidth = muteAngle - angleOnRad;
-    if (transitionWidth <= 0.0f)
-        return 1.0f;  // No transition zone
-
-    float progress = (angle - angleOnRad) / transitionWidth;
-    return 1.0f - progress;
+    return coneAttenuation (orientationDeg, pitchDeg, angleOnDeg, angleOffDeg, inputPos, speakerPos);
 }
 
 float WFSCalculationEngine::calculateReverbFeedAngularAttenuation (int /*inputIndex*/, int reverbIndex,
@@ -1294,56 +1231,7 @@ float WFSCalculationEngine::calculateReverbFeedAngularAttenuation (int /*inputIn
     int angleOnDeg = feedSection.getProperty (reverbAngleOn, reverbAngleOnDefault);
     int angleOffDeg = feedSection.getProperty (reverbAngleOff, reverbAngleOffDefault);
 
-    // Only an On cone of 180 degrees takes in every direction (see
-    // calculateAngularAttenuation: the shortcut used to fire from 90).
-    if (angleOnDeg >= 180)
-        return 1.0f;
-
-    // Convert to radians
-    constexpr float degToRad = juce::MathConstants<float>::pi / 180.0f;
-    float orientationRad = static_cast<float> (orientationDeg) * degToRad;
-    float pitchRad = static_cast<float> (pitchDeg) * degToRad;
-    float angleOnRad = static_cast<float> (angleOnDeg) * degToRad;
-    float angleOffRad = static_cast<float> (angleOffDeg) * degToRad;
-
-    // Calculate rear axis direction vector (same logic as output angular attenuation)
-    // Positive orientation angles point right (clockwise from above)
-    float cosPitch = std::cos (pitchRad);
-    float sinPitch = std::sin (pitchRad);
-
-    float rearDirX = -cosPitch * std::sin (orientationRad);
-    float rearDirY = cosPitch * std::cos (orientationRad);
-    float rearDirZ = sinPitch;
-
-    // Vector from reverb feed to input
-    float dx = inputPos.x - reverbFeedPos.x;
-    float dy = inputPos.y - reverbFeedPos.y;
-    float dz = inputPos.z - reverbFeedPos.z;
-    float distance = std::sqrt (dx * dx + dy * dy + dz * dz);
-
-    if (distance < 0.001f)
-        return 1.0f;
-
-    // Dot product between rear axis and input direction
-    float dotProduct = (dx * rearDirX + dy * rearDirY + dz * rearDirZ) / distance;
-    dotProduct = juce::jlimit (-1.0f, 1.0f, dotProduct);
-
-    float angle = std::acos (dotProduct);
-
-    if (angle <= angleOnRad)
-        return 1.0f;
-
-    float muteAngle = juce::MathConstants<float>::pi - angleOffRad;
-
-    if (angle >= muteAngle)
-        return 0.0f;
-
-    float transitionWidth = muteAngle - angleOnRad;
-    if (transitionWidth <= 0.0f)
-        return 1.0f;
-
-    float progress = (angle - angleOnRad) / transitionWidth;
-    return 1.0f - progress;
+    return coneAttenuation (orientationDeg, pitchDeg, angleOnDeg, angleOffDeg, inputPos, reverbFeedPos);
 }
 
 bool WFSCalculationEngine::recalculateMatrixIfDirty (const float* lsGains)
@@ -2747,8 +2635,14 @@ void WFSCalculationEngine::recalculateMatrix (const float* lsGains)
             float reflectedDelayMs = (reflectedDelayMeters / speedOfSound) * 1000.0f;
             reflectedDelayMs = juce::jmax(0.0f, reflectedDelayMs);
 
-            // Get direct signal delay for this routing
-            float directDelayMs = newDelays[matrixIdx];
+            // The direct path of the same geometry. Not newDelays: that one
+            // already carries Haas, the latency and the trims, or has had the
+            // shortest delay taken off (Minimal Latency), and the renderers add
+            // the extra on top of it, so those terms reach the reflection there.
+            // Like the reflected path and the distance ratio below, it leaves
+            // the height factor out: the echo is the room's own geometry.
+            const float directDelayMeters = distance3D(inputPos, listenerPos) - speakerToListener;
+            const float directDelayMs = juce::jmax(0.0f, (directDelayMeters / speedOfSound) * 1000.0f);
 
             // FR extra delay = reflected delay - direct delay
             float frExtraDelayMs = reflectedDelayMs - directDelayMs;

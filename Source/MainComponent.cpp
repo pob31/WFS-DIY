@@ -782,7 +782,7 @@ MainComponent::MainComponent()
             samplerManager->loadChannelCells (ch, samplerTree, samplesFolder);
             int setIdx = inputsTab->getSamplerSubTab().getActiveSetIndex();
             samplerManager->loadChannelSetFromTree (ch, samplerTree, setIdx);
-            applySamplerSetPosition (ch, samplerTree, setIdx);
+            applySamplerSetPositionIfChanged (ch, samplerTree, setIdx);   // a cell edit moves nothing
         }
     };
 
@@ -4235,26 +4235,26 @@ void MainComponent::runValueGatesSelfTest()
         calc->recalculateAllInputPositions();
         const auto src = calc->getCompositeInputPosition (0);
 
-        auto outputLevel = [&] (float dy, int angleOn, int angleOff)
+        auto outputLevel = [&] (float dy, int angleOn, int angleOff, int pitch = 0, float dz = 0.0f)
         {
             vts.setOutputParameter (0, outputPositionX, src.x);
             vts.setOutputParameter (0, outputPositionY, src.y + dy);
-            vts.setOutputParameter (0, outputPositionZ, src.z);
+            vts.setOutputParameter (0, outputPositionZ, src.z + dz);
             vts.setOutputParameter (0, outputOrientation, 0);
-            vts.setOutputParameter (0, outputPitch, 0);
+            vts.setOutputParameter (0, outputPitch, pitch);
             vts.setOutputParameter (0, outputAngleOn, angleOn);
             vts.setOutputParameter (0, outputAngleOff, angleOff);
             calc->recalculateAllListenerPositions();
             calc->recalculateMatrix (nullptr);
             return calc->getLevel (0, 0);
         };
-        auto reverbFeedLevel = [&] (float dy, int angleOn, int angleOff)
+        auto reverbFeedLevel = [&] (float dy, int angleOn, int angleOff, int pitch = 0, float dz = 0.0f)
         {
             vts.setReverbParameter (0, reverbPositionX, src.x);
             vts.setReverbParameter (0, reverbPositionY, src.y + dy);
-            vts.setReverbParameter (0, reverbPositionZ, src.z);
+            vts.setReverbParameter (0, reverbPositionZ, src.z + dz);
             vts.setReverbParameter (0, reverbOrientation, 0);
-            vts.setReverbParameter (0, reverbPitch, 0);
+            vts.setReverbParameter (0, reverbPitch, pitch);
             vts.setReverbParameter (0, reverbAngleOn, angleOn);
             vts.setReverbParameter (0, reverbAngleOff, angleOff);
             calc->recalculateAllReverbPositions();
@@ -4270,6 +4270,17 @@ void MainComponent::runValueGatesSelfTest()
         check (outputLevel (2.0f, 120, 40) == 0.0f, "G6 F2: On 120 / Off 40 mutes the 40 degree front cone");
         check (outputLevel (-2.0f, 120, 40) > 0.0f, "G6 F2: ...and not what is behind");
         check (outputLevel (2.0f, 180, 0) > 0.0f, "G6 F2: On 180 still takes in every direction");
+
+        // Pitch +90 is straight up, and the cone is read from the rear: with
+        // the sign of Z lost, a speaker aimed down played what is below it.
+        check (outputLevel (0.0f, 86, 90, 90, 2.0f) > 0.0f && outputLevel (0.0f, 86, 90, 90, -2.0f) == 0.0f,
+               "G6 audio-R2: a speaker aimed up plays the source below it and mutes the one above");
+        check (outputLevel (0.0f, 86, 90, -90, -2.0f) > 0.0f && outputLevel (0.0f, 86, 90, -90, 2.0f) == 0.0f,
+               "G6 audio-R2: ...and one aimed down the reverse");
+
+        if (reverbFeedLevel (-2.0f, 180, 0) > 0.0f)
+            check (reverbFeedLevel (0.0f, 86, 90, 60, 2.0f) > 0.0f && reverbFeedLevel (0.0f, 86, 90, -60, 2.0f) == 0.0f,
+                   "G6 audio-R2: a reverb node above, turned away (+60), hears the source; aimed at it (-60), not");
 
         if (reverbFeedLevel (-2.0f, 86, 90) > 0.0f)
         {
@@ -5397,6 +5408,94 @@ void MainComponent::runValueGatesSelfTest()
         vts.clearAllUndoHistories();
     }
 
+    // G21: audit 2026-12-26, the floor reflections and the stage.
+    if (auto* calc = calculationEngine.get(); calc != nullptr && ! gradientMapEvaluators.empty() && numRenderSources > 0)
+    {
+        WFSValueTreeState::ScopedUndoSuppression noUndo (vts);
+        const auto savedInputs = vts.getInputsState().createCopy();
+        const auto savedOutputs = vts.getOutputsState().createCopy();
+        auto stage = vts.getStageState();
+        const auto savedStage = stage.createCopy();
+        auto master = vts.getMasterState();
+        const auto savedHaas = master.getProperty (haasEffect);
+
+        // audio-R3: the reflection is as late after the direct sound as the
+        // geometry says, whatever is added to or taken off the direct delay.
+        const auto savedPosition = calc->getSpeedLimitedPosition (0);
+        calc->setSpeedLimitedPosition (0, 0.0f, 6.0f, 1.5f);
+        vts.setInputParameter (0, inputMinimalLatency, 0);
+        vts.setInputParameter (0, inputFRactive, 1);
+        vts.setOutputParameter (0, outputFRenable, 1);
+        for (const auto& [axis, value] : { std::pair { outputPositionX, 0.0f }, { outputPositionY, 0.0f }, { outputPositionZ, 2.0f } })
+            vts.setOutputParameter (0, axis, value);
+        vts.setOutputParameter (0, outputOrientation, 0);
+        vts.setOutputParameter (0, outputPitch, 0);
+        const auto reflection = [&] (float haas, int minimalLatency)
+        {
+            master.setProperty (haasEffect, haas, nullptr);
+            vts.setInputParameter (0, inputMinimalLatency, minimalLatency);
+            calc->recalculateAllInputPositions();
+            calc->recalculateAllListenerPositions();
+            calc->markAllInputsDirty();
+            calc->recalculateMatrix (nullptr);
+            return calc->getFRDelayTimesMs()[0];
+        };
+        const float plain = reflection (0.0f, 0), withHaas = reflection (10.0f, 0), minimal = reflection (0.0f, 1);
+        check (plain > 0.05f && std::abs (withHaas - plain) < 1.0e-3f,
+               "G21 audio-R3: Haas moves the reflection with the direct sound (" + juce::String (plain, 3) + " ms after it, with 10 ms Haas "
+                   + juce::String (withHaas, 3) + ")");
+        check (std::abs (minimal - plain) < 1.0e-3f,
+               "G21 audio-R3: ...and so does Minimal Latency (got " + juce::String (minimal, 3) + ")");
+
+        // audio-R4: a recall that only switches the reflections reaches the arrays
+        master.setProperty (haasEffect, savedHaas, nullptr);
+        vts.setInputParameter (0, inputMinimalLatency, 0);
+        handleConfigReloaded();
+        const float on = targetFRLevels.empty() ? -1.0f : targetFRLevels[0];
+        vts.setInputParameter (0, inputFRactive, 0);
+        handleConfigReloaded();
+        const float off = targetFRLevels.empty() ? -1.0f : targetFRLevels[0];
+        check (on > 0.0f && off == 0.0f, "G21 audio-R4: a cue that switches the reflections on or off does it (levels "
+                                             + juce::String (on, 4) + ", " + juce::String (off, 4) + ")");
+
+        // audio-R9: a shape drawn where the stage has just grown works at once
+        stage.setProperty (stageShape, 0, nullptr);
+        stage.setProperty (stageWidth, 20.0f, nullptr);
+        stage.setProperty (originWidth, 0.0f, nullptr);
+        followStageGeometry();
+        GradientMap::InputGradientMap map;
+        auto& layer = map.layers[0];
+        layer.enabled = true;
+        layer.whiteValue = -30.0f;
+        layer.blackValue = 0.0f;
+        GradientMap::Shape shape;
+        shape.type = GradientMap::ShapeType::Rectangle;
+        const float midY = -WFSVar::toFloat (stage.getProperty (originDepth), 0.0f);
+        shape.posX = 13.0f;
+        shape.posY = midY;
+        shape.scaleX = shape.scaleY = 4.0f;
+        layer.shapes.push_back (shape);
+        auto section = vts.getInputGradientMapsSection (0);
+        section.copyPropertiesAndChildrenFrom (map.toValueTree(), nullptr);
+        const auto at13 = [&] { return gradientMapEvaluators[0]->evaluate (13.0f, midY).attenuationDb; };
+        rebuildGradientMapForInput (0);
+        const float outside = at13();
+        stage.setProperty (stageWidth, 30.0f, nullptr);
+        followStageGeometry();
+        const float inside = at13();
+        check (outside == 0.0f && inside < -1.0f, "G21 audio-R9: a stage made wider reaches the gradient maps ("
+                                                      + juce::String (outside, 1) + " dB, then " + juce::String (inside, 1) + ")");
+
+        vts.getInputsState().copyPropertiesAndChildrenFrom (savedInputs, nullptr);
+        vts.getOutputsState().copyPropertiesAndChildrenFrom (savedOutputs, nullptr);
+        stage.copyPropertiesAndChildrenFrom (savedStage, nullptr);
+        calc->setSpeedLimitedPosition (0, savedPosition.x, savedPosition.y, savedPosition.z);
+        followStageGeometry();
+        handleConfigReloaded();
+    }
+    else
+        logLine ("SELF-TEST SKIP G21: no calculation engine");
+
     // G19: audit 2026-12-26, gui-R16. Outputs added to a show whose patch window
     // is not open were put on the output of their own number, taken or not.
     {
@@ -5487,6 +5586,21 @@ void MainComponent::runValueGatesSelfTest()
             check (engine != nullptr && engine->getNextCellFromSet() == 3 && std::abs (positionX() + 4.0f) < 1.0e-4f,
                    "G14 A1: a set cue through the store loads that set and moves the input to it (got x = "
                        + juce::String (positionX(), 3) + ")");
+
+            // audio-R7: nothing but a switch of set or sampler moves the input
+            vts.setParameter (inputPositionX, 1.25f, slot);
+            handleConfigReloaded();
+            check (std::abs (positionX() - 1.25f) < 1.0e-4f, "G14 audio-R7: a reload leaves the input where it was moved to (got x = "
+                                                                 + juce::String (positionX(), 3) + ")");
+            handleConfigReloaded ([] (int) { return true; });
+            check (std::abs (positionX() - 1.25f) < 1.0e-4f, "G14 audio-R7: ...and so does a cue without its position, on the same set");
+            vts.setParameter (inputSamplerActiveSet, firstNew, slot);
+            handleConfigReloaded ([] (int) { return false; });
+            check (std::abs (positionX() - 1.25f) < 1.0e-4f, "G14 audio-R7: ...and a cue with another set and its own position");
+            vts.setParameter (inputSamplerActiveSet, firstNew + 1, slot);
+            handleConfigReloaded ([] (int) { return true; });
+            check (std::abs (positionX() + 4.0f) < 1.0e-4f, "G14 audio-R7: a cue with another set alone moves it there (got x = "
+                                                                + juce::String (positionX(), 3) + ")");
 
             vts.setParameter (inputSamplerActive, 0, slot);
             drainSamplerSync();
@@ -14894,7 +15008,7 @@ void MainComponent::stopProcessingForConfigurationChange()
         binauralProcessor->startProcessing();
 }
 
-void MainComponent::syncSamplerChannel (int slot, bool reloadCells)
+void MainComponent::syncSamplerChannel (int slot, bool reloadCells, SamplerPosition position)
 {
     if (samplerManager == nullptr)
         return;
@@ -14904,8 +15018,15 @@ void MainComponent::syncSamplerChannel (int slot, bool reloadCells)
     const bool wasActive = samplerManager->isChannelActive (slot);
     samplerManager->setChannelActive (slot, active);
 
-    if (! active || ! samplerTree.isValid())
+    if (! samplerTree.isValid())
         return;
+
+    if (! active)
+    {
+        if (position == SamplerPosition::leave)
+            noteSamplerSetPosition (slot);
+        return;
+    }
 
     if (reloadCells || ! wasActive)
         samplerManager->loadChannelCells (slot, samplerTree, parameters.getFileManager().getSamplesFolder());
@@ -14914,7 +15035,14 @@ void MainComponent::syncSamplerChannel (int slot, bool reloadCells)
     const int setIdx = WFSValueTreeState::clampSamplerSetIndex (
         samplerTree, WFSVar::toInt (samplerTree.getProperty (WFSParameterIDs::inputSamplerActiveSet), 0));
     samplerManager->loadChannelSetFromTree (slot, samplerTree, setIdx);
-    applySamplerSetPosition (slot, samplerTree, setIdx);
+
+    const auto last = lastAppliedSamplerSetPosition.find (slot);
+    const bool setChanged = ! wasActive || last == lastAppliedSamplerSetPosition.end()
+                         || juce::roundToInt (last->second[0]) != setIdx;
+    if (position == SamplerPosition::apply || (position == SamplerPosition::ifSetChanged && setChanged))
+        applySamplerSetPosition (slot, samplerTree, setIdx);
+    else
+        noteSamplerSetPosition (slot);
 }
 
 void MainComponent::drainSamplerSync()
@@ -14924,7 +15052,7 @@ void MainComponent::drainSamplerSync()
 
     const auto pending = std::exchange (samplerSyncPending, {});
     for (int slot : pending)
-        syncSamplerChannel (slot, false);
+        syncSamplerChannel (slot, false, SamplerPosition::apply);
 }
 
 void MainComponent::SamplerStateWatcher::valueTreePropertyChanged (juce::ValueTree& node, const juce::Identifier& property)
@@ -14942,57 +15070,53 @@ void MainComponent::SamplerStateWatcher::valueTreePropertyChanged (juce::ValueTr
         }
 }
 
-void MainComponent::applySamplerSetPositionIfChanged (int channelIndex, const juce::ValueTree& samplerNode, int setIndex)
+std::optional<std::array<float, 4>> MainComponent::readSamplerSetPosition (const juce::ValueTree& samplerNode, int setIndex)
 {
     using namespace WFSParameterIDs;
     using namespace WFSParameterDefaults;
 
     int setCount = 0;
-    for (int i = 0; i < samplerNode.getNumChildren(); ++i)
-    {
-        auto child = samplerNode.getChild (i);
-        if (! child.hasType (SamplerSet))
-            continue;
-        if (setCount++ != setIndex)
-            continue;
+    for (const auto& child : samplerNode)
+        if (child.hasType (SamplerSet) && setCount++ == setIndex)
+            return std::array<float, 4> { static_cast<float> (setIndex),
+                WFSVar::toFloat (child.getProperty (samplerSetPosX), samplerSetPosDefault),
+                WFSVar::toFloat (child.getProperty (samplerSetPosY), samplerSetPosDefault),
+                WFSVar::toFloat (child.getProperty (samplerSetPosZ), samplerSetPosDefault) };
+    return {};
+}
 
-        const std::array<float, 4> position { static_cast<float> (setIndex),
-            WFSVar::toFloat (child.getProperty (samplerSetPosX), samplerSetPosDefault),
-            WFSVar::toFloat (child.getProperty (samplerSetPosY), samplerSetPosDefault),
-            WFSVar::toFloat (child.getProperty (samplerSetPosZ), samplerSetPosDefault) };
+void MainComponent::noteSamplerSetPosition (int channelIndex)
+{
+    const auto samplerNode = parameters.getValueTreeState().getInputSamplerSection (channelIndex);
+    const int setIndex = WFSValueTreeState::clampSamplerSetIndex (
+        samplerNode, WFSVar::toInt (samplerNode.getProperty (WFSParameterIDs::inputSamplerActiveSet), 0));
+    if (const auto position = readSamplerSetPosition (samplerNode, setIndex))
+        lastAppliedSamplerSetPosition[channelIndex] = *position;
+    else
+        lastAppliedSamplerSetPosition.erase (channelIndex);
+}
 
-        const auto it = lastAppliedSamplerSetPosition.find (channelIndex);
-        if (it == lastAppliedSamplerSetPosition.end() || it->second != position)
-            applySamplerSetPosition (channelIndex, samplerNode, setIndex);
+void MainComponent::applySamplerSetPositionIfChanged (int channelIndex, const juce::ValueTree& samplerNode, int setIndex)
+{
+    const auto position = readSamplerSetPosition (samplerNode, setIndex);
+    if (! position)
         return;
-    }
+
+    const auto it = lastAppliedSamplerSetPosition.find (channelIndex);
+    if (it == lastAppliedSamplerSetPosition.end() || it->second != *position)
+        applySamplerSetPosition (channelIndex, samplerNode, setIndex);
 }
 
 void MainComponent::applySamplerSetPosition (int channelIndex, const juce::ValueTree& samplerNode, int setIndex)
 {
-    using namespace WFSParameterIDs;
-    using namespace WFSParameterDefaults;
+    const auto position = readSamplerSetPosition (samplerNode, setIndex);
+    if (! position)
+        return;
 
-    int setCount = 0;
-    for (int i = 0; i < samplerNode.getNumChildren(); ++i)
-    {
-        auto child = samplerNode.getChild (i);
-        if (child.hasType (SamplerSet))
-        {
-            if (setCount == setIndex)
-            {
-                float px = WFSVar::toFloat (child.getProperty (samplerSetPosX), samplerSetPosDefault);
-                float py = WFSVar::toFloat (child.getProperty (samplerSetPosY), samplerSetPosDefault);
-                float pz = WFSVar::toFloat (child.getProperty (samplerSetPosZ), samplerSetPosDefault);
-                parameters.setInputParam (channelIndex, "inputPositionX", px);
-                parameters.setInputParam (channelIndex, "inputPositionY", py);
-                parameters.setInputParam (channelIndex, "inputPositionZ", pz);
-                lastAppliedSamplerSetPosition[channelIndex] = { static_cast<float> (setIndex), px, py, pz };
-                return;
-            }
-            ++setCount;
-        }
-    }
+    parameters.setInputParam (channelIndex, "inputPositionX", (*position)[1]);
+    parameters.setInputParam (channelIndex, "inputPositionY", (*position)[2]);
+    parameters.setInputParam (channelIndex, "inputPositionZ", (*position)[3]);
+    lastAppliedSamplerSetPosition[channelIndex] = *position;
 }
 
 void MainComponent::applySamplerControllerMode (int mode)
@@ -15921,6 +16045,12 @@ void MainComponent::handleChannelCountChange()
         oscManager->sendRemoteChannelList();
 
     recomputeRenderSourceCount();  // keep the renderer dimension in lockstep
+
+    // Kept by slot, and the slots may hold other channels now
+    lastAppliedSamplerSetPosition.clear();
+    for (int ch = 0; ch < numInputChannels; ++ch)
+        noteSamplerSetPosition (ch);
+
     stopProcessingForConfigurationChange();
     resizeRoutingMatrices();
 
@@ -16050,22 +16180,10 @@ void MainComponent::handleChannelCountChange()
         rebuildAllGradientMaps();
         calculationEngine->recalculateMatrix(lsTamerEngine ? lsTamerEngine->getLSGains() : nullptr);
 
-        const float* calcDelays = calculationEngine->getDelayTimesMs();
-        const float* calcLevels = calculationEngine->getLevels();
-        const float* calcHF = calculationEngine->getHFAttenuationDb();
-        const int calcStride = calculationEngine->getNumOutputs();
-
-        for (int inIdx = 0; inIdx < numRenderSources; ++inIdx)
-        {
-            for (int outIdx = 0; outIdx < numOutputChannels; ++outIdx)
-            {
-                int srcIdx = inIdx * calcStride + outIdx;
-                int dstIdx = inIdx * numOutputChannels + outIdx;
-                targetDelayTimesMs[dstIdx] = calcDelays[srcIdx];
-                targetLevels[dstIdx] = calcLevels[srcIdx];
-                hfAttenuation[dstIdx] = calcHF[srcIdx];
-            }
-        }
+        // The floor reflections too: this recalculation takes the dirty flag
+        // with it, so the 50 Hz tick will not bring them
+        publishCalculatedMatrix();
+        pushFloorReflectionFilters();
 
         const float* calcReverbDelays = calculationEngine->getInputReverbDelayTimesMs();
         const float* calcReverbLevels = calculationEngine->getInputReverbLevels();
@@ -16557,7 +16675,10 @@ bool MainComponent::recallSnapshotByName (const juce::String& snapshotName, bool
         // handleConfigReloaded() calls inputsTab->refreshFromValueTree(), which
         // reloads the channel parameters, so the OSC path's old extra
         // refreshFromState() was a duplicate and is deliberately not carried over.
-        handleConfigReloaded();
+        handleConfigReloaded ([&scope] (int slot)
+        {
+            return ! scope.isParameterIncluded (WFSParameterIDs::inputPositionX, slot);
+        });
 
         juce::String statusText = LOC(fromMidi ? "inputs.messages.snapshotLoadedByMidi"
                                                : "inputs.messages.snapshotLoaded")
@@ -16766,9 +16887,112 @@ void MainComponent::reportMidiPortState (MidiSnapshotTrigger::PortState previous
         statusBar->showTemporaryMessage (msg, 5000);
 }
 
-void MainComponent::handleConfigReloaded()
+void MainComponent::publishCalculatedMatrix()
+{
+    // Copy calculated values to target arrays
+    // Note: Calculation engine uses maxOutputChannels (128) for stride,
+    // but our local arrays use numOutputChannels (user-configured)
+    const float* calcDelays = calculationEngine->getDelayTimesMs();
+    const float* calcLevels = calculationEngine->getLevels();
+    const float* calcHF = calculationEngine->getHFAttenuationDb();
+    const int calcStride = calculationEngine->getNumOutputs();  // maxOutputChannels (128)
+
+    // Copy FR matrices from calculation engine
+    const float* calcFRDelays = calculationEngine->getFRDelayTimesMs();
+    const float* calcFRLevels = calculationEngine->getFRLevels();
+    const float* calcFRHF = calculationEngine->getFRHFAttenuationDb();
+
+    for (int inIdx = 0; inIdx < numRenderSources; ++inIdx)
+    {
+        for (int outIdx = 0; outIdx < numOutputChannels; ++outIdx)
+        {
+            int srcIdx = inIdx * calcStride + outIdx;
+            int dstIdx = inIdx * numOutputChannels + outIdx;
+            targetDelayTimesMs[dstIdx] = calcDelays[srcIdx];
+            targetLevels[dstIdx] = calcLevels[srcIdx];
+            hfAttenuation[dstIdx] = calcHF[srcIdx];  // HF doesn't need smoothing - filter handles it
+
+            // Copy FR matrices. Delays/HF apply directly (delay changes are
+            // smoothed per-processor; HF steps are filter-coefficient updates),
+            // but the LEVEL goes through the same one-pole fade as the direct
+            // level - an instant FR level at engage produced a loud coherent
+            // onset (tap starts at the direct delay before sliding away).
+            frDelayTimesMs[dstIdx] = calcFRDelays[srcIdx];
+            targetFRLevels[dstIdx] = calcFRLevels[srcIdx];
+            frHFAttenuation[dstIdx] = calcFRHF[srcIdx];
+        }
+    }
+}
+
+void MainComponent::pushFloorReflectionFilters()
+{
+    // Update FR filter parameters for each render source. Derived
+    // slice slots have no Hackoustics section and floor reflections
+    // are N/A for stereo channels — force their filters off (their FR
+    // matrix rows are zero anyway).
+    for (int i = 0; i < numRenderSources; ++i)
+    {
+        using namespace WFSParameterIDs;
+
+        bool lowCutActive = false;
+        float lowCutFreq = 100.0f;
+        bool highShelfActive = false;
+        float highShelfFreq = 3000.0f;
+        float highShelfGain = -2.0f;
+        float highShelfSlope = 0.4f;
+        float diffusion = 0.0f;
+
+        if (i < numInputChannels)
+        {
+            auto frSection = parameters.getValueTreeState().getInputHackousticsSection(i);
+
+            lowCutActive = static_cast<int>(frSection.getProperty(inputFRlowCutActive, 0)) != 0;
+            lowCutFreq = frSection.getProperty(inputFRlowCutFreq, 100.0f);
+            highShelfActive = static_cast<int>(frSection.getProperty(inputFRhighShelfActive, 0)) != 0;
+            highShelfFreq = frSection.getProperty(inputFRhighShelfFreq, 3000.0f);
+            highShelfGain = frSection.getProperty(inputFRhighShelfGain, -2.0f);
+            highShelfSlope = frSection.getProperty(inputFRhighShelfSlope, 0.4f);
+            diffusion = frSection.getProperty(inputFRdiffusion, 20.0f);
+        }
+
+        if (currentAlgorithm == ProcessingAlgorithm::InputBuffer)
+        {
+            inputAlgorithm.setFRFilterParams(static_cast<size_t>(i),
+                lowCutActive, lowCutFreq,
+                highShelfActive, highShelfFreq, highShelfGain, highShelfSlope);
+            inputAlgorithm.setFRDiffusion(static_cast<size_t>(i), diffusion);
+        }
+        else if (currentAlgorithm == ProcessingAlgorithm::OutputBuffer)
+        {
+            outputAlgorithm.setFRFilterParams(static_cast<size_t>(i),
+                lowCutActive, lowCutFreq,
+                highShelfActive, highShelfFreq, highShelfGain, highShelfSlope);
+            outputAlgorithm.setFRDiffusion(static_cast<size_t>(i), diffusion);
+        }
+#if WFS_GPU_NATIVE
+        else if (currentAlgorithm == ProcessingAlgorithm::NativeGpuWfs)
+        {
+            nativeGpuAlgorithm.setFRFilterParams(static_cast<size_t>(i),
+                lowCutActive, lowCutFreq,
+                highShelfActive, highShelfFreq, highShelfGain, highShelfSlope);
+            nativeGpuAlgorithm.setFRDiffusion(static_cast<size_t>(i), diffusion);
+        }
+        else if (currentAlgorithm == ProcessingAlgorithm::NativeGpuOutputBuffer)
+        {
+            nativeGpuOutputAlgorithm.setFRFilterParams(static_cast<size_t>(i),
+                lowCutActive, lowCutFreq,
+                highShelfActive, highShelfFreq, highShelfGain, highShelfSlope);
+            nativeGpuOutputAlgorithm.setFRDiffusion(static_cast<size_t>(i), diffusion);
+        }
+#endif
+    }
+}
+
+void MainComponent::handleConfigReloaded (std::function<bool (int slot)> recallLeavesPosition)
 {
     WFSLogger::getInstance().logInfo ("Configuration reloaded");
+
+    irRecheckPending = true;   // the reverb's IR file, see the 50 Hz push
 
     // A LOAD THAT RESHAPES WHAT THE AUDIO CALLBACK READS GOES THROUGH THE ONE
     // STRUCTURAL FUNNEL. The shape is: the input, output and reverb counts;
@@ -16938,8 +17162,13 @@ void MainComponent::handleConfigReloaded()
         // recall said (re-audit A2).
         if (samplerManager != nullptr)
         {
+            // The position is what the file says. Only a cue that puts an input
+            // on another set, or switches its sampler on, without storing its
+            // position places it at that set's base.
             for (int ch = 0; ch < numInputChannels; ++ch)
-                syncSamplerChannel (ch, true);
+                syncSamplerChannel (ch, true,
+                                    recallLeavesPosition != nullptr && recallLeavesPosition (ch)
+                                        ? SamplerPosition::ifSetChanged : SamplerPosition::leave);
             samplerSyncPending.clear();   // just synced, every one
         }
     }
@@ -16968,12 +17197,17 @@ void MainComponent::handleConfigReloaded()
         // Force immediate recalculation (don't wait for next timer tick)
         calculationEngine->recalculateMatrix(lsTamerEngine ? lsTamerEngine->getLSGains() : nullptr);
 
+        // Everything the 50 Hz tick publishes: it will not, the dirty flag is
+        // gone. The floor reflections used to be left out, so a cue that only
+        // switched them on or off did nothing until something moved.
+        publishCalculatedMatrix();
+        pushFloorReflectionFilters();
+
         // Immediately update visualization with recalculated values
         if (inputsTab != nullptr)
         {
             const float* calcDelays = calculationEngine->getDelayTimesMs();
             const float* calcLevels = calculationEngine->getLevels();
-            const float* calcHF = calculationEngine->getHFAttenuationDb();
             const int calcStride = calculationEngine->getNumOutputs();
 
             // Debug: Print calculated levels for input 0
@@ -16984,19 +17218,6 @@ void MainComponent::handleConfigReloaded()
                 float levelDb = (calcLevels[idx] > 0.0f) ? 20.0f * std::log10(calcLevels[idx]) : -60.0f;
                 juce::Logger::writeToLog("Output " + juce::String(outIdx+1) + ": level=" + juce::String(levelDb, 1)
                     + " dB, delay=" + juce::String(calcDelays[idx], 2) + " ms");
-            }
-
-            // Copy to local arrays with correct stride
-            for (int inIdx = 0; inIdx < numRenderSources; ++inIdx)
-            {
-                for (int outIdx = 0; outIdx < numOutputChannels; ++outIdx)
-                {
-                    int srcIdx = inIdx * calcStride + outIdx;
-                    int dstIdx = inIdx * numOutputChannels + outIdx;
-                    targetDelayTimesMs[dstIdx] = calcDelays[srcIdx];
-                    targetLevels[dstIdx] = calcLevels[srcIdx];
-                    hfAttenuation[dstIdx] = calcHF[srcIdx];
-                }
             }
 
             // Create reverb arrays with correct stride
@@ -18218,6 +18439,10 @@ void MainComponent::startAudioEngine()
     }
 #endif
 
+    // New processors hold default floor reflection filters, and the 50 Hz tick
+    // only sends the show's when something moves
+    pushFloorReflectionFilters();
+
     audioEngineStarted = prepared;
     if (!audioEngineStarted && processingEnabled)
     {
@@ -18319,6 +18544,10 @@ void MainComponent::prepareToPlay (int samplesPerBlockExpected, double sampleRat
                                              gpuDepth, currentDeviceId);
         }
 #endif
+
+        // Preparing a processor puts its floor reflection filters back to the
+        // defaults, and the 50 Hz tick only sends them when something moves
+        pushFloorReflectionFilters();
     }
 
     // Prepare test signal generator
@@ -18413,9 +18642,10 @@ void MainComponent::prepareToPlay (int samplesPerBlockExpected, double sampleRat
     samplerManager->prepare (sampleRate, samplesPerBlockExpected, numInputChannels);
 
     // Activate sampler channels that are already enabled and load their data,
-    // on their stored active set (it loaded set 0, re-audit A2)
+    // on their stored active set (it loaded set 0, re-audit A2). A device
+    // starting is no reason to move an input back to its set's base.
     for (int ch = 0; ch < numInputChannels; ++ch)
-        syncSamplerChannel (ch, true);
+        syncSamplerChannel (ch, true, SamplerPosition::leave);
 
     // Load audio patch matrices
     loadAudioPatches();
@@ -19919,6 +20149,8 @@ void MainComponent::timerCallback()
         if (stereoLegsChanged && mapVisible && mapTab != nullptr)
             mapTab->repaint();
 
+        followStageGeometry();
+
         // Only recalculate WFS matrix if input positions have changed (dirty flag set).
         // LS gains are supplied fresh each call (never cached by the engine).
         if (calculationEngine->recalculateMatrixIfDirty(lsTamerEngine ? lsTamerEngine->getLSGains() : nullptr))
@@ -19929,100 +20161,8 @@ void MainComponent::timerCallback()
             if (effectsHost != nullptr && effectsHost->isPrepared())
                 effectsHost->setFeedMatrices (*calculationEngine, numRenderSources);
 
-            // Copy calculated values to target arrays
-            // Note: Calculation engine uses maxOutputChannels (128) for stride,
-            // but our local arrays use numOutputChannels (user-configured)
-            const float* calcDelays = calculationEngine->getDelayTimesMs();
-            const float* calcLevels = calculationEngine->getLevels();
-            const float* calcHF = calculationEngine->getHFAttenuationDb();
-            const int calcStride = calculationEngine->getNumOutputs();  // maxOutputChannels (128)
-
-            // Copy FR matrices from calculation engine
-            const float* calcFRDelays = calculationEngine->getFRDelayTimesMs();
-            const float* calcFRLevels = calculationEngine->getFRLevels();
-            const float* calcFRHF = calculationEngine->getFRHFAttenuationDb();
-
-            for (int inIdx = 0; inIdx < numRenderSources; ++inIdx)
-            {
-                for (int outIdx = 0; outIdx < numOutputChannels; ++outIdx)
-                {
-                    int srcIdx = inIdx * calcStride + outIdx;
-                    int dstIdx = inIdx * numOutputChannels + outIdx;
-                    targetDelayTimesMs[dstIdx] = calcDelays[srcIdx];
-                    targetLevels[dstIdx] = calcLevels[srcIdx];
-                    hfAttenuation[dstIdx] = calcHF[srcIdx];  // HF doesn't need smoothing - filter handles it
-
-                    // Copy FR matrices. Delays/HF apply directly (delay changes are
-                    // smoothed per-processor; HF steps are filter-coefficient updates),
-                    // but the LEVEL goes through the same one-pole fade as the direct
-                    // level - an instant FR level at engage produced a loud coherent
-                    // onset (tap starts at the direct delay before sliding away).
-                    frDelayTimesMs[dstIdx] = calcFRDelays[srcIdx];
-                    targetFRLevels[dstIdx] = calcFRLevels[srcIdx];
-                    frHFAttenuation[dstIdx] = calcFRHF[srcIdx];
-                }
-            }
-
-            // Update FR filter parameters for each render source. Derived
-            // slice slots have no Hackoustics section and floor reflections
-            // are N/A for stereo channels — force their filters off (their FR
-            // matrix rows are zero anyway).
-            for (int i = 0; i < numRenderSources; ++i)
-            {
-                using namespace WFSParameterIDs;
-
-                bool lowCutActive = false;
-                float lowCutFreq = 100.0f;
-                bool highShelfActive = false;
-                float highShelfFreq = 3000.0f;
-                float highShelfGain = -2.0f;
-                float highShelfSlope = 0.4f;
-                float diffusion = 0.0f;
-
-                if (i < numInputChannels)
-                {
-                    auto frSection = parameters.getValueTreeState().getInputHackousticsSection(i);
-
-                    lowCutActive = static_cast<int>(frSection.getProperty(inputFRlowCutActive, 0)) != 0;
-                    lowCutFreq = frSection.getProperty(inputFRlowCutFreq, 100.0f);
-                    highShelfActive = static_cast<int>(frSection.getProperty(inputFRhighShelfActive, 0)) != 0;
-                    highShelfFreq = frSection.getProperty(inputFRhighShelfFreq, 3000.0f);
-                    highShelfGain = frSection.getProperty(inputFRhighShelfGain, -2.0f);
-                    highShelfSlope = frSection.getProperty(inputFRhighShelfSlope, 0.4f);
-                    diffusion = frSection.getProperty(inputFRdiffusion, 20.0f);
-                }
-
-                if (currentAlgorithm == ProcessingAlgorithm::InputBuffer)
-                {
-                    inputAlgorithm.setFRFilterParams(static_cast<size_t>(i),
-                        lowCutActive, lowCutFreq,
-                        highShelfActive, highShelfFreq, highShelfGain, highShelfSlope);
-                    inputAlgorithm.setFRDiffusion(static_cast<size_t>(i), diffusion);
-                }
-                else if (currentAlgorithm == ProcessingAlgorithm::OutputBuffer)
-                {
-                    outputAlgorithm.setFRFilterParams(static_cast<size_t>(i),
-                        lowCutActive, lowCutFreq,
-                        highShelfActive, highShelfFreq, highShelfGain, highShelfSlope);
-                    outputAlgorithm.setFRDiffusion(static_cast<size_t>(i), diffusion);
-                }
-#if WFS_GPU_NATIVE
-                else if (currentAlgorithm == ProcessingAlgorithm::NativeGpuWfs)
-                {
-                    nativeGpuAlgorithm.setFRFilterParams(static_cast<size_t>(i),
-                        lowCutActive, lowCutFreq,
-                        highShelfActive, highShelfFreq, highShelfGain, highShelfSlope);
-                    nativeGpuAlgorithm.setFRDiffusion(static_cast<size_t>(i), diffusion);
-                }
-                else if (currentAlgorithm == ProcessingAlgorithm::NativeGpuOutputBuffer)
-                {
-                    nativeGpuOutputAlgorithm.setFRFilterParams(static_cast<size_t>(i),
-                        lowCutActive, lowCutFreq,
-                        highShelfActive, highShelfFreq, highShelfGain, highShelfSlope);
-                    nativeGpuOutputAlgorithm.setFRDiffusion(static_cast<size_t>(i), diffusion);
-                }
-#endif
-            }
+            publishCalculatedMatrix();
+            pushFloorReflectionFilters();
 
             // Update visualisation with current DSP matrix values (skip when minimized)
             // Use our correctly-strided local arrays (targetDelayTimesMs has numOutputChannels stride)
@@ -20253,20 +20393,34 @@ void MainComponent::timerCallback()
                     float irTrim = algoSection.getProperty(reverbIRtrim, 0.0f);
                     float irLength = algoSection.getProperty(reverbIRlength, 6.0f);
 
-                    if (irFilePath.isNotEmpty() && irFilePath != lastPushedIRFile)
+                    // The name alone does not say which file it is: two shows
+                    // can each have their own hall.wav. A reload also asks again,
+                    // but only a file that did change is read again - every
+                    // recall is a reload, and a new IR restarts the reverb.
+                    const auto irFolder = parameters.getFileManager().getIRFolder();
+                    const auto irName = irFilePath.isEmpty() ? juce::String()
+                                                             : irFolder.getFullPathName() + "|" + irFilePath;
+                    if (irRecheckPending || ! lastPushedIRName.has_value() || irName != *lastPushedIRName)
                     {
                         // A file name inside the project's ir/ folder and nothing
                         // else: a path from a project file someone else wrote, or
                         // from an older MCP client, is refused (re-audit B4). The
-                        // read runs on the loader's thread.
-                        const auto irFile = ProjectFileNames::childFileByName(
-                            parameters.getFileManager().getIRFolder(), irFilePath);
-                        if (irFile == juce::File())
+                        // read runs on the loader's thread, and an empty File
+                        // there takes the previous IR out.
+                        const auto irFile = irFilePath.isEmpty()
+                            ? juce::File() : ProjectFileNames::childFileByName(irFolder, irFilePath);
+                        if (irFilePath.isNotEmpty() && irFile == juce::File())
                             WFSLogger::getInstance().logWarning("Reverb IR " + irFilePath.quoted()
                                 + " not loaded: it is not a file name inside the project's ir/ folder");
-                        else
+
+                        const auto irKey = irFile == juce::File() ? juce::String()
+                            : irFile.getFullPathName() + "|" + juce::String(irFile.getSize())
+                                + "|" + juce::String(irFile.getLastModificationTime().toMilliseconds());
+                        if (! lastPushedIRKey.has_value() || irKey != *lastPushedIRKey)
                             reverbIRLoader->request(irFile);
-                        lastPushedIRFile = irFilePath;
+                        lastPushedIRName = irName;
+                        lastPushedIRKey = irKey;
+                        irRecheckPending = false;
                     }
 
                     if (irTrim != lastPushedIRTrim || irLength != lastPushedIRLength)
@@ -20278,7 +20432,8 @@ void MainComponent::timerCallback()
                 }
                 else
                 {
-                    lastPushedIRFile.clear();  // Reset when not in IR mode
+                    lastPushedIRName.reset();  // Reset when not in IR mode
+                    lastPushedIRKey.reset();
                 }
 
                 AlgorithmParameters algoParams;
@@ -21636,6 +21791,35 @@ bool MainComponent::keyPressed(const juce::KeyPress& key)
 //==============================================================================
 // Gradient Map Support
 //==============================================================================
+
+void MainComponent::followStageGeometry()
+{
+    // Every writer of the stage, polled: System Config, OSC, MCP and undo.
+    const auto stageTree = parameters.getValueTreeState().getStageState();
+    std::array<float, 9> now {};
+    const juce::Identifier* const ids[] = {
+        &WFSParameterIDs::stageShape, &WFSParameterIDs::stageWidth, &WFSParameterIDs::stageDepth,
+        &WFSParameterIDs::stageHeight, &WFSParameterIDs::stageDiameter, &WFSParameterIDs::domeElevation,
+        &WFSParameterIDs::originWidth, &WFSParameterIDs::originDepth, &WFSParameterIDs::originHeight };
+    static_assert (std::size (ids) == std::tuple_size_v<decltype (now)>);
+    for (size_t i = 0; i < now.size(); ++i)
+        now[i] = WFSVar::toFloat (stageTree.getProperty (*ids[i]), 0.0f);
+
+    if (lastStageGeometry == now)
+        return;
+    const bool changed = lastStageGeometry.has_value();
+    lastStageGeometry = now;
+
+    // The gradient maps are drawn into the stage's rectangle, and read as
+    // empty outside it: a shape in an area the stage has just gained did
+    // nothing until the next reload. The sidelines follow the stage too.
+    if (changed)
+    {
+        rebuildAllGradientMaps();
+        if (calculationEngine != nullptr)
+            calculationEngine->markAllInputsDirty();
+    }
+}
 
 void MainComponent::updateGradientMapStageBounds()
 {

@@ -73,7 +73,9 @@ public:
         stopThread (10000);
     }
 
-    /** Read `file` as the IR, replacing any request not started yet. */
+    /** Read `file` as the IR, replacing any request not started yet. An empty
+        File, and a file that cannot be used, leave the engine without an IR:
+        the previous show's must not go on sounding under this one's name. */
     void request (const juce::File& file)
     {
         {
@@ -90,18 +92,26 @@ private:
         while (! threadShouldExit())
         {
             juce::File file;
+            bool requested = false;
             {
                 const std::lock_guard<std::mutex> lock (requestLock);
                 if (hasPending)
                 {
                     file = pending;
+                    requested = true;
                     hasPending = false;
                 }
             }
 
-            if (file == juce::File())
+            if (! requested)
             {
                 wait (-1);
+                continue;
+            }
+
+            if (file == juce::File())
+            {
+                engine.unloadIR();
                 continue;
             }
 
@@ -109,6 +119,7 @@ private:
             {
                 WFSLogger::getInstance().logWarning ("Reverb IR " + file.getFileName().quoted()
                                                      + " not loaded: " + why);
+                engine.unloadIR();
                 continue;
             }
 
