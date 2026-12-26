@@ -16,6 +16,17 @@
 
 Security findings are not in this file. They are reported to the maintainer separately.
 
+### Status: what has been fixed since
+
+Every High and every Medium finding of this report, and these from section 5: network-R23, network-R25, plugin-R9 and state-R8. Of section 6, gui-N8 and build-N4. The rest of sections 5 and 6 is open. Two fixes differ from the one proposed:
+
+| Item | Note |
+|---|---|
+| audio-R3 | The height factor is left out on both paths instead of applied to both: the reflection's level was already worked out that way. |
+| network-R19 | The three addresses apply the macro instead of being removed. Exported cues leave it out: they send the mutes themselves. |
+
+Not tried yet: two-finger scrolling on the patch matrix (gui-R17), the plugins in a DAW, real trackers, and listening to the reverb and send changes.
+
 ### Scope
 
 As decided on 2026-12-25, WFS-DIY runs on a closed show network: no token on MCP, listeners on all interfaces and OSCQuery readable from any origin are accepted by design and are not findings.

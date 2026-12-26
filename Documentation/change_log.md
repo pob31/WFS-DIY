@@ -2,6 +2,84 @@
 
 All notable changes to WFS DIY are documented in this file, organized by release tag (newest first). Sections marked "also tagged" note commits that carry more than one tag (e.g. a plugin-track tag and an app beta tag landing on the same commit). A leading **Unreleased** section, when present, collects work that has landed but not yet been tagged; it is renamed to the tag at release.
 
+## Unreleased
+
+### Changed
+- **Shows with a stored pitch sound different.** The pitch of a speaker, a reverb node or an effect feed tilted its directivity the wrong way: a speaker aimed down played as if aimed up. +90 is straight up now, as documented. Check the pitches that were set by ear.
+- **An ADM Track no longer moves an input that has no ADM mapping, which is the default.** Assign one to the input on the Network tab. The plugins send the ADM position as it is and the app applies that input's mapping; they used to convert with a fixed 10 m field.
+- **Update the app and the plugins together.** An ADM Track reads its starting position from an address older versions of the app do not have.
+- **QLab effect cues need exporting again.** They now name the effect in the address, so that several sent together all arrive.
+- **One Ctrl+Z takes back one edit.** Buttons, menus, typed values, arrow keys, Set All Inputs and finger drags on the Map joined the last fader drag, and one undo took them all back.
+- Stream Deck: Height Factor 0 / 100 % is on a button, and the effect send is switched only by its own button. Both were also on the press of a dial, whose press-and-turn is the fine step.
+- MCP: the bypass menus of the reverb compressor and expander read Active / Bypassed.
+
+### Fixed
+
+**Sound**
+- **The convolution reverb no longer plays the dry signal, louder than the reverb, while its impulse response loads,** or for good when there is none. After Stop and Start the old tail no longer resumes. "No IR loaded" unloads it, and a show with its own `hall.wav` no longer plays the last show's.
+- **Floor reflections** keep their distance from the direct sound with Haas, latency trims and Minimal Latency. Their filters and diffusion are there from the start, and a cue that only switches them works without a source moving.
+- Reverb sends, reverb returns and effect sends fade over 20 ms when they are muted or switched, instead of clicking.
+- Outputs added to a show go to free hardware outputs, never to one in use or to the headphones' pair. Closing the patch window in any way stops a held test signal.
+- A recall, a change of audio device or a cell edit no longer moves an input with an active sampler back to its set's position. Edited cell times, offsets and levels are heard. A set deleted or a show reopened no longer leaves the sampler silent.
+- Gradient maps and sidelines follow a change of stage size, shape or origin at once.
+- A show keeps its GPU algorithm when it is opened on a computer without that GPU, or after the GPU has failed. The CPU stands in for the session, and the menu says so.
+- macOS: restarting the engine with a GPU algorithm no longer keeps the memory of the one before.
+
+**Tracking, OSC and cues**
+- **RTTrP tracking works.** Packets were not read as the specification lays them out.
+- **PSN** receives on the chosen interface on macOS and Linux too, the interface is remembered, and rotations are read in radians.
+- **MQTT:** the show's tag table and JSON names are used, and switching it off while the broker is unreachable no longer freezes the app.
+- Receivers follow the show that is opened, and inputs added while they run are smoothed.
+- ADM-OSC input ports open with the show. Azimuth, elevation and distance sent one by one end where all three together do.
+- **Cues fired together keep their order:** a level sent right after a snapshot load stays, a fade starts from the value set just before it, and X and Y are limited together.
+- QLab and Go.dot exports carry the polar AutomOtion destination, the reverb send mute and all EQ bands and delay taps. Go.dot hears of added and removed channels before a cue names them.
+- Several quick steps from the tablet all count.
+- `/wfs/input/muteMacro`, `/wfs/reverb/muteMacro` and `/wfs/effect/muteMacro <ID> <1-25>` apply the macro. They were accepted and did nothing.
+
+**Clusters**
+- **A Shared Position cluster moves by as much as it is moved.** From the Clusters tab, the Space Mouse, the Stream Deck, the arrow keys or the AI it moved once per member. Rotation, scale and the tablet's pinch turn and scale its offsets, and one undo brings every member back.
+- The Clusters tab follows changes made by OSC, a preset cue, the Stream Deck or the AI. Reload Input Config keeps the order of the members.
+
+**DAW plugins**
+- ADM Tracks start from the position the app has, and their positions are limited to 50 a second. The ADM-OSC profile no longer sends X on all three axes, and its half-widths are half-widths; existing projects keep their field and show its real size.
+- The Master's address and ports are saved with the project. Enabled off sends nothing.
+- A bypassed Track sends nothing, so several can be stacked on one input. The one that takes over sends its position.
+
+**Files and undo**
+- Files that list more channels than the app has are loaded up to its limits.
+- A show saved before effects existed no longer opens with the last show's effects. Opening a show no longer erases its headphones pair or saves the last show's patch into it, and the Sampler tab shows its sets.
+- Undo in the gradient map editor belongs to the input on screen. Undoing an ADM mapping edit no longer changes the master level too.
+- Adding a channel no longer lays out inputs again that the AI or OSC had placed.
+
+**Windows and controllers**
+- Position, offset and name boxes can be typed into while the input is tracked.
+- A click on an EQ marker selects the band and no longer changes it.
+- A two-finger scroll on the patch matrix no longer patches. Patch edits reach the headphones at once.
+- Lock and Enable on several gradient shapes no longer give them all the same fill, and clicking into a value box no longer switches the layer on.
+- Snapshot scope: the channel numbers and parameter names stay with the grid when it scrolls, and the grid is complete on tall screens.
+- Selecting a reverb node on the Map no longer aims it and its neighbour at the centre.
+- After a change of origin, inputs, outputs and reverbs are each shifted once.
+- Choosing another impulse response shows the tail length in use. After Clear Solo the output meters show the outputs again. A removed network target is disconnected at once.
+- An audio device that has outputs only can be opened, and one that does not open says why.
+- Effects "Mute Group" mutes the group when any of its members plays.
+- Stream Deck: EQ bands switched off and on keep their shape (on the tabs too); reverb dials follow "Apply to all nodes"; reverb EQ and dynamics can be undone; buttons go dark when switched off; the reverb Algorithm page stays while a dial is turned; position dials leave a source outside the stage where it is, unless it is constrained.
+
+**AI assistants (MCP)**
+- Menus for the gyrophone, the target protocol and the binaural output store what they say.
+- Undo leaves alone a channel that has taken over the number of a deleted one, a refused undo no longer blocks the next one, and the history gives the index that a targeted undo takes.
+- The assistant is no longer told that changes save themselves.
+
+**Installation**
+- macOS releases include the webcam head tracking. The build of its plugin had been failing unnoticed.
+- Windows: libraries and tools are looked up in the app's folder and the system's only, not in the folder of the show being opened.
+- Linux: uninstalling the plugins for the current user leaves the app's launcher. The uninstallers already released still delete it; running the app's `install.sh` again brings it back.
+
+### Chore / Internal
+- New control-replay drivers `tracking_protocols_check.py`, `shared_cluster_check.py`, `adm_osc_check.py` and `cue_order_check.py`; self-tests G17 to G23, N15 and E11; `WFSPluginLinkTest` covers ADM Tracks, the Master's saved state, Enabled and bypass.
+- The five Metal backends are compiled with ARC (`metalArc` compiler flag scheme in the `.jucer`).
+- spatcore: PR #43. Offline renders: every CPU speaker and reverb path and every effects module unchanged; `effects/engine` changed as intended, because sends glide to a new level (the Windows baseline is updated, others are recorded on their machines).
+- CI builds the head-tracker plugin as the release does, and a failure there stops a release.
+
 ## v1.0.0beta74 — 2026-12-25 (also tagged plugins-v0.0.11)
 
 ### Fixed
