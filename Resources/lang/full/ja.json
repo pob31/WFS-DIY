@@ -453,6 +453,8 @@
       "admSignFlip": "反転",
       "notAvailable": "利用不可",
       "localhost": "ローカルホスト (127.0.0.1)",
+      "psnAllInterfaces": "すべてのインターフェース",
+      "psnInterfaceMissing": "{name}（未接続）",
       "admAxisSwap": "ソース軸:",
       "admAzFlip": "方位角を反転",
       "admAzOffset": "方位角オフセット:",

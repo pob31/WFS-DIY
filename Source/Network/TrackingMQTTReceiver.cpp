@@ -1,6 +1,8 @@
 #include "TrackingMQTTReceiver.h"
 #include "../../spatcore/dsp/TrackingPositionFilter.h"
 #include "OSCLogger.h"
+#include <system_error>
+#include <thread>
 #include "../../spatcore/control/osc/NetworkStringUtils.h"
 #include "../../spatcore/control/osc/NetworkJson.h"
 
@@ -58,9 +60,10 @@ void TrackingMQTTReceiver::stop()
 {
     if (isThreadRunning())
     {
+        // Nothing the thread does blocks for longer than 100 ms, so it always
+        // ends by itself: JUCE kills a thread that outlives the timeout.
         shouldStop = true;
-        socket.close();
-        stopThread (2000);
+        stopThread (5000);
     }
 
     connectionState = static_cast<int> (ConnectionState::Disconnected);
@@ -155,7 +158,7 @@ void TrackingMQTTReceiver::run()
 {
     int reconnectDelay = 1000; // Start at 1 second
 
-    while (! shouldStop.load() && ! threadShouldExit())
+    while (! stopRequested())
     {
         connectionState = static_cast<int> (ConnectionState::Connecting);
 
@@ -169,7 +172,7 @@ void TrackingMQTTReceiver::run()
                 // Main read loop
                 auto lastPingTime = juce::Time::getMillisecondCounter();
 
-                while (! shouldStop.load() && ! threadShouldExit() && socket.isConnected())
+                while (! stopRequested() && socket->isConnected())
                 {
                     // Check for incoming data. -1 is an error, and readable
                     // with nothing to read is the broker closing the
@@ -177,7 +180,7 @@ void TrackingMQTTReceiver::run()
                     // test took -1 as ready and ignored a 0-byte read, so a
                     // broker that closed cleanly left this loop spinning at
                     // 100% CPU, never reconnecting (re-audit 2026-09-29, N3).
-                    const int ready = socket.waitUntilReady (true, 100); // 100ms timeout
+                    const int ready = socket->waitUntilReady (true, 100); // 100ms timeout
                     if (ready < 0)
                         break;
                     if (ready > 0 && ! processIncomingData())
@@ -194,10 +197,12 @@ void TrackingMQTTReceiver::run()
             }
         }
 
-        // Disconnected — close socket and try to reconnect
-        socket.close();
+        // Disconnected, or asked to stop: close the socket
+        if (socket != nullptr && stopRequested() && socket->isConnected())
+            sendDisconnect();
+        socket.reset();
 
-        if (shouldStop.load() || threadShouldExit())
+        if (stopRequested())
             break;
 
         connectionState = static_cast<int> (ConnectionState::Reconnecting);
@@ -205,17 +210,10 @@ void TrackingMQTTReceiver::run()
 
         // Wait with backoff, checking shouldStop
         auto waitEnd = juce::Time::getMillisecondCounter() + static_cast<juce::uint32> (reconnectDelay);
-        while (juce::Time::getMillisecondCounter() < waitEnd && ! shouldStop.load() && ! threadShouldExit())
+        while (juce::Time::getMillisecondCounter() < waitEnd && ! stopRequested())
             Thread::sleep (100);
 
         reconnectDelay = juce::jmin (reconnectDelay * 2, 30000); // Max 30s backoff
-    }
-
-    // Clean disconnect
-    if (socket.isConnected())
-    {
-        sendDisconnect();
-        socket.close();
     }
 
     connectionState = static_cast<int> (ConnectionState::Disconnected);
@@ -227,7 +225,40 @@ void TrackingMQTTReceiver::run()
 
 bool TrackingMQTTReceiver::connectToBroker()
 {
-    if (! socket.connect (brokerHost, brokerPort, 5000)) // 5s timeout
+    // A connection attempt cannot be interrupted, and looking up a host name can
+    // take longer than its timeout. It runs on a thread of its own, which owns
+    // all it uses, so that stop() can leave it behind (audit 2026-12-26, R3).
+    struct Attempt
+    {
+        std::unique_ptr<juce::StreamingSocket> socket;
+        std::atomic<bool> finished { false };
+    };
+    auto attempt = std::make_shared<Attempt>();
+
+    try
+    {
+        std::thread ([attempt, host = brokerHost, port = brokerPort]
+        {
+            auto candidate = std::make_unique<juce::StreamingSocket>();
+            if (candidate->connect (host, port, 5000))
+                attempt->socket = std::move (candidate);
+            attempt->finished.store (true, std::memory_order_release);
+        }).detach();
+    }
+    catch (const std::system_error&)
+    {
+        return false;   // no thread to be had: try again after the back-off
+    }
+
+    while (! attempt->finished.load (std::memory_order_acquire))
+    {
+        if (stopRequested())
+            return false;
+        Thread::sleep (20);
+    }
+
+    socket = std::move (attempt->socket);
+    if (socket == nullptr)
     {
         DBG ("TrackingMQTTReceiver: Failed to connect to " << brokerHost << ":" << brokerPort);
         return false;
@@ -237,17 +268,11 @@ bool TrackingMQTTReceiver::connectToBroker()
     juce::String clientId = "WFS-DIY-" + juce::String (juce::Random::getSystemRandom().nextInt (99999));
     auto connectPacket = MQTTProtocol::buildConnect (clientId, KEEPALIVE_SECONDS);
 
-    if (socket.write (connectPacket.getData(), static_cast<int> (connectPacket.getSize())) < 0)
-        return false;
-
-    // Wait for CONNACK
-    if (! socket.waitUntilReady (true, 5000))
+    if (socket->write (connectPacket.getData(), static_cast<int> (connectPacket.getSize())) < 0)
         return false;
 
     uint8_t connackBuf[4];
-    int bytesRead = socket.read (connackBuf, 4, true);
-
-    if (bytesRead < 4)
+    if (! readReply (connackBuf, 4, 5000))
         return false;
 
     // Check packet type is CONNACK (0x20) and return code is 0 (accepted)
@@ -264,21 +289,39 @@ bool TrackingMQTTReceiver::connectToBroker()
     return true;
 }
 
+bool TrackingMQTTReceiver::readReply (uint8_t* dest, int numBytes, int timeoutMs)
+{
+    const auto start = juce::Time::getMillisecondCounter();
+    int got = 0;
+
+    while (got < numBytes)
+    {
+        if (stopRequested() || juce::Time::getMillisecondCounter() - start > static_cast<juce::uint32> (timeoutMs))
+            return false;
+
+        const int ready = socket->waitUntilReady (true, 50);
+        if (ready < 0)
+            return false;
+        if (ready == 0)
+            continue;
+
+        const int bytesRead = socket->read (dest + got, numBytes - got, false);
+        if (bytesRead <= 0)
+            return false;
+        got += bytesRead;
+    }
+    return true;
+}
+
 bool TrackingMQTTReceiver::sendSubscribe()
 {
     auto subscribePacket = MQTTProtocol::buildSubscribe (subscribeTopic);
 
-    if (socket.write (subscribePacket.getData(), static_cast<int> (subscribePacket.getSize())) < 0)
-        return false;
-
-    // Wait for SUBACK
-    if (! socket.waitUntilReady (true, 5000))
+    if (socket->write (subscribePacket.getData(), static_cast<int> (subscribePacket.getSize())) < 0)
         return false;
 
     uint8_t subackBuf[5];
-    int bytesRead = socket.read (subackBuf, 5, true);
-
-    if (bytesRead < 5)
+    if (! readReply (subackBuf, 5, 5000))
         return false;
 
     if ((subackBuf[0] & 0xF0) != MQTTProtocol::SUBACK)
@@ -302,7 +345,7 @@ bool TrackingMQTTReceiver::processIncomingData()
 
     // Called only once the socket reported readable, so nothing here is the
     // end of the stream (or an error): the connection is gone.
-    int bytesRead = socket.read (readBuffer + readBufferPos, space, false);
+    int bytesRead = socket->read (readBuffer + readBufferPos, space, false);
     if (bytesRead <= 0)
         return false;
 
@@ -393,13 +436,13 @@ void TrackingMQTTReceiver::handlePublish (const uint8_t* data, int dataSize)
 void TrackingMQTTReceiver::sendPing()
 {
     auto ping = MQTTProtocol::buildPingReq();
-    socket.write (ping.getData(), static_cast<int> (ping.getSize()));
+    socket->write (ping.getData(), static_cast<int> (ping.getSize()));
 }
 
 void TrackingMQTTReceiver::sendDisconnect()
 {
     auto disc = MQTTProtocol::buildDisconnect();
-    socket.write (disc.getData(), static_cast<int> (disc.getSize()));
+    socket->write (disc.getData(), static_cast<int> (disc.getSize()));
 }
 
 //==============================================================================
@@ -593,6 +636,10 @@ void TrackingMQTTReceiver::routePositionToInput (int inputIndex, float x, float 
     auto posSection = state.getInputPositionSection (inputIndex);
     if (! posSection.isValid())
         return;
+
+    // Inputs can be added while tracking runs
+    if (positionFilter != nullptr && positionFilter->getNumInputs() < state.getNumInputChannels())
+        positionFilter->resize (state.getNumInputChannels());
 
     // Check if tracking is active for this input
     bool trackingActive = posSection.getProperty (WFSParameterIDs::inputTrackingActive, false);

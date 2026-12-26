@@ -1,4 +1,5 @@
 #include "TrackingRTTrPReceiver.h"
+#include "TrackingOrientation.h"
 #include "../../spatcore/dsp/TrackingPositionFilter.h"
 #include "OSCLogger.h"
 #include <cmath>
@@ -163,30 +164,26 @@ void TrackingRTTrPReceiver::processTrackable(const RTTrP::Trackable& trackable)
     // Prefer quaternion if available, otherwise use Euler angles
     if (trackable.hasQuaternion)
     {
-        update.rotation = quaternionToYaw(trackable.quaternion);
+        const auto& q = trackable.quaternion;
+        update.rotation = TrackingOrientation::yawFromQuaternion (q.qx, q.qy, q.qz, q.qw);
         update.hasOri = true;
     }
     else if (trackable.hasEuler)
     {
-        // Use R3 as yaw (depends on rotation order, but commonly the last rotation is yaw)
-        update.rotation = static_cast<float>(trackable.euler.r3);
+        // The angle about Z, whose place depends on the order. BlackTrax always
+        // sends 0x0123 (X, then Y, then Z). Radians, as the specification says.
+        const auto& e = trackable.euler;
+        const bool zIsThird = (e.order & 0x00F) == 0x003;
+        const double yaw = zIsThird ? e.r3
+                         : (e.order & 0x0F0) == 0x030 ? e.r2
+                         : (e.order & 0xF00) == 0x300 ? e.r1
+                                                      : e.r3;
+        update.rotation = static_cast<float>(juce::radiansToDegrees (std::remainder (yaw, juce::MathConstants<double>::twoPi)));
         update.hasOri = true;
     }
 
     if (update.hasPos || update.hasOri)
         ingestQueue.push (update);
-}
-
-float TrackingRTTrPReceiver::quaternionToYaw(const RTTrP::Quaternion& q) const
-{
-    // Convert quaternion to yaw (rotation around Z axis)
-    // Formula: yaw = atan2(2*(qw*qz + qx*qy), 1 - 2*(qy*qy + qz*qz))
-    double siny_cosp = 2.0 * (q.qw * q.qz + q.qx * q.qy);
-    double cosy_cosp = 1.0 - 2.0 * (q.qy * q.qy + q.qz * q.qz);
-    double yaw = std::atan2(siny_cosp, cosy_cosp);
-
-    // Convert radians to degrees
-    return static_cast<float>(yaw * 180.0 / juce::MathConstants<double>::pi);
 }
 
 void TrackingRTTrPReceiver::routePositionToInputs(int trackingId, float x, float y, float z)
@@ -195,6 +192,10 @@ void TrackingRTTrPReceiver::routePositionToInputs(int trackingId, float x, float
 
     int numInputs = state.getNumInputChannels();
     bool anyRouted = false;
+
+    // Inputs can be added while tracking runs
+    if (positionFilter != nullptr && positionFilter->getNumInputs() < numInputs)
+        positionFilter->resize (numInputs);
 
     for (int ch = 0; ch < numInputs; ++ch)
     {
@@ -283,8 +284,10 @@ void TrackingRTTrPReceiver::routeOrientationToInputs(int trackingId, float rotat
             continue;
 
         // Update inputRotation in directivity section — live tracking, not a user edit.
+        // Through the store, like the position.
+        OriginTagScope originScope { OriginTag::Tracking };
         ParameterDirtyTracker::ScopedInternalWrite guard (dirtyTracker);
-        directivitySection.setProperty(WFSParameterIDs::inputRotation, rotation, nullptr);
+        state.setParameterWithoutUndo (WFSParameterIDs::inputRotation, TrackingOrientation::toInputRotation (rotation), ch);
 
         anyRouted = true;
     }

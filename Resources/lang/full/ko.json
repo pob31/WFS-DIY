@@ -453,6 +453,8 @@
       "admSignFlip": "반전",
       "notAvailable": "사용할 수 없음",
       "localhost": "Localhost (127.0.0.1)",
+      "psnAllInterfaces": "모든 인터페이스",
+      "psnInterfaceMissing": "{name} (연결 안 됨)",
       "admAxisSwap": "소스 축:",
       "admAzFlip": "방위각 반전",
       "admAzOffset": "방위각 오프셋:",

@@ -101,8 +101,6 @@ private:
     // Route orientation to inputs (updates inputRotation in directivity)
     void routeOrientationToInputs(int trackingId, float rotation);
 
-    // Convert quaternion to yaw angle (rotation around Z axis)
-    float quaternionToYaw(const RTTrP::Quaternion& q) const;
 
     // Position filter (shared, owned by OSCManager)
     TrackingPositionFilter* positionFilter = nullptr;

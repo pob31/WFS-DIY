@@ -889,22 +889,7 @@ bool OSCManager::startMQTTReceiver(const juce::String& host, int port, const juc
     mqttReceiver->setLogger(&logger);
     mqttReceiver->setDirtyTracker(dirtyTracker);
 
-    // Load tag IDs from config
-    auto configTree = state.getConfigState();
-    juce::String tagIds = configTree.getProperty(WFSParameterIDs::trackingMqttTagIds, "").toString();
-    if (tagIds.isNotEmpty())
-        mqttReceiver->setTagIdsFromString(tagIds);
-
-    // Load JSON field names from config
-    juce::String jx = configTree.getProperty(WFSParameterIDs::trackingMqttJsonX, "").toString();
-    juce::String jy = configTree.getProperty(WFSParameterIDs::trackingMqttJsonY, "").toString();
-    juce::String jz = configTree.getProperty(WFSParameterIDs::trackingMqttJsonZ, "").toString();
-    juce::String jq = configTree.getProperty(WFSParameterIDs::trackingMqttJsonQ, "").toString();
-    mqttReceiver->setJsonFieldNames(
-        jx.isNotEmpty() ? jx : "x",
-        jy.isNotEmpty() ? jy : "y",
-        jz.isNotEmpty() ? jz : "z",
-        jq.isNotEmpty() ? jq : "quality");
+    loadMQTTMapping();
 
     if (!mqttReceiver->start(host, port, topic))
     {
@@ -915,6 +900,25 @@ bool OSCManager::startMQTTReceiver(const juce::String& host, int port, const juc
 
     logger.logText("MQTT tracking receiver started: " + host + ":" + juce::String(port) + " topic=" + topic);
     return true;
+}
+
+void OSCManager::loadMQTTMapping()
+{
+    if (!mqttReceiver)
+        return;
+
+    const auto tracking = state.getTrackingState();
+    const auto stored = [&tracking](const juce::Identifier& id, const char* fallback)
+    {
+        const auto text = tracking.getProperty(id).toString();
+        return text.isNotEmpty() ? text : juce::String(fallback);
+    };
+
+    mqttReceiver->setTagIdsFromString(stored(WFSParameterIDs::trackingMqttTagIds, ""));
+    mqttReceiver->setJsonFieldNames(stored(WFSParameterIDs::trackingMqttJsonX, "x"),
+                                    stored(WFSParameterIDs::trackingMqttJsonY, "y"),
+                                    stored(WFSParameterIDs::trackingMqttJsonZ, "z"),
+                                    stored(WFSParameterIDs::trackingMqttJsonQ, "quality"));
 }
 
 void OSCManager::stopMQTTReceiver()

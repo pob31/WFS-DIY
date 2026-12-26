@@ -442,6 +442,8 @@
       "mqttJsonQ": "Q:",
       "notAvailable": "不可用",
       "localhost": "本机 (127.0.0.1)",
+      "psnAllInterfaces": "所有接口",
+      "psnInterfaceMissing": "{name}（未连接）",
       "admAxisSwap": "源轴:",
       "admAzFlip": "反转方位角",
       "admAzOffset": "方位角偏移:",

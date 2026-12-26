@@ -442,6 +442,8 @@
       "mqttJsonQ": "Q :",
       "notAvailable": "Non disponible",
       "localhost": "Localhost (127.0.0.1)",
+      "psnAllInterfaces": "Toutes les interfaces",
+      "psnInterfaceMissing": "{name} (non connectée)",
       "admAxisSwap": "Axe source :",
       "admAzFlip": "Inverser Az.",
       "admAzOffset": "Offset Az. :",

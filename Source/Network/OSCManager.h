@@ -429,6 +429,9 @@ public:
     /** Start the MQTT tracking receiver. */
     bool startMQTTReceiver(const juce::String& host, int port, const juce::String& topic);
 
+    /** Hand the running MQTT receiver the show's tag table and JSON field names. */
+    void loadMQTTMapping();
+
     /** Stop the MQTT tracking receiver. */
     void stopMQTTReceiver();
 
