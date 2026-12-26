@@ -739,12 +739,12 @@
       <CONFIGURATIONS>
         <CONFIGURATION isDebug="1" name="Debug" targetName="WFS-DIY" headerPath="..\..\ThirdParty\PSN-CPP;..\..\ThirdParty\headtracker\host\libheadtracker\include;..\..\ThirdParty\headtracker\firmware\common\protocol;..\..\ThirdParty\hidapi;..\..\ThirdParty\hidapi\hidapi;..\..\ThirdParty\libmysofa\src\hrtf;..\..\ThirdParty\zlib"
                        externalLibraries="setupapi.lib"
-                       extraCompilerFlags="/bigobj" defines="SIMPLEWEB_SECURE_SUPPORTED=0;WFS_GPU_NATIVE=1;WFS_GPU_PLUGINS=1"
+                       extraCompilerFlags="/bigobj" extraLinkerFlags="/DEPENDENTLOADFLAG:0x1000" defines="SIMPLEWEB_SECURE_SUPPORTED=0;WFS_GPU_NATIVE=1;WFS_GPU_PLUGINS=1"
                        prebuildCommand="cd /d &quot;$(SolutionDir)..\..&quot; &amp;&amp; (where python &gt;nul 2&gt;&amp;1 &amp;&amp; python -B tools\generate_mcp_tools.py) &amp; exit /b 0"
                        postbuildCommand="xcopy /E /I /Y &quot;$(SolutionDir)..\..\Resources\lang&quot; &quot;$(OutDir)lang&quot; &amp; xcopy /E /I /Y &quot;$(SolutionDir)..\..\Documentation\MCP\resources&quot; &quot;$(OutDir)MCP\resources&quot; &amp; xcopy /D /E /I /Y &quot;$(SolutionDir)..\..\assets\SOFA&quot; &quot;$(OutDir)SOFA&quot;"/>
         <CONFIGURATION isDebug="0" name="Release" targetName="WFS-DIY" headerPath="..\..\ThirdParty\PSN-CPP;..\..\ThirdParty\headtracker\host\libheadtracker\include;..\..\ThirdParty\headtracker\firmware\common\protocol;..\..\ThirdParty\hidapi;..\..\ThirdParty\hidapi\hidapi;..\..\ThirdParty\libmysofa\src\hrtf;..\..\ThirdParty\zlib"
                        externalLibraries="setupapi.lib"
-                       extraCompilerFlags="/bigobj" defines="SIMPLEWEB_SECURE_SUPPORTED=0;WFS_GPU_NATIVE=1;WFS_GPU_PLUGINS=1"
+                       extraCompilerFlags="/bigobj" extraLinkerFlags="/DEPENDENTLOADFLAG:0x1000" defines="SIMPLEWEB_SECURE_SUPPORTED=0;WFS_GPU_NATIVE=1;WFS_GPU_PLUGINS=1"
                        prebuildCommand="cd /d &quot;$(SolutionDir)..\..&quot; &amp;&amp; (where python &gt;nul 2&gt;&amp;1 &amp;&amp; python -B tools\generate_mcp_tools.py) &amp; exit /b 0"
                        postbuildCommand="xcopy /E /I /Y &quot;$(SolutionDir)..\..\Resources\lang&quot; &quot;$(OutDir)lang&quot; &amp; xcopy /E /I /Y &quot;$(SolutionDir)..\..\Documentation\MCP\resources&quot; &quot;$(OutDir)MCP\resources&quot; &amp; xcopy /D /E /I /Y &quot;$(SolutionDir)..\..\assets\SOFA&quot; &quot;$(OutDir)SOFA&quot;"/>
       </CONFIGURATIONS>
