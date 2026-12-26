@@ -1719,7 +1719,7 @@ void OSCManager::valueTreeChildAdded(juce::ValueTree& parent, juce::ValueTree& c
     // Go.dot reads which channels exist when it is declared to
     if (parent.hasType(WFSParameterIDs::Inputs) || parent.hasType(WFSParameterIDs::Outputs)
         || parent.hasType(WFSParameterIDs::Reverbs) || parent.hasType(WFSParameterIDs::Effects))
-        goDotChannelsChangedMs = juce::jmax<juce::int64> (1, juce::Time::currentTimeMillis());
+        goDotChannelsChangedMs = juce::Time::currentTimeMillis();
 }
 
 void OSCManager::valueTreeChildRemoved(juce::ValueTree& parent, juce::ValueTree& child, int)
