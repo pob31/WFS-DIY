@@ -1210,6 +1210,7 @@ public:
 
                     if (reverbTouchMirrorActive)
                     {
+                        reverbDragMirrored = true;
                         int numReverbs = parameters.getNumReverbChannels();
                         int pairIdx = (touch.targetIndex % 2 == 0) ? touch.targetIndex + 1 : touch.targetIndex - 1;
                         if (pairIdx >= 0 && pairIdx < numReverbs)
@@ -1277,6 +1278,7 @@ public:
 
             if (mirrorPair)
             {
+                reverbDragMirrored = true;
                 int numReverbs = parameters.getNumReverbChannels();
                 int pairIdx = (selectedReverbNode % 2 == 0) ? selectedReverbNode + 1 : selectedReverbNode - 1;
                 if (pairIdx >= 0 && pairIdx < numReverbs)
@@ -1452,8 +1454,12 @@ public:
             float deltaY = newStagePos.y - currentBarycenter.y;
 
             // Move all cluster members
+            const bool shared = isSharedPositionCluster(selectedBarycenter);
+            if (shared)
+                moveSharedCluster(selectedBarycenter, deltaX, deltaY, 0.0f);
+
             int numInputs = parameters.getNumInputChannels();
-            for (int i = 0; i < numInputs; ++i)
+            for (int i = 0; i < numInputs && ! shared; ++i)
             {
                 int inputCluster = static_cast<int>(parameters.getInputParam(i, "inputCluster"));
                 if (inputCluster == selectedBarycenter)
@@ -1519,14 +1525,9 @@ public:
                 {
                     isDraggingReverb = false;
                     reverbTouchMirrorActive = false;
-                    if (draggedInputIndex >= 0)
-                    {
-                        orientReverbTowardsOrigin (draggedInputIndex);
-                        int numReverbs = parameters.getNumReverbChannels();
-                        int pairIdx = (draggedInputIndex % 2 == 0) ? draggedInputIndex + 1 : draggedInputIndex - 1;
-                        if (pairIdx >= 0 && pairIdx < numReverbs)
-                            orientReverbTowardsOrigin (pairIdx);
-                    }
+                    if (travelled)
+                        orientDraggedReverb (draggedInputIndex);
+                    reverbDragMirrored = false;
                 }
 
                 // Second finger lifted during reverb mirror — deactivate mirroring
@@ -1579,14 +1580,9 @@ public:
         if (isDraggingReverb)
         {
             isDraggingReverb = false;
-            if (selectedReverbNode >= 0)
-            {
-                orientReverbTowardsOrigin (selectedReverbNode);
-                int numReverbs = parameters.getNumReverbChannels();
-                int pairIdx = (selectedReverbNode % 2 == 0) ? selectedReverbNode + 1 : selectedReverbNode - 1;
-                if (pairIdx >= 0 && pairIdx < numReverbs)
-                    orientReverbTowardsOrigin (pairIdx);
-            }
+            if (travelled)
+                orientDraggedReverb (selectedReverbNode);
+            reverbDragMirrored = false;
         }
 
         multiDragSnapshots.clear();
@@ -3113,6 +3109,7 @@ private:
     int selectedEffectNode = -1;  // 0-based effect index, -1 = none
     bool isDraggingEffect = false;
     bool isDraggingReverb = false;
+    bool reverbDragMirrored = false;       // the pair node moved with it
     bool reverbTouchMirrorActive = false;  // Two-finger touch activates pair mirroring
     juce::Point<float> reverbDragStartStagePos;
 
@@ -3275,6 +3272,18 @@ private:
     bool isMultiSelected() const { return selectedInputs.size() > 1; }
 
     /** Auto-orient a reverb node's feed direction toward the origin */
+    /** After a drag: the node that moved, and its pair when that moved with it.
+        A press that only selects a node leaves the orientations as they are. */
+    void orientDraggedReverb (int reverbIdx)
+    {
+        if (reverbIdx < 0)
+            return;
+        orientReverbTowardsOrigin (reverbIdx);
+        const int pairIdx = reverbIdx % 2 == 0 ? reverbIdx + 1 : reverbIdx - 1;
+        if (reverbDragMirrored && pairIdx < parameters.getNumReverbChannels())
+            orientReverbTowardsOrigin (pairIdx);
+    }
+
     void orientReverbTowardsOrigin (int reverbIdx)
     {
         float px = static_cast<float>(parameters.getReverbParam (reverbIdx, "reverbPositionX"));

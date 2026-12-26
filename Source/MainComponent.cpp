@@ -5511,6 +5511,90 @@ void MainComponent::runValueGatesSelfTest()
     else
         logLine ("SELF-TEST SKIP G21: no calculation engine");
 
+    // G22: audit 2026-12-26, what the windows and the Stream Deck do to a show.
+    {
+        WFSValueTreeState::ScopedUndoSuppression noUndo (vts);
+        const auto savedInputs = vts.getInputsState().createCopy();
+        const auto savedStage = vts.getStageState().createCopy();
+
+        // gui-R13: a source in the wings, on the deck's Map page
+        for (const auto& [id, value] : { std::pair { stageShape, 0.0f }, { stageWidth, 20.0f }, { originWidth, 0.0f } })
+            vts.getStageState().setProperty (id, value, nullptr);
+        vts.setInputParameter (0, inputCoordinateMode, 0);
+        vts.setInputParameter (0, inputConstraintDistance, 0);
+        MapTabPages::MapStateQueries mapQ;
+        mapQ.getSelectedInput = [] { return 0; };
+        mapQ.getNumInputs = [&vts] { return vts.getNumInputChannels(); };
+        const auto afterOneClick = [&] (int constrained)
+        {
+            vts.setInputParameter (0, inputConstraintX, 0);
+            vts.setInputParameter (0, inputPositionX, -12.0f);
+            vts.setInputParameter (0, inputConstraintX, constrained);
+            const auto page = MapTabPages::createPage (0, vts, {}, mapQ, std::make_shared<bool> (false));
+            const auto& dial = page.sections[0].dials[0];
+            dial.setValue (dial.applyStep (1));
+            return WFSVar::toFloat (vts.getInputParameter (0, inputPositionX), 99.0f);
+        };
+        const float freely = afterOneClick (0), held = afterOneClick (1);
+        check (std::abs (freely + 11.9f) < 1.0e-3f, "G22 gui-R13: one click moves an unconstrained source 10 cm, not to the stage's edge (got "
+                                                        + juce::String (freely, 2) + ")");
+        check (std::abs (held + 10.0f) < 1.0e-3f, "G22 gui-R13: ...and a constrained one back to the stage (got " + juce::String (held, 2) + ")");
+
+        // gui-R15: channels that come and go in a load leave the show's patch alone
+        {
+            auto patch = vts.getState().getChildWithName (AudioPatch).getChildWithName (OutputPatch);
+            const auto savedPatch = patch.createCopy();
+            auto outputs = vts.getOutputsState();
+            PatchMatrixComponent matrix (vts, false);
+            const auto remove = [&]
+            {
+                const int last = outputs.getNumChildren() - 1;
+                const auto node = outputs.getChild (last);
+                outputs.removeChild (last, nullptr);
+                const auto written = patch.getProperty (patchData).toString();
+                patch.copyPropertiesAndChildrenFrom (savedPatch, nullptr);
+                return std::pair { node, written };
+            };
+            const auto before = patch.getProperty (patchData).toString();
+            {
+                WFSNetwork::OriginTagScope loading { WFSNetwork::OriginTag::Snapshot };
+                const auto [node, written] = remove();
+                check (written == before, "G22 gui-R15: the patch window saves nothing while a show loads");
+                outputs.appendChild (node, nullptr);
+            }
+            patch.copyPropertiesAndChildrenFrom (savedPatch, nullptr);
+            {
+                const auto [node, written] = remove();
+                check (written != before, "G22 gui-R15: ...and still follows an output removed by hand");
+                outputs.appendChild (node, nullptr);
+            }
+            patch.copyPropertiesAndChildrenFrom (savedPatch, nullptr);
+        }
+
+        // gui-R7: the Sampler tab, when another show brings other sets
+        if (inputsTab != nullptr)
+        {
+            const int slot = juce::jmax (0, vts.getSlotForChannelNumber (inputsTab->getCurrentChannel()));
+            auto& tab = inputsTab->getSamplerSubTab();
+            while (vts.getNumInputSamplerSets (slot) > 0)
+                vts.removeInputSamplerSet (slot, 0);
+            vts.addInputSamplerSet (slot, "Old show");
+            inputsTab->refreshFromValueTree();
+            const auto old = tab.getSetNames();
+            vts.removeInputSamplerSet (slot, 0);
+            vts.addInputSamplerSet (slot, "New show 1");
+            vts.addInputSamplerSet (slot, "New show 2");
+            inputsTab->refreshFromValueTree();
+            const auto now = tab.getSetNames();
+            check (old.joinIntoString (",") == "Old show" && now.joinIntoString (",") == "New show 1,New show 2",
+                   "G22 gui-R7: the Sampler tab shows the sets of the show that was opened (got " + now.joinIntoString (",") + ")");
+        }
+
+        vts.getInputsState().copyPropertiesAndChildrenFrom (savedInputs, nullptr);
+        vts.getStageState().copyPropertiesAndChildrenFrom (savedStage, nullptr);
+        handleConfigReloaded();
+    }
+
     // G19: audit 2026-12-26, gui-R16. Outputs added to a show whose patch window
     // is not open were put on the output of their own number, taken or not.
     {

@@ -2216,6 +2216,7 @@ public:
     {
         hideStageRepositionButtons();
         hideAllOriginShiftButtons();
+        rebuildBinauralOutputSelector();   // the pair, against this show's own patch
     }
 
     void setStatusBar(StatusBar* bar)
@@ -3804,9 +3805,12 @@ public:
             binauralOutputSelector.setSelectedId(selectedId, juce::dontSendNotification);
         else
         {
-            // Current selection is no longer valid (channel pair now used by patches)
+            // Current selection is no longer valid (channel pair now used by patches).
+            // Not while a show loads: the pair is in and the patch is still the
+            // last show's. onSessionLoaded checks it when both are.
             binauralOutputSelector.setSelectedId(1, juce::dontSendNotification);
-            parameters.getValueTreeState().setBinauralOutputChannel(-1);
+            if (WFSNetwork::getCurrentOriginTag() != WFSNetwork::OriginTag::Snapshot)
+                parameters.getValueTreeState().setBinauralOutputChannel(-1);
         }
     }
 

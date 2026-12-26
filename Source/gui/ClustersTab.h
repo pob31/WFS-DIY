@@ -855,6 +855,8 @@ private:
     float previousDialAngle = 0.0f;
     float layoutScale = 1.0f;
     bool isLoadingParameters = false;
+    bool isSelfWriting = false;           // a control of this tab is writing
+    bool clusterRefreshPending = false;
     juce::String labelTextBeforeEdit;      // what a value label showed when its editor opened
 
     /** Scale a reference pixel value by layoutScale with a 65% minimum floor */
@@ -1532,7 +1534,10 @@ private:
         if (isLoadingParameters || selectedCluster < 1) return;
         auto lfoSection = parameters.getValueTreeState().getClusterLFOSection(selectedCluster);
         if (lfoSection.isValid())
+        {
+            const juce::ScopedValueSetter<bool> ownWrite (isSelfWriting, true);
             lfoSection.setProperty(paramId, value, nullptr);
+        }
     }
 
     //==========================================================================
@@ -2428,6 +2433,7 @@ private:
             if (i > 0) order += ",";
             order += juce::String(assignedInputs[static_cast<size_t>(i)]);
         }
+        const juce::ScopedValueSetter<bool> ownWrite (isSelfWriting, true);
         parameters.getValueTreeState().setClusterParameter(
             selectedCluster, WFSParameterIDs::clusterInputOrder, order);
     }
@@ -3049,31 +3055,36 @@ private:
                 inputsList.repaint();
             });
         }
-        else if (property == WFSParameterIDs::clusterLFOactive
-                 && ! isLoadingParameters)
+        else if (! isLoadingParameters && ! isSelfWriting && ! clusterRefreshPending && selectedCluster > 0)
         {
-            // Remote (or any external) mutation of the selected cluster's LFO
-            // active flag must refresh the toggle button here.
-            auto selectedLFO = parameters.getValueTreeState()
-                                   .getClusterLFOSection(selectedCluster);
-            if (treeWhosePropertyHasChanged == selectedLFO)
+            // The selected cluster changed by OSC, the AI, the Stream Deck or a
+            // preset cue: show it, or the next touch of a dial starts from the
+            // old value and writes that back. Once for a preset's 22 writes.
+            auto& state = parameters.getValueTreeState();
+            if (treeWhosePropertyHasChanged == state.getClusterLFOSection (selectedCluster)
+                || treeWhosePropertyHasChanged == state.getClusterState (selectedCluster))
             {
-                juce::Component::SafePointer<ClustersTab> safeThis(this);
-                juce::MessageManager::callAsync([safeThis]() {
+                clusterRefreshPending = true;
+                juce::MessageManager::callAsync ([safeThis = juce::Component::SafePointer<ClustersTab> (this)]
+                {
                     if (auto* self = safeThis.getComponent())
                     {
-                        bool active = static_cast<int>(
-                            self->parameters.getValueTreeState()
-                                 .getClusterLFOSection(self->selectedCluster)
-                                 .getProperty(WFSParameterIDs::clusterLFOactive, 0)) != 0;
-                        self->lfoActiveButton.setToggleState(active, juce::dontSendNotification);
-                        self->lfoActiveButton.setButtonText(active
-                            ? LOC("clusters.toggles.lfoOn")
-                            : LOC("clusters.toggles.lfoOff"));
+                        self->clusterRefreshPending = false;
+                        self->showSelectedCluster();
                     }
                 });
             }
         }
+    }
+
+    /** The selected cluster's stored values in its controls. */
+    void showSelectedCluster()
+    {
+        referenceModeSelector.setSelectedId (getReferenceMode() + 1, juce::dontSendNotification);
+        updateAssignedInputsList();
+        updateReferencePositionDisplay();
+        updateStatusLabel();
+        loadClusterLFOParameters();
     }
 
     void valueTreeChildAdded(juce::ValueTree&, juce::ValueTree&) override

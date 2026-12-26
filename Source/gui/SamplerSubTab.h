@@ -491,10 +491,11 @@ public:
         setupHelpText();
     }
 
-    /** Set the current input channel (0-based) */
+    /** Set the current input channel (0-based). Another channel can come to the
+        same slot: a deletion, another show. */
     void setCurrentChannel (int channel)
     {
-        if (currentChannel != channel)
+        if (currentChannel != channel || samplerTree != parameters.getValueTreeState().getInputSamplerSection (channel))
         {
             stopPreview();
             currentChannel = channel;
@@ -505,6 +506,15 @@ public:
 
     int getCurrentChannel() const noexcept { return currentChannel; }
     int getActiveSetIndex() const noexcept { return activeSetIndex; }
+
+    /** The names of the sets this tab holds. */
+    juce::StringArray getSetNames() const
+    {
+        juce::StringArray names;
+        for (const auto& set : sets)
+            names.add (set.name);
+        return names;
+    }
 
     /** Reload data from ValueTree (call when channel changes or external edit occurs) */
     void loadFromValueTree()

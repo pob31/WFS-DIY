@@ -3706,6 +3706,9 @@ private:
         updateTargetRowVisibility();
         updateAddButtonState();
         updateAdmOscAppearance();
+
+        // The cleared row is what disconnects it: it was still being sent to
+        updateOSCManagerConfig();
     }
 
     void updateTargetRowVisibility()

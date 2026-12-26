@@ -74,6 +74,14 @@ namespace TypedTextField
         bool take (juce::TextEditor& editor)         { return edited.erase (&editor) > 0; }
 
         void forget (juce::TextEditor& editor)       { edited.erase (&editor); }
+
+        /** Show a stored value, unless the operator is typing in the box: a
+            tracked input's position changes thirty times a second. */
+        void show (juce::TextEditor& editor, const juce::String& text)
+        {
+            if (edited.count (&editor) == 0 || ! editor.hasKeyboardFocus (true))
+                editor.setText (text, false);
+        }
         void markEditedForTest (juce::TextEditor& editor) { edited.insert (&editor); }
 
     private:

@@ -205,15 +205,21 @@ public:
         blackValueEditor.setJustification (juce::Justification::centred);
         clearEditorFrame (whiteValueEditor);
         clearEditorFrame (blackValueEditor);
-        whiteValueEditor.onReturnKey = [this] { onLayerPropertyChanged(); whiteValueEditor.giveAwayKeyboardFocus(); };
-        blackValueEditor.onReturnKey = [this] { onLayerPropertyChanged(); blackValueEditor.giveAwayKeyboardFocus(); };
-        whiteValueEditor.onFocusLost = [this] { onLayerPropertyChanged(); };
-        blackValueEditor.onFocusLost = [this] { onLayerPropertyChanged(); };
+        // Written on Enter or on leaving the box, when something was typed: a
+        // click in and out of one used to switch the layer on.
+        for (auto* editor : { &whiteValueEditor, &blackValueEditor, &curveValueEditor, &shapeFillValueEditor, &shapeBlurEditor })
+            typedEdits.watch (*editor);
+        whiteValueEditor.onReturnKey = [this] { whiteValueEditor.giveAwayKeyboardFocus(); };
+        blackValueEditor.onReturnKey = [this] { blackValueEditor.giveAwayKeyboardFocus(); };
+        whiteValueEditor.onFocusLost = [this] { if (typedEdits.take (whiteValueEditor)) onLayerPropertyChanged(); };
+        blackValueEditor.onFocusLost = [this] { if (typedEdits.take (blackValueEditor)) onLayerPropertyChanged(); };
         whiteValueEditor.onEscapeKey = [this] {
+            typedEdits.forget (whiteValueEditor);
             whiteValueEditor.setText (juce::String (currentLayerData.whiteValue, 2), false);
             whiteValueEditor.giveAwayKeyboardFocus();
         };
         blackValueEditor.onEscapeKey = [this] {
+            typedEdits.forget (blackValueEditor);
             blackValueEditor.setText (juce::String (currentLayerData.blackValue, 2), false);
             blackValueEditor.giveAwayKeyboardFocus();
         };
@@ -229,17 +235,20 @@ public:
         };
         curveValueEditor.setJustification (juce::Justification::centred);
         clearEditorFrame (curveValueEditor);
-        curveValueEditor.onReturnKey = [this]
+        curveValueEditor.onReturnKey = [this] { curveValueEditor.giveAwayKeyboardFocus(); };
+        curveValueEditor.onFocusLost = [this]
         {
+            if (! typedEdits.take (curveValueEditor))
+                return;
+
             // Read as typed (comma decimals); no number keeps the value (re-audit F8)
             curveSlider.setValue (TypedTextField::parse (curveValueEditor.getText())
                                    .value_or (static_cast<float> (curveSlider.getValue())));
             curveValueEditor.setText (juce::String (curveSlider.getValue(), 2), false);
             onLayerPropertyChanged();
-            curveValueEditor.giveAwayKeyboardFocus();
         };
-        curveValueEditor.onFocusLost = curveValueEditor.onReturnKey;
         curveValueEditor.onEscapeKey = [this] {
+            typedEdits.forget (curveValueEditor);
             curveValueEditor.setText (juce::String (curveSlider.getValue(), 2), false);
             curveValueEditor.giveAwayKeyboardFocus();
         };
@@ -302,21 +311,24 @@ public:
             if (! isLoadingData)
             {
                 shapeFillValueEditor.setText (juce::String (v, 2), false);
-                onShapePropertyChanged();
+                onShapeFillChanged();
             }
         };
         shapeFillValueEditor.setJustification (juce::Justification::centred);
-        shapeFillValueEditor.onReturnKey = [this]
+        shapeFillValueEditor.onReturnKey = [this] { shapeFillValueEditor.giveAwayKeyboardFocus(); };
+        shapeFillValueEditor.onFocusLost = [this]
         {
+            if (! typedEdits.take (shapeFillValueEditor))
+                return;
+
             // Read as typed (comma decimals); no number keeps the value (re-audit F8)
             shapeFillValueSlider.setValue (TypedTextField::parse (shapeFillValueEditor.getText())
                                    .value_or (static_cast<float> (shapeFillValueSlider.getValue())));
             shapeFillValueEditor.setText (juce::String (shapeFillValueSlider.getValue(), 2), false);
-            onShapePropertyChanged();
-            shapeFillValueEditor.giveAwayKeyboardFocus();
+            onShapeFillChanged();
         };
-        shapeFillValueEditor.onFocusLost = shapeFillValueEditor.onReturnKey;
         shapeFillValueEditor.onEscapeKey = [this] {
+            typedEdits.forget (shapeFillValueEditor);
             shapeFillValueEditor.setText (juce::String (shapeFillValueSlider.getValue(), 2), false);
             shapeFillValueEditor.giveAwayKeyboardFocus();
         };
@@ -347,17 +359,22 @@ public:
                 saveCurrentLayerToValueTree();  // Single rasterize on release
         };
         shapeBlurEditor.setJustification (juce::Justification::centred);
-        shapeBlurEditor.onReturnKey = [this]
+        shapeBlurEditor.onReturnKey = [this] { shapeBlurEditor.giveAwayKeyboardFocus(); };
+        shapeBlurEditor.onFocusLost = [this]
         {
-            // Read as typed (comma decimals); no number keeps the value (re-audit F8)
+            if (! typedEdits.take (shapeBlurEditor))
+                return;
+
+            // Read as typed (comma decimals); no number keeps the value (re-audit F8).
+            // The slider writes the blur of every selected shape as it moves.
+            pushUndo();
             shapeBlurSlider.setValue (TypedTextField::parse (shapeBlurEditor.getText())
                                    .value_or (static_cast<float> (shapeBlurSlider.getValue())));
             shapeBlurEditor.setText (juce::String (shapeBlurSlider.getValue(), 2), false);
-            onShapePropertyChanged();
-            shapeBlurEditor.giveAwayKeyboardFocus();
+            saveCurrentLayerToValueTree();
         };
-        shapeBlurEditor.onFocusLost = shapeBlurEditor.onReturnKey;
         shapeBlurEditor.onEscapeKey = [this] {
+            typedEdits.forget (shapeBlurEditor);
             shapeBlurEditor.setText (juce::String (shapeBlurSlider.getValue(), 2), false);
             shapeBlurEditor.giveAwayKeyboardFocus();
         };
@@ -365,11 +382,17 @@ public:
         shapeEnableBtn.setButtonText (LOC ("inputs.gradientMap.buttons.enable"));
         shapeEnableBtn.setClickingTogglesState (true);
         shapeEnableBtn.setToggleState (true, juce::dontSendNotification);
-        shapeEnableBtn.onClick = [this] { onShapePropertyChanged(); };
+        shapeEnableBtn.onClick = [this]
+        {
+            editSelectedShapes ([on = shapeEnableBtn.getToggleState()] (GradientMap::Shape& shape) { shape.enabled = on; });
+        };
 
         shapeLockBtn.setButtonText (LOC ("inputs.gradientMap.buttons.lock"));
         shapeLockBtn.setClickingTogglesState (true);
-        shapeLockBtn.onClick = [this] { onShapePropertyChanged(); };
+        shapeLockBtn.onClick = [this]
+        {
+            editSelectedShapes ([on = shapeLockBtn.getToggleState()] (GradientMap::Shape& shape) { shape.locked = on; });
+        };
 
         shapeDeleteBtn.setButtonText (LOC ("inputs.gradientMap.buttons.delete"));
         shapeDeleteBtn.onLongPress = [this] { deleteSelectedShapes(); };
@@ -2012,6 +2035,7 @@ private:
         }
     };
     PowerButton layerEnabledBtn[3];
+    TypedTextField::EditTracker typedEdits;
 
     // Property panel UI — Layer
     juce::Label whiteValueLabel, blackValueLabel, curveLabel;
@@ -3196,10 +3220,14 @@ private:
         currentLayerData.enabled = true;  // Enable layer when properties are edited
 
         saveCurrentLayerToValueTree();
+        syncLayerEnabledButtons();
         repaint();
     }
 
-    void onShapePropertyChanged()
+    /** One property of every selected shape. Only the one whose control was
+        used: with several shapes selected the panel still shows the last single
+        one, and its fill must not go to them all with a Lock. */
+    void editSelectedShapes (const std::function<void (GradientMap::Shape&)>& edit)
     {
         if (isLoadingData || selectedShapeIndices.empty())
             return;
@@ -3207,21 +3235,21 @@ private:
         pushUndo();
 
         for (int idx : selectedShapeIndices)
-        {
             if (idx >= 0 && idx < static_cast<int> (currentLayerData.shapes.size()))
-            {
-                auto& shape = currentLayerData.shapes[static_cast<size_t> (idx)];
-                shape.fillValue = shapeFillValueSlider.getValue();
-                shape.locked = shapeLockBtn.getToggleState();
-                shape.enabled = shapeEnableBtn.getToggleState();
-            }
-        }
-
-        // Keep fill tool value in sync with panel slider
-        currentFillValue = shapeFillValueSlider.getValue();
+                edit (currentLayerData.shapes[static_cast<size_t> (idx)]);
 
         saveCurrentLayerToValueTree();
         repaint();
+    }
+
+    void onShapeFillChanged()
+    {
+        if (isLoadingData || selectedShapeIndices.empty())
+            return;
+
+        // Keep fill tool value in sync with panel slider
+        currentFillValue = shapeFillValueSlider.getValue();
+        editSelectedShapes ([fill = currentFillValue] (GradientMap::Shape& shape) { shape.fillValue = fill; });
     }
 
     void onGradientValueChanged()
