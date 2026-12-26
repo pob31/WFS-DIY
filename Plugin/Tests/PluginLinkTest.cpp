@@ -446,6 +446,24 @@ namespace
         const juce::String xyz = "/adm/obj/1/xyz";
         check (eventually ([&] { return app.tripleIs (xyz, 0.1f, -0.2f, 0.3f); }, 1500), "sends each axis on its own, Y towards the audience");
 
+        // The half-widths are what is typed: 5 m is the edge of the field
+        {
+            std::unique_ptr<juce::AudioProcessorEditor> editor (master.createEditor());
+            juce::Array<juce::TextEditor*> widths;
+            for (auto* child : editor->getChildren())
+                if (auto* field = dynamic_cast<juce::TextEditor*> (child); field != nullptr && field->isVisible() && field->getText() == "10.0")
+                    widths.add (field);
+            check (widths.size() == 4, "the default field reads 10 m to each side (" + juce::String (widths.size()) + " fields)");
+            for (auto* field : widths)
+                field->setText ("5");
+            pump (50);
+            setParam (track, "positionX", 1.5f);
+            check (eventually ([&] { return app.tripleIs (xyz, 0.3f, -0.4f, 0.6f); }, 1500), "a half-width of 5 m puts 1.5, 2, 3 m at 0.3, -0.4, 0.6");
+            for (auto* field : widths)
+                field->setText ("10");
+            pump (50);
+        }
+
         pump (100);
         const int before = app.count (xyz);
         for (int i = 0; i < 1000; ++i)
@@ -464,6 +482,91 @@ namespace
         setParam (track, "positionX", 9.9f);
         pump (100);
         check (app.count (xyz) == still, "a move away and back within a tick sends nothing");
+    }
+
+    void masterState()
+    {
+        std::cout << "What a DAW project keeps of the Master" << std::endl;
+        juce::MemoryBlock saved, old;
+        {
+            MasterProcessor master;
+            master.getStateInformation (old);
+            master.setConnectionSettings ({ "192.168.1.20", 9000, 9005, 0 });
+            master.getStateInformation (saved);
+        }
+        MasterProcessor master;
+        std::unique_ptr<juce::AudioProcessorEditor> editor (master.createEditor());
+        const auto fields = [&]
+        {
+            juce::StringArray texts;
+            for (auto* child : editor->getChildren())
+                if (auto* field = dynamic_cast<juce::TextEditor*> (child))
+                    texts.add (field->getText());
+            texts.removeRange (4, texts.size());     // the profile's own come after
+            return texts.joinIntoString (" ");
+        };
+        const auto* theDefaults = "127.0.0.1 8000 5005 4001";
+        check (fields() == theDefaults, "a new Master shows the defaults (" + fields() + ")");
+        master.setStateInformation (saved.getData(), (int) saved.getSize());
+        const auto where = master.getConnectionSettings();
+        check (where.host == "192.168.1.20" && where.oscPort == 9000 && where.httpPort == 9005 && where.admRxPort == 0,
+               "the address and ports come back with the project");
+        check (eventually ([&] { return fields() == "192.168.1.20 9000 9005 0"; }, 1000), "...into an editor that is open (" + fields() + ")");
+        editor.reset (master.createEditor());
+        check (fields() == "192.168.1.20 9000 9005 0", "...and one opened later");
+        for (auto* child : editor->getChildren())
+            if (auto* field = dynamic_cast<juce::TextEditor*> (child); field != nullptr && field->getText() == "9000")
+                field->setText ("9100");
+        pump (50);
+        check (master.getConnectionSettings().oscPort == 9100, "a port typed is kept");
+        master.setStateInformation (old.getData(), (int) old.getSize());
+        check (master.getConnectionSettings().host == "127.0.0.1", "another project brings its own");
+    }
+
+    void switchedOff()
+    {
+        std::cout << "Enabled off, and a bypassed Track" << std::endl;
+        FakeApp app;
+        MasterProcessor master;
+        TrackProcessor first (cartesian()), second (cartesian()), adm (admCartesian());
+        master.prepareToPlay (48000.0, 512);
+        first.prepareToPlay (48000.0, 512);
+        second.prepareToPlay (48000.0, 512);
+        setParam (adm, "inputId", 2.0f);
+        adm.prepareToPlay (48000.0, 512);
+        connect (master);
+        eventually ([&] { return std::abs (getParam (second, "positionZ") - 3.25f) < 0.01f; });
+        pump (300);
+
+        const juce::String x = "/wfs/input/positionX 1", y = "/wfs/input/positionY 1", xyz = "/adm/obj/2/xyz";
+        auto* enabled = master.getState().getParameter ("enabled");
+        enabled->setValueNotifyingHost (0.0f);
+        setParam (first, "positionX", 7.0f);
+        setParam (adm, "admX", 0.6f);
+        pump (200);
+        check (app.count (x) == 0 && app.count (xyz) == 0, "nothing leaves while Enabled is off");
+        enabled->setValueNotifyingHost (1.0f);
+        pump (200);
+        check (app.count (x) == 0, "switching it on moves nothing by itself");
+        setParam (first, "positionY", 1.0f);
+        check (eventually ([&] { return app.count (x) == 1 && std::abs (app.last (x) - 7.0f) < 0.01f; }, 1500),
+               "the next move sends the position as it stands");
+
+        auto* bypass = second.getBypassParameter();
+        check (bypass != nullptr, "a Track has a bypass the host can drive");
+        if (bypass == nullptr)
+            return;
+        bypass->setValueNotifyingHost (1.0f);
+        const int before = app.count (y);
+        setParam (second, "positionY", -8.0f);
+        setParam (second, "attenuation", -50.0f);
+        pump (200);
+        check (app.count (y) == before && app.count ("/wfs/input/attenuation 1") == 0, "a bypassed Track sends nothing");
+        setParam (first, "positionY", 2.0f);
+        check (eventually ([&] { return std::abs (app.last (y) - 2.0f) < 0.01f; }, 1500), "while the other on its input goes on");
+        setParam (second, "positionY", -8.0f);
+        bypass->setValueNotifyingHost (0.0f);
+        check (eventually ([&] { return std::abs (app.last (y) + 8.0f) < 0.01f; }, 1500), "taking over, it says where its source is");
     }
 
     void slowApp()
@@ -564,6 +667,8 @@ int main (int argc, char** argv)
     admReturn();
     admStart();
     admOscProfile();
+    masterState();
+    switchedOff();
     slowApp();
     std::cout << (failures == 0 ? "All passed" : juce::String (failures) + " FAILED") << std::endl;
     return failures == 0 ? 0 : 1;

@@ -84,7 +84,7 @@ namespace wfs::plugin
         if (user == nullptr)
             return;
         auto* self = static_cast<MasterProcessor*> (user);
-        if (! self->isConnected())
+        if (! self->isSending())
             return;
         const auto path = juce::String::fromUTF8 (oscPath);
 
@@ -101,7 +101,7 @@ namespace wfs::plugin
         if (user == nullptr)
             return;
         auto* self = static_cast<MasterProcessor*> (user);
-        if (! self->isConnected())
+        if (! self->isSending())
             return;
 
         std::vector<OutEvent> events;
@@ -143,13 +143,17 @@ namespace wfs::plugin
           state (*this, nullptr, "MasterState", buildLayout())
     {
         admReceiver.onMessage = [this] (const juce::OSCMessage& message) { dispatchAdmInbound (message); };
+        enabled = state.getRawParameterValue ("enabled");
+        state.addParameterListener ("enabled", this);
         rateLimiter.setSendFunction ([this] (const juce::String& path, int chan, float value)
         {
-            transport.sendFloat (path, chan, value);
+            if (isSending())        // a value may have been waiting for its turn
+                transport.sendFloat (path, chan, value);
         });
         rateLimiter.setSendTripleFunction ([this] (const juce::String& path, float v1, float v2, float v3)
         {
-            transport.sendFloats3 (path, v1, v2, v3);
+            if (isSending())
+                transport.sendFloats3 (path, v1, v2, v3);
         });
         query.setOscCallback ([this] (const juce::String& path, float value)
         {
@@ -168,11 +172,33 @@ namespace wfs::plugin
         // kept this Master registered, Tracks kept calling it, and no new
         // Master could register until the host restarted.
         MasterProcessor::releaseResources();
+        state.removeParameterListener ("enabled", this);
 
         disconnectFromApp();
         // disconnectFromApp has joined the worker, which holds a reference to
         // *this and must be gone before any member dies.
         jassert (! inventoryWorker.isThreadRunning());
+    }
+
+    void MasterProcessor::parameterChanged (const juce::String&, float newValue)
+    {
+        // The app did not get what the Tracks did meanwhile, so nothing they
+        // send now is a repeat. Nothing is sent for it: the rig stays where it
+        // is until something moves.
+        if (newValue >= 0.5f)
+            rateLimiter.forgetSentValues();
+    }
+
+    MasterProcessor::ConnectionSettings MasterProcessor::getConnectionSettings() const
+    {
+        const juce::ScopedLock sl (connectionLock);
+        return connection;
+    }
+
+    void MasterProcessor::setConnectionSettings (const ConnectionSettings& settings)
+    {
+        const juce::ScopedLock sl (connectionLock);
+        connection = settings;
     }
 
     void MasterProcessor::prepareToPlay (double, int)
@@ -227,6 +253,13 @@ namespace wfs::plugin
         // Strip any prior profile child so we don't accumulate duplicates.
         root.removeChild (root.getChildWithName ("TargetProfileState"), nullptr);
         root.appendChild (profileRegistry.toState(), nullptr);
+
+        root.removeChild (root.getChildWithName ("Connection"), nullptr);
+        const auto where = getConnectionSettings();
+        root.appendChild (juce::ValueTree ("Connection", { { "host", where.host },
+                                                           { "oscPort", where.oscPort },
+                                                           { "httpPort", where.httpPort },
+                                                           { "admRxPort", where.admRxPort } }), nullptr);
         if (auto xml = root.createXml())
             copyXmlToBinary (*xml, destData);
     }
@@ -242,6 +275,18 @@ namespace wfs::plugin
                 profileRegistry.fromState (profileNode);
                 restored.removeChild (profileNode, nullptr);
             }
+
+            // Projects saved before 0.0.12 have none, and connect to the defaults
+            const auto node = restored.getChildWithName ("Connection");
+            ConnectionSettings where;
+            where.host      = node.getProperty ("host", where.host).toString();
+            where.oscPort   = node.getProperty ("oscPort", where.oscPort);
+            where.httpPort  = node.getProperty ("httpPort", where.httpPort);
+            where.admRxPort = node.getProperty ("admRxPort", where.admRxPort);
+            setConnectionSettings (where);
+            ++connectionRevision;
+            restored.removeChild (node, nullptr);
+
             state.replaceState (restored);
         }
     }

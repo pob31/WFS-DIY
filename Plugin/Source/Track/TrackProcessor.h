@@ -64,6 +64,10 @@ namespace wfs::plugin
         bool isBusesLayoutSupported (const BusesLayout&) const override;
         void processBlock (juce::AudioBuffer<float>&, juce::MidiBuffer&) override;
 
+        /** Ours rather than the one JUCE adds, so that a bypassed Track can stop
+            sending: its automation goes on reaching the parameters. */
+        juce::AudioProcessorParameter* getBypassParameter() const override { return bypass; }
+
         bool hasEditor() const override                        { return true; }
         juce::AudioProcessorEditor* createEditor() override;
 
@@ -143,6 +147,10 @@ namespace wfs::plugin
 
         VariantConfig variant;
         juce::AudioProcessorValueTreeState state;
+        juce::RangedAudioParameter* bypass = nullptr;
+        bool isBypassed() const noexcept { return bypass != nullptr && bypass->getValue() >= 0.5f; }
+        void sendPositionsToApp();
+
         WfsBridgeTrackHandle* bridgeHandle = nullptr;
         // The thread writing the app's values into the parameters, if any: what
         // it changes is not sent back. Only that thread, so that a move the DAW

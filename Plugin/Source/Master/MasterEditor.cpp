@@ -146,13 +146,15 @@ namespace wfs::plugin
         for (auto* label : { &hostLabel, &udpLabel, &httpLabel, &admLabel, &statusLabel, &tracksLabel })
             addAndMakeVisible (*label);
 
-        hostEditor.setText ("127.0.0.1");
-        udpEditor.setText ("8000");
-        httpEditor.setText ("5005");
-        admEditor.setText ("4001");
+        showConnectionSettings();
         for (auto* ed : { &hostEditor, &udpEditor, &httpEditor, &admEditor })
         {
             ed->setIndents (6, 4);
+            ed->onTextChange = [this]
+            {
+                processor.setConnectionSettings ({ hostEditor.getText().trim(), udpEditor.getText().getIntValue(),
+                                                   httpEditor.getText().getIntValue(), admEditor.getText().getIntValue() });
+            };
             addAndMakeVisible (*ed);
         }
 
@@ -195,7 +197,8 @@ namespace wfs::plugin
                 const auto typed = spatcore::ui::typed::number (ed.getText());
                 if (! typed)
                     return;
-                const float w = juce::jmax (0.01f, *typed);
+                // The mapping reaches 1.0 at the end of its outer part
+                const float w = juce::jmax (0.01f, *typed) * 0.5f;
                 for (auto* p : { &adm, &cust })
                 {
                     p->admCart.axes[axis].posInnerWidth = w;
@@ -387,9 +390,14 @@ namespace wfs::plugin
 
         if (isAdm)
         {
-            admWidthXEditor.setText (juce::String (profile.admCart.axes[0].posInnerWidth, 1), juce::dontSendNotification);
-            admWidthYEditor.setText (juce::String (profile.admCart.axes[1].posInnerWidth, 1), juce::dontSendNotification);
-            admWidthZEditor.setText (juce::String (profile.admCart.axes[2].posInnerWidth, 1), juce::dontSendNotification);
+            const auto halfWidth = [&profile] (int axis)
+            {
+                const auto& a = profile.admCart.axes[axis];
+                return juce::String (a.posInnerWidth + a.posOuterWidth, 1);
+            };
+            admWidthXEditor.setText (halfWidth (0), juce::dontSendNotification);
+            admWidthYEditor.setText (halfWidth (1), juce::dontSendNotification);
+            admWidthZEditor.setText (halfWidth (2), juce::dontSendNotification);
             const float distMax = profile.admPolar.distInner + profile.admPolar.distOuter;
             admDistMaxEditor.setText (juce::String (juce::jmax (0.1f, distMax), 1), juce::dontSendNotification);
             admEchoToggle.setToggleState (profile.admEchoEnabled, juce::dontSendNotification);
@@ -415,8 +423,21 @@ namespace wfs::plugin
         rebuildProfilePane();
     }
 
+    void MasterEditor::showConnectionSettings()
+    {
+        shownConnectionRevision = processor.getConnectionRevision();
+        const auto where = processor.getConnectionSettings();
+        hostEditor.setText (where.host, juce::dontSendNotification);
+        udpEditor.setText  (juce::String (where.oscPort), juce::dontSendNotification);
+        httpEditor.setText (juce::String (where.httpPort), juce::dontSendNotification);
+        admEditor.setText  (juce::String (where.admRxPort), juce::dontSendNotification);
+    }
+
     void MasterEditor::timerCallback()
     {
+        if (shownConnectionRevision != processor.getConnectionRevision())
+            showConnectionSettings();
+
         statusLabel.setText (processor.getConnectionStatus(), juce::dontSendNotification);
         tracksLabel.setText ("Registered Tracks: "
                               + juce::String (processor.getRegisteredTrackCount()),
@@ -442,11 +463,8 @@ namespace wfs::plugin
         }
         else
         {
-            const auto host = hostEditor.getText();
-            const auto udp  = udpEditor.getText().getIntValue();
-            const auto http = httpEditor.getText().getIntValue();
-            const auto adm  = admEditor.getText().getIntValue();
-            processor.connectToApp (host, udp, http, adm);
+            const auto where = processor.getConnectionSettings();
+            processor.connectToApp (where.host, where.oscPort, where.httpPort, where.admRxPort);
         }
     }
 }
