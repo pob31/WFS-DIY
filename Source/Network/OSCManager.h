@@ -2,6 +2,9 @@
 
 #include <atomic>
 #include <JuceHeader.h>
+#include <functional>
+#include <optional>
+#include <array>
 #include "OSCProtocolTypes.h"
 #include "RemoteProtocol.h"
 #include "RemoteMapGeometry.h"
@@ -429,6 +432,9 @@ public:
     /** Start the MQTT tracking receiver. */
     bool startMQTTReceiver(const juce::String& host, int port, const juce::String& topic);
 
+    /** Hand the running MQTT receiver the show's tag table and JSON field names. */
+    void loadMQTTMapping();
+
     /** Stop the MQTT tracking receiver. */
     void stopMQTTReceiver();
 
@@ -658,6 +664,7 @@ public:
         description and offers it as menus, so this is sent on connect, when
         OSCQuery starts, and whenever the list of snapshots changes. */
     void declareToGoDot();
+    juce::int64 goDotChannelsChangedMs = 0;   // 0 = nothing to tell
 
     /** Write one cue into every Go.dot target (one datagram, or chunks under
         1200 bytes): after the standby, or, when its id names a cue Go.dot
@@ -846,6 +853,16 @@ private:
     void handleADMOSCMessage(const juce::OSCMessage& message);
     /** The position half of the above; message thread only. */
     void applyADMOSCPosition (int channelIndex, const OSCMessageRouter::ParsedADMOSCMessage& parsed);
+
+    /** What ADM last sent to an object on a polar mapping, and the position it
+        put the input at, for the axis that comes alone. Message thread. */
+    struct AdmPolarHeld
+    {
+        int mapping = -1;
+        float azimuth = 0.0f, elevation = 0.0f, distance = 0.0f;
+        float x = 0.0f, y = 0.0f, z = 0.0f;
+    };
+    std::map<int, AdmPolarHeld> admPolarHeld;   // object id -> held
 
     /** Resolve an input channel NUMBER that arrived from outside the app to its slot.
      *  Inbound resolution only: the transmit side must keep calling
@@ -1057,6 +1074,17 @@ private:
     struct ParamBatch
     {
         std::map<juce::String, PendingParamUpdate> updates;
+
+        /** The axes received for each input. Applied together, after the
+            parameters: the distance limit takes all three, and axis by axis it
+            moved the one that was already right. */
+        struct Position
+        {
+            std::array<std::optional<float>, 3> axes;
+            juce::String senderIP;
+        };
+        std::map<int, Position> positions;
+
         bool scheduled = false;
     };
     std::shared_ptr<ParamBatch> openParamBatch { std::make_shared<ParamBatch>() };
@@ -1065,6 +1093,16 @@ private:
     void queueParamUpdate (const juce::String& key, PendingParamUpdate update);
     std::shared_ptr<ParamBatch> closeParamBatch();
     void applyParamBatch (ParamBatch& batch);
+    void queuePosition (int channelIndex, int axis, float value, const juce::String& senderIP);
+    void applyPosition (int channelIndex, const ParamBatch::Position& position);
+
+    /** Run a command that reads or replaces parameters (a start, a snapshot, a
+        fade) in the order it was received: after what came before it, and before
+        what comes after. */
+    void runInArrivalOrder (std::function<void()> command);
+
+    /** /wfs/input|reverb|effect/muteMacro: applied to the mute row, not stored. */
+    void queueMuteMacro (const juce::Identifier& macroId, int channelIndex, const juce::var& value, const juce::String& senderIP);
 
     // Smooth ramps for input parameters that accept an optional 3rd OSC float
     // argument ("transition time in seconds"). Stepped at 50 Hz by MainComponent.
@@ -1397,7 +1435,14 @@ private:
     ClusterMemberFlushTimer clusterMemberFlushTimer { *this };
 
     // Cumulative scale+rotation gesture: snapshot + coalesced pending state
-    std::map<int, std::vector<std::tuple<int, float, float>>> clusterGestureSnapshots;
+    // Each member's place as the gesture started: relative to the pivot, or, in
+    // a Shared Position cluster, its offset
+    struct ClusterGestureSnapshot
+    {
+        bool onOffsets = false;
+        std::vector<std::tuple<int, float, float>> members;
+    };
+    std::map<int, ClusterGestureSnapshot> clusterGestureSnapshots;
     std::atomic<bool> clusterGestureActive { false };
     std::atomic<bool> clusterGestureAsyncPending { false };
     std::atomic<int>  clusterGestureClusterId { 0 };

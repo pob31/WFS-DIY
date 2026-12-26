@@ -243,6 +243,10 @@ void TrackingOSCReceiver::routeToInputs(int trackingId, float x, float y, float 
     int numInputs = state.getNumInputChannels();
     bool anyRouted = false;
 
+    // Inputs can be added while tracking runs
+    if (positionFilter != nullptr && positionFilter->getNumInputs() < numInputs)
+        positionFilter->resize (numInputs);
+
     // Check each input channel
     for (int ch = 0; ch < numInputs; ++ch)
     {

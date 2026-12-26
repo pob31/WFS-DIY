@@ -171,6 +171,10 @@ OSCManager::OSCManager(WFSValueTreeState& valueTreeState)
     // survivors. One entry here is cheaper than a second classifier rule.
     ingestClassifier.bypassAddresses = {
         "/wfs/input/mutes",
+        "/wfs/input/muteMacro",      // two inverts are two edits
+        "/wfs/reverb/muteMacro",
+        "/wfs/effect/muteMacro",
+        "/remoteInput/muteMacro",
         "/wfs/effect/sendLevel",
         "/wfs/effect/sendOn",
         "/wfs/effect/fxSendLevel",
@@ -194,11 +198,16 @@ OSCManager::OSCManager(WFSValueTreeState& valueTreeState)
     };
 
     // A start reads its destination from the tree: the next cue's, sent right
-    // behind it, must not take the place of the one sent ahead of it.
+    // behind it, must not take the place of the one sent ahead of it. A snapshot
+    // is read from the tree, or replaces it, the same way.
     ingestClassifier.barrierAddresses = {
         "/wfs/input/otomoStart",
-        "/wfs/effect/otomoStart"
+        "/wfs/effect/otomoStart",
+        "/wfs/input/snapshot/load",
+        "/wfs/input/snapshot/store"
     };
+    // /remoteInput/<param> <ch> inc|dec <step>, the tablet's nudges
+    ingestClassifier.stepWords = { "inc", "dec" };
     ingestQueue = std::make_unique<OSCIngestQueue>(std::move(ingestClassifier));
 
     // A WHOLE SNAPSHOT AT ONCE (Go.dot namespace draft 88): a cue Go.dot fires
@@ -403,6 +412,9 @@ bool OSCManager::startListening()
                    " and TCP port " + juce::String(globalConfig.tcpReceivePort));
     WFSLogger::getInstance().logInfo ("OSC listening: UDP " + juce::String(globalConfig.udpReceivePort)
                                       + ", TCP " + juce::String(globalConfig.tcpReceivePort));
+
+    // The targets are applied before listening starts, when these cannot open yet
+    updateADMOSCListeners();
 
     return true;
 }
@@ -889,22 +901,7 @@ bool OSCManager::startMQTTReceiver(const juce::String& host, int port, const juc
     mqttReceiver->setLogger(&logger);
     mqttReceiver->setDirtyTracker(dirtyTracker);
 
-    // Load tag IDs from config
-    auto configTree = state.getConfigState();
-    juce::String tagIds = configTree.getProperty(WFSParameterIDs::trackingMqttTagIds, "").toString();
-    if (tagIds.isNotEmpty())
-        mqttReceiver->setTagIdsFromString(tagIds);
-
-    // Load JSON field names from config
-    juce::String jx = configTree.getProperty(WFSParameterIDs::trackingMqttJsonX, "").toString();
-    juce::String jy = configTree.getProperty(WFSParameterIDs::trackingMqttJsonY, "").toString();
-    juce::String jz = configTree.getProperty(WFSParameterIDs::trackingMqttJsonZ, "").toString();
-    juce::String jq = configTree.getProperty(WFSParameterIDs::trackingMqttJsonQ, "").toString();
-    mqttReceiver->setJsonFieldNames(
-        jx.isNotEmpty() ? jx : "x",
-        jy.isNotEmpty() ? jy : "y",
-        jz.isNotEmpty() ? jz : "z",
-        jq.isNotEmpty() ? jq : "quality");
+    loadMQTTMapping();
 
     if (!mqttReceiver->start(host, port, topic))
     {
@@ -915,6 +912,25 @@ bool OSCManager::startMQTTReceiver(const juce::String& host, int port, const juc
 
     logger.logText("MQTT tracking receiver started: " + host + ":" + juce::String(port) + " topic=" + topic);
     return true;
+}
+
+void OSCManager::loadMQTTMapping()
+{
+    if (!mqttReceiver)
+        return;
+
+    const auto tracking = state.getTrackingState();
+    const auto stored = [&tracking](const juce::Identifier& id, const char* fallback)
+    {
+        const auto text = tracking.getProperty(id).toString();
+        return text.isNotEmpty() ? text : juce::String(fallback);
+    };
+
+    mqttReceiver->setTagIdsFromString(stored(WFSParameterIDs::trackingMqttTagIds, ""));
+    mqttReceiver->setJsonFieldNames(stored(WFSParameterIDs::trackingMqttJsonX, "x"),
+                                    stored(WFSParameterIDs::trackingMqttJsonY, "y"),
+                                    stored(WFSParameterIDs::trackingMqttJsonZ, "z"),
+                                    stored(WFSParameterIDs::trackingMqttJsonQ, "quality"));
 }
 
 void OSCManager::stopMQTTReceiver()
@@ -1541,6 +1557,14 @@ void OSCManager::timerCallback()
 
     auto now = juce::Time::currentTimeMillis();
 
+    // Once per change of the channel list, which arrives a channel at a time
+    if (goDotChannelsChangedMs > 0 && now - goDotChannelsChangedMs > 300)
+    {
+        goDotChannelsChangedMs = 0;
+        if (hasGoDotTarget())
+            declareToGoDot();
+    }
+
     // Poll connection statuses and handle Remote handshake/heartbeat
     for (int i = 0; i < MAX_TARGETS; ++i)
     {
@@ -1691,6 +1715,11 @@ void OSCManager::valueTreeChildAdded(juce::ValueTree& parent, juce::ValueTree& c
     if (parent.hasType(WFSParameterIDs::Outputs) || child.hasType(WFSParameterIDs::Output)
         || child.hasType(WFSParameterIDs::Outputs))
         remoteMapSpeakersDirty = true;
+
+    // Go.dot reads which channels exist when it is declared to
+    if (parent.hasType(WFSParameterIDs::Inputs) || parent.hasType(WFSParameterIDs::Outputs)
+        || parent.hasType(WFSParameterIDs::Reverbs) || parent.hasType(WFSParameterIDs::Effects))
+        goDotChannelsChangedMs = juce::Time::currentTimeMillis();
 }
 
 void OSCManager::valueTreeChildRemoved(juce::ValueTree& parent, juce::ValueTree& child, int)
@@ -2406,15 +2435,8 @@ bool OSCManager::handleOtomoTransport (const juce::OSCMessage& message, const ju
     // The start reads its destination, duration and mode from the tree, so the
     // ones sent just ahead of it have to be there - and those of the next cue,
     // sent just behind it, must not be. The other verbs read nothing.
-    std::shared_ptr<ParamBatch> sentBefore;
-    if (action == OtomoTransport::Start)
-        sentBefore = closeParamBatch();
-
-    juce::MessageManager::callAsync ([this, effects, action, slot, value, senderIP, sentBefore]
+    runInArrivalOrder ([this, effects, action, slot, value, senderIP]
     {
-        if (sentBefore != nullptr)
-            applyParamBatch (*sentBefore);
-
         // The callback re-syncs the pause latches; like any OSC write they are
         // not echoed back to the client that caused them.
         ScopedIncomingProtocol incomingGuard (*this, Protocol::OSC);
@@ -2634,6 +2656,73 @@ std::shared_ptr<OSCManager::ParamBatch> OSCManager::closeParamBatch()
     return std::exchange (openParamBatch, std::make_shared<ParamBatch>());
 }
 
+void OSCManager::queuePosition (int channelIndex, int axis, float value, const juce::String& senderIP)
+{
+    const juce::ScopedLock sl (pendingParamLock);
+    auto& position = openParamBatch->positions[channelIndex];
+    position.axes[static_cast<size_t> (axis)] = value;
+    position.senderIP = senderIP;
+
+    if (! openParamBatch->scheduled)
+    {
+        openParamBatch->scheduled = true;
+        juce::MessageManager::callAsync ([this, batch = openParamBatch] { applyParamBatch (*batch); });
+    }
+}
+
+void OSCManager::runInArrivalOrder (std::function<void()> command)
+{
+    juce::MessageManager::callAsync ([this, before = closeParamBatch(), command = std::move (command)]
+    {
+        applyParamBatch (*before);
+        command();
+    });
+}
+
+void OSCManager::queueMuteMacro (const juce::Identifier& macroId, int channelIndex, const juce::var& value, const juce::String& senderIP)
+{
+    if (channelIndex < 0)
+        return;
+
+    // A macro edits the mute row as it stands, so it takes its place in the
+    // order: after a row or a mute sent just before it.
+    runInArrivalOrder ([this, macroId, channelIndex, macro = varToInt (value), senderIP]
+    {
+        ScopedIncomingProtocol incomingGuard (*this, Protocol::OSC);
+        if (oscQueryServer) oscQueryServer->beginIncomingOSC (senderIP);
+        const bool input = macroId == WFSParameterIDs::inputMuteMacro;
+        WFSValueTreeState::ScopedUndoDomain scope (state, input ? UndoDomain::Input
+                                                         : macroId == WFSParameterIDs::effectMuteMacro ? UndoDomain::Effects
+                                                                                                       : UndoDomain::Reverb);
+        if (input)
+            state.beginUndoTransaction ("OSC Input");
+        state.applyMuteMacro (macroId, channelIndex, macro);
+        incomingGuard.release();
+        if (oscQueryServer) oscQueryServer->endIncomingOSC();
+    });
+}
+
+void OSCManager::applyPosition (int channelIndex, const ParamBatch::Position& position)
+{
+    const juce::Identifier ids[] { WFSParameterIDs::inputPositionX, WFSParameterIDs::inputPositionY, WFSParameterIDs::inputPositionZ };
+    float v[3];
+    for (size_t a = 0; a < 3; ++a)
+        v[a] = position.axes[a].value_or (varToFloat (state.getInputParameter (channelIndex, ids[a])));
+
+    if (position.axes[0]) v[0] = applyConstraintX (channelIndex, v[0]);
+    if (position.axes[1]) v[1] = applyConstraintY (channelIndex, v[1]);
+    if (position.axes[2]) v[2] = applyConstraintZ (channelIndex, v[2]);
+    applyConstraintDistance (channelIndex, v[0], v[1], v[2]);
+
+    if (oscQueryServer) oscQueryServer->beginIncomingOSC (position.senderIP);
+    for (size_t a = 0; a < 3; ++a)
+        state.setInputParameter (channelIndex, ids[a], v[a]);
+
+    if (onRemoteWaypointCapture)
+        onRemoteWaypointCapture (channelIndex, v[0], v[1], v[2]);
+    if (oscQueryServer) oscQueryServer->endIncomingOSC();
+}
+
 void OSCManager::drainPendingParamUpdates()
 {
     applyParamBatch (*closeParamBatch());
@@ -2642,13 +2731,15 @@ void OSCManager::drainPendingParamUpdates()
 void OSCManager::applyParamBatch (ParamBatch& batch)
 {
     std::map<juce::String, PendingParamUpdate> updates;
+    std::map<int, ParamBatch::Position> positions;
     {
         const juce::ScopedLock sl(pendingParamLock);
         updates.swap(batch.updates);
+        positions.swap(batch.positions);
         batch.scheduled = false;
     }
 
-    if (updates.empty())
+    if (updates.empty() && positions.empty())
         return;
 
     ScopedIncomingProtocol incomingGuard (*this, Protocol::OSC);
@@ -2658,7 +2749,7 @@ void OSCManager::applyParamBatch (ParamBatch& batch)
     // senders, and each write must record its own origin so the OSCQuery push
     // skips exactly the client that sent it.
     //
-    // TWO PASSES, reverb presets first. A reverb type is an ACTION that
+    // THE ACTIONS IN THEIR PLACE. A reverb type is an ACTION that
     // rewrites fifteen values (applyExternalEffectEdit), and the map is
     // ordered by key, not by arrival - so a burst holding a preset and a tweak
     // (a QLab cue replaying a state, a controller sending both at once) would
@@ -2666,6 +2757,9 @@ void OSCManager::applyParamBatch (ParamBatch& batch)
     // erased by the preset it was meant to follow. Preset, then tweaks: the
     // result reads as the operator meant it in either arrival order. (Within
     // one batch: a start between the two keeps them in the order they came.)
+    // Chorus / flanger rewrites the modulation delay, so it goes first as well.
+    // The delay's pattern goes LAST: a tap time written while the pattern rules
+    // is an edit that switches the delay to its manual taps.
     auto apply = [this] (const PendingParamUpdate& upd)
     {
         if (oscQueryServer) oscQueryServer->beginIncomingOSC(upd.senderIP);
@@ -2682,13 +2776,26 @@ void OSCManager::applyParamBatch (ParamBatch& batch)
         if (oscQueryServer) oscQueryServer->endIncomingOSC();
     };
 
-    for (const auto& [key, upd] : updates)
-        if (upd.paramId == WFSParameterIDs::effectReverbType)
-            apply (upd);
+    const auto passOf = [] (const PendingParamUpdate& upd)
+    {
+        if (upd.paramId == WFSParameterIDs::effectReverbType || upd.paramId == WFSParameterIDs::effectModMode)
+            return 0;
+        if (upd.paramId == WFSParameterIDs::effectDelayTapMode)
+            return varToInt (upd.value) == 0 ? 0 : 2;
+        return 1;
+    };
+    for (const int pass : { 0, 1, 2 })
+        for (const auto& [key, upd] : updates)
+            if (passOf (upd) == pass)
+                apply (upd);
 
-    for (const auto& [key, upd] : updates)
-        if (upd.paramId != WFSParameterIDs::effectReverbType)
-            apply (upd);
+    if (! positions.empty())
+    {
+        WFSValueTreeState::ScopedUndoDomain scope (state, UndoDomain::Input);
+        state.beginUndoTransaction ("OSC Input");
+        for (const auto& [channelIndex, position] : positions)
+            applyPosition (channelIndex, position);
+    }
 
     incomingGuard.release();
 }
@@ -2744,12 +2851,12 @@ void OSCManager::handleStandardOSCMessage(const juce::OSCMessage& message,
         if (snapshotName.isNotEmpty())
         {
             if (address == "/wfs/input/snapshot/load")
-                juce::MessageManager::callAsync ([this, snapshotName]() {
+                runInArrivalOrder ([this, snapshotName]() {
                     if (onSnapshotLoadRequested)
                         onSnapshotLoadRequested (snapshotName);
                 });
             else if (address == "/wfs/input/snapshot/store")
-                juce::MessageManager::callAsync ([this, snapshotName]() {
+                runInArrivalOrder ([this, snapshotName]() {
                     if (onSnapshotStoreRequested)
                         onSnapshotStoreRequested (snapshotName);
                 });
@@ -2784,7 +2891,7 @@ void OSCManager::handleStandardOSCMessage(const juce::OSCMessage& message,
 
             if (channelIndex >= 0)
             {
-                juce::MessageManager::callAsync([this, paramName, channelIndex, newValue, senderIP]()
+                runInArrivalOrder([this, paramName, channelIndex, newValue, senderIP]()
                 {
                     ScopedIncomingProtocol incomingGuard (*this, Protocol::OSC);
                     if (oscQueryServer) oscQueryServer->beginIncomingOSC(senderIP);
@@ -2895,52 +3002,57 @@ void OSCManager::handleStandardOSCMessage(const juce::OSCMessage& message,
                 && channelIndex >= 0
                 && parsed.value.isDouble())
             {
-                double targetValue = static_cast<double> (parsed.value);
-
-                // Positions: clamp the ramp target through the same constraints the
-                // instant-set path applies, so the ramp ends where an instant set
-                // would have landed.
-                if (parsed.paramId == WFSParameterIDs::inputPositionX ||
-                    parsed.paramId == WFSParameterIDs::inputPositionY ||
-                    parsed.paramId == WFSParameterIDs::inputPositionZ)
+                // In its place among the rest: it starts from the value the
+                // message before it set, and holds to the limits set there
+                runInArrivalOrder ([this, parsed, channelIndex, senderIP]
                 {
-                    float v = static_cast<float> (targetValue);
-                    if (parsed.paramId == WFSParameterIDs::inputPositionX)
-                        v = applyConstraintX (channelIndex, v);
-                    else if (parsed.paramId == WFSParameterIDs::inputPositionY)
-                        v = applyConstraintY (channelIndex, v);
-                    else
-                        v = applyConstraintZ (channelIndex, v);
+                    double targetValue = static_cast<double> (parsed.value);
 
-                    float x = varToFloat (state.getInputParameter (channelIndex, WFSParameterIDs::inputPositionX));
-                    float y = varToFloat (state.getInputParameter (channelIndex, WFSParameterIDs::inputPositionY));
-                    float z = varToFloat (state.getInputParameter (channelIndex, WFSParameterIDs::inputPositionZ));
-                    if (parsed.paramId == WFSParameterIDs::inputPositionX)      x = v;
-                    else if (parsed.paramId == WFSParameterIDs::inputPositionY) y = v;
-                    else                                                        z = v;
-                    applyConstraintDistance (channelIndex, x, y, z);
+                    // Positions: clamp the ramp target through the same constraints the
+                    // instant-set path applies, so the ramp ends where an instant set
+                    // would have landed.
+                    if (parsed.paramId == WFSParameterIDs::inputPositionX ||
+                        parsed.paramId == WFSParameterIDs::inputPositionY ||
+                        parsed.paramId == WFSParameterIDs::inputPositionZ)
+                    {
+                        float v = static_cast<float> (targetValue);
+                        if (parsed.paramId == WFSParameterIDs::inputPositionX)
+                            v = applyConstraintX (channelIndex, v);
+                        else if (parsed.paramId == WFSParameterIDs::inputPositionY)
+                            v = applyConstraintY (channelIndex, v);
+                        else
+                            v = applyConstraintZ (channelIndex, v);
 
-                    targetValue = (parsed.paramId == WFSParameterIDs::inputPositionX) ? x
-                                : (parsed.paramId == WFSParameterIDs::inputPositionY) ? y : z;
-                }
+                        float x = varToFloat (state.getInputParameter (channelIndex, WFSParameterIDs::inputPositionX));
+                        float y = varToFloat (state.getInputParameter (channelIndex, WFSParameterIDs::inputPositionY));
+                        float z = varToFloat (state.getInputParameter (channelIndex, WFSParameterIDs::inputPositionZ));
+                        if (parsed.paramId == WFSParameterIDs::inputPositionX)      x = v;
+                        else if (parsed.paramId == WFSParameterIDs::inputPositionY) y = v;
+                        else                                                        z = v;
+                        applyConstraintDistance (channelIndex, x, y, z);
 
-                const juce::var currentVar = state.getInputParameter (channelIndex, parsed.paramId);
-                const double startValue = currentVar.isVoid() ? targetValue
-                                                              : static_cast<double> (currentVar);
-                juce::String clampNote;
-                if (parsed.rampTimeSecRequested > parsed.rampTimeSec)
-                    clampNote = " (requested " + juce::String (parsed.rampTimeSecRequested, 1)
-                              + " s, clamped to 600 s max)";
-                logger.logText ("Ramp started: " + parsed.paramId.toString()
-                                + " ch " + juce::String (parsed.channelId)
-                                + ": " + juce::String (startValue, 3)
-                                + " -> " + juce::String (targetValue, 3)
-                                + " over " + juce::String (parsed.rampTimeSec, 2) + " s" + clampNote);
+                        targetValue = (parsed.paramId == WFSParameterIDs::inputPositionX) ? x
+                                    : (parsed.paramId == WFSParameterIDs::inputPositionY) ? y : z;
+                    }
 
-                parameterRamper.startRamp (channelIndex, parsed.paramId,
-                                           targetValue,
-                                           parsed.rampTimeSec,
-                                           senderIP);
+                    const juce::var currentVar = state.getInputParameter (channelIndex, parsed.paramId);
+                    const double startValue = currentVar.isVoid() ? targetValue
+                                                                  : static_cast<double> (currentVar);
+                    juce::String clampNote;
+                    if (parsed.rampTimeSecRequested > parsed.rampTimeSec)
+                        clampNote = " (requested " + juce::String (parsed.rampTimeSecRequested, 1)
+                                  + " s, clamped to 600 s max)";
+                    logger.logText ("Ramp started: " + parsed.paramId.toString()
+                                    + " ch " + juce::String (parsed.channelId)
+                                    + ": " + juce::String (startValue, 3)
+                                    + " -> " + juce::String (targetValue, 3)
+                                    + " over " + juce::String (parsed.rampTimeSec, 2) + " s" + clampNote);
+
+                    parameterRamper.startRamp (channelIndex, parsed.paramId,
+                                               targetValue,
+                                               parsed.rampTimeSec,
+                                               senderIP);
+                });
                 return;
             }
 
@@ -2987,12 +3099,25 @@ void OSCManager::handleStandardOSCMessage(const juce::OSCMessage& message,
                 return;
             }
 
-            // Special cases that need immediate processing (position constraints, etc.)
+            if (parsed.paramId == WFSParameterIDs::inputMuteMacro)
+            {
+                queueMuteMacro (parsed.paramId, channelIndex, parsed.value, senderIP);
+                return;
+            }
+
+            const int positionAxis = parsed.paramId == WFSParameterIDs::inputPositionX ? 0
+                                   : parsed.paramId == WFSParameterIDs::inputPositionY ? 1
+                                   : parsed.paramId == WFSParameterIDs::inputPositionZ ? 2 : -1;
+            if (positionAxis >= 0)
+            {
+                if (channelIndex >= 0)
+                    queuePosition (channelIndex, positionAxis, varToFloat (parsed.value), senderIP);
+                return;
+            }
+
+            // Special cases that need immediate processing
             bool needsSpecialHandling =
-                (parsed.paramId == WFSParameterIDs::inputPositionX ||
-                 parsed.paramId == WFSParameterIDs::inputPositionY ||
-                 parsed.paramId == WFSParameterIDs::inputPositionZ ||
-                 parsed.paramId == WFSParameterIDs::gmLayer0Enabled ||
+                (parsed.paramId == WFSParameterIDs::gmLayer0Enabled ||
                  parsed.paramId == WFSParameterIDs::gmLayer1Enabled ||
                  parsed.paramId == WFSParameterIDs::gmLayer2Enabled ||
                  parsed.paramId == WFSParameterIDs::inputSamplerActiveSet);
@@ -3008,37 +3133,7 @@ void OSCManager::handleStandardOSCMessage(const juce::OSCMessage& message,
 
                     if (channelIndex >= 0)
                     {
-                        if (parsed.paramId == WFSParameterIDs::inputPositionX ||
-                            parsed.paramId == WFSParameterIDs::inputPositionY ||
-                            parsed.paramId == WFSParameterIDs::inputPositionZ)
-                        {
-                            float floatValue = static_cast<float>(static_cast<double>(parsed.value));
-
-                            if (parsed.paramId == WFSParameterIDs::inputPositionX)
-                                floatValue = applyConstraintX(channelIndex, floatValue);
-                            else if (parsed.paramId == WFSParameterIDs::inputPositionY)
-                                floatValue = applyConstraintY(channelIndex, floatValue);
-                            else if (parsed.paramId == WFSParameterIDs::inputPositionZ)
-                                floatValue = applyConstraintZ(channelIndex, floatValue);
-
-                            juce::var xVar = state.getInputParameter(channelIndex, WFSParameterIDs::inputPositionX);
-                            juce::var yVar = state.getInputParameter(channelIndex, WFSParameterIDs::inputPositionY);
-                            juce::var zVar = state.getInputParameter(channelIndex, WFSParameterIDs::inputPositionZ);
-                            float x = varToFloat(xVar), y = varToFloat(yVar), z = varToFloat(zVar);
-
-                            if (parsed.paramId == WFSParameterIDs::inputPositionX) x = floatValue;
-                            else if (parsed.paramId == WFSParameterIDs::inputPositionY) y = floatValue;
-                            else if (parsed.paramId == WFSParameterIDs::inputPositionZ) z = floatValue;
-
-                            applyConstraintDistance(channelIndex, x, y, z);
-                            state.setInputParameter(channelIndex, WFSParameterIDs::inputPositionX, x);
-                            state.setInputParameter(channelIndex, WFSParameterIDs::inputPositionY, y);
-                            state.setInputParameter(channelIndex, WFSParameterIDs::inputPositionZ, z);
-
-                            if (onRemoteWaypointCapture)
-                                onRemoteWaypointCapture(channelIndex, x, y, z);
-                        }
-                        else if (parsed.paramId == WFSParameterIDs::gmLayer0Enabled ||
+                        if (parsed.paramId == WFSParameterIDs::gmLayer0Enabled ||
                                  parsed.paramId == WFSParameterIDs::gmLayer1Enabled ||
                                  parsed.paramId == WFSParameterIDs::gmLayer2Enabled)
                         {
@@ -3114,7 +3209,11 @@ void OSCManager::handleStandardOSCMessage(const juce::OSCMessage& message,
         if (parsed.valid)
         {
             int channelIndex = parsed.channelId - 1;
-            if (channelIndex >= 0 && !parsed.isEQparam)
+            if (parsed.paramId == WFSParameterIDs::reverbMuteMacro)
+            {
+                queueMuteMacro (parsed.paramId, channelIndex, parsed.value, senderIP);
+            }
+            else if (channelIndex >= 0 && !parsed.isEQparam)
             {
                 // Coalesce generic reverb params
                 juce::String key = parsed.paramId.toString() + ":" + juce::String(channelIndex);
@@ -3218,6 +3317,10 @@ void OSCManager::handleStandardOSCMessage(const juce::OSCMessage& message,
                     state.setParameter (paramId, value);
                     if (oscQueryServer) oscQueryServer->endIncomingOSC();
                 });
+            }
+            else if (parsed.paramId == WFSParameterIDs::effectMuteMacro)
+            {
+                queueMuteMacro (parsed.paramId, channelIndex, parsed.value, senderIP);
             }
             // isInt as well as isDouble: the parser stores an int-typed
             // parameter as an int (the bounds table says which are), and a guard
@@ -3573,7 +3676,11 @@ void OSCManager::handleRemoteParameterSet(const OSCMessageRouter::ParsedRemoteIn
         // Remote sends permanent channel NUMBERS; resolve to the slot (the
         // list may have gaps after deletions — never number - 1).
         int channelIndex = resolveExternalInputSlot(parsed.channelId);
-        if (channelIndex >= 0)
+        if (channelIndex >= 0 && parsed.paramId == WFSParameterIDs::inputMuteMacro)
+        {
+            state.applyMuteMacro (parsed.paramId, channelIndex, varToInt (parsed.value));
+        }
+        else if (channelIndex >= 0)
         {
             juce::var valueToSet = parsed.value;
 
@@ -4381,23 +4488,38 @@ void OSCManager::applyPendingClusterGesture()
         pivotY /= static_cast<float>(members.size());
     }
 
-    // Snapshot initial OFFSETS from pivot on first message for this cluster
+    // Shared Position: the members are at one point and the formation is in their
+    // offsets, so the gesture turns and scales those, as the Map does
+    const bool onOffsets = refMode == 2;
+
+    // Snapshot the members' places on the first message for this cluster
     auto it = clusterGestureSnapshots.find(clusterId);
+    if (it != clusterGestureSnapshots.end() && it->second.onOffsets != onOffsets)
+    {
+        clusterGestureSnapshots.erase(it);   // the mode changed during the gesture
+        it = clusterGestureSnapshots.end();
+    }
     if (it == clusterGestureSnapshots.end())
     {
         std::vector<std::tuple<int, float, float>> snap;
         for (int m : members)
         {
+            if (onOffsets)
+            {
+                snap.emplace_back(m, varToFloat(state.getInputParameter(m, inputOffsetX)),
+                                     varToFloat(state.getInputParameter(m, inputOffsetY)));
+                continue;
+            }
             if (m == refInput) continue;  // Skip reference — matches local behavior
             float x = varToFloat(state.getInputParameter(m, inputPositionX));
             float y = varToFloat(state.getInputParameter(m, inputPositionY));
             snap.emplace_back(m, x - pivotX, y - pivotY);
         }
         if (snap.empty()) { clusterGestureAsyncPending.store(false); return; }
-        it = clusterGestureSnapshots.emplace(clusterId, std::move(snap)).first;
+        it = clusterGestureSnapshots.emplace(clusterId, ClusterGestureSnapshot { onOffsets, std::move(snap) }).first;
     }
 
-    const auto& snap = it->second;
+    const auto& snap = it->second.members;
     auto bounds = WFSConstraints::getStageBounds(state);
 
     // Apply cumulative rotation + scale from initial offsets around pivot
@@ -4408,6 +4530,13 @@ void OSCManager::applyPendingClusterGesture()
 
     for (const auto& [inputIndex, initDx, initDy] : snap)
     {
+        if (onOffsets)
+        {
+            state.setInputParameter(inputIndex, inputOffsetX, (initDx * cosA - initDy * sinA) * s);
+            state.setInputParameter(inputIndex, inputOffsetY, (initDx * sinA + initDy * cosA) * s);
+            continue;
+        }
+
         float newX = pivotX + (initDx * cosA - initDy * sinA) * s;
         float newY = pivotY + (initDx * sinA + initDy * cosA) * s;
         newX = juce::jlimit(bounds.minX, bounds.maxX, newX);
@@ -7015,6 +7144,7 @@ void OSCManager::rebuildADMOSCMappingCache()
     }
 
     admMappingCacheDirty = false;
+    admPolarHeld.clear();   // angles and distances of the mapping as it was
 }
 
 void OSCManager::handleADMOSCMessage (const juce::OSCMessage& message)
@@ -7094,6 +7224,7 @@ void OSCManager::applyADMOSCPosition (int channelIndex, const OSCMessageRouter::
 
     // Compute WFS position
     float x, y, z;
+    AdmPolarHeld polar;
 
     if (isCartMapping)
     {
@@ -7144,10 +7275,15 @@ void OSCManager::applyADMOSCPosition (int channelIndex, const OSCMessageRouter::
         {
             auto pos = ADMOSCMapping::applyPolarMapping (parsed.v1, parsed.v2, parsed.v3, cfg);
             x = pos.x; y = pos.y; z = pos.z;
+            polar = { mapping, parsed.v1, parsed.v2, parsed.v3 };
         }
         else
         {
-            // Individual polar axis: get current position, invert, update, re-map
+            // Individual polar axis: update one, re-map. The other two are the
+            // ones ADM sent last, as long as the input is still where they put
+            // it: the position cannot give them back when it is at distance 0,
+            // which has no direction, or was held at the edge of the stage.
+            // Otherwise they are worked out from the position.
             juce::var curX = state.getInputParameter (channelIndex, WFSParameterIDs::inputPositionX);
             juce::var curY = state.getInputParameter (channelIndex, WFSParameterIDs::inputPositionY);
             juce::var curZ = state.getInputParameter (channelIndex, WFSParameterIDs::inputPositionZ);
@@ -7156,6 +7292,15 @@ void OSCManager::applyADMOSCPosition (int channelIndex, const OSCMessageRouter::
             ADMOSCMapping::inversePolarMapping (
                 static_cast<float> (curX), static_cast<float> (curY), static_cast<float> (curZ),
                 cfg, admAz, admEl, admDist);
+
+            if (const auto held = admPolarHeld.find (parsed.objectId);
+                held != admPolarHeld.end() && held->second.mapping == mapping
+                    && held->second.x == varToFloat (curX) && held->second.y == varToFloat (curY) && held->second.z == varToFloat (curZ))
+            {
+                admAz = held->second.azimuth;
+                admEl = held->second.elevation;
+                admDist = held->second.distance;
+            }
 
             if (parsed.type == OSCMessageRouter::ParsedADMOSCMessage::Type::Azim)
                 admAz = parsed.v1;
@@ -7166,6 +7311,7 @@ void OSCManager::applyADMOSCPosition (int channelIndex, const OSCMessageRouter::
 
             auto pos = ADMOSCMapping::applyPolarMapping (admAz, admEl, admDist, cfg);
             x = pos.x; y = pos.y; z = pos.z;
+            polar = { mapping, admAz, admEl, admDist };
         }
     }
 
@@ -7183,6 +7329,14 @@ void OSCManager::applyADMOSCPosition (int channelIndex, const OSCMessageRouter::
     state.setInputParameter (channelIndex, WFSParameterIDs::inputPositionX, x);
     state.setInputParameter (channelIndex, WFSParameterIDs::inputPositionY, y);
     state.setInputParameter (channelIndex, WFSParameterIDs::inputPositionZ, z);
+
+    if (isPolarMapping)
+    {
+        polar.x = varToFloat (state.getInputParameter (channelIndex, WFSParameterIDs::inputPositionX));
+        polar.y = varToFloat (state.getInputParameter (channelIndex, WFSParameterIDs::inputPositionY));
+        polar.z = varToFloat (state.getInputParameter (channelIndex, WFSParameterIDs::inputPositionZ));
+        admPolarHeld[parsed.objectId] = polar;
+    }
 
     admReceiving = false;
 }
@@ -7310,7 +7464,8 @@ void OSCManager::updateADMOSCListeners()
         }
         else
         {
-            DBG ("ADM-OSC: failed to bind extra listener to port " << port);
+            logger.logText ("ADM-OSC: cannot listen on port " + juce::String (port) + " (in use?)");
+            WFSLogger::getInstance().logWarning ("ADM-OSC: cannot listen on UDP port " + juce::String (port) + " - is another program using it?");
         }
     }
 }

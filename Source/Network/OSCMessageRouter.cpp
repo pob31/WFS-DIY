@@ -49,6 +49,7 @@ const std::map<juce::String, juce::Identifier>& OSCMessageRouter::getInputAddres
         { "maxSpeed",         WFSParameterIDs::inputMaxSpeed },
         { "pathModeActive",   WFSParameterIDs::inputPathModeActive },
         { "heightFactor",     WFSParameterIDs::inputHeightFactor },
+        { "coordinateMode",   WFSParameterIDs::inputCoordinateMode },
 
         // Attenuation
         { "attenuationLaw",       WFSParameterIDs::inputAttenuationLaw },
@@ -67,6 +68,8 @@ const std::map<juce::String, juce::Identifier>& OSCMessageRouter::getInputAddres
         { "LSradius",         WFSParameterIDs::inputLSradius },
         { "LSshape",          WFSParameterIDs::inputLSshape },
         { "LSattenuation",    WFSParameterIDs::inputLSattenuation },
+        { "LSpeakEnable",     WFSParameterIDs::inputLSpeakEnable },
+        { "LSslowEnable",     WFSParameterIDs::inputLSslowEnable },
         { "LSpeakThreshold",  WFSParameterIDs::inputLSpeakThreshold },
         { "LSpeakRatio",      WFSParameterIDs::inputLSpeakRatio },
         { "LSslowThreshold",  WFSParameterIDs::inputLSslowThreshold },
@@ -166,14 +169,11 @@ const std::map<juce::String, juce::Identifier>& OSCMessageRouter::getInputInboun
     // The names OSCMessageBuilder sends and the parameter CSV documents, where
     // the receive map above settled on different ones. QLab snapshot cues are
     // built from the sending names, so without these their Live Source, floor
-    // reflection, LFO and coordinate mode cues were dropped without a word.
+    // reflection and LFO cues were dropped without a word.
     static const std::map<juce::String, juce::Identifier> aliases = {
         { "LSactive",       WFSParameterIDs::inputLSactive },
-        { "LSpeakEnable",   WFSParameterIDs::inputLSpeakEnable },
-        { "LSslowEnable",   WFSParameterIDs::inputLSslowEnable },
         { "FRactive",       WFSParameterIDs::inputFRactive },
         { "LFOactive",      WFSParameterIDs::inputLFOactive },
-        { "coordinateMode", WFSParameterIDs::inputCoordinateMode },
     };
 
     return aliases;

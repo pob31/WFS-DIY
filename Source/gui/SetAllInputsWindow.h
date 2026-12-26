@@ -797,11 +797,14 @@ private:
 
     void applyToAllInputs(const juce::Identifier& paramId, const juce::var& value)
     {
+        // One step for a button, which may set several parameters
+        parameters.getValueTreeState().beginEditStep("Set All Inputs");
         int numInputs = parameters.getNumInputChannels();
         for (int i = 0; i < numInputs; ++i)
         {
             parameters.setInputParam(i, paramId.toString(), value);
         }
+        parameters.getValueTreeState().extendEditStep();
     }
 
     void applyMuteMacroToAllInputs(int macroId)
@@ -811,6 +814,7 @@ private:
         int numOutputs = parameters.getNumOutputChannels();
         if (numOutputs <= 0) numOutputs = kMaxMutes;
         numOutputs = juce::jmin(numOutputs, kMaxMutes);  // guard the fixed muteStates array
+        parameters.getValueTreeState().beginEditStep("Set All Inputs Mutes");
 
         for (int inputIdx = 0; inputIdx < numInputs; ++inputIdx)
         {

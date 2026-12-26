@@ -28,6 +28,18 @@
 #include <timeapi.h>    // timeBeginPeriod / timeEndPeriod
 #pragma comment(lib, "winmm.lib")
 
+// Opening a .wfs from Explorer starts the app in the show's folder, and Windows
+// searches the current folder for a DLL or a program named without a path (GPU
+// runtimes, taskkill). Take it out of both searches, so that a show cannot bring
+// code with it. A namespace-scope initialiser: it runs before JUCE starts. DLLs
+// the exe links to load even earlier: see /DEPENDENTLOADFLAG in the .jucer.
+static const bool currentFolderNotSearched = []
+{
+    const bool dlls = SetDllDirectoryW (L"") != FALSE;
+    const bool programs = SetEnvironmentVariableW (L"NoDefaultCurrentDirectoryInExePath", L"1") != FALSE;
+    return dlls && programs;
+}();
+
 // Global pointer for emergency audio cleanup
 static juce::AudioDeviceManager* g_audioDeviceManager = nullptr;
 
@@ -88,6 +100,10 @@ public:
         WFSLogger::getInstance().logInfo ("OS: " + juce::SystemStats::getOperatingSystemName());
         WFSLogger::getInstance().logInfo ("CPU: " + juce::SystemStats::getCpuModel()
                                           + " (" + juce::String (juce::SystemStats::getNumCpus()) + " cores)");
+       #if JUCE_WINDOWS
+        if (! currentFolderNotSearched)
+            WFSLogger::getInstance().logWarning ("Could not take the current folder out of the DLL and program search");
+       #endif
 
         // Parse command-line for .wfs project file
         auto pendingProjectFolder = parseWfsCommandLine (commandLine);

@@ -254,6 +254,14 @@ inline StreamDeckPage createMapPage (WFSValueTreeState& state,
 
             auto bounds = WFSConstraints::getStageBounds (state);
 
+            // The stage is a dial's range only on an axis the input is held to:
+            // one click used to pull a source waiting in the wings on stage.
+            const auto isConstrained = [&state, ch] (int axis)
+            {
+                const juce::Identifier* const switches[] = { &inputConstraintX, &inputConstraintY, &inputConstraintZ };
+                return WFSVar::toInt (state.getInputParameter (ch, *switches[axis]), WFSParameterDefaults::inputConstraintDefault) != 0;
+            };
+
             if (offsetMode)
             {
                 // Offset dials — adapt to input's coordinate mode
@@ -310,6 +318,12 @@ inline StreamDeckPage createMapPage (WFSValueTreeState& state,
                         mins[0]     = bounds.minX - curPosX;  maxs[0] = bounds.maxX - curPosX;
                         mins[1]     = bounds.minY - curPosY;  maxs[1] = bounds.maxY - curPosY;
                         mins[2]     = bounds.minZ - curPosZ;  maxs[2] = bounds.maxZ - curPosZ;
+                        for (int axis = 0; axis < 3; ++axis)
+                            if (! isConstrained (axis))
+                            {
+                                mins[axis] = WFSParameterDefaults::inputOffsetMin;
+                                maxs[axis] = WFSParameterDefaults::inputOffsetMax;
+                            }
                         steps[0]    = 0.1f;  fines[0] = 0.01f;  decs[0] = 2;
                         steps[1]    = 0.1f;  fines[1] = 0.01f;  decs[1] = 2;
                         steps[2]    = 0.1f;  fines[2] = 0.01f;  decs[2] = 2;
@@ -384,6 +398,11 @@ inline StreamDeckPage createMapPage (WFSValueTreeState& state,
                         mins[0]     = 0.0f;         maxs[0] = 50.0f;
                         mins[1]     = -180.0f;       maxs[1] = 180.0f;
                         mins[2]     = bounds.minZ;   maxs[2] = bounds.maxZ;
+                        if (! isConstrained (2))
+                        {
+                            mins[2] = WFSParameterDefaults::inputPositionMin;
+                            maxs[2] = WFSParameterDefaults::inputPositionMax;
+                        }
                         steps[0]    = 0.1f;  fines[0] = 0.01f;  decimals[0] = 2;
                         steps[1]    = 5.0f;  fines[1] = 1.0f;   decimals[1] = 0;
                         steps[2]    = 0.1f;  fines[2] = 0.01f;  decimals[2] = 2;
@@ -414,6 +433,12 @@ inline StreamDeckPage createMapPage (WFSValueTreeState& state,
                         mins[0]     = bounds.minX;   maxs[0] = bounds.maxX;
                         mins[1]     = bounds.minY;   maxs[1] = bounds.maxY;
                         mins[2]     = bounds.minZ;   maxs[2] = bounds.maxZ;
+                        for (int axis = 0; axis < 3; ++axis)
+                            if (! isConstrained (axis))
+                            {
+                                mins[axis] = WFSParameterDefaults::inputPositionMin;
+                                maxs[axis] = WFSParameterDefaults::inputPositionMax;
+                            }
                         steps[0]    = 0.1f;  fines[0] = 0.01f;  decimals[0] = 2;
                         steps[1]    = 0.1f;  fines[1] = 0.01f;  decimals[1] = 2;
                         steps[2]    = 0.1f;  fines[2] = 0.01f;  decimals[2] = 2;
@@ -560,15 +585,14 @@ inline StreamDeckPage createMapPage (WFSValueTreeState& state,
             // Mode 3: Cluster selected — Ref position + Scale/Rotation
             //--------------------------------------------------------------
             const int cluster = selCluster;
-            auto clusterBounds = WFSConstraints::getStageBounds (state);
 
             // Dial 0: Cluster Ref X
             {
                 auto& d = sec.dials[0];
                 d.paramName     = LOC ("streamDeck.map.dials.clusterRefX");
                 d.paramUnit     = LOC ("units.meters");
-                d.minValue      = clusterBounds.minX;
-                d.maxValue      = clusterBounds.maxX;
+                d.minValue      = WFSParameterDefaults::inputPositionMin;   // the members have their own limits
+                d.maxValue      = WFSParameterDefaults::inputPositionMax;
                 d.step          = 0.1f;
                 d.fineStep      = 0.01f;
                 d.decimalPlaces = 2;
@@ -597,8 +621,8 @@ inline StreamDeckPage createMapPage (WFSValueTreeState& state,
                 auto& d = sec.dials[1];
                 d.paramName     = LOC ("streamDeck.map.dials.clusterRefY");
                 d.paramUnit     = LOC ("units.meters");
-                d.minValue      = clusterBounds.minY;
-                d.maxValue      = clusterBounds.maxY;
+                d.minValue      = WFSParameterDefaults::inputPositionMin;   // the members have their own limits
+                d.maxValue      = WFSParameterDefaults::inputPositionMax;
                 d.step          = 0.1f;
                 d.fineStep      = 0.01f;
                 d.decimalPlaces = 2;

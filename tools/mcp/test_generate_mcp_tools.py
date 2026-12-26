@@ -231,6 +231,34 @@ def test_goldenD_output_eq_shape_enum():
     assert "AllPass" in props["shape"]["enum"]
 
 
+def test_enum_ids_can_be_negative():
+    """A menu whose first value is -1 (gyrophone: -1, 0, 1)."""
+    row = make_row(
+        "WFS-UI_input.csv",
+        section="L.F.O", label="Gyrophone", variable="inputLFOgyrophone",
+        ui="Drop down menu", type="INT", min="-1", max="1", default="0", tier="1",
+        enum="Anti-Clockwise (-1) ; OFF (0) ; Clockwise (1)",
+        osc_path="/wfs/input/LFOgyrophone",
+    )
+    tool = run_process(row)
+    assert tool["enum_string_to_int"] == {"AntiClockwise": -1, "OFF": 0, "Clockwise": 1}
+    value = [p for p in tool["parameters"]["properties"].values() if "enum" in p][0]
+    assert value["default"] == "OFF"
+
+
+@pytest.mark.parametrize("lo, hi", [("-1", "1"), ("1", "3"), ("0", "7")])
+def test_labels_that_positions_cannot_number_are_refused(lo, hi):
+    row = make_row(
+        "WFS-UI_input.csv",
+        section="L.F.O", label="Gyrophone", variable="inputLFOgyrophone",
+        ui="Drop down menu", type="INT", min=lo, max=hi, tier="1",
+        enum="Anti-Clockwise ; OFF ; Clockwise",
+        osc_path="/wfs/input/LFOgyrophone",
+    )
+    with pytest.raises(ValueError, match="inputLFOgyrophone"):
+        run_process(row)
+
+
 # ----------------------------------------------------------------- golden E
 
 def test_goldenE_network_protocol_12col_layout():
@@ -245,7 +273,7 @@ def test_goldenE_network_protocol_12col_layout():
         min="0",
         max="7",
         default="0",
-        enum="DISABLED ; OSC ; Remote ; ADM-OSC ; QLab",
+        enum="DISABLED (0) ; OSC (1) ; Remote (2) ; ADM-OSC (3) ; QLab (7)",
         notes="For each target/server.",
         hover="Select the Protocol: DISABLED, OSC, REMOTE, or ADM-OSC.",
     )

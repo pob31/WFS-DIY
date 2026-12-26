@@ -67,7 +67,7 @@ namespace wfs::plugin
     {
         bool         isThreeFloat { false };
         juce::String path;
-        int          channelId    { 0 };  // unused when isThreeFloat
+        int          channelId    { 0 };  // not sent when isThreeFloat: the path names it
         float        v1           { 0.0f };
         float        v2           { 0.0f };
         float        v3           { 0.0f };

@@ -1015,7 +1015,13 @@ private:
             eqBandToggle[i].setToggleState(false, juce::dontSendNotification);
             eqBandToggle[i].onClick = [this, i]() {
                 bool on = eqBandToggle[i].getToggleState();
-                int shape = on ? eqBandShapeSelector[i].getSelectedId() : 0;
+                auto& vts = parameters.getValueTreeState();
+                const auto band = vts.getOutputEQBand(currentChannel - 1, i);
+                if (! on)
+                    vts.noteEqShape(band, WFSParameterIDs::eqShape);
+                int shape = on ? vts.getEqShapeBeforeOff(band, WFSParameterIDs::eqShape, eqBandShapeSelector[i].getSelectedId()) : 0;
+                if (on)
+                    eqBandShapeSelector[i].setSelectedId(shape, juce::dontSendNotification);
                 saveEqBandParam(i, WFSParameterIDs::eqShape, shape);
                 updateEqBandAppearance(i);
             };
@@ -1976,6 +1982,7 @@ private:
         // array-propagated member writes — one reload per drag event floods
         // the message queue.
         const juce::ScopedValueSetter<bool> selfWriteScope(isSelfWriting, true);
+        parameters.getValueTreeState().beginEditStep("Output " + juce::String(currentChannel) + " " + paramId.toString());
         parameters.getArrayEdit().write(currentChannel - 1, paramId, value);
     }
 
@@ -1983,6 +1990,7 @@ private:
     {
         if (isLoadingParameters) return;
         const juce::ScopedValueSetter<bool> selfWriteScope(isSelfWriting, true);
+        parameters.getValueTreeState().beginEditStep("Output " + juce::String(currentChannel) + " EQ");
         parameters.getArrayEdit().writeEQ(currentChannel - 1, bandIndex, paramId, value);
     }
 

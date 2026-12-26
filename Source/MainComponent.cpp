@@ -17,6 +17,7 @@
 #include "Network/QLabCueBuilder.h"
 #include "Network/GoDotCueBuilder.h"
 #include "Network/OSCMessageRouter.h"
+#include "Helpers/OutputAutoPatch.h"
 #include "Helpers/CoordinateConverter.h"
 #include "Helpers/ArrayGeometryCalculator.h"
 #include "MapShapes/MapShapeData.h"
@@ -781,8 +782,16 @@ MainComponent::MainComponent()
             samplerManager->loadChannelCells (ch, samplerTree, samplesFolder);
             int setIdx = inputsTab->getSamplerSubTab().getActiveSetIndex();
             samplerManager->loadChannelSetFromTree (ch, samplerTree, setIdx);
-            applySamplerSetPosition (ch, samplerTree, setIdx);
+            applySamplerSetPositionIfChanged (ch, samplerTree, setIdx);   // a cell edit moves nothing
         }
+    };
+
+    // A cell's numbers were edited: the engine plays its own copy of them
+    inputsTab->getSamplerSubTab().onCellValuesChanged = [this]()
+    {
+        const int slot = parameters.getValueTreeState().getSlotForChannelNumber (inputsTab->getCurrentChannel());
+        if (samplerManager != nullptr && slot >= 0)
+            samplerManager->updateCellValues (slot, parameters.getValueTreeState().getInputSamplerSection (slot));
     };
 
     // Sampler preview callback — trigger/stop cell playback
@@ -1550,7 +1559,8 @@ MainComponent::MainComponent()
         {
             if (streamDeckManager && streamDeckManager->getCurrentMainTab() == ReverbTabPages::REVERB_MAIN_TAB_INDEX)
             {
-                *reverbAlgoSubMode = 0;
+                if (*reverbAlgoSubMode != 2)   // Solo/Mute is there for every algorithm
+                    *reverbAlgoSubMode = 0;
                 streamDeckManager->refreshCurrentPage();
             }
         };
@@ -4225,26 +4235,26 @@ void MainComponent::runValueGatesSelfTest()
         calc->recalculateAllInputPositions();
         const auto src = calc->getCompositeInputPosition (0);
 
-        auto outputLevel = [&] (float dy, int angleOn, int angleOff)
+        auto outputLevel = [&] (float dy, int angleOn, int angleOff, int pitch = 0, float dz = 0.0f)
         {
             vts.setOutputParameter (0, outputPositionX, src.x);
             vts.setOutputParameter (0, outputPositionY, src.y + dy);
-            vts.setOutputParameter (0, outputPositionZ, src.z);
+            vts.setOutputParameter (0, outputPositionZ, src.z + dz);
             vts.setOutputParameter (0, outputOrientation, 0);
-            vts.setOutputParameter (0, outputPitch, 0);
+            vts.setOutputParameter (0, outputPitch, pitch);
             vts.setOutputParameter (0, outputAngleOn, angleOn);
             vts.setOutputParameter (0, outputAngleOff, angleOff);
             calc->recalculateAllListenerPositions();
             calc->recalculateMatrix (nullptr);
             return calc->getLevel (0, 0);
         };
-        auto reverbFeedLevel = [&] (float dy, int angleOn, int angleOff)
+        auto reverbFeedLevel = [&] (float dy, int angleOn, int angleOff, int pitch = 0, float dz = 0.0f)
         {
             vts.setReverbParameter (0, reverbPositionX, src.x);
             vts.setReverbParameter (0, reverbPositionY, src.y + dy);
-            vts.setReverbParameter (0, reverbPositionZ, src.z);
+            vts.setReverbParameter (0, reverbPositionZ, src.z + dz);
             vts.setReverbParameter (0, reverbOrientation, 0);
-            vts.setReverbParameter (0, reverbPitch, 0);
+            vts.setReverbParameter (0, reverbPitch, pitch);
             vts.setReverbParameter (0, reverbAngleOn, angleOn);
             vts.setReverbParameter (0, reverbAngleOff, angleOff);
             calc->recalculateAllReverbPositions();
@@ -4260,6 +4270,17 @@ void MainComponent::runValueGatesSelfTest()
         check (outputLevel (2.0f, 120, 40) == 0.0f, "G6 F2: On 120 / Off 40 mutes the 40 degree front cone");
         check (outputLevel (-2.0f, 120, 40) > 0.0f, "G6 F2: ...and not what is behind");
         check (outputLevel (2.0f, 180, 0) > 0.0f, "G6 F2: On 180 still takes in every direction");
+
+        // Pitch +90 is straight up, and the cone is read from the rear: with
+        // the sign of Z lost, a speaker aimed down played what is below it.
+        check (outputLevel (0.0f, 86, 90, 90, 2.0f) > 0.0f && outputLevel (0.0f, 86, 90, 90, -2.0f) == 0.0f,
+               "G6 audio-R2: a speaker aimed up plays the source below it and mutes the one above");
+        check (outputLevel (0.0f, 86, 90, -90, -2.0f) > 0.0f && outputLevel (0.0f, 86, 90, -90, 2.0f) == 0.0f,
+               "G6 audio-R2: ...and one aimed down the reverse");
+
+        if (reverbFeedLevel (-2.0f, 180, 0) > 0.0f)
+            check (reverbFeedLevel (0.0f, 86, 90, 60, 2.0f) > 0.0f && reverbFeedLevel (0.0f, 86, 90, -60, 2.0f) == 0.0f,
+                   "G6 audio-R2: a reverb node above, turned away (+60), hears the source; aimed at it (-60), not");
 
         if (reverbFeedLevel (-2.0f, 86, 90) > 0.0f)
         {
@@ -5153,10 +5174,621 @@ void MainComponent::runValueGatesSelfTest()
             }
         }
 
+        // G17: a file can list more channels than the engine has slots for. Every
+        // fixed-size array behind the channel counts relies on the load to cap them.
+        {
+            const auto family = scratch.getChildFile ("family.xml");
+            const auto crowd = [&family] (const juce::Identifier& section, const juce::Identifier& type, int total, bool withIds)
+            {
+                auto tree = juce::ValueTree::fromXml (family.loadFileAsString());
+                auto parent = tree.hasType (section) ? tree : tree.getChildWithName (section);
+                const auto pattern = parent.getChildWithName (type).createCopy();
+                for (int i = parent.getNumChildren(); --i >= 0;)
+                    if (parent.getChild (i).hasType (type))
+                        parent.removeChild (i, nullptr);
+                for (int n = 1; n <= total && pattern.isValid(); ++n)
+                {
+                    auto channel = pattern.createCopy();
+                    if (withIds)
+                        channel.setProperty (WFSParameterIDs::id, n, nullptr);
+                    else
+                        channel.removeProperty (WFSParameterIDs::id, nullptr);
+                    parent.appendChild (channel, nullptr);
+                }
+                return pattern.isValid() && family.replaceWithText (tree.toXmlString());
+            };
+            const auto storedCount = [&vts] (const juce::Identifier& countId)
+            {
+                return static_cast<int> (vts.getIOState().getProperty (countId, -1));
+            };
+
+            bool loaded = false;   // apart from the message, which reads the counts after it
+            for (const bool withIds : { true, false })
+            {
+                const juce::String kind = withIds ? " numbered" : " unnumbered";
+
+                vts.setNumReverbChannels (2);
+                loaded = fm.exportReverbConfig (family) && crowd (Reverbs, Reverb, 40, withIds) && fm.importReverbConfig (family)
+                           && vts.getNumReverbChannels() == WFSParameterDefaults::maxReverbChannels
+                           && storedCount (reverbChannels) == vts.getNumReverbChannels();
+                check (loaded, "G17: 40" + kind + " reverbs in a file load as 32 (got " + juce::String (vts.getNumReverbChannels())
+                           + ", stored " + juce::String (storedCount (reverbChannels)) + ")");
+
+                check (fm.exportInputConfig (family) && crowd (Inputs, Input, 80, withIds), "G17: (set-up) 80" + kind + " inputs");
+                fm.grantChannelIdentityClearance (family);
+                loaded = fm.importInputConfig (family) && vts.getNumInputChannels() == WFSParameterDefaults::maxInputChannels
+                           && storedCount (inputChannels) == vts.getNumInputChannels()
+                           && vts.getSlotForChannelNumber (64) == 63;
+                check (loaded, "G17: 80" + kind + " inputs in a file load as 64 (got " + juce::String (vts.getNumInputChannels())
+                           + ", stored " + juce::String (storedCount (inputChannels)) + ") " + fm.getLastError());
+
+                loaded = fm.exportOutputConfig (family) && crowd (Outputs, Output, 140, withIds) && fm.importOutputConfig (family)
+                           && vts.getNumOutputChannels() == WFSParameterDefaults::maxOutputChannels;
+                check (loaded, "G17: 140" + kind + " outputs in a file load as 128 (got " + juce::String (vts.getNumOutputChannels()) + ")");
+
+                vts.setNumEffectChannels (2);
+                loaded = fm.exportEffectsConfig (family) && crowd (Effects, Effect, 40, withIds) && fm.importEffectsConfig (family)
+                           && vts.getNumEffectChannels() == WFSParameterDefaults::maxEffectChannels;
+                check (loaded, "G17: 40" + kind + " effects in a file load as 32 (got " + juce::String (vts.getNumEffectChannels()) + ")");
+            }
+
+            vts.setNumReverbChannels (4);
+            check (fm.exportReverbConfig (family), "G17: (set-up) a file of 4 reverbs");
+            vts.setNumReverbChannels (2);
+            loaded = fm.importReverbConfig (family) && vts.getNumReverbChannels() == 4 && storedCount (reverbChannels) == 4;
+            check (loaded, "G17: a file with more reverbs than the session updates the stored count too (got "
+                       + juce::String (storedCount (reverbChannels)) + ")");
+
+            loaded = fm.exportCompleteConfig (family) && crowd (Reverbs, Reverb, 40, true) && fm.importCompleteConfig (family)
+                       && vts.getNumReverbChannels() == WFSParameterDefaults::maxReverbChannels
+                       && storedCount (reverbChannels) == vts.getNumReverbChannels();
+            check (loaded, "G17: ...and so does a whole state with 40 (got " + juce::String (vts.getNumReverbChannels()) + ")");
+            loaded = fm.exportCompleteConfig (family) && crowd (Inputs, Input, 80, false) && fm.importCompleteConfig (family)
+                       && vts.getNumInputChannels() == WFSParameterDefaults::maxInputChannels;
+            check (loaded, "G17: ...or 80 inputs (got " + juce::String (vts.getNumInputChannels()) + ") " + fm.getLastError());
+        }
+
+        // G20: audit 2026-12-26. state-R3: a show saved before effects existed has no
+        // effects.xml and no count for them, and keeps none of the session's.
+        {
+            fm.setProjectFolder (show);
+            vts.setNumEffectChannels (0);
+            check (fm.saveCompleteConfig(), "G20: (set-up) the show is saved");
+            show.getChildFile ("effects.xml").deleteFile();
+            auto system = show.getChildFile ("system.xml");
+            auto text = system.loadFileAsString();
+            check (text.contains (" effectChannels=\"0\""), "G20: (set-up) the count is there to take out");
+            system.replaceWithText (text.replace (" effectChannels=\"0\"", ""));
+            vts.setNumEffectChannels (4);
+            const bool opened = fm.loadCompleteConfig();
+            check (opened && vts.getNumEffectChannels() == 0,
+                   "G20: a show from before effects opens without the last show's (got " + juce::String (vts.getNumEffectChannels()) + ")");
+        }
+
+        // state-R2: an input file has no cluster orders, and leaves them alone.
+        {
+            auto cluster = vts.getClustersState().getChild (0);
+            const auto order = [&cluster] { return cluster.getProperty (clusterInputOrder).toString(); };
+            check (vts.getNumInputChannels() >= 3 && fm.saveCompleteConfig() && fm.loadCompleteConfig(), "G20: (set-up) a show is opened");
+            cluster.setProperty (clusterInputOrder, "2,0,1", nullptr);
+            const bool reloaded = fm.saveInputConfig() && fm.loadInputConfig();
+            check (reloaded && order() == "2,0,1",
+                   "G20: Reload Input Config keeps the cluster's member order (got " + order() + ")");
+            check (fm.saveCompleteConfig(), "G20: (set-up) saved");
+            cluster.setProperty (clusterInputOrder, "0,1,2", nullptr);
+            const bool reopened = fm.loadCompleteConfig();
+            check (reopened && order() == "2,0,1", "G20: ...and opening the show brings the saved one (got " + order() + ")");
+        }
+
+        // state-R5: the active sampler set is stored by its place.
+        {
+            while (vts.getNumInputSamplerSets (0) > 0)
+                vts.removeInputSamplerSet (0, 0);
+            for (const char* name : { "A", "B", "C" })
+                vts.addInputSamplerSet (0, name);
+            auto sampler = vts.getInputSamplerSection (0);
+            const auto active = [&sampler] { return static_cast<int> (sampler.getProperty (inputSamplerActiveSet, -9)); };
+            sampler.setProperty (inputSamplerActiveSet, 2, nullptr);
+            vts.removeInputSamplerSet (0, 0);
+            check (active() == 1, "G20: a set deleted below the active one: the same set stays active (got " + juce::String (active()) + ")");
+            vts.removeInputSamplerSet (0, 1);
+            check (active() == 0, "G20: the active set deleted, the last in the list: not past the end (got " + juce::String (active()) + ")");
+        }
+
+        // state-R4: an ADM mapping edit is an undo step of its own.
+        {
+            WFSValueTreeState::ScopedUndoDomain domain (vts, UndoDomain::Config);
+            const auto level = [this] { return WFSVar::toFloat (parameters.getConfigParam ("MasterLevel"), 99.0f); };
+            auto axis = vts.getADMOSCState().getChildWithName (ADMCartMapping).getChildWithName (ADMCartAxis);
+            const auto flip = [&axis] { return static_cast<int> (axis.getProperty (admCartSignFlip)); };
+            const int flipBefore = flip();
+            parameters.setConfigParam ("MasterLevel", -40.0f);
+            juce::Thread::sleep (600);
+            parameters.setConfigParam ("MasterLevel", -12.0f);
+            axis.setProperty (admCartSignFlip, 1 - flipBefore, parameters.undoManagerForAdmEdit ("flip"));
+            parameters.setConfigParam ("SystemLatency", 7.0f);
+            vts.undo();
+            check (flip() == 1 - flipBefore && level() == -12.0f, "G20: an edit after an ADM one is not in its step");
+            vts.undo();
+            check (flip() == flipBefore && level() == -12.0f,
+                   "G20: undoing an ADM mapping edit leaves the master level alone (got " + juce::String (level()) + ")");
+        }
+
+        // gui-R3: a loaded cell takes new numbers and keeps its audio.
+        {
+            SamplerEngine engine;
+            std::vector<SamplerData::SampleCell> cells (3);
+            cells[1].audioBuffer = std::make_shared<juce::AudioBuffer<float>> (1, 16);
+            engine.loadCells (cells);
+            cells[1].audioBuffer = nullptr;
+            cells[1].attenuation = -20.0f;
+            engine.updateCellValues (cells);
+            check (engine.getCellAttenuation (1) == -20.0f, "G20: an edited cell attenuation reaches the sampler engine");
+        }
+
         fm.setProjectFolder (original);
         check (fm.loadCompleteConfig(), "G16: the session is put back: " + fm.getLastError());
         fm.setProjectFolder (previousFolder);
         scratch.deleteRecursively();
+    }
+
+    // G18: audit 2026-12-26, gui-R2, gui-R12, mcp-R1. A Shared Position cluster
+    // moves once whatever moves it, turns and scales by its offsets, and comes
+    // back whole from an undo. The last cluster, on the session's first three
+    // inputs, with a barycentre cluster as the control.
+    if (vts.getNumInputChannels() < 3 || mapTab == nullptr || clustersTab == nullptr)
+    {
+        logLine ("SELF-TEST SKIP G18: needs three inputs and the Map and Clusters tabs");
+    }
+    else
+    {
+        constexpr int cluster = 10;
+        const juce::Array<int> members { 0, 1, 2 };
+        const auto savedInputs = vts.getInputsState().createCopy();
+        const auto savedClusters = vts.getClustersState().createCopy();
+        const auto x = [&vts] (int slot) { return WFSVar::toFloat (vts.getInputParameter (slot, inputPositionX), 99.0f); };
+        const auto offset = [&vts] (int slot, const juce::Identifier& axis) { return WFSVar::toFloat (vts.getInputParameter (slot, axis), 99.0f); };
+        const auto together = [&] (float wanted)
+        {
+            return std::all_of (members.begin(), members.end(), [&] (int slot) { return std::abs (x (slot) - wanted) < 1.0e-3f; });
+        };
+        const auto where = [&] { return " (at " + juce::String (x (0)) + ", " + juce::String (x (1)) + ", " + juce::String (x (2)) + ")"; };
+        const auto start = [&] (int mode)
+        {
+            vts.setClusterParameter (cluster, clusterReferenceMode, 0);
+            for (int slot : members)
+            {
+                vts.setInputParameter (slot, inputTrackingActive, 0);
+                vts.setInputParameter (slot, inputCoordinateMode, 0);
+                vts.setInputParameter (slot, inputCluster, cluster);
+                vts.setInputParameter (slot, inputOffsetX, slot == 0 ? 1.0f : 0.0f);
+                vts.setInputParameter (slot, inputOffsetY, slot == 1 ? 1.0f : 0.0f);
+                vts.setInputParameter (slot, inputOffsetZ, 0.0f);
+                for (const auto& axis : { inputPositionX, inputPositionY, inputPositionZ })
+                    vts.setInputParameter (slot, axis, 0.0f);
+            }
+            vts.setClusterParameter (cluster, clusterReferenceMode, mode);
+        };
+
+        for (const int mode : { 2, 1 })
+        {
+            const juce::String kind = mode == 2 ? "Shared Position" : "barycentre (control)";
+
+            start (mode);
+            mapTab->moveClusterDelta (cluster, 0.25f, 0.0f, 0.0f);
+            check (together (0.25f), "G18: " + kind + ": the Space Mouse and arrow keys move it once" + where());
+
+            start (mode);
+            mapTab->moveClusterRefFromStreamDeck (cluster, 0.25f, 0.0f);
+            check (together (0.25f), "G18: " + kind + ": so does the Stream Deck" + where());
+
+            start (mode);
+            clustersTab->applyTransformForMcp (cluster, 0.25f, 0.0f, 0.0f, 0.0f, 1.0f, 1.0f, 0.0f, 0);
+            check (together (0.25f), "G18: " + kind + ": so do the Clusters tab's joystick and cluster_transform" + where());
+
+            start (mode);
+            mapTab->selectInputsProgrammatically ({ 0, 1, 2 });
+            mapTab->moveSelectedInputsDelta (0.25f, 0.0f, 0.0f);
+            check (together (0.25f), "G18: " + kind + ": so does a selection of several members" + where());
+            mapTab->deselectAllProgrammatically();
+        }
+
+        start (2);
+        clustersTab->applyTransformForMcp (cluster, 0.0f, 0.0f, 0.0f, 90.0f, 1.0f, 1.0f, 0.0f, 0);
+        check (std::abs (offset (0, inputOffsetX)) < 1.0e-3f && std::abs (offset (0, inputOffsetY) - 1.0f) < 1.0e-3f
+                   && std::abs (offset (1, inputOffsetX) + 1.0f) < 1.0e-3f && together (0.0f),
+               "G18: a rotation on the Clusters tab turns the offsets, not the shared point");
+        clustersTab->applyTransformForMcp (cluster, 0.0f, 0.0f, 0.0f, 0.0f, 2.0f, 2.0f, 0.0f, 0);
+        check (std::abs (offset (0, inputOffsetY) - 2.0f) < 1.0e-3f && together (0.0f), "G18: ...a scale does the same");
+        clustersTab->applyTransformForMcp (cluster, 0.0f, 0.0f, 0.0f, 90.0f, 1.0f, 1.0f, 0.0f, 2);
+        check (std::abs (offset (0, inputOffsetZ) - 2.0f) < 1.0e-3f && std::abs (offset (0, inputOffsetY)) < 1.0e-3f,
+               "G18: ...and in the YZ plane, on Z");
+
+        {
+            WFSValueTreeState::ScopedUndoDomain domain (vts, UndoDomain::Input);
+            start (2);
+            vts.clearAllUndoHistories();
+            vts.beginUndoTransaction ("G18");
+            vts.setParameter (inputPositionX, 1.5f, 1);
+            check (together (1.5f), "G18: a write to one member moves the others, on the route the AI's tools take" + where());
+            vts.undo();
+            check (together (0.0f), "G18: one undo brings every member back" + where());
+            vts.redo();
+            check (together (1.5f), "G18: ...and one redo" + where());
+        }
+
+        // The session as it was
+        vts.getInputsState().copyPropertiesAndChildrenFrom (savedInputs, nullptr);
+        vts.getClustersState().copyPropertiesAndChildrenFrom (savedClusters, nullptr);
+        vts.clearAllUndoHistories();
+    }
+
+    // G21: audit 2026-12-26, the floor reflections and the stage.
+    if (auto* calc = calculationEngine.get(); calc != nullptr && ! gradientMapEvaluators.empty() && numRenderSources > 0)
+    {
+        WFSValueTreeState::ScopedUndoSuppression noUndo (vts);
+        const auto savedInputs = vts.getInputsState().createCopy();
+        const auto savedOutputs = vts.getOutputsState().createCopy();
+        auto stage = vts.getStageState();
+        const auto savedStage = stage.createCopy();
+        auto master = vts.getMasterState();
+        const auto savedHaas = master.getProperty (haasEffect);
+
+        // audio-R3: the reflection is as late after the direct sound as the
+        // geometry says, whatever is added to or taken off the direct delay.
+        const auto savedPosition = calc->getSpeedLimitedPosition (0);
+        calc->setSpeedLimitedPosition (0, 0.0f, 6.0f, 1.5f);
+        vts.setInputParameter (0, inputMinimalLatency, 0);
+        vts.setInputParameter (0, inputFRactive, 1);
+        vts.setOutputParameter (0, outputFRenable, 1);
+        for (const auto& [axis, value] : { std::pair { outputPositionX, 0.0f }, { outputPositionY, 0.0f }, { outputPositionZ, 2.0f } })
+            vts.setOutputParameter (0, axis, value);
+        vts.setOutputParameter (0, outputOrientation, 0);
+        vts.setOutputParameter (0, outputPitch, 0);
+        const auto reflection = [&] (float haas, int minimalLatency)
+        {
+            master.setProperty (haasEffect, haas, nullptr);
+            vts.setInputParameter (0, inputMinimalLatency, minimalLatency);
+            calc->recalculateAllInputPositions();
+            calc->recalculateAllListenerPositions();
+            calc->markAllInputsDirty();
+            calc->recalculateMatrix (nullptr);
+            return calc->getFRDelayTimesMs()[0];
+        };
+        const float plain = reflection (0.0f, 0), withHaas = reflection (10.0f, 0), minimal = reflection (0.0f, 1);
+        check (plain > 0.05f && std::abs (withHaas - plain) < 1.0e-3f,
+               "G21 audio-R3: Haas moves the reflection with the direct sound (" + juce::String (plain, 3) + " ms after it, with 10 ms Haas "
+                   + juce::String (withHaas, 3) + ")");
+        check (std::abs (minimal - plain) < 1.0e-3f,
+               "G21 audio-R3: ...and so does Minimal Latency (got " + juce::String (minimal, 3) + ")");
+
+        // audio-R4: a recall that only switches the reflections reaches the arrays
+        master.setProperty (haasEffect, savedHaas, nullptr);
+        vts.setInputParameter (0, inputMinimalLatency, 0);
+        handleConfigReloaded();
+        const float on = targetFRLevels.empty() ? -1.0f : targetFRLevels[0];
+        vts.setInputParameter (0, inputFRactive, 0);
+        handleConfigReloaded();
+        const float off = targetFRLevels.empty() ? -1.0f : targetFRLevels[0];
+        check (on > 0.0f && off == 0.0f, "G21 audio-R4: a cue that switches the reflections on or off does it (levels "
+                                             + juce::String (on, 4) + ", " + juce::String (off, 4) + ")");
+
+        // audio-R9: a shape drawn where the stage has just grown works at once
+        stage.setProperty (stageShape, 0, nullptr);
+        stage.setProperty (stageWidth, 20.0f, nullptr);
+        stage.setProperty (originWidth, 0.0f, nullptr);
+        followStageGeometry();
+        GradientMap::InputGradientMap map;
+        auto& layer = map.layers[0];
+        layer.enabled = true;
+        layer.whiteValue = -30.0f;
+        layer.blackValue = 0.0f;
+        GradientMap::Shape shape;
+        shape.type = GradientMap::ShapeType::Rectangle;
+        const float midY = -WFSVar::toFloat (stage.getProperty (originDepth), 0.0f);
+        shape.posX = 13.0f;
+        shape.posY = midY;
+        shape.scaleX = shape.scaleY = 4.0f;
+        layer.shapes.push_back (shape);
+        auto section = vts.getInputGradientMapsSection (0);
+        section.copyPropertiesAndChildrenFrom (map.toValueTree(), nullptr);
+        const auto at13 = [&] { return gradientMapEvaluators[0]->evaluate (13.0f, midY).attenuationDb; };
+        rebuildGradientMapForInput (0);
+        const float outside = at13();
+        stage.setProperty (stageWidth, 30.0f, nullptr);
+        followStageGeometry();
+        const float inside = at13();
+        check (outside == 0.0f && inside < -1.0f, "G21 audio-R9: a stage made wider reaches the gradient maps ("
+                                                      + juce::String (outside, 1) + " dB, then " + juce::String (inside, 1) + ")");
+
+        vts.getInputsState().copyPropertiesAndChildrenFrom (savedInputs, nullptr);
+        vts.getOutputsState().copyPropertiesAndChildrenFrom (savedOutputs, nullptr);
+        stage.copyPropertiesAndChildrenFrom (savedStage, nullptr);
+        calc->setSpeedLimitedPosition (0, savedPosition.x, savedPosition.y, savedPosition.z);
+        followStageGeometry();
+        handleConfigReloaded();
+    }
+    else
+        logLine ("SELF-TEST SKIP G21: no calculation engine");
+
+    // G22: audit 2026-12-26, what the windows and the Stream Deck do to a show.
+    {
+        WFSValueTreeState::ScopedUndoSuppression noUndo (vts);
+        const auto savedInputs = vts.getInputsState().createCopy();
+        const auto savedStage = vts.getStageState().createCopy();
+
+        // gui-R13: a source in the wings, on the deck's Map page
+        for (const auto& [id, value] : { std::pair { stageShape, 0.0f }, { stageWidth, 20.0f }, { originWidth, 0.0f } })
+            vts.getStageState().setProperty (id, value, nullptr);
+        vts.setInputParameter (0, inputCoordinateMode, 0);
+        vts.setInputParameter (0, inputConstraintDistance, 0);
+        MapTabPages::MapStateQueries mapQ;
+        mapQ.getSelectedInput = [] { return 0; };
+        mapQ.getNumInputs = [&vts] { return vts.getNumInputChannels(); };
+        const auto afterOneClick = [&] (int constrained)
+        {
+            vts.setInputParameter (0, inputConstraintX, 0);
+            vts.setInputParameter (0, inputPositionX, -12.0f);
+            vts.setInputParameter (0, inputConstraintX, constrained);
+            const auto page = MapTabPages::createPage (0, vts, {}, mapQ, std::make_shared<bool> (false));
+            const auto& dial = page.sections[0].dials[0];
+            dial.setValue (dial.applyStep (1));
+            return WFSVar::toFloat (vts.getInputParameter (0, inputPositionX), 99.0f);
+        };
+        const float freely = afterOneClick (0), held = afterOneClick (1);
+        check (std::abs (freely + 11.9f) < 1.0e-3f, "G22 gui-R13: one click moves an unconstrained source 10 cm, not to the stage's edge (got "
+                                                        + juce::String (freely, 2) + ")");
+        check (std::abs (held + 10.0f) < 1.0e-3f, "G22 gui-R13: ...and a constrained one back to the stage (got " + juce::String (held, 2) + ")");
+
+        // gui-R15: channels that come and go in a load leave the show's patch alone
+        {
+            auto patch = vts.getState().getChildWithName (AudioPatch).getChildWithName (OutputPatch);
+            const auto savedPatch = patch.createCopy();
+            auto outputs = vts.getOutputsState();
+            PatchMatrixComponent matrix (vts, false);
+            const auto remove = [&]
+            {
+                const int last = outputs.getNumChildren() - 1;
+                const auto node = outputs.getChild (last);
+                outputs.removeChild (last, nullptr);
+                const auto written = patch.getProperty (patchData).toString();
+                patch.copyPropertiesAndChildrenFrom (savedPatch, nullptr);
+                return std::pair { node, written };
+            };
+            const auto before = patch.getProperty (patchData).toString();
+            {
+                WFSNetwork::OriginTagScope loading { WFSNetwork::OriginTag::Snapshot };
+                const auto [node, written] = remove();
+                check (written == before, "G22 gui-R15: the patch window saves nothing while a show loads");
+                outputs.appendChild (node, nullptr);
+            }
+            patch.copyPropertiesAndChildrenFrom (savedPatch, nullptr);
+            {
+                const auto [node, written] = remove();
+                check (written != before, "G22 gui-R15: ...and still follows an output removed by hand");
+                outputs.appendChild (node, nullptr);
+            }
+            patch.copyPropertiesAndChildrenFrom (savedPatch, nullptr);
+        }
+
+        // gui-R7: the Sampler tab, when another show brings other sets
+        if (inputsTab != nullptr)
+        {
+            const int slot = juce::jmax (0, vts.getSlotForChannelNumber (inputsTab->getCurrentChannel()));
+            auto& tab = inputsTab->getSamplerSubTab();
+            while (vts.getNumInputSamplerSets (slot) > 0)
+                vts.removeInputSamplerSet (slot, 0);
+            vts.addInputSamplerSet (slot, "Old show");
+            inputsTab->refreshFromValueTree();
+            const auto old = tab.getSetNames();
+            vts.removeInputSamplerSet (slot, 0);
+            vts.addInputSamplerSet (slot, "New show 1");
+            vts.addInputSamplerSet (slot, "New show 2");
+            inputsTab->refreshFromValueTree();
+            const auto now = tab.getSetNames();
+            check (old.joinIntoString (",") == "Old show" && now.joinIntoString (",") == "New show 1,New show 2",
+                   "G22 gui-R7: the Sampler tab shows the sets of the show that was opened (got " + now.joinIntoString (",") + ")");
+        }
+
+        vts.getInputsState().copyPropertiesAndChildrenFrom (savedInputs, nullptr);
+        vts.getStageState().copyPropertiesAndChildrenFrom (savedStage, nullptr);
+        handleConfigReloaded();
+    }
+
+    // G23: audit 2026-12-26, gui-R9, R21, R23, R27, R28, R31.
+    {
+        const auto savedInputs = vts.getInputsState().createCopy();
+        const auto savedOutputs = vts.getOutputsState().createCopy();
+        const auto savedReverbs = vts.getReverbsState().createCopy();
+
+        // gui-R9: edits that are not drags are steps of their own
+        {
+            WFSValueTreeState::ScopedUndoDomain domain (vts, UndoDomain::Input);
+            const auto x = [&vts] { return WFSVar::toFloat (vts.getInputParameter (0, inputPositionX), 99.0f); };
+            for (const auto& id : { inputConstraintX, inputTrackingActive, inputFlipX })
+                vts.setInputParameter (0, id, 0);
+            vts.setInputParameter (0, inputPositionX, 0.0f);
+            vts.clearAllUndoHistories();
+            nudgeInputPosition (0, 0.25f, 0);
+            juce::Thread::sleep (120);
+            nudgeInputPosition (0, 0.5f, 0);
+            const float moved = x();
+            vts.undo();
+            const float once = x();
+            vts.undo();
+            const float twice = x();
+            check (moved == 0.75f && once == 0.25f && twice == 0.0f, "G23 gui-R9: each arrow-key nudge is an undo step ("
+                       + juce::String (moved) + ", " + juce::String (once) + ", " + juce::String (twice) + ")");
+            juce::Thread::sleep (120);
+            vts.beginEditStep ("G23");
+            vts.setInputParameter (0, inputPositionX, 3.0f);
+            vts.beginEditStep ("G23");
+            vts.setInputParameter (0, inputPositionY, 4.0f);
+            vts.undo();
+            check (x() == 0.0f && WFSVar::toFloat (vts.getInputParameter (0, inputPositionY), 99.0f) != 4.0f,
+                   "G23 gui-R9: ...and the writes of one edit stay together");
+        }
+
+        // gui-R27: a band switched off and on is the filter it was
+        {
+            const auto page = OutputsTabPages::createPage (1, vts, parameters.getArrayEdit(), 0, std::make_shared<int> (0));
+            auto band = vts.getOutputEQBand (0, 0);
+            band.setProperty (eqShape, 3, nullptr);
+            const auto& onOff = page.sections[0].buttons[0];
+            onOff.onPress();
+            const int off = WFSVar::toInt (band.getProperty (eqShape));
+            onOff.onPress();
+            const int on = WFSVar::toInt (band.getProperty (eqShape));
+            check (off == 0 && on == 3, "G23 gui-R27: a speaker's EQ band comes back with its shape (got " + juce::String (on) + ")");
+        }
+
+        const int nodesBefore = vts.getNumReverbChannels();
+        vts.setNumReverbChannels (3);
+        {
+            WFSValueTreeState::ScopedUndoDomain domain (vts, UndoDomain::Reverb);
+            const auto page = ReverbTabPages::createPreProcessingPage (vts, 0, std::make_shared<int> (0), std::make_shared<bool> (false));
+            const auto shapeOf = [&vts] (int node) { return WFSVar::toInt (vts.getReverbEQBand (node, 0).getProperty (reverbPreEQshape)); };
+            for (int node = 0; node < vts.getNumReverbChannels(); ++node)
+            {
+                vts.getReverbEQBand (node, 0).setProperty (reverbPreEQshape, 1, nullptr);
+                vts.ensureReverbEQSection (node).setProperty (reverbPreEQenable, 1, nullptr);
+            }
+            vts.clearAllUndoHistories();
+            vts.beginUndoTransaction ("G23");
+            page.sections[0].buttons[0].onPress();
+            const int off = shapeOf (0);
+            page.sections[0].buttons[0].onPress();
+            check (off == 0 && shapeOf (0) == 1, "G23 gui-R27: ...and a reverb's (got " + juce::String (shapeOf (0)) + ")");
+
+            // gui-R31, R28
+            const auto enabledOf = [&vts] (int node) { return WFSVar::toInt (vts.ensureReverbEQSection (node).getProperty (reverbPreEQenable), 9); };
+            vts.beginUndoTransaction ("G23");
+            page.topRowButtons[0].onPress();
+            check (enabledOf (0) == 0 && enabledOf (1) == 0, "G23 gui-R28: the deck's EQ switch is every node's");
+            vts.undo();
+            check (enabledOf (0) == 1 && enabledOf (1) == 1, "G23 gui-R31: ...and an undo brings it back");
+
+            const bool linked = vts.areReverbNodesLinked();
+            const auto atten = [&vts] (int node) { return WFSVar::toFloat (vts.getReverbParameter (node, reverbAttenuation), 99.0f); };
+            const auto dial = ReverbTabPages::makeReverbFloatDial ("", "", -92.0f, 0.0f, 1.0f, 0.1f, 1, false, vts, 0, reverbAttenuation);
+            vts.setReverbNodesLinked (true);
+            dial.setValue (-7.0f);
+            const float other = atten (1);
+            vts.setReverbNodesLinked (false);
+            dial.setValue (-9.0f);
+            check (other == -7.0f && atten (0) == -9.0f && atten (1) == -7.0f,
+                   "G23 gui-R28: the deck's dials follow 'Apply to all nodes'");
+            vts.setReverbNodesLinked (linked);
+        }
+        vts.setNumReverbChannels (nodesBefore);
+
+        // gui-R23: a press on an EQ marker selects it, a drag moves it from there
+        {
+            auto eq = vts.getOutputEQSection (0);
+            auto band = vts.getOutputEQBand (0, 0);
+            for (int other = 1; other < eq.getNumChildren(); ++other)      // out of the way, to the left
+                vts.getOutputEQBand (0, other).setProperty (eqFrequency, 20, nullptr);
+            band.setProperty (eqShape, 3, nullptr);
+            band.setProperty (eqFrequency, 1000, nullptr);
+            band.setProperty (eqGain, 0.0f, nullptr);
+            EQDisplayComponent graph (eq, eq.getNumChildren(), EQDisplayConfig::forOutputEQ());
+            graph.setSize (800, 400);
+            const auto event = [&graph] (juce::Point<float> at, juce::Point<float> down, bool dragged)
+            {
+                const auto now = juce::Time::getCurrentTime();
+                return juce::MouseEvent (juce::Desktop::getInstance().getMainMouseSource(), at, juce::ModifierKeys::leftButtonModifier,
+                                         juce::MouseInputSource::defaultPressure, juce::MouseInputSource::defaultOrientation,
+                                         juce::MouseInputSource::defaultRotation, juce::MouseInputSource::defaultTiltX,
+                                         juce::MouseInputSource::defaultTiltY, &graph, &graph, now, down, now, 1, dragged);
+            };
+            // The marker, from where the pointer turns into a hand
+            juce::Range<float> hand;
+            float y = 0.0f;
+            for (; y < 400.0f && hand.isEmpty(); y += 2.0f)
+                for (float x = 0.0f; x < 800.0f; x += 1.0f)
+                {
+                    graph.mouseMove (event ({ x, y }, { x, y }, false));
+                    if (graph.getMouseCursor() == juce::MouseCursor (juce::MouseCursor::PointingHandCursor))
+                        hand = hand.isEmpty() || hand.getEnd() < x ? juce::Range<float> (x, x + 1.0f) : hand.getUnionWith (x + 1.0f);
+                }
+            const juce::Point<float> press { hand.getStart() + hand.getLength() * 0.5f, y };
+            const auto freq = [&band] { return WFSVar::toInt (band.getProperty (eqFrequency)); };
+            const auto gain = [&band] { return WFSVar::toFloat (band.getProperty (eqGain), 99.0f); };
+            graph.mouseDown (event (press, press, false));
+            graph.mouseDrag (event (press, press, false));      // the auto-repeat of a still press
+            graph.mouseDrag (event (press.translated (1.0f, 1.0f), press, false));
+            const int stillFreq = freq();
+            const float stillGain = gain();
+            graph.mouseDrag (event (press.translated (0.0f, 40.0f), press, true));
+            graph.mouseUp (event (press.translated (0.0f, 40.0f), press, true));
+            const float lowered = gain();
+            check (! hand.isEmpty() && stillFreq == 1000 && stillGain == 0.0f,
+                   "G23 gui-R23: a click on an EQ marker changes nothing (" + juce::String (stillFreq) + " Hz, " + juce::String (stillGain, 2) + " dB)");
+            check (std::abs (freq() - 1000) <= 2 && lowered < -2.0f && lowered > -9.0f,
+                   "G23 gui-R23: ...and a drag moves it by as much (" + juce::String (freq()) + " Hz, " + juce::String (lowered, 2) + " dB)");
+        }
+
+        // gui-R21: the scope grid is as large as what it draws
+        {
+            WFSFileManager::ExtendedSnapshotScope scope;
+            ScopeGridComponent grid (scope.inputs, 32);
+            const float scale = WfsLookAndFeel::uiScale;
+            WfsLookAndFeel::uiScale = 1.3f;
+            grid.updateScaledSizes();
+            const int needed = grid.paramLabelWidth + 32 * grid.cellSize, got = grid.getWidth();
+            WfsLookAndFeel::uiScale = scale;
+            check (got == needed, "G23 gui-R21: the snapshot scope grid grows with the screen (" + juce::String (got) + " of " + juce::String (needed) + ")");
+        }
+
+        vts.getInputsState().copyPropertiesAndChildrenFrom (savedInputs, nullptr);
+        vts.getOutputsState().copyPropertiesAndChildrenFrom (savedOutputs, nullptr);
+        vts.getReverbsState().copyPropertiesAndChildrenFrom (savedReverbs, nullptr);
+        vts.clearAllUndoHistories();
+        handleConfigReloaded();
+    }
+
+    // G19: audit 2026-12-26, gui-R16. Outputs added to a show whose patch window
+    // is not open were put on the output of their own number, taken or not.
+    {
+        const int hardware = 64;
+        const auto patchTo = [hardware] (int first, int count)
+        {
+            juce::StringArray rows;
+            for (int r = 0; r < count; ++r)
+            {
+                juce::StringArray cells;
+                for (int c = 0; c < hardware; ++c)
+                    cells.add (c == first + r ? "1" : "0");
+                rows.add (cells.joinIntoString (","));
+            }
+            return rows;
+        };
+        const auto columns = [] (const juce::StringArray& rows, int from)
+        {
+            juce::StringArray used;
+            for (int r = from; r < rows.size(); ++r)
+                used.add (juce::String (juce::StringArray::fromTokens (rows[r], ",", "").indexOf ("1") + 1));   // 0: unpatched
+            return used.joinIntoString (" ");
+        };
+        const auto grow = [&] (juce::StringArray rows, int count, int binaural)
+        {
+            const int before = rows.size();
+            OutputAutoPatch::growRows (rows, count, hardware, binaural);
+            return columns (rows, before);
+        };
+
+        auto got = grow (patchTo (0, 4), 8, -1);
+        check (got == "5 6 7 8", "G19: a straight patch goes on straight (got " + got + ")");
+        got = grow (patchTo (16, 16), 20, -1);
+        check (got == "33 34 35 36", "G19: 1-16 on 17-32 goes on at 33, not on 17 (got " + got + ")");
+        auto crossed = patchTo (0, 4);
+        crossed.move (0, 3);
+        got = grow (crossed, 6, -1);
+        check (got == "5 6", "G19: with no common offset, the next free ones (got " + got + ")");
+        got = grow (patchTo (0, 4), 7, 4);
+        check (got == "7 8 9", "G19: the headphones on 5-6 are left alone (got " + got + ")");
+        got = grow (patchTo (0, 63), 66, -1);
+        check (got == "64 0 0", "G19: with none left, unpatched (got " + got + ")");
     }
 
     // G14: re-audit A1. A sampler switched on or a set chosen by OSC, MCP, a
@@ -5205,6 +5837,21 @@ void MainComponent::runValueGatesSelfTest()
             check (engine != nullptr && engine->getNextCellFromSet() == 3 && std::abs (positionX() + 4.0f) < 1.0e-4f,
                    "G14 A1: a set cue through the store loads that set and moves the input to it (got x = "
                        + juce::String (positionX(), 3) + ")");
+
+            // audio-R7: nothing but a switch of set or sampler moves the input
+            vts.setParameter (inputPositionX, 1.25f, slot);
+            handleConfigReloaded();
+            check (std::abs (positionX() - 1.25f) < 1.0e-4f, "G14 audio-R7: a reload leaves the input where it was moved to (got x = "
+                                                                 + juce::String (positionX(), 3) + ")");
+            handleConfigReloaded ([] (int) { return true; });
+            check (std::abs (positionX() - 1.25f) < 1.0e-4f, "G14 audio-R7: ...and so does a cue without its position, on the same set");
+            vts.setParameter (inputSamplerActiveSet, firstNew, slot);
+            handleConfigReloaded ([] (int) { return false; });
+            check (std::abs (positionX() - 1.25f) < 1.0e-4f, "G14 audio-R7: ...and a cue with another set and its own position");
+            vts.setParameter (inputSamplerActiveSet, firstNew + 1, slot);
+            handleConfigReloaded ([] (int) { return true; });
+            check (std::abs (positionX() + 4.0f) < 1.0e-4f, "G14 audio-R7: a cue with another set alone moves it there (got x = "
+                                                                + juce::String (positionX(), 3) + ")");
 
             vts.setParameter (inputSamplerActive, 0, slot);
             drainSamplerSync();
@@ -5467,6 +6114,45 @@ void MainComponent::runEngineReconfigSelfTest()
         vts.setBinauralOutputChannel (binauralChannelBefore);
         for (int tick = 0; tick < 8 && binauralProcessor->isEnabled() != binauralBefore; ++tick)
             timerCallback();
+    }
+
+    // --- E11: which algorithm a show runs (audit 2026-12-26, audio-R10, R11) --
+    {
+        const auto idBefore = parameters.getConfigParam ("ProcessingAlgorithm");
+        const auto deviceBefore = parameters.getConfigParam ("ProcessingAlgorithmDevice");
+        const auto choose = [this] (int id, const char* deviceId)
+        {
+            parameters.setConfigParam ("ProcessingAlgorithm", id);
+            parameters.setConfigParam ("ProcessingAlgorithmDevice", deviceId);
+        };
+
+        choose (2, "cpu");
+        handleAlgorithmSelectionChange (2);
+        choose (0, "cuda:0");    // a show whose menu nobody touched, over one that ran on a GPU
+        handleConfigReloaded();
+        check (currentAlgorithm == ProcessingAlgorithm::InputBuffer && currentDeviceId == "cpu" && blocksDuring (300).processed > 0,
+               "E11: a show that never chose an algorithm runs the one its menu shows, not the last show's");
+#if WFS_GPU_NATIVE
+        choose (4, "cuda:99");   // a GPU this computer does not have
+        handleAlgorithmSelectionChange (4);
+        check (currentAlgorithm == ProcessingAlgorithm::OutputBuffer && blocksDuring (300).processed > 0,
+               "E11: without its GPU the show runs on the CPU twin");
+        check (static_cast<int> (parameters.getConfigParam ("ProcessingAlgorithm")) == 4
+                   && parameters.getConfigParam ("ProcessingAlgorithmDevice").toString() == "cuda:99",
+               "E11: ...and keeps its own choice, which a save would have lost");
+        const auto scopesBefore = audioStructureScopesEntered.load();
+        handleConfigReloaded();
+        check (currentAlgorithm == ProcessingAlgorithm::OutputBuffer && audioStructureScopesEntered.load() == scopesBefore,
+               "E11: a recall does not try that GPU again");
+        choose (1, "cpu");
+        handleConfigReloaded();
+        check (currentAlgorithm == ProcessingAlgorithm::InputBuffer && ! gpuFallback.has_value(),
+               "E11: another show, on the CPU by choice, clears it");
+        juce::ModalComponentManager::getInstance()->cancelAllModalComponents();   // the "GPU initialization failed" box
+#endif
+        parameters.setConfigParam ("ProcessingAlgorithm", idBefore);
+        parameters.setConfigParam ("ProcessingAlgorithmDevice", deviceBefore);
+        handleAlgorithmSelectionChange (juce::jmax (1, static_cast<int> (idBefore)));
     }
 
     // Left stopped, so the session can quit without the "processing is
@@ -8843,7 +9529,13 @@ void MainComponent::runChannelListSelfTest()
         vts.getEffectEQBand(1, 1, 2).setProperty(P::effectEQgain, 5.5, nullptr);
         vts.getEffectDynSection(1, 1).setProperty(P::effectDynCompThreshold, -31.0, nullptr);
         vts.getEffectDelayTap(1, 4).setProperty(P::effectDelayTapTime, 123.0, nullptr);
+        vts.getEffectDelayTap(1, 4).getParent().setProperty(P::effectDelayTapMode, 0, nullptr);   // Manual: effect 1 plays its pattern
         vts.setEffectSendLevelFromInput(1, 3, -9.5f);
+
+        // An input with a distance limit in force: see N14
+        auto positionOf0 = vts.getInputPositionSection(0);
+        const auto positionBefore = positionOf0.createCopy();
+        positionOf0.setProperty(P::inputConstraintDistance, 1, nullptr);
 
         check(fm.saveInputSnapshotWithExtendedScope("nq-cues", Scope()), "N12: a snapshot to export");
 
@@ -8920,13 +9612,13 @@ void MainComponent::runChannelListSelfTest()
                                                                             numberToSlot, numOutputs, effectsData, 2);
         const auto strings = effectCueStrings(sequence);
 
-        check(hasPrefix(strings, "/wfs/effect/EQgain 2 2 3 5.5"),
-              "N12: an EQ band cue is <ID> <instance> <band> <value> (effect 2, EQ 2, band 3)");
-        check(hasPrefix(strings, "/wfs/effect/dynCompThreshold 2 2 -31"),
-              "N12: a dynamics cue is <ID> <instance> <value>");
-        check(hasPrefix(strings, "/wfs/effect/delayTapTime 2 5 123"),
-              "N12: a delay tap cue is <ID> <tap> <value>");
-        check(hasPrefix(strings, "/wfs/effect/sendLevels 2 \"") && hasPrefix(strings, "/wfs/effect/chainOrder 1 \""),
+        check(hasPrefix(strings, "/wfs/effect/2/EQgain 2 3 5.5"),
+              "N12: an EQ band cue is /<ID>/<name> <instance> <band> <value> (effect 2, EQ 2, band 3)");
+        check(hasPrefix(strings, "/wfs/effect/2/dynCompThreshold 2 -31"),
+              "N12: a dynamics cue is /<ID>/<name> <instance> <value>");
+        check(hasPrefix(strings, "/wfs/effect/2/delayTapTime 5 123") && ! hasPrefix(strings, "/wfs/effect/1/delayTapTime"),
+              "N12: a delay tap cue is /<ID>/<name> <tap> <value>, and a delay playing its pattern exports no tap times");
+        check(hasPrefix(strings, "/wfs/effect/2/sendLevels \"") && hasPrefix(strings, "/wfs/effect/1/chainOrder \""),
               "N12: a row goes out whole, as one quoted string");
         check(WFSNetwork::QLabCueBuilder::countCues(inputsData, all, numInputs, numberToSlot, effectsData, 2, numOutputs)
                   == static_cast<int>(sequence.networkCues.size()),
@@ -8940,7 +9632,9 @@ void MainComponent::runChannelListSelfTest()
             const auto msg = sendLikeQLab(s);
             const auto parsed = WFSNetwork::OSCMessageRouter::parseEffectMessage(msg);
             const auto it = mappings.find(parsed.paramId);
-            if (parsed.valid && it != mappings.end() && it->second.oscPath == msg.getAddressPattern().toString())
+            if (parsed.valid && it != mappings.end()
+                && msg.getAddressPattern().toString() == "/wfs/effect/" + juce::String(parsed.channelId) + "/"
+                                                             + it->second.oscPath.fromLastOccurrenceOf("/", false, false))
                 ++parsedBack;
             else if (refused.size() < 8)
                 refused.add(s + (parsed.invalidReason.isNotEmpty() ? " (" + parsed.invalidReason + ")" : ""));
@@ -8961,7 +9655,8 @@ void MainComponent::runChannelListSelfTest()
                 for (int p = 0; p < node.getNumProperties(); ++p)
                 {
                     const auto prop = node.getPropertyName(p);
-                    if (prop == P::id || prop == P::effectName)
+                    if (prop == P::id || prop == P::effectName
+                        || WFSNetwork::QLabCueBuilder::hasNoCueValue(node, prop))
                         continue;
                     ++stored;
                     if (mappings.find(prop) == mappings.end())
@@ -8984,9 +9679,51 @@ void MainComponent::runChannelListSelfTest()
         partial.effects.setIncluded("fxEq2", 1, false);
         const auto partialStrings = effectCueStrings(WFSNetwork::QLabCueBuilder::buildSnapshotCues(
             "nq-cues", inputsData, partial, numInputs, 1, numberToSlot, numOutputs, effectsData, 2));
-        check(! hasPrefix(partialStrings, "/wfs/effect/EQgain 2 2 ") && ! hasPrefix(partialStrings, "/wfs/effect/EQBypass 2 2 ")
-                  && hasPrefix(partialStrings, "/wfs/effect/EQgain 2 1 ") && hasPrefix(partialStrings, "/wfs/effect/EQgain 1 2 "),
+        check(! hasPrefix(partialStrings, "/wfs/effect/2/EQgain 2 ") && ! hasPrefix(partialStrings, "/wfs/effect/2/EQBypass 2 ")
+                  && hasPrefix(partialStrings, "/wfs/effect/2/EQgain 1 ") && hasPrefix(partialStrings, "/wfs/effect/1/EQgain 2 "),
               "N12: an excluded module (EQ 2 of effect 2) exports nothing, its neighbours still do");
+
+        // N15: the inputs' half (audit 2026-12-26, R6 and R18). Every stored value
+        // has a cue or is on the list of those that cannot, in both exports; and
+        // the position goes last, a distance limit that is on after it.
+        {
+            const auto& inputPaths = WFSNetwork::OSCMessageBuilder::getInputMappings();
+            const auto& without = WFSNetwork::QLabCueBuilder::inputParametersWithoutCue();
+            juce::StringArray lost, unnamed;
+            const auto entry = inputsData.getChild(0);
+            for (int section = 0; section < entry.getNumChildren(); ++section)
+            {
+                const auto node = entry.getChild(section);
+                if (node.hasType(P::GradientMaps))
+                    continue;   // layers and their shapes: a snapshot load recalls them, no cue can
+                for (int p = 0; p < node.getNumProperties(); ++p)
+                {
+                    const auto prop = node.getPropertyName(p);
+                    if (prop == P::inputName || std::find(without.begin(), without.end(), prop) != without.end())
+                        continue;
+                    if (inputPaths.count(prop) == 0)
+                        lost.addIfNotAlreadyThere(prop.toString());
+                    if (WFSNetwork::GoDot::inputNameOf(prop).isEmpty())
+                        unnamed.addIfNotAlreadyThere(prop.toString());
+                }
+            }
+            check(lost.isEmpty(), "N15: every stored input value has a QLab cue" + (lost.isEmpty() ? juce::String() : ", but not " + lost.joinIntoString(", ")));
+            check(unnamed.isEmpty(), "N15: ...and a Go.dot one" + (unnamed.isEmpty() ? juce::String() : ", but not " + unnamed.joinIntoString(", ")));
+
+            juce::String sequenceText;
+            WFSNetwork::QLabCueBuilder::forEachInScopeInputParameter(entry, 0, all, numOutputs,
+                [&sequenceText](const juce::Identifier& id, const juce::String&, const juce::var& value, bool)
+                {
+                    if (id == P::inputConstraintDistance)          sequenceText << "limit" << value.toString() << " ";
+                    else if (id == P::inputPositionX)              sequenceText << "X ";
+                    else if (id == P::inputPositionY)              sequenceText << "Y ";
+                    else if (id == P::inputPositionZ)              sequenceText << "Z ";
+                    else if (sequenceText.contains("X"))           sequenceText << "late:" << id.toString() << " ";
+                });
+            check(sequenceText.trim() == "limit0 X Y Z limit1",
+                  "N15: the position is sent last, between the distance limit off and on (got " + sequenceText.trim() + ")");
+        }
+        positionOf0.copyPropertiesAndChildrenFrom(positionBefore, nullptr);
 
         // N13: one address per parameter, and none for a cell or a global.
         juce::StringArray paths;
@@ -14516,12 +15253,13 @@ void MainComponent::stopProcessingForConfigurationChange()
 
     if (reverbEngine)
         reverbEngine->stopProcessing();
+    clearReverbTails();
 
     if (binauralWorkerWasRunning)
         binauralProcessor->startProcessing();
 }
 
-void MainComponent::syncSamplerChannel (int slot, bool reloadCells)
+void MainComponent::syncSamplerChannel (int slot, bool reloadCells, SamplerPosition position)
 {
     if (samplerManager == nullptr)
         return;
@@ -14531,15 +15269,31 @@ void MainComponent::syncSamplerChannel (int slot, bool reloadCells)
     const bool wasActive = samplerManager->isChannelActive (slot);
     samplerManager->setChannelActive (slot, active);
 
-    if (! active || ! samplerTree.isValid())
+    if (! samplerTree.isValid())
         return;
+
+    if (! active)
+    {
+        if (position == SamplerPosition::leave)
+            noteSamplerSetPosition (slot);
+        return;
+    }
 
     if (reloadCells || ! wasActive)
         samplerManager->loadChannelCells (slot, samplerTree, parameters.getFileManager().getSamplesFolder());
 
-    const int setIdx = WFSVar::toInt (samplerTree.getProperty (WFSParameterIDs::inputSamplerActiveSet), 0);
+    // Within the sets there are: shows were saved with an active set past the end
+    const int setIdx = WFSValueTreeState::clampSamplerSetIndex (
+        samplerTree, WFSVar::toInt (samplerTree.getProperty (WFSParameterIDs::inputSamplerActiveSet), 0));
     samplerManager->loadChannelSetFromTree (slot, samplerTree, setIdx);
-    applySamplerSetPosition (slot, samplerTree, setIdx);
+
+    const auto last = lastAppliedSamplerSetPosition.find (slot);
+    const bool setChanged = ! wasActive || last == lastAppliedSamplerSetPosition.end()
+                         || juce::roundToInt (last->second[0]) != setIdx;
+    if (position == SamplerPosition::apply || (position == SamplerPosition::ifSetChanged && setChanged))
+        applySamplerSetPosition (slot, samplerTree, setIdx);
+    else
+        noteSamplerSetPosition (slot);
 }
 
 void MainComponent::drainSamplerSync()
@@ -14549,7 +15303,7 @@ void MainComponent::drainSamplerSync()
 
     const auto pending = std::exchange (samplerSyncPending, {});
     for (int slot : pending)
-        syncSamplerChannel (slot, false);
+        syncSamplerChannel (slot, false, SamplerPosition::apply);
 }
 
 void MainComponent::SamplerStateWatcher::valueTreePropertyChanged (juce::ValueTree& node, const juce::Identifier& property)
@@ -14567,57 +15321,53 @@ void MainComponent::SamplerStateWatcher::valueTreePropertyChanged (juce::ValueTr
         }
 }
 
-void MainComponent::applySamplerSetPositionIfChanged (int channelIndex, const juce::ValueTree& samplerNode, int setIndex)
+std::optional<std::array<float, 4>> MainComponent::readSamplerSetPosition (const juce::ValueTree& samplerNode, int setIndex)
 {
     using namespace WFSParameterIDs;
     using namespace WFSParameterDefaults;
 
     int setCount = 0;
-    for (int i = 0; i < samplerNode.getNumChildren(); ++i)
-    {
-        auto child = samplerNode.getChild (i);
-        if (! child.hasType (SamplerSet))
-            continue;
-        if (setCount++ != setIndex)
-            continue;
+    for (const auto& child : samplerNode)
+        if (child.hasType (SamplerSet) && setCount++ == setIndex)
+            return std::array<float, 4> { static_cast<float> (setIndex),
+                WFSVar::toFloat (child.getProperty (samplerSetPosX), samplerSetPosDefault),
+                WFSVar::toFloat (child.getProperty (samplerSetPosY), samplerSetPosDefault),
+                WFSVar::toFloat (child.getProperty (samplerSetPosZ), samplerSetPosDefault) };
+    return {};
+}
 
-        const std::array<float, 4> position { static_cast<float> (setIndex),
-            WFSVar::toFloat (child.getProperty (samplerSetPosX), samplerSetPosDefault),
-            WFSVar::toFloat (child.getProperty (samplerSetPosY), samplerSetPosDefault),
-            WFSVar::toFloat (child.getProperty (samplerSetPosZ), samplerSetPosDefault) };
+void MainComponent::noteSamplerSetPosition (int channelIndex)
+{
+    const auto samplerNode = parameters.getValueTreeState().getInputSamplerSection (channelIndex);
+    const int setIndex = WFSValueTreeState::clampSamplerSetIndex (
+        samplerNode, WFSVar::toInt (samplerNode.getProperty (WFSParameterIDs::inputSamplerActiveSet), 0));
+    if (const auto position = readSamplerSetPosition (samplerNode, setIndex))
+        lastAppliedSamplerSetPosition[channelIndex] = *position;
+    else
+        lastAppliedSamplerSetPosition.erase (channelIndex);
+}
 
-        const auto it = lastAppliedSamplerSetPosition.find (channelIndex);
-        if (it == lastAppliedSamplerSetPosition.end() || it->second != position)
-            applySamplerSetPosition (channelIndex, samplerNode, setIndex);
+void MainComponent::applySamplerSetPositionIfChanged (int channelIndex, const juce::ValueTree& samplerNode, int setIndex)
+{
+    const auto position = readSamplerSetPosition (samplerNode, setIndex);
+    if (! position)
         return;
-    }
+
+    const auto it = lastAppliedSamplerSetPosition.find (channelIndex);
+    if (it == lastAppliedSamplerSetPosition.end() || it->second != *position)
+        applySamplerSetPosition (channelIndex, samplerNode, setIndex);
 }
 
 void MainComponent::applySamplerSetPosition (int channelIndex, const juce::ValueTree& samplerNode, int setIndex)
 {
-    using namespace WFSParameterIDs;
-    using namespace WFSParameterDefaults;
+    const auto position = readSamplerSetPosition (samplerNode, setIndex);
+    if (! position)
+        return;
 
-    int setCount = 0;
-    for (int i = 0; i < samplerNode.getNumChildren(); ++i)
-    {
-        auto child = samplerNode.getChild (i);
-        if (child.hasType (SamplerSet))
-        {
-            if (setCount == setIndex)
-            {
-                float px = WFSVar::toFloat (child.getProperty (samplerSetPosX), samplerSetPosDefault);
-                float py = WFSVar::toFloat (child.getProperty (samplerSetPosY), samplerSetPosDefault);
-                float pz = WFSVar::toFloat (child.getProperty (samplerSetPosZ), samplerSetPosDefault);
-                parameters.setInputParam (channelIndex, "inputPositionX", px);
-                parameters.setInputParam (channelIndex, "inputPositionY", py);
-                parameters.setInputParam (channelIndex, "inputPositionZ", pz);
-                lastAppliedSamplerSetPosition[channelIndex] = { static_cast<float> (setIndex), px, py, pz };
-                return;
-            }
-            ++setCount;
-        }
-    }
+    parameters.setInputParam (channelIndex, "inputPositionX", (*position)[1]);
+    parameters.setInputParam (channelIndex, "inputPositionY", (*position)[2]);
+    parameters.setInputParam (channelIndex, "inputPositionZ", (*position)[3]);
+    lastAppliedSamplerSetPosition[channelIndex] = *position;
 }
 
 void MainComponent::applySamplerControllerMode (int mode)
@@ -14769,16 +15519,10 @@ void MainComponent::growPatchData(juce::ValueTree& patchTree, int newChannelCoun
         return;
     }
 
-    // Grow: append new rows with 1:1 diagonal mapping (output patch only —
-    // input rows are mirrored per-op by the WFSValueTreeState structural
-    // channel ops and normalizeInputPatchRows).
-    for (int ch = existingRows; ch < newChannelCount; ++ch)
-    {
-        juce::StringArray cols;
-        for (int c = 0; c < numHardwareCols; ++c)
-            cols.add(c == ch ? "1" : "0");
-        rows.add(cols.joinIntoString(","));
-    }
+    // Grow (output patch only — input rows are mirrored per-op by the
+    // WFSValueTreeState structural channel ops and normalizeInputPatchRows)
+    OutputAutoPatch::growRows(rows, newChannelCount, numHardwareCols,
+                              parameters.getValueTreeState().getBinauralOutputChannel());
 
     patchTree.setProperty(WFSParameterIDs::patchData, rows.joinIntoString(";"), nullptr);
     patchTree.setProperty(WFSParameterIDs::rows, newChannelCount, nullptr);
@@ -15403,13 +16147,28 @@ void MainComponent::applyOutputPatch(const juce::AudioSourceChannelInfo& bufferT
     }
 }
 
+void MainComponent::clearReverbTails()
+{
+    // What was playing when processing stopped, however long ago, came out of the
+    // speakers at nearly its old level at the next start: the reverb's own state,
+    // and up to a second in the delay lines before and after it.
+    const ScopedAudioStructureChange structureChange (*this);   // the callback reads these
+
+    if (reverbEngine)
+        reverbEngine->reset();
+    reverbReturnProcessor.reset();
+    if (reverbFeedThread)
+        reverbFeedThread->requestClear();
+}
+
 void MainComponent::handleProcessingChange(bool enabled)
 {
     WFSLogger::getInstance().logInfo (juce::String ("Processing ") + (enabled ? "enabled" : "disabled"));
 
     // Patching is only editable while stopped, so this is the moment the audio
     // thread needs the edits. Load them BEFORE the flag flips: the callback
-    // gates patching on processingEnabled, so nothing is reading the maps yet.
+    // gates output patching on processingEnabled; the input patch, which the
+    // binaural monitor reads, was loaded as it was edited.
     if (enabled)
         loadAudioPatches();
 
@@ -15419,7 +16178,7 @@ void MainComponent::handleProcessingChange(bool enabled)
     if (processingEnabled)
     {
         if (audioInterfaceWindow != nullptr && audioInterfaceWindow->isVisible())
-            audioInterfaceWindow->setVisible(false);
+            audioInterfaceWindow->hide();
 
         if (testSignalGenerator != nullptr)
             testSignalGenerator->reset();
@@ -15486,6 +16245,7 @@ void MainComponent::handleProcessingChange(bool enabled)
         // Stop reverb engine thread to save CPU
         if (reverbEngine)
             reverbEngine->stopProcessing();
+        clearReverbTails();
 
         // The effects engine stays prepared (the rings persist) but stops being
         // notified; clear it so a tail frozen at the stop does not resume stale
@@ -15537,6 +16297,12 @@ void MainComponent::handleChannelCountChange()
         oscManager->sendRemoteChannelList();
 
     recomputeRenderSourceCount();  // keep the renderer dimension in lockstep
+
+    // Kept by slot, and the slots may hold other channels now
+    lastAppliedSamplerSetPosition.clear();
+    for (int ch = 0; ch < numInputChannels; ++ch)
+        noteSamplerSetPosition (ch);
+
     stopProcessingForConfigurationChange();
     resizeRoutingMatrices();
 
@@ -15666,22 +16432,10 @@ void MainComponent::handleChannelCountChange()
         rebuildAllGradientMaps();
         calculationEngine->recalculateMatrix(lsTamerEngine ? lsTamerEngine->getLSGains() : nullptr);
 
-        const float* calcDelays = calculationEngine->getDelayTimesMs();
-        const float* calcLevels = calculationEngine->getLevels();
-        const float* calcHF = calculationEngine->getHFAttenuationDb();
-        const int calcStride = calculationEngine->getNumOutputs();
-
-        for (int inIdx = 0; inIdx < numRenderSources; ++inIdx)
-        {
-            for (int outIdx = 0; outIdx < numOutputChannels; ++outIdx)
-            {
-                int srcIdx = inIdx * calcStride + outIdx;
-                int dstIdx = inIdx * numOutputChannels + outIdx;
-                targetDelayTimesMs[dstIdx] = calcDelays[srcIdx];
-                targetLevels[dstIdx] = calcLevels[srcIdx];
-                hfAttenuation[dstIdx] = calcHF[srcIdx];
-            }
-        }
+        // The floor reflections too: this recalculation takes the dirty flag
+        // with it, so the 50 Hz tick will not bring them
+        publishCalculatedMatrix();
+        pushFloorReflectionFilters();
 
         const float* calcReverbDelays = calculationEngine->getInputReverbDelayTimesMs();
         const float* calcReverbLevels = calculationEngine->getInputReverbLevels();
@@ -15843,8 +16597,27 @@ void MainComponent::sendVisualisationToRemotes(int targetIndex)
         lastVisSendMs = juce::Time::getMillisecondCounter();
 }
 
+MainComponent::AlgorithmChoice MainComponent::getChosenAlgorithm() const
+{
+    AlgorithmChoice choice;
+    choice.id = juce::jmax (1, static_cast<int> (parameters.getConfigParam ("ProcessingAlgorithm")));   // 0: never chosen, runs as 1
+    if (choice.id >= 3)
+        choice.device = parameters.getConfigParam ("ProcessingAlgorithmDevice").toString();
+    return choice;
+}
+
+void MainComponent::setGpuFallback (std::optional<AlgorithmChoice> choiceThatFailed)
+{
+    gpuFallback = std::move (choiceThatFailed);
+    if (systemConfigTab != nullptr)
+        systemConfigTab->setAlgorithmRunsOnCpu (gpuFallback.has_value());
+}
+
 void MainComponent::handleAlgorithmSelectionChange(int selectedId)
 {
+    // Chosen, or loaded with a show: a GPU that failed before gets another try
+    setGpuFallback ({});
+
     ProcessingAlgorithm newAlgorithm = currentAlgorithm;
     if (selectedId == 1)
         newAlgorithm = ProcessingAlgorithm::InputBuffer;
@@ -15858,14 +16631,20 @@ void MainComponent::handleAlgorithmSelectionChange(int selectedId)
 #endif
 
     // Read the device too: switching between two GPU devices is the same algoId,
-    // so the algorithm alone would mask a device change.
-    std::string newDeviceId = parameters.getConfigParam("ProcessingAlgorithmDevice").toString().toStdString();
+    // so the algorithm alone would mask a device change. The CPU algorithms have
+    // none: the one stored may be left over from another show.
+    std::string newDeviceId;
+    if (selectedId >= 3)
+        newDeviceId = parameters.getConfigParam("ProcessingAlgorithmDevice").toString().toStdString();
     if (newDeviceId.empty())
         newDeviceId = "cpu";
 
-    if (newAlgorithm == currentAlgorithm && newDeviceId == currentDeviceId)
-        return;
+    if (newAlgorithm != currentAlgorithm || newDeviceId != currentDeviceId)
+        switchAlgorithm (newAlgorithm, newDeviceId);
+}
 
+void MainComponent::switchAlgorithm (ProcessingAlgorithm newAlgorithm, const std::string& newDeviceId)
+{
     const bool wasEnabled = processingEnabled;
 
     // Releases the OUTGOING algorithm's processors (reads currentAlgorithm,
@@ -15876,8 +16655,9 @@ void MainComponent::handleAlgorithmSelectionChange(int selectedId)
 
     currentAlgorithm = newAlgorithm;
     currentDeviceId = newDeviceId;
-    WFSLogger::getInstance().logInfo ("Processing algorithm changed to id "
-                                      + juce::String (selectedId)
+    WFSLogger::getInstance().logInfo ("Processing algorithm changed to "
+                                      + juce::String (newAlgorithm == ProcessingAlgorithm::InputBuffer ? "InputBuffer"
+                                                      : newAlgorithm == ProcessingAlgorithm::OutputBuffer ? "OutputBuffer" : "a GPU algorithm")
                                       + " device " + juce::String (currentDeviceId)
                                       + (wasEnabled ? " - restarting engine" : ""));
 
@@ -15903,11 +16683,11 @@ bool MainComponent::fallBackFromFailedGpu()
                                          + (scatter ? "OutputBuffer" : "InputBuffer") + " algorithm");
 
     // The CPU twin of the algorithm that failed, started again if it was
-    // running. Not a dialog: this can happen in the middle of a show.
-    const int cpuAlgorithm = scatter ? 2 : 1;
-    parameters.setConfigParam ("ProcessingAlgorithm", cpuAlgorithm);
-    parameters.setConfigParam ("ProcessingAlgorithmDevice", "cpu");
-    handleAlgorithmSelectionChange (cpuAlgorithm);
+    // running. Not a dialog: this can happen in the middle of a show. The show
+    // keeps its choice: written over it, one driver reset, or one evening on a
+    // laptop, moved the show to the CPU for good.
+    setGpuFallback (getChosenAlgorithm());
+    switchAlgorithm (scatter ? ProcessingAlgorithm::OutputBuffer : ProcessingAlgorithm::InputBuffer, "cpu");
 
     showGpuFallback (reason);
     return true;
@@ -16147,7 +16927,10 @@ bool MainComponent::recallSnapshotByName (const juce::String& snapshotName, bool
         // handleConfigReloaded() calls inputsTab->refreshFromValueTree(), which
         // reloads the channel parameters, so the OSC path's old extra
         // refreshFromState() was a duplicate and is deliberately not carried over.
-        handleConfigReloaded();
+        handleConfigReloaded ([&scope] (int slot)
+        {
+            return ! scope.isParameterIncluded (WFSParameterIDs::inputPositionX, slot);
+        });
 
         juce::String statusText = LOC(fromMidi ? "inputs.messages.snapshotLoadedByMidi"
                                                : "inputs.messages.snapshotLoaded")
@@ -16356,9 +17139,112 @@ void MainComponent::reportMidiPortState (MidiSnapshotTrigger::PortState previous
         statusBar->showTemporaryMessage (msg, 5000);
 }
 
-void MainComponent::handleConfigReloaded()
+void MainComponent::publishCalculatedMatrix()
+{
+    // Copy calculated values to target arrays
+    // Note: Calculation engine uses maxOutputChannels (128) for stride,
+    // but our local arrays use numOutputChannels (user-configured)
+    const float* calcDelays = calculationEngine->getDelayTimesMs();
+    const float* calcLevels = calculationEngine->getLevels();
+    const float* calcHF = calculationEngine->getHFAttenuationDb();
+    const int calcStride = calculationEngine->getNumOutputs();  // maxOutputChannels (128)
+
+    // Copy FR matrices from calculation engine
+    const float* calcFRDelays = calculationEngine->getFRDelayTimesMs();
+    const float* calcFRLevels = calculationEngine->getFRLevels();
+    const float* calcFRHF = calculationEngine->getFRHFAttenuationDb();
+
+    for (int inIdx = 0; inIdx < numRenderSources; ++inIdx)
+    {
+        for (int outIdx = 0; outIdx < numOutputChannels; ++outIdx)
+        {
+            int srcIdx = inIdx * calcStride + outIdx;
+            int dstIdx = inIdx * numOutputChannels + outIdx;
+            targetDelayTimesMs[dstIdx] = calcDelays[srcIdx];
+            targetLevels[dstIdx] = calcLevels[srcIdx];
+            hfAttenuation[dstIdx] = calcHF[srcIdx];  // HF doesn't need smoothing - filter handles it
+
+            // Copy FR matrices. Delays/HF apply directly (delay changes are
+            // smoothed per-processor; HF steps are filter-coefficient updates),
+            // but the LEVEL goes through the same one-pole fade as the direct
+            // level - an instant FR level at engage produced a loud coherent
+            // onset (tap starts at the direct delay before sliding away).
+            frDelayTimesMs[dstIdx] = calcFRDelays[srcIdx];
+            targetFRLevels[dstIdx] = calcFRLevels[srcIdx];
+            frHFAttenuation[dstIdx] = calcFRHF[srcIdx];
+        }
+    }
+}
+
+void MainComponent::pushFloorReflectionFilters()
+{
+    // Update FR filter parameters for each render source. Derived
+    // slice slots have no Hackoustics section and floor reflections
+    // are N/A for stereo channels — force their filters off (their FR
+    // matrix rows are zero anyway).
+    for (int i = 0; i < numRenderSources; ++i)
+    {
+        using namespace WFSParameterIDs;
+
+        bool lowCutActive = false;
+        float lowCutFreq = 100.0f;
+        bool highShelfActive = false;
+        float highShelfFreq = 3000.0f;
+        float highShelfGain = -2.0f;
+        float highShelfSlope = 0.4f;
+        float diffusion = 0.0f;
+
+        if (i < numInputChannels)
+        {
+            auto frSection = parameters.getValueTreeState().getInputHackousticsSection(i);
+
+            lowCutActive = static_cast<int>(frSection.getProperty(inputFRlowCutActive, 0)) != 0;
+            lowCutFreq = frSection.getProperty(inputFRlowCutFreq, 100.0f);
+            highShelfActive = static_cast<int>(frSection.getProperty(inputFRhighShelfActive, 0)) != 0;
+            highShelfFreq = frSection.getProperty(inputFRhighShelfFreq, 3000.0f);
+            highShelfGain = frSection.getProperty(inputFRhighShelfGain, -2.0f);
+            highShelfSlope = frSection.getProperty(inputFRhighShelfSlope, 0.4f);
+            diffusion = frSection.getProperty(inputFRdiffusion, 20.0f);
+        }
+
+        if (currentAlgorithm == ProcessingAlgorithm::InputBuffer)
+        {
+            inputAlgorithm.setFRFilterParams(static_cast<size_t>(i),
+                lowCutActive, lowCutFreq,
+                highShelfActive, highShelfFreq, highShelfGain, highShelfSlope);
+            inputAlgorithm.setFRDiffusion(static_cast<size_t>(i), diffusion);
+        }
+        else if (currentAlgorithm == ProcessingAlgorithm::OutputBuffer)
+        {
+            outputAlgorithm.setFRFilterParams(static_cast<size_t>(i),
+                lowCutActive, lowCutFreq,
+                highShelfActive, highShelfFreq, highShelfGain, highShelfSlope);
+            outputAlgorithm.setFRDiffusion(static_cast<size_t>(i), diffusion);
+        }
+#if WFS_GPU_NATIVE
+        else if (currentAlgorithm == ProcessingAlgorithm::NativeGpuWfs)
+        {
+            nativeGpuAlgorithm.setFRFilterParams(static_cast<size_t>(i),
+                lowCutActive, lowCutFreq,
+                highShelfActive, highShelfFreq, highShelfGain, highShelfSlope);
+            nativeGpuAlgorithm.setFRDiffusion(static_cast<size_t>(i), diffusion);
+        }
+        else if (currentAlgorithm == ProcessingAlgorithm::NativeGpuOutputBuffer)
+        {
+            nativeGpuOutputAlgorithm.setFRFilterParams(static_cast<size_t>(i),
+                lowCutActive, lowCutFreq,
+                highShelfActive, highShelfFreq, highShelfGain, highShelfSlope);
+            nativeGpuOutputAlgorithm.setFRDiffusion(static_cast<size_t>(i), diffusion);
+        }
+#endif
+    }
+}
+
+void MainComponent::handleConfigReloaded (std::function<bool (int slot)> recallLeavesPosition)
 {
     WFSLogger::getInstance().logInfo ("Configuration reloaded");
+
+    irRecheckPending = true;   // the reverb's IR file, see the 50 Hz push
 
     // A LOAD THAT RESHAPES WHAT THE AUDIO CALLBACK READS GOES THROUGH THE ONE
     // STRUCTURAL FUNNEL. The shape is: the input, output and reverb counts;
@@ -16375,18 +17261,18 @@ void MainComponent::handleConfigReloaded()
     // A load that changes none of them - every snapshot recall - reshapes
     // nothing, so a cue cannot put a dropout into the show.
 
-    // The show's algorithm, when the engine is running another one. By id alone,
-    // and only for a choice that was made: a recall never changes it.
-    if (audioEngineStarted)
+    // The show's algorithm, when the engine is running another one. By id alone:
+    // a recall never changes it, and does not retry a GPU that has failed.
+    if (audioEngineStarted && ! (gpuFallback.has_value() && *gpuFallback == getChosenAlgorithm()))
     {
-        const int wanted = static_cast<int> (parameters.getConfigParam ("ProcessingAlgorithm"));
+        const int wanted = getChosenAlgorithm().id;
         const int running = currentAlgorithm == ProcessingAlgorithm::InputBuffer ? 1
                           : currentAlgorithm == ProcessingAlgorithm::OutputBuffer ? 2
 #if WFS_GPU_NATIVE
                           : currentAlgorithm == ProcessingAlgorithm::NativeGpuWfs ? 3
 #endif
                           : 4;
-        if (wanted > 0 && wanted != running)
+        if (wanted != running || gpuFallback.has_value())
             handleAlgorithmSelectionChange (wanted);
     }
 
@@ -16528,8 +17414,13 @@ void MainComponent::handleConfigReloaded()
         // recall said (re-audit A2).
         if (samplerManager != nullptr)
         {
+            // The position is what the file says. Only a cue that puts an input
+            // on another set, or switches its sampler on, without storing its
+            // position places it at that set's base.
             for (int ch = 0; ch < numInputChannels; ++ch)
-                syncSamplerChannel (ch, true);
+                syncSamplerChannel (ch, true,
+                                    recallLeavesPosition != nullptr && recallLeavesPosition (ch)
+                                        ? SamplerPosition::ifSetChanged : SamplerPosition::leave);
             samplerSyncPending.clear();   // just synced, every one
         }
     }
@@ -16558,12 +17449,17 @@ void MainComponent::handleConfigReloaded()
         // Force immediate recalculation (don't wait for next timer tick)
         calculationEngine->recalculateMatrix(lsTamerEngine ? lsTamerEngine->getLSGains() : nullptr);
 
+        // Everything the 50 Hz tick publishes: it will not, the dirty flag is
+        // gone. The floor reflections used to be left out, so a cue that only
+        // switched them on or off did nothing until something moved.
+        publishCalculatedMatrix();
+        pushFloorReflectionFilters();
+
         // Immediately update visualization with recalculated values
         if (inputsTab != nullptr)
         {
             const float* calcDelays = calculationEngine->getDelayTimesMs();
             const float* calcLevels = calculationEngine->getLevels();
-            const float* calcHF = calculationEngine->getHFAttenuationDb();
             const int calcStride = calculationEngine->getNumOutputs();
 
             // Debug: Print calculated levels for input 0
@@ -16574,19 +17470,6 @@ void MainComponent::handleConfigReloaded()
                 float levelDb = (calcLevels[idx] > 0.0f) ? 20.0f * std::log10(calcLevels[idx]) : -60.0f;
                 juce::Logger::writeToLog("Output " + juce::String(outIdx+1) + ": level=" + juce::String(levelDb, 1)
                     + " dB, delay=" + juce::String(calcDelays[idx], 2) + " ms");
-            }
-
-            // Copy to local arrays with correct stride
-            for (int inIdx = 0; inIdx < numRenderSources; ++inIdx)
-            {
-                for (int outIdx = 0; outIdx < numOutputChannels; ++outIdx)
-                {
-                    int srcIdx = inIdx * calcStride + outIdx;
-                    int dstIdx = inIdx * numOutputChannels + outIdx;
-                    targetDelayTimesMs[dstIdx] = calcDelays[srcIdx];
-                    targetLevels[dstIdx] = calcLevels[srcIdx];
-                    hfAttenuation[dstIdx] = calcHF[srcIdx];
-                }
             }
 
             // Create reverb arrays with correct stride
@@ -17115,7 +17998,16 @@ void MainComponent::openAudioInterfaceWindow()
             auto wirePatchAutoSave = [this](PatchMatrixComponent* matrix)
             {
                 if (matrix)
-                    matrix->onPatchChanged = [this]() { patchSaveCountdown = 600; };
+                    matrix->onPatchChanged = [this]()
+                    {
+                        patchSaveCountdown = 600;
+
+                        // The headphones play through the input patch while
+                        // processing is stopped, which is when it is edited. Not
+                        // for a show that is loading: its own reload follows.
+                        if (WFSNetwork::getCurrentOriginTag() != WFSNetwork::OriginTag::Snapshot)
+                            loadAudioPatches();
+                    };
             };
             if (auto* inTab = content->getInputPatchTab())
                 wirePatchAutoSave (inTab->getPatchMatrix());
@@ -17379,7 +18271,7 @@ void MainComponent::openGettingStartedWizard()
         };
         step.onExit = [this]() {
             if (audioInterfaceWindow && audioInterfaceWindow->isVisible())
-                audioInterfaceWindow->setVisible(false);
+                audioInterfaceWindow->hide();   // stops a held test signal too
         };
         gettingStartedWizard->addStep(std::move(step));
     }
@@ -17646,16 +18538,20 @@ void MainComponent::startAudioEngine()
 
     // Pick up an algorithm change made while processing was stopped
     {
-        int algoId = (int) parameters.getConfigParam("ProcessingAlgorithm");
+        // The show's own choice, unless that is the one the GPU could not run
+        const auto chosen = getChosenAlgorithm();
+        if (gpuFallback.has_value() && *gpuFallback != chosen)
+            setGpuFallback ({});
+        const int algoId = gpuFallback.has_value() ? (chosen.id == 4 ? 2 : 1) : chosen.id;
         if (algoId == 1) currentAlgorithm = ProcessingAlgorithm::InputBuffer;
         else if (algoId == 2) currentAlgorithm = ProcessingAlgorithm::OutputBuffer;
 #if WFS_GPU_NATIVE
         else if (algoId == 3) currentAlgorithm = ProcessingAlgorithm::NativeGpuWfs;
         else if (algoId == 4) currentAlgorithm = ProcessingAlgorithm::NativeGpuOutputBuffer;
 
-        currentDeviceId = parameters.getConfigParam("ProcessingAlgorithmDevice").toString().toStdString();
+        currentDeviceId = algoId >= 3 ? chosen.device.toStdString() : std::string("cpu");
         if (currentDeviceId.empty())
-            currentDeviceId = (algoId >= 3) ? GpuDeviceManager::instance().firstGpuId() : std::string("cpu");
+            currentDeviceId = GpuDeviceManager::instance().firstGpuId();
 #endif
     }
 
@@ -17724,7 +18620,8 @@ void MainComponent::startAudioEngine()
             nativeGpuAlgorithm.clear();
 
             currentAlgorithm = ProcessingAlgorithm::InputBuffer;
-            parameters.setConfigParam("ProcessingAlgorithm", 1);
+            currentDeviceId = "cpu";
+            setGpuFallback (getChosenAlgorithm());   // the show keeps its choice, see fallBackFromFailedGpu
 
             inputAlgorithm.prepare(numRenderSources, numOutputChannels,
                                    sampleRate, blockSize,
@@ -17777,7 +18674,8 @@ void MainComponent::startAudioEngine()
             nativeGpuOutputAlgorithm.clear();
 
             currentAlgorithm = ProcessingAlgorithm::OutputBuffer;
-            parameters.setConfigParam("ProcessingAlgorithm", 2);
+            currentDeviceId = "cpu";
+            setGpuFallback (getChosenAlgorithm());
 
             outputAlgorithm.prepare(numRenderSources, numOutputChannels,
                                     sampleRate, blockSize,
@@ -17801,6 +18699,10 @@ void MainComponent::startAudioEngine()
         }
     }
 #endif
+
+    // New processors hold default floor reflection filters, and the 50 Hz tick
+    // only sends the show's when something moves
+    pushFloorReflectionFilters();
 
     audioEngineStarted = prepared;
     if (!audioEngineStarted && processingEnabled)
@@ -17903,6 +18805,10 @@ void MainComponent::prepareToPlay (int samplesPerBlockExpected, double sampleRat
                                              gpuDepth, currentDeviceId);
         }
 #endif
+
+        // Preparing a processor puts its floor reflection filters back to the
+        // defaults, and the 50 Hz tick only sends them when something moves
+        pushFloorReflectionFilters();
     }
 
     // Prepare test signal generator
@@ -17997,9 +18903,10 @@ void MainComponent::prepareToPlay (int samplesPerBlockExpected, double sampleRat
     samplerManager->prepare (sampleRate, samplesPerBlockExpected, numInputChannels);
 
     // Activate sampler channels that are already enabled and load their data,
-    // on their stored active set (it loaded set 0, re-audit A2)
+    // on their stored active set (it loaded set 0, re-audit A2). A device
+    // starting is no reason to move an input back to its set's base.
     for (int ch = 0; ch < numInputChannels; ++ch)
-        syncSamplerChannel (ch, true);
+        syncSamplerChannel (ch, true, SamplerPosition::leave);
 
     // Load audio patch matrices
     loadAudioPatches();
@@ -19503,6 +20410,8 @@ void MainComponent::timerCallback()
         if (stereoLegsChanged && mapVisible && mapTab != nullptr)
             mapTab->repaint();
 
+        followStageGeometry();
+
         // Only recalculate WFS matrix if input positions have changed (dirty flag set).
         // LS gains are supplied fresh each call (never cached by the engine).
         if (calculationEngine->recalculateMatrixIfDirty(lsTamerEngine ? lsTamerEngine->getLSGains() : nullptr))
@@ -19513,100 +20422,8 @@ void MainComponent::timerCallback()
             if (effectsHost != nullptr && effectsHost->isPrepared())
                 effectsHost->setFeedMatrices (*calculationEngine, numRenderSources);
 
-            // Copy calculated values to target arrays
-            // Note: Calculation engine uses maxOutputChannels (128) for stride,
-            // but our local arrays use numOutputChannels (user-configured)
-            const float* calcDelays = calculationEngine->getDelayTimesMs();
-            const float* calcLevels = calculationEngine->getLevels();
-            const float* calcHF = calculationEngine->getHFAttenuationDb();
-            const int calcStride = calculationEngine->getNumOutputs();  // maxOutputChannels (128)
-
-            // Copy FR matrices from calculation engine
-            const float* calcFRDelays = calculationEngine->getFRDelayTimesMs();
-            const float* calcFRLevels = calculationEngine->getFRLevels();
-            const float* calcFRHF = calculationEngine->getFRHFAttenuationDb();
-
-            for (int inIdx = 0; inIdx < numRenderSources; ++inIdx)
-            {
-                for (int outIdx = 0; outIdx < numOutputChannels; ++outIdx)
-                {
-                    int srcIdx = inIdx * calcStride + outIdx;
-                    int dstIdx = inIdx * numOutputChannels + outIdx;
-                    targetDelayTimesMs[dstIdx] = calcDelays[srcIdx];
-                    targetLevels[dstIdx] = calcLevels[srcIdx];
-                    hfAttenuation[dstIdx] = calcHF[srcIdx];  // HF doesn't need smoothing - filter handles it
-
-                    // Copy FR matrices. Delays/HF apply directly (delay changes are
-                    // smoothed per-processor; HF steps are filter-coefficient updates),
-                    // but the LEVEL goes through the same one-pole fade as the direct
-                    // level - an instant FR level at engage produced a loud coherent
-                    // onset (tap starts at the direct delay before sliding away).
-                    frDelayTimesMs[dstIdx] = calcFRDelays[srcIdx];
-                    targetFRLevels[dstIdx] = calcFRLevels[srcIdx];
-                    frHFAttenuation[dstIdx] = calcFRHF[srcIdx];
-                }
-            }
-
-            // Update FR filter parameters for each render source. Derived
-            // slice slots have no Hackoustics section and floor reflections
-            // are N/A for stereo channels — force their filters off (their FR
-            // matrix rows are zero anyway).
-            for (int i = 0; i < numRenderSources; ++i)
-            {
-                using namespace WFSParameterIDs;
-
-                bool lowCutActive = false;
-                float lowCutFreq = 100.0f;
-                bool highShelfActive = false;
-                float highShelfFreq = 3000.0f;
-                float highShelfGain = -2.0f;
-                float highShelfSlope = 0.4f;
-                float diffusion = 0.0f;
-
-                if (i < numInputChannels)
-                {
-                    auto frSection = parameters.getValueTreeState().getInputHackousticsSection(i);
-
-                    lowCutActive = static_cast<int>(frSection.getProperty(inputFRlowCutActive, 0)) != 0;
-                    lowCutFreq = frSection.getProperty(inputFRlowCutFreq, 100.0f);
-                    highShelfActive = static_cast<int>(frSection.getProperty(inputFRhighShelfActive, 0)) != 0;
-                    highShelfFreq = frSection.getProperty(inputFRhighShelfFreq, 3000.0f);
-                    highShelfGain = frSection.getProperty(inputFRhighShelfGain, -2.0f);
-                    highShelfSlope = frSection.getProperty(inputFRhighShelfSlope, 0.4f);
-                    diffusion = frSection.getProperty(inputFRdiffusion, 20.0f);
-                }
-
-                if (currentAlgorithm == ProcessingAlgorithm::InputBuffer)
-                {
-                    inputAlgorithm.setFRFilterParams(static_cast<size_t>(i),
-                        lowCutActive, lowCutFreq,
-                        highShelfActive, highShelfFreq, highShelfGain, highShelfSlope);
-                    inputAlgorithm.setFRDiffusion(static_cast<size_t>(i), diffusion);
-                }
-                else if (currentAlgorithm == ProcessingAlgorithm::OutputBuffer)
-                {
-                    outputAlgorithm.setFRFilterParams(static_cast<size_t>(i),
-                        lowCutActive, lowCutFreq,
-                        highShelfActive, highShelfFreq, highShelfGain, highShelfSlope);
-                    outputAlgorithm.setFRDiffusion(static_cast<size_t>(i), diffusion);
-                }
-#if WFS_GPU_NATIVE
-                else if (currentAlgorithm == ProcessingAlgorithm::NativeGpuWfs)
-                {
-                    nativeGpuAlgorithm.setFRFilterParams(static_cast<size_t>(i),
-                        lowCutActive, lowCutFreq,
-                        highShelfActive, highShelfFreq, highShelfGain, highShelfSlope);
-                    nativeGpuAlgorithm.setFRDiffusion(static_cast<size_t>(i), diffusion);
-                }
-                else if (currentAlgorithm == ProcessingAlgorithm::NativeGpuOutputBuffer)
-                {
-                    nativeGpuOutputAlgorithm.setFRFilterParams(static_cast<size_t>(i),
-                        lowCutActive, lowCutFreq,
-                        highShelfActive, highShelfFreq, highShelfGain, highShelfSlope);
-                    nativeGpuOutputAlgorithm.setFRDiffusion(static_cast<size_t>(i), diffusion);
-                }
-#endif
-            }
+            publishCalculatedMatrix();
+            pushFloorReflectionFilters();
 
             // Update visualisation with current DSP matrix values (skip when minimized)
             // Use our correctly-strided local arrays (targetDelayTimesMs has numOutputChannels stride)
@@ -19837,20 +20654,34 @@ void MainComponent::timerCallback()
                     float irTrim = algoSection.getProperty(reverbIRtrim, 0.0f);
                     float irLength = algoSection.getProperty(reverbIRlength, 6.0f);
 
-                    if (irFilePath.isNotEmpty() && irFilePath != lastPushedIRFile)
+                    // The name alone does not say which file it is: two shows
+                    // can each have their own hall.wav. A reload also asks again,
+                    // but only a file that did change is read again - every
+                    // recall is a reload, and a new IR restarts the reverb.
+                    const auto irFolder = parameters.getFileManager().getIRFolder();
+                    const auto irName = irFilePath.isEmpty() ? juce::String()
+                                                             : irFolder.getFullPathName() + "|" + irFilePath;
+                    if (irRecheckPending || ! lastPushedIRName.has_value() || irName != *lastPushedIRName)
                     {
                         // A file name inside the project's ir/ folder and nothing
                         // else: a path from a project file someone else wrote, or
                         // from an older MCP client, is refused (re-audit B4). The
-                        // read runs on the loader's thread.
-                        const auto irFile = ProjectFileNames::childFileByName(
-                            parameters.getFileManager().getIRFolder(), irFilePath);
-                        if (irFile == juce::File())
+                        // read runs on the loader's thread, and an empty File
+                        // there takes the previous IR out.
+                        const auto irFile = irFilePath.isEmpty()
+                            ? juce::File() : ProjectFileNames::childFileByName(irFolder, irFilePath);
+                        if (irFilePath.isNotEmpty() && irFile == juce::File())
                             WFSLogger::getInstance().logWarning("Reverb IR " + irFilePath.quoted()
                                 + " not loaded: it is not a file name inside the project's ir/ folder");
-                        else
+
+                        const auto irKey = irFile == juce::File() ? juce::String()
+                            : irFile.getFullPathName() + "|" + juce::String(irFile.getSize())
+                                + "|" + juce::String(irFile.getLastModificationTime().toMilliseconds());
+                        if (! lastPushedIRKey.has_value() || irKey != *lastPushedIRKey)
                             reverbIRLoader->request(irFile);
-                        lastPushedIRFile = irFilePath;
+                        lastPushedIRName = irName;
+                        lastPushedIRKey = irKey;
+                        irRecheckPending = false;
                     }
 
                     if (irTrim != lastPushedIRTrim || irLength != lastPushedIRLength)
@@ -19862,7 +20693,8 @@ void MainComponent::timerCallback()
                 }
                 else
                 {
-                    lastPushedIRFile.clear();  // Reset when not in IR mode
+                    lastPushedIRName.reset();  // Reset when not in IR mode
+                    lastPushedIRKey.reset();
                 }
 
                 AlgorithmParameters algoParams;
@@ -19898,8 +20730,10 @@ void MainComponent::timerCallback()
             {
                 ReverbPreProcessor::PreProcessorParams preParams;
 
-                // Per-node EQ bands
-                for (int n = 0; n < numReverbs; ++n)
+                // Per-node EQ bands. The loads cap the node count; the arrays
+                // written here are fixed-size, so they are bounded here too.
+                jassert (numReverbs <= ReverbPreProcessor::MAX_NODES);
+                for (int n = 0; n < juce::jmin (numReverbs, (int) ReverbPreProcessor::MAX_NODES); ++n)
                 {
                     auto eqSection = vts.getReverbEQSection(n);
                     preParams.eqEnabled[static_cast<size_t>(n)] =
@@ -20456,6 +21290,8 @@ void MainComponent::nudgeInputPosition(int axis, float delta, int inputOverride)
     if (channel < 0)
         return;
 
+    state.beginEditStep ("Nudge Input");
+
     // Check if constraint is enabled for this axis
     juce::Identifier constraintId;
     switch (axis)
@@ -20666,6 +21502,7 @@ void MainComponent::nudgeOutputPosition(int axis, float delta)
     }
 
     float current = state.getFloatParameter(paramId, channel);
+    state.beginEditStep ("Nudge Output");
     state.setOutputParameter(channel, paramId, current + delta);
 }
 
@@ -20697,6 +21534,7 @@ void MainComponent::nudgeReverbPosition(int axis, float delta)
     }
 
     float current = state.getFloatParameter(paramId, channel);
+    state.beginEditStep ("Nudge Reverb");
     state.setReverbParameter(channel, paramId, current + delta);
 }
 
@@ -21218,6 +22056,35 @@ bool MainComponent::keyPressed(const juce::KeyPress& key)
 //==============================================================================
 // Gradient Map Support
 //==============================================================================
+
+void MainComponent::followStageGeometry()
+{
+    // Every writer of the stage, polled: System Config, OSC, MCP and undo.
+    const auto stageTree = parameters.getValueTreeState().getStageState();
+    std::array<float, 9> now {};
+    const juce::Identifier* const ids[] = {
+        &WFSParameterIDs::stageShape, &WFSParameterIDs::stageWidth, &WFSParameterIDs::stageDepth,
+        &WFSParameterIDs::stageHeight, &WFSParameterIDs::stageDiameter, &WFSParameterIDs::domeElevation,
+        &WFSParameterIDs::originWidth, &WFSParameterIDs::originDepth, &WFSParameterIDs::originHeight };
+    static_assert (std::size (ids) == std::tuple_size_v<decltype (now)>);
+    for (size_t i = 0; i < now.size(); ++i)
+        now[i] = WFSVar::toFloat (stageTree.getProperty (*ids[i]), 0.0f);
+
+    if (lastStageGeometry == now)
+        return;
+    const bool changed = lastStageGeometry.has_value();
+    lastStageGeometry = now;
+
+    // The gradient maps are drawn into the stage's rectangle, and read as
+    // empty outside it: a shape in an area the stage has just gained did
+    // nothing until the next reload. The sidelines follow the stage too.
+    if (changed)
+    {
+        rebuildAllGradientMaps();
+        if (calculationEngine != nullptr)
+            calculationEngine->markAllInputsDirty();
+    }
+}
 
 void MainComponent::updateGradientMapStageBounds()
 {

@@ -6,6 +6,8 @@
 # or, for release packaging, set BUNDLED_OPENCV=1 to build a minimal STATIC
 # OpenCV from source into the plugin (self-contained .so/.dylib — nothing to
 # bundle or codesign besides the plugin itself; ~10 min extra on first build).
+# On macOS that build is universal (arm64 + x86_64) and runs on macOS 12 and
+# later, like the app: MACOS_ARCHS and MACOSX_DEPLOYMENT_TARGET override it.
 #
 # Usage: [BUNDLED_OPENCV=1] tools/headtrack/build-headtrack-plugin.sh [Release|Debug] [stageDir]
 
@@ -25,18 +27,39 @@ if [[ "${BUNDLED_OPENCV:-0}" == "1" ]]; then
     BUILD="$SCRIPT_DIR/build-bundled"   # keep system-OpenCV and static caches apart
 fi
 
-# shellcheck disable=SC2086  # intentional word splitting of the single define
-cmake -S "$SCRIPT_DIR" -B "$BUILD" -DCMAKE_BUILD_TYPE="$CONFIG" $EXTRA_DEFS
-
-# --parallel with no count means unbounded `make -j` under the Makefiles
-# generator; the static-OpenCV build then OOMs 16 GB CI runners (exit 143).
-NJOBS="$(nproc 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null || echo 4)"
-cmake --build "$BUILD" --parallel "$NJOBS"
-
 if [[ "$(uname)" == "Darwin" ]]; then
     LIB="libwfs_headtrack.dylib"
 else
     LIB="libwfs_headtrack.so"
+fi
+
+# --parallel with no count means unbounded `make -j` under the Makefiles
+# generator; the static-OpenCV build then OOMs 16 GB CI runners (exit 143).
+NJOBS="$(nproc 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null || echo 4)"
+
+if [[ "$(uname)" == "Darwin" && "${BUNDLED_OPENCV:-0}" == "1" ]]; then
+    # One build per processor type, joined with lipo: OpenCV picks its code for
+    # ONE processor when it configures. Naming the system along with the
+    # processor makes CMake take our word for it instead of asking the machine.
+    # Exported, so that every static library agrees with the plugin on it.
+    export MACOSX_DEPLOYMENT_TARGET="${MACOSX_DEPLOYMENT_TARGET:-12.0}"
+    SLICES=""
+    for ARCH in ${MACOS_ARCHS:-arm64 x86_64}; do
+        # shellcheck disable=SC2086
+        cmake -S "$SCRIPT_DIR" -B "$BUILD/$ARCH" -DCMAKE_BUILD_TYPE="$CONFIG" $EXTRA_DEFS \
+              -DCMAKE_SYSTEM_NAME=Darwin -DCMAKE_SYSTEM_PROCESSOR="$ARCH" \
+              -DCMAKE_OSX_ARCHITECTURES="$ARCH" -DCMAKE_OSX_DEPLOYMENT_TARGET="$MACOSX_DEPLOYMENT_TARGET"
+        cmake --build "$BUILD/$ARCH" --parallel "$NJOBS" --target wfs_headtrack
+        SLICES="$SLICES $BUILD/$ARCH/$LIB"
+    done
+    # shellcheck disable=SC2086
+    lipo -create $SLICES -output "$BUILD/$LIB"
+    cp "$SCRIPT_DIR/models/face_detection_yunet_2023mar.onnx" "$BUILD/"
+    lipo -info "$BUILD/$LIB"
+else
+    # shellcheck disable=SC2086  # intentional word splitting of the single define
+    cmake -S "$SCRIPT_DIR" -B "$BUILD" -DCMAKE_BUILD_TYPE="$CONFIG" $EXTRA_DEFS
+    cmake --build "$BUILD" --parallel "$NJOBS"
 fi
 
 OUT="$BUILD"

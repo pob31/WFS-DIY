@@ -35,6 +35,17 @@ namespace wfs::plugin
         const juce::Identifier idMapKey             ("key");
         const juce::Identifier idMapValue           ("value");
 
+        /** Each axis from its own, and Y mirrored: ADM's front is the audience,
+            WFS-DIY's +Y is upstage. The mapping the app gives a new project. */
+        void setDefaultAxes (PluginAdmMapping::CartesianMappingConfig& cfg)
+        {
+            for (int a = 0; a < 3; ++a)
+            {
+                cfg.axes[a].axisSwap = a;
+                cfg.axes[a].signFlip = (a == 1);
+            }
+        }
+
         TargetProfile makeWfsDiy()
         {
             TargetProfile p;
@@ -44,6 +55,7 @@ namespace wfs::plugin
             p.showHttpField  = true;
             p.showAdmRxField = true;
             p.coordTarget    = CoordTarget::WfsCartMeters;
+            setDefaultAxes (p.admCart);
             return p;
         }
 
@@ -56,6 +68,7 @@ namespace wfs::plugin
             p.showHttpField  = false;
             p.showAdmRxField = true;   // shown but only used when admEchoEnabled
             p.coordTarget    = CoordTarget::AdmNormalizedXyz;
+            setDefaultAxes (p.admCart);
             // Defaults: 5m inner / 5m outer per axis, breakpoint 0.5
             return p;
         }
@@ -69,6 +82,7 @@ namespace wfs::plugin
             p.showHttpField  = false;
             p.showAdmRxField = false;
             p.coordTarget    = CoordTarget::WfsCartMeters;
+            setDefaultAxes (p.admCart);
             // Empty address map by default.
             return p;
         }
@@ -132,6 +146,11 @@ namespace wfs::plugin
                 cfg.axes[a].negInnerWidth = static_cast<float> (axis.getProperty (idNegInnerWidth, 5.0f));
                 cfg.axes[a].negOuterWidth = static_cast<float> (axis.getProperty (idNegOuterWidth, 5.0f));
             }
+
+            // Up to 0.0.11 all three axes were stored as reading ADM X, with no
+            // way to choose that, so it was never meant.
+            if (cfg.axes[0].axisSwap == 0 && cfg.axes[1].axisSwap == 0 && cfg.axes[2].axisSwap == 0)
+                setDefaultAxes (cfg);
         }
 
         void polarCfgToTree (const PluginAdmMapping::PolarMappingConfig& cfg, juce::ValueTree& parent)
@@ -370,7 +389,7 @@ namespace wfs::plugin
                     if (it != profile.paramAddressMap.end() && it->second.isNotEmpty())
                         path = substituteId (it->second, channelId);
                 }
-                out.push_back ({ true, path, 0, ax, ay, az });
+                out.push_back ({ true, path, channelId, ax, ay, az });
                 return;
             }
 
@@ -385,7 +404,7 @@ namespace wfs::plugin
                     if (it != profile.paramAddressMap.end() && it->second.isNotEmpty())
                         path = substituteId (it->second, channelId);
                 }
-                out.push_back ({ true, path, 0, aaz, ael, ad });
+                out.push_back ({ true, path, channelId, aaz, ael, ad });
                 return;
             }
 
@@ -469,8 +488,15 @@ namespace wfs::plugin
         const int channelId = idStr.getIntValue();
         const juce::String suffix = tail.substring (slashIdx + 1);
 
-        // Always update canonical cache by converting through the active profile's
-        // mapping. (For ADM source = ADM target with same config, this is a no-op.)
+        // The app applies the mapping assigned to the input, which only it knows:
+        // ADM goes to it as it is.
+        if (registry.activeId == TargetProfileRegistry::kIdWfsDiy)
+        {
+            out.push_back ({ true, path, channelId, v1, v2, v3 });
+            return;
+        }
+
+        // Another target: through metres, with the active profile's mapping
         const auto& profile = registry.active();
         if (suffix == "xyz")
         {
@@ -484,9 +510,6 @@ namespace wfs::plugin
         }
         else
         {
-            // Unknown ADM tail (e.g. /x, /y, /z per-axis) — pass through on WFS-DIY only.
-            if (registry.activeId == TargetProfileRegistry::kIdWfsDiy)
-                out.push_back ({ true, path, 0, v1, v2, v3 });
             return;
         }
 

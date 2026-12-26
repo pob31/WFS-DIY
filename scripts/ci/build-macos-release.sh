@@ -75,18 +75,19 @@ fi
 # beside itself. Both are signed below BEFORE the bundle re-sign, which then
 # seals them into the bundle signature. SKIP_HEADTRACK=1 skips (the app then
 # logs the plugin's absence and head tracking stays on manual orientation).
+# Without it a failure stops the release: as a warning it went unseen in a green
+# job, and no DMG up to beta74 had the plugin.
 if [ "${SKIP_HEADTRACK:-0}" != "1" ]; then
     echo "==> Building head-tracker plugin (static OpenCV — ~10 min cold)"
-    if BUNDLED_OPENCV=1 tools/headtrack/build-headtrack-plugin.sh Release "$APP/Contents/MacOS"; then
-        HT_LIB="$APP/Contents/MacOS/libwfs_headtrack.dylib"
-        HT_MODEL="$APP/Contents/MacOS/face_detection_yunet_2023mar.onnx"
-        [ -f "$HT_LIB" ]   || cp tools/headtrack/build-bundled/libwfs_headtrack.dylib "$HT_LIB"
-        [ -f "$HT_MODEL" ] || cp tools/headtrack/models/face_detection_yunet_2023mar.onnx "$HT_MODEL"
-        echo "==> Signing head-tracker plugin"
-        codesign --force --options runtime --timestamp --sign "$DEVELOPER_ID" "$HT_LIB"
-    else
-        echo "warning: head-tracker plugin build failed — DMG ships without webcam tracking" >&2
-    fi
+    BUNDLED_OPENCV=1 tools/headtrack/build-headtrack-plugin.sh Release "$APP/Contents/MacOS" \
+        || { echo "error: head-tracker plugin build failed (SKIP_HEADTRACK=1 releases without webcam tracking)" >&2; exit 1; }
+    HT_LIB="$APP/Contents/MacOS/libwfs_headtrack.dylib"
+    HT_MODEL="$APP/Contents/MacOS/face_detection_yunet_2023mar.onnx"
+    for f in "$HT_LIB" "$HT_MODEL"; do
+        [ -f "$f" ] || { echo "error: $f is missing from the app" >&2; exit 1; }
+    done
+    echo "==> Signing head-tracker plugin"
+    codesign --force --options runtime --timestamp --sign "$DEVELOPER_ID" "$HT_LIB"
 fi
 
 # ── Re-sign with notarization entitlements (the get-task-allow=false fix) ──

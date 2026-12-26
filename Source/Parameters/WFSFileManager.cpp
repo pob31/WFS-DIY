@@ -565,6 +565,7 @@ bool WFSFileManager::loadCompleteConfig()
         }
     }
     ScopedChannelIdentityBypass innerLoadsBypass (*this);
+    const ScopedCompleteLoad oneShow (*this);
 
     // Load all individual configuration files
     bool success = true;
@@ -670,6 +671,7 @@ bool WFSFileManager::loadCompleteConfigBackup (int backupIndex)
         }
     }
     ScopedChannelIdentityBypass innerLoadsBypass (*this);
+    const ScopedCompleteLoad oneShow (*this);
 
     bool success = true;
     juce::StringArray errors;
@@ -3825,7 +3827,12 @@ bool WFSFileManager::applyConfigSection (const juce::ValueTree& configTree)
         int inputCount = ioSection.getProperty (inputChannels, 0);
         int outputCount = ioSection.getProperty (outputChannels, 0);
         int reverbCount = ioSection.getProperty (reverbChannels, 0);
-        int effectCount = ioSection.getProperty (effectChannels, 0);
+        // From the FILE: the merge keeps what a file does not mention, and a show
+        // saved before effects existed mentions none. The live count came back
+        // here, and the previous show's effects played on in it.
+        const auto fileIO = configTree.getChildWithName (IO);
+        int effectCount = fileIO.isValid() ? static_cast<int> (fileIO.getProperty (effectChannels, 0))
+                                           : static_cast<int> (ioSection.getProperty (effectChannels, 0));
 
         // The merge copies children too, so the inventory rode in with it —
         // evict it again. Runtime state is the <Input> nodes; keeping a second
@@ -3948,6 +3955,22 @@ bool WFSFileManager::applyInputsSection (const juce::ValueTree& inputsTree)
     auto existingInputs = valueTreeState.getInputsState();
     if (existingInputs.isValid())
     {
+        // An input file on its own holds no cluster orders: the live ones stay,
+        // carried by channel number over the slots that may move below.
+        if (completeLoadDepth == 0)
+        {
+            pendingClusterOrders = {};
+            pendingClusterOrders.valid = pendingClusterOrders.numberKeyed = true;
+            for (const auto& cluster : valueTreeState.getClustersState())
+            {
+                juce::StringArray numbers;
+                for (const auto& slot : juce::StringArray::fromTokens (cluster.getProperty (clusterInputOrder, "").toString(), ",", ""))
+                    if (const int number = valueTreeState.getInputChannelNumber (slot.trim().getIntValue()); number > 0)
+                        numbers.add (juce::String (number));
+                pendingClusterOrders.byClusterId[static_cast<int> (cluster.getProperty (WFSParameterIDs::id, 0))] = numbers.joinIntoString (",");
+            }
+        }
+
         // Captured before the merge: how many channels the config section left
         // in the tree. Compared against the file's own child count below to tell
         // a ghost apart from two files that are simply out of sync.
@@ -4104,6 +4127,7 @@ bool WFSFileManager::applyOutputsSection (const juce::ValueTree& outputsTree)
         // count before it: the resize decides from this which mute-list
         // entries belong to outputs that are new.
         const int countBeforeMerge = existingOutputs.getNumChildren();
+        valueTreeState.forgetEqShapes (existingOutputs);
         mergeTreeRecursive (existingOutputs, outputsTree, valueTreeState.getUndoManager());
         valueTreeState.backfillChannelsFromTemplate (Output);
 
@@ -4121,11 +4145,21 @@ bool WFSFileManager::applyReverbsSection (const juce::ValueTree& reverbsTree)
     auto existingReverbs = valueTreeState.getReverbsState();
     if (existingReverbs.isValid())
     {
+        valueTreeState.forgetEqShapes (existingReverbs);
         mergeTreeRecursive (existingReverbs, reverbsTree, valueTreeState.getUndoManager());
         valueTreeState.backfillChannelsFromTemplate (Reverb);
         // The merge carries every attribute the file has, including ones the
         // schema no longer knows; drop those rather than re-save them.
         valueTreeState.stripObsoleteReverbProperties();
+
+        // The merge appends every <Reverb> the session lacks, however many the
+        // file lists, and the engine's per-node arrays hold maxReverbChannels.
+        // Also writes the true count back to Config/IO, as the other families do.
+        const int merged = valueTreeState.getNumReverbChannels();
+        valueTreeState.setNumReverbChannels (merged);
+        if (const int kept = valueTreeState.getNumReverbChannels(); kept < merged)
+            WFSLogger::getInstance().logWarning ("File load: " + juce::String (merged) + " reverb nodes, the first "
+                                                 + juce::String (kept) + " kept");
         return true;
     }
     return false;

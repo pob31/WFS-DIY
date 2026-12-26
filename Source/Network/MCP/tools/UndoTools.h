@@ -9,9 +9,10 @@ namespace WFSNetwork::Tools::Undo
 
 namespace detail
 {
-    inline juce::var changeRecordToVar (const ChangeRecord& record)
+    inline juce::var changeRecordToVar (const ChangeRecord& record, int index)
     {
         auto obj = std::make_unique<juce::DynamicObject>();
+        obj->setProperty ("index", index);
         obj->setProperty ("timestamp_iso",
                           record.timestamp.toISO8601 (true));
         obj->setProperty ("tool_name",            record.toolName);
@@ -210,6 +211,8 @@ namespace detail
         obj->setProperty ("index",                index);
         obj->setProperty ("timestamp_iso",        record.timestamp.toISO8601 (true));
         obj->setProperty ("operator_description", record.operatorDescription);
+        if (! record.undoable)
+            obj->setProperty ("undoable", false);
         return juce::var (obj.release());
     }
 }
@@ -246,15 +249,18 @@ inline ToolDescriptor describeGetHistory (MCPChangeRecordBuffer& buffer)
             }
         }
 
-        auto records = buffer.getRecent (limit);
+        // The index is the one mcp_undo_last_ai_change takes: its place in the
+        // whole history, not in the part asked for.
+        int firstIndex = 0;
+        auto records = buffer.getRecent (limit, &firstIndex);
 
         juce::Array<juce::var> serialized;
         for (int i = 0; i < (int) records.size(); ++i)
         {
             if (compact)
-                serialized.add (detail::changeRecordToCompactVar (records[(size_t) i], i));
+                serialized.add (detail::changeRecordToCompactVar (records[(size_t) i], firstIndex + i));
             else
-                serialized.add (detail::changeRecordToVar (records[(size_t) i]));
+                serialized.add (detail::changeRecordToVar (records[(size_t) i], firstIndex + i));
         }
 
         auto result = std::make_unique<juce::DynamicObject>();

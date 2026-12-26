@@ -1,5 +1,6 @@
 #pragma once
 
+#include <functional>
 #include <map>
 #include <mutex>
 #include <set>
@@ -15,7 +16,8 @@
 
 namespace wfs::plugin
 {
-    class MasterProcessor  : public juce::AudioProcessor
+    class MasterProcessor  : public juce::AudioProcessor,
+                             private juce::AudioProcessorValueTreeState::Listener
     {
     public:
         MasterProcessor();
@@ -55,6 +57,18 @@ namespace wfs::plugin
         TargetProfileRegistry&       getProfileRegistry()       noexcept { return profileRegistry; }
         const TargetProfileRegistry& getProfileRegistry() const noexcept { return profileRegistry; }
 
+        /** Where Connect goes. Saved with the DAW project. */
+        struct ConnectionSettings
+        {
+            juce::String host { "127.0.0.1" };
+            int oscPort = 8000, httpPort = 5005, admRxPort = 4001;
+        };
+        ConnectionSettings getConnectionSettings() const;
+        void setConnectionSettings (const ConnectionSettings&);
+
+        /** Goes up when a project restores them, for an editor that is open. */
+        int getConnectionRevision() const noexcept { return connectionRevision.load(); }
+
         const DiagnosticLog& getDiagnosticLog() const noexcept { return diagLog; }
         static juce::String  getBuildStamp();
 
@@ -74,6 +88,10 @@ namespace wfs::plugin
         std::vector<juce::String> fullPathsFor (int inputId, const juce::String& variantTag) const;
         void publishCurrentValues (const juce::var& inputTree, const std::set<int>& inputs,
                                    juce::uint32 fetchStarted);
+        /** Give an ADM Track the position the app reports for its input, from the
+            input's admPosition node. */
+        void publishAdmPosition (int inputId, const juce::var& node,
+                                 const std::function<bool (juce::uint32)>& isRecent);
         void onTrackRegistered (int inputId, const juce::String& variantTag);
         void onTrackUnregistered (int inputId);
         void subscribeInput (int inputId, const juce::String& variantTag);
@@ -117,6 +135,16 @@ namespace wfs::plugin
         static const std::vector<juce::String>& positionPathsFor (const juce::String& variantTag);
 
         juce::AudioProcessorValueTreeState state;
+
+        /** Connected, and not switched off by the 'enabled' parameter. */
+        bool isSending() const { return isConnected() && enabled->load() >= 0.5f; }
+        std::atomic<float>* enabled = nullptr;
+        void parameterChanged (const juce::String& paramID, float newValue) override;
+
+        juce::CriticalSection connectionLock;
+        ConnectionSettings    connection;
+        std::atomic<int>      connectionRevision { 0 };
+
         OscTransport    transport;
         OscQueryClient  query;
         RateLimiter     rateLimiter;

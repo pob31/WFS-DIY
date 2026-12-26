@@ -125,9 +125,65 @@ MCPUndoEngine::~MCPUndoEngine()
     state.removeListener (this);
 }
 
+void MCPUndoEngine::valueTreeChildRemoved (juce::ValueTree& parent, juce::ValueTree&, int)
+{
+    forgetRecordsOf (parent.getType());
+}
+
+void MCPUndoEngine::valueTreeChildOrderChanged (juce::ValueTree& parent, int, int)
+{
+    // An input keeps its number wherever it is dragged; the other families'
+    // ids are their places.
+    if (! parent.hasType (WFSParameterIDs::Inputs))
+        forgetRecordsOf (parent.getType());
+}
+
+void MCPUndoEngine::forgetRecordsOf (const juce::Identifier& container)
+{
+    const juce::String family = container == WFSParameterIDs::Inputs  ? "input"
+                              : container == WFSParameterIDs::Outputs ? "output"
+                              : container == WFSParameterIDs::Reverbs ? "reverb"
+                              : container == WFSParameterIDs::Effects ? "effect" : juce::String();
+    if (family.isEmpty())
+        return;
+
+    const auto names = [&family] (const ChangeRecord& record)
+    {
+        const bool onChannels = std::any_of (record.affectedGroups.begin(), record.affectedGroups.end(),
+                                             [] (const auto& group) { return group.channelId > 0; })
+                             || std::any_of (record.subWrites.begin(), record.subWrites.end(),
+                                             [] (const auto& write) { return write.channelIndex >= 0; });
+        for (const auto& parameter : record.affectedParameters)
+        {
+            // An effect's send row has a column for each input number
+            if (family == "input" && parameter.startsWith ("effectSend"))
+                return true;
+            if (! onChannels)
+                continue;
+            if (parameter.startsWith (family))
+                return true;
+
+            // A name of no family ("eqGain") may be this one's
+            if (! (parameter.startsWith ("input") || parameter.startsWith ("output") || parameter.startsWith ("reverb")
+                   || parameter.startsWith ("effect") || parameter.startsWith ("cluster")))
+                return true;
+        }
+        return false;
+    };
+
+    undoRing.markNotUndoable (names);
+    const auto redoable = redoRing->getRecent (-1);
+    if (std::any_of (redoable.begin(), redoable.end(), names))
+        redoRing->clear();
+}
+
 void MCPUndoEngine::valueTreePropertyChanged (juce::ValueTree& treeWhosePropertyChanged,
                                                const juce::Identifier& property)
 {
+    // A new number on an input
+    if (property == WFSParameterIDs::id && treeWhosePropertyChanged.hasType (WFSParameterIDs::Input))
+        forgetRecordsOf (WFSParameterIDs::Inputs);
+
     const auto origin = getCurrentOriginTag();
     const auto now = juce::Time::getCurrentTime();
     const auto newValue = treeWhosePropertyChanged.getProperty (property);
@@ -444,23 +500,21 @@ UndoResult MCPUndoEngine::undoByIndex (int recordIndex)
         return UndoResult::fail ("invalid_index",
                                  "Record index " + juce::String (recordIndex) + " out of range.");
 
-    // Pop the chain. Walk preview indices in REVERSE so removeAt's index
-    // remains valid as we shrink the buffer from the right.
+    // The chain, newest first: chain[0] is the newest of the preview and
+    // chain.back() the target. Copies: nothing leaves the history until it is
+    // known that the undo can go ahead.
     std::vector<ChangeRecord> chain;
     chain.reserve (static_cast<size_t> (preview.size()));
     for (int i = preview.size() - 1; i >= 0; --i)
     {
         ChangeRecord rec;
-        if (! undoRing.removeAt (preview[i], rec))
+        if (! undoRing.peekAt (preview[i], rec))
             return UndoResult::fail ("internal_error", "Buffer changed during undo");
         chain.push_back (std::move (rec));
     }
-    // chain[0] is the newest of the preview (because we walked indices in reverse);
-    // chain.back() is the target (oldest of the preview).
 
     // Phase 5b: staleness check across the entire chain. If any record's
-    // affected parameters drifted by a non-MCP origin, refuse the whole
-    // batch and restore the chain to the undo ring.
+    // affected parameters drifted by a non-MCP origin, refuse the whole batch.
     juce::Array<juce::var> allDrifts;
     for (const auto& rec : chain)
     {
@@ -478,12 +532,6 @@ UndoResult MCPUndoEngine::undoByIndex (int recordIndex)
     }
     if (! allDrifts.isEmpty())
     {
-        // Restore the chain (chronological order — oldest at front of `chain`
-        // pushes to back of ring, but in our naming chain.back() IS the oldest,
-        // so push back-to-front to land newest-on-top).
-        for (auto it = chain.rbegin(); it != chain.rend(); ++it)
-            undoRing.push (std::move (*it));
-
         auto details = std::make_unique<juce::DynamicObject>();
         details->setProperty ("drifted_parameters", juce::var (allDrifts));
         return UndoResult::fail (
@@ -491,6 +539,14 @@ UndoResult MCPUndoEngine::undoByIndex (int recordIndex)
             "Cannot undo batch: " + juce::String (allDrifts.size())
                 + " parameter(s) modified by non-MCP origin since the targeted record(s).",
             juce::var (details.release()));
+    }
+
+    // Out of the history now, from the newest down so the indices stay right.
+    // Their writes must not find them there and mark them corrected.
+    for (int i = preview.size() - 1; i >= 0; --i)
+    {
+        ChangeRecord removed;
+        undoRing.removeAt (preview[i], removed);
     }
 
     const int batchId = (chain.size() > 1) ? nextBatchId++ : 0;
@@ -529,10 +585,14 @@ UndoResult MCPUndoEngine::undoByIndex (int recordIndex)
         for (size_t i = failedAt + 1; i-- > 0; )
             (void) writePayloadHere (chain[i], /* isUndo */ false);
 
-        // Restore the chain to the undo ring in chronological order so
-        // the newest record sits on top.
-        for (auto it = chain.rbegin(); it != chain.rend(); ++it)
-            undoRing.push (std::move (*it));
+        // Every record back where it was, oldest first. At the end they would
+        // be the first ones the next undo tries, over newer changes.
+        for (int i = 0; i < preview.size(); ++i)
+        {
+            auto& rec = chain[chain.size() - 1 - (size_t) i];
+            rec.redoBatchId = 0;
+            undoRing.insertAt (preview[i], std::move (rec));
+        }
 
         return UndoResult::fail ("internal_error", firstError);
     }

@@ -409,8 +409,14 @@ private:
 
             // Not a self-write: the tab must reload so its header Mute button
             // shows what the group mute just did to this channel.
-            groupMuted = ! groupMuted;
-            ctx.parameters.getValueTreeState().setEffectGroupMute (group, groupMuted);
+            // Any member that plays: mute them all. Read as it stands, for this
+            // group: an on/off kept here belonged to whichever was pressed last.
+            auto& vts = ctx.parameters.getValueTreeState();
+            bool anyPlays = false;
+            for (int member = 0; member < vts.getNumEffectChannels(); ++member)
+                anyPlays = anyPlays || (vts.getEffectLinkGroup (member) == group
+                                        && WFSVar::toInt (vts.getEffectParameter (member, WFSParameterIDs::effectMute)) == 0);
+            vts.setEffectGroupMute (group, anyPlays);
         };
 
         ctx.helpTextMap[&linkModeCombo]   = LOC ("effects.help.linkMode");
@@ -1375,7 +1381,6 @@ private:
     int contentTop = 0;
     int columnDividerX1 = 0;
     int columnDividerX2 = 0;
-    bool groupMuted = false;
 
     // The link row
     juce::ComboBox linkModeCombo;

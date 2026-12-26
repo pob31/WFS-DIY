@@ -8,6 +8,7 @@
 
 #include "../Source/Master/MasterProcessor.h"
 #include "../Source/Track/TrackProcessor.h"
+#include <array>
 #include <iostream>
 
 using namespace wfs::plugin;
@@ -34,6 +35,8 @@ namespace
     }
     VariantConfig cartesian()    { return variant ("cartesian", AddressingScheme::NativeWFS, "positionX", "positionY", "positionZ", 50.0f); }
     VariantConfig admCartesian() { return variant ("adm-cartesian", AddressingScheme::AdmOsc, "admX", "admY", "admZ", 1.0f); }
+
+    VariantConfig admPolar()     { return variant ("adm-polar", AddressingScheme::AdmOsc, "admAzimuth", "admElevation", "admDistance", 180.0f); }
 
     void setParam (TrackProcessor& t, const char* id, float value)
     {
@@ -76,6 +79,8 @@ namespace
                 values[at ("positionZ")]   = input == 1 ? "3.25" : "4.25";
                 values[at ("name")]        = "Voice";
                 values[at ("channelType")] = "mono";
+                values[at ("admPosition")] = input == 1 ? juce::Array<juce::var> { "xyz", 0.25, -0.5, 0.75 }
+                                                        : juce::Array<juce::var> { "aed", 30.0, 10.0, 0.5 };
             }
             server.addHTTPRequestHandler (this);
             server.addWebSocketListener (this);
@@ -131,7 +136,10 @@ namespace
                        + address.fromFirstOccurrenceOf ("/wfs/input", false, false)] = m[1].getFloat32();
             }
             else if (m.size() == 3)
+            {
                 received.push_back ({ address, m[0].getFloat32() });
+                lastTriple[address] = { m[0].getFloat32(), m[1].getFloat32(), m[2].getFloat32() };
+            }
         }
 
         /** What an operator or a snapshot does: the value changes and is pushed. */
@@ -173,10 +181,23 @@ namespace
                     return r->second;
             return -999.0f;
         }
+        bool tripleIs (const juce::String& address, float a, float b, float c)
+        {
+            const std::lock_guard<std::mutex> sl (lock);
+            const auto t = lastTriple.find (address);
+            return t != lastTriple.end() && std::abs (t->second[0] - a) < 0.005f
+                && std::abs (t->second[1] - b) < 0.005f && std::abs (t->second[2] - c) < 0.005f;
+        }
         bool isListening (const juce::String& path)
         {
             const std::lock_guard<std::mutex> sl (lock);
             return listening.count (path) != 0;
+        }
+
+        void remove (const juce::String& path)
+        {
+            const std::lock_guard<std::mutex> sl (lock);
+            values.erase (path);
         }
 
         static constexpr int httpPort = 45641, oscPort = 45642;
@@ -201,7 +222,7 @@ namespace
                 if (channel == nullptr)
                     channel = new juce::DynamicObject();
                 auto* node = new juce::DynamicObject();
-                node->setProperty ("VALUE", juce::Array<juce::var> { value });
+                node->setProperty ("VALUE", value.isArray() ? value : juce::var (juce::Array<juce::var> { value }));
                 channel->setProperty (parts[4], juce::var (node));
             }
             auto* contents = new juce::DynamicObject();
@@ -222,6 +243,7 @@ namespace
         std::set<juce::String> listening;
         juce::String client;
         std::vector<std::pair<juce::String, float>> received;
+        std::map<juce::String, std::array<float, 3>> lastTriple;
     };
 
     bool connect (MasterProcessor& master)
@@ -332,12 +354,13 @@ namespace
         master.prepareToPlay (48000.0, 512);
         track.prepareToPlay (48000.0, 512);
         connect (master);
+        eventually ([&] { return std::abs (getParam (track, "admZ") - 0.75f) < 0.01f; });
         juce::OSCSender sender;
         sender.connect ("127.0.0.1", 45643);
         sender.send (juce::OSCAddressPattern ("/adm/obj/1/xyz"), 0.5f, 0.0f, 0.0f);
         check (eventually ([&] { return std::abs (getParam (track, "admX") - 0.5f) < 0.01f; }), "the app moves it to 0.5");
         pump (100);
-        const juce::String x = "/wfs/input/positionX 1";    // the WFS-DIY profile sends metres
+        const juce::String x = "/adm/obj/1/xyz";    // the app applies the input's mapping
         check (app.count (x) == 0, "which is not echoed");
         setParam (track, "admX", 0.8f);
         check (eventually ([&] { return app.count (x) == 1; }), "the DAW moves it to 0.8");
@@ -360,6 +383,190 @@ namespace
         const int beforeY = app.count (x);
         setParam (track, "admY", 0.3f);
         check (eventually ([&] { return app.count (x) > beforeY; }, 1500), "the next move sends the whole position again");
+        check (app.count ("/wfs/input/positionX 1") == 0, "and no metres were sent");
+    }
+
+    void admStart()
+    {
+        std::cout << "An ADM Track that connects" << std::endl;
+        FakeApp app;
+        MasterProcessor master;
+        TrackProcessor cart (admCartesian()), polar (admPolar());
+        master.prepareToPlay (48000.0, 512);
+        cart.prepareToPlay (48000.0, 512);
+        polar.prepareToPlay (48000.0, 512);
+        setParam (polar, "inputId", 2.0f);
+        connect (master);
+        check (eventually ([&] { return std::abs (getParam (cart, "admX") - 0.25f) < 0.01f
+                                     && std::abs (getParam (cart, "admY") + 0.5f) < 0.01f
+                                     && std::abs (getParam (cart, "admZ") - 0.75f) < 0.01f; }), "takes the app's position, Cartesian");
+        check (eventually ([&] { return std::abs (getParam (polar, "admAzimuth") - 30.0f) < 0.01f
+                                     && std::abs (getParam (polar, "admDistance") - 0.5f) < 0.01f; }), "and polar");
+        pump (100);
+        check (app.count ("/adm/obj/1/xyz") == 0 && app.count ("/adm/obj/2/aed") == 0, "without sending it back");
+
+        setParam (polar, "admAzimuth", 40.0f);
+        check (eventually ([&] { return app.tripleIs ("/adm/obj/2/aed", 40.0f, 10.0f, 0.5f); }, 1500),
+               "the first touch of one axis keeps the other two");
+        setParam (cart, "admY", 0.1f);
+        check (eventually ([&] { return app.tripleIs ("/adm/obj/1/xyz", 0.25f, 0.1f, 0.75f); }, 1500), "...and each axis is its own");
+
+        // An input nobody assigned a mapping to: the Track keeps what it has
+        app.remove ("/wfs/input/1/admPosition");
+        setParam (polar, "inputId", 1.0f);
+        pump (600);
+        check (std::abs (getParam (polar, "admAzimuth") - 40.0f) < 0.01f, "an input without a mapping moves nothing");
+    }
+
+    void admOscProfile()
+    {
+        std::cout << "The ADM-OSC profile" << std::endl;
+        FakeApp app;
+        MasterProcessor master;
+        TrackProcessor track (cartesian());
+
+        // A project saved by 0.0.11 or before: every axis reading X
+        auto& registry = master.getProfileRegistry();
+        for (auto& axis : registry.get (TargetProfileRegistry::kIdAdmOsc).admCart.axes)
+        {
+            axis.axisSwap = 0;
+            axis.signFlip = false;
+        }
+        juce::MemoryBlock saved;
+        master.getStateInformation (saved);
+        master.setStateInformation (saved.getData(), (int) saved.getSize());
+
+        registry.activeId = TargetProfileRegistry::kIdAdmOsc;
+        master.prepareToPlay (48000.0, 512);
+        track.prepareToPlay (48000.0, 512);
+        connect (master);
+        setParam (track, "positionX", 1.0f);
+        setParam (track, "positionY", 2.0f);
+        setParam (track, "positionZ", 3.0f);
+        const juce::String xyz = "/adm/obj/1/xyz";
+        check (eventually ([&] { return app.tripleIs (xyz, 0.1f, -0.2f, 0.3f); }, 1500), "sends each axis on its own, Y towards the audience");
+
+        // The half-widths are what is typed: 5 m is the edge of the field
+        {
+            std::unique_ptr<juce::AudioProcessorEditor> editor (master.createEditor());
+            juce::Array<juce::TextEditor*> widths;
+            for (auto* child : editor->getChildren())
+                if (auto* field = dynamic_cast<juce::TextEditor*> (child); field != nullptr && field->isVisible() && field->getText() == "10.0")
+                    widths.add (field);
+            check (widths.size() == 4, "the default field reads 10 m to each side (" + juce::String (widths.size()) + " fields)");
+            for (auto* field : widths)
+                field->setText ("5");
+            pump (50);
+            setParam (track, "positionX", 1.5f);
+            check (eventually ([&] { return app.tripleIs (xyz, 0.3f, -0.4f, 0.6f); }, 1500), "a half-width of 5 m puts 1.5, 2, 3 m at 0.3, -0.4, 0.6");
+            for (auto* field : widths)
+                field->setText ("10");
+            pump (50);
+        }
+
+        pump (100);
+        const int before = app.count (xyz);
+        for (int i = 0; i < 1000; ++i)
+        {
+            setParam (track, "positionX", (float) (i % 100) * 0.1f);
+            if (i % 5 == 0)
+                pump (5);
+        }
+        pump (100);
+        const int sent = app.count (xyz) - before;
+        check (sent > 10 && sent < 120, "1000 moves in about a second leave at 50 a second (" + juce::String (sent) + ")");
+        check (app.tripleIs (xyz, 0.99f, -0.2f, 0.3f), "and the last one arrives");
+
+        const int still = app.count (xyz);
+        setParam (track, "positionX", 9.8f);
+        setParam (track, "positionX", 9.9f);
+        pump (100);
+        check (app.count (xyz) == still, "a move away and back within a tick sends nothing");
+    }
+
+    void masterState()
+    {
+        std::cout << "What a DAW project keeps of the Master" << std::endl;
+        juce::MemoryBlock saved, old;
+        {
+            MasterProcessor master;
+            master.getStateInformation (old);
+            master.setConnectionSettings ({ "192.168.1.20", 9000, 9005, 0 });
+            master.getStateInformation (saved);
+        }
+        MasterProcessor master;
+        std::unique_ptr<juce::AudioProcessorEditor> editor (master.createEditor());
+        const auto fields = [&]
+        {
+            juce::StringArray texts;
+            for (auto* child : editor->getChildren())
+                if (auto* field = dynamic_cast<juce::TextEditor*> (child))
+                    texts.add (field->getText());
+            texts.removeRange (4, texts.size());     // the profile's own come after
+            return texts.joinIntoString (" ");
+        };
+        const auto* theDefaults = "127.0.0.1 8000 5005 4001";
+        check (fields() == theDefaults, "a new Master shows the defaults (" + fields() + ")");
+        master.setStateInformation (saved.getData(), (int) saved.getSize());
+        const auto where = master.getConnectionSettings();
+        check (where.host == "192.168.1.20" && where.oscPort == 9000 && where.httpPort == 9005 && where.admRxPort == 0,
+               "the address and ports come back with the project");
+        check (eventually ([&] { return fields() == "192.168.1.20 9000 9005 0"; }, 1000), "...into an editor that is open (" + fields() + ")");
+        editor.reset (master.createEditor());
+        check (fields() == "192.168.1.20 9000 9005 0", "...and one opened later");
+        for (auto* child : editor->getChildren())
+            if (auto* field = dynamic_cast<juce::TextEditor*> (child); field != nullptr && field->getText() == "9000")
+                field->setText ("9100");
+        pump (50);
+        check (master.getConnectionSettings().oscPort == 9100, "a port typed is kept");
+        master.setStateInformation (old.getData(), (int) old.getSize());
+        check (master.getConnectionSettings().host == "127.0.0.1", "another project brings its own");
+    }
+
+    void switchedOff()
+    {
+        std::cout << "Enabled off, and a bypassed Track" << std::endl;
+        FakeApp app;
+        MasterProcessor master;
+        TrackProcessor first (cartesian()), second (cartesian()), adm (admCartesian());
+        master.prepareToPlay (48000.0, 512);
+        first.prepareToPlay (48000.0, 512);
+        second.prepareToPlay (48000.0, 512);
+        setParam (adm, "inputId", 2.0f);
+        adm.prepareToPlay (48000.0, 512);
+        connect (master);
+        eventually ([&] { return std::abs (getParam (second, "positionZ") - 3.25f) < 0.01f; });
+        pump (300);
+
+        const juce::String x = "/wfs/input/positionX 1", y = "/wfs/input/positionY 1", xyz = "/adm/obj/2/xyz";
+        auto* enabled = master.getState().getParameter ("enabled");
+        enabled->setValueNotifyingHost (0.0f);
+        setParam (first, "positionX", 7.0f);
+        setParam (adm, "admX", 0.6f);
+        pump (200);
+        check (app.count (x) == 0 && app.count (xyz) == 0, "nothing leaves while Enabled is off");
+        enabled->setValueNotifyingHost (1.0f);
+        pump (200);
+        check (app.count (x) == 0, "switching it on moves nothing by itself");
+        setParam (first, "positionY", 1.0f);
+        check (eventually ([&] { return app.count (x) == 1 && std::abs (app.last (x) - 7.0f) < 0.01f; }, 1500),
+               "the next move sends the position as it stands");
+
+        auto* bypass = second.getBypassParameter();
+        check (bypass != nullptr, "a Track has a bypass the host can drive");
+        if (bypass == nullptr)
+            return;
+        bypass->setValueNotifyingHost (1.0f);
+        const int before = app.count (y);
+        setParam (second, "positionY", -8.0f);
+        setParam (second, "attenuation", -50.0f);
+        pump (200);
+        check (app.count (y) == before && app.count ("/wfs/input/attenuation 1") == 0, "a bypassed Track sends nothing");
+        setParam (first, "positionY", 2.0f);
+        check (eventually ([&] { return std::abs (app.last (y) - 2.0f) < 0.01f; }, 1500), "while the other on its input goes on");
+        setParam (second, "positionY", -8.0f);
+        bypass->setValueNotifyingHost (0.0f);
+        check (eventually ([&] { return std::abs (app.last (y) + 8.0f) < 0.01f; }, 1500), "taking over, it says where its source is");
     }
 
     void slowApp()
@@ -458,6 +665,10 @@ int main (int argc, char** argv)
     secondTrack();
     returnToSentValue();
     admReturn();
+    admStart();
+    admOscProfile();
+    masterState();
+    switchedOff();
     slowApp();
     std::cout << (failures == 0 ? "All passed" : juce::String (failures) + " FAILED") << std::endl;
     return failures == 0 ? 0 : 1;

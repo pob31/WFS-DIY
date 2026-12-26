@@ -200,6 +200,7 @@ public:
         nameLabel.setText(LOC("inputs.labels.name"), juce::dontSendNotification);
         addAndMakeVisible(nameEditor);
         nameEditor.addListener(this);
+        typedEdits.watch(nameEditor);
         nameEditor.addKeyListener(this);
 
         // Cluster selector
@@ -514,6 +515,8 @@ public:
     /** Refresh UI from ValueTree - call after config reload */
     void refreshFromValueTree()
     {
+        gradientMapEditor.forgetEdits();   // the show, or this input's scene, has changed under it
+
         // Re-acquire ioTree reference in case config was replaced (e.g., copyPropertiesAndChildrenFrom)
         auto newIOTree = parameters.getConfigTree().getChildWithName(WFSParameterIDs::IO);
         if (newIOTree != ioTree)
@@ -558,6 +561,10 @@ public:
         }
 
         loadChannelParameters(currentChannel);
+
+        // The sampler keeps copies of the cells and sets, and a set edit writes
+        // the whole copy: the last show's must not go into this one.
+        samplerSubTab.loadFromValueTree();
     }
 
     /** Callback when input config is reloaded - for triggering DSP recalculation */
@@ -5469,6 +5476,11 @@ private:
     void loadChannelParameters(int channel)
     {
         isLoadingParameters = true;
+
+        // Text typed for the input that was shown is not this one's
+        if (channel != currentChannel)
+            for (auto* editor : { &nameEditor, &posXEditor, &posYEditor, &posZEditor, &offsetXEditor, &offsetYEditor, &offsetZEditor })
+                typedEdits.forget(*editor);
         currentChannel = channel;
 
         auto getParam = [this](const juce::Identifier& id) -> juce::var {
@@ -5491,7 +5503,7 @@ private:
         };
 
         // ==================== HEADER ====================
-        nameEditor.setText(getStringParam(WFSParameterIDs::inputName, "Input " + juce::String(channel)), juce::dontSendNotification);
+        typedEdits.show(nameEditor, getStringParam(WFSParameterIDs::inputName, "Input " + juce::String(channel)));
         clusterSelector.setSelectedId(getIntParam(WFSParameterIDs::inputCluster, 0) + 1, juce::dontSendNotification);
         updateClusterColour();
 
@@ -5553,9 +5565,9 @@ private:
             admMappingSelector.setSelectedId(mapping + 2, juce::dontSendNotification);
         }
 
-        offsetXEditor.setText(juce::String(getFloatParam(WFSParameterIDs::inputOffsetX, 0.0f), 2), juce::dontSendNotification);
-        offsetYEditor.setText(juce::String(getFloatParam(WFSParameterIDs::inputOffsetY, 0.0f), 2), juce::dontSendNotification);
-        offsetZEditor.setText(juce::String(getFloatParam(WFSParameterIDs::inputOffsetZ, 0.0f), 2), juce::dontSendNotification);
+        typedEdits.show(offsetXEditor, juce::String(getFloatParam(WFSParameterIDs::inputOffsetX, 0.0f), 2));
+        typedEdits.show(offsetYEditor, juce::String(getFloatParam(WFSParameterIDs::inputOffsetY, 0.0f), 2));
+        typedEdits.show(offsetZEditor, juce::String(getFloatParam(WFSParameterIDs::inputOffsetZ, 0.0f), 2));
 
         bool constX = getIntParam(WFSParameterIDs::inputConstraintX, 0) != 0;
         constraintXButton.setToggleState(constX, juce::dontSendNotification);
@@ -6143,6 +6155,7 @@ private:
         // Header - Input Name
         if (&editor == &nameEditor)
         {
+            typedEdits.take(nameEditor);
             saveInputParam(WFSParameterIDs::inputName, nameEditor.getText());
         }
         // Position tab - Position editors with coordinate conversion and constraint support
@@ -7002,21 +7015,21 @@ private:
         // Distance in meters: 2 decimals, angles in degrees: 1 decimal
         if (coordMode == WFSCoordinates::Mode::Cartesian)
         {
-            posXEditor.setText(juce::String(v1, 2), juce::dontSendNotification);
-            posYEditor.setText(juce::String(v2, 2), juce::dontSendNotification);
-            posZEditor.setText(juce::String(v3, 2), juce::dontSendNotification);
+            typedEdits.show(posXEditor, juce::String(v1, 2));
+            typedEdits.show(posYEditor, juce::String(v2, 2));
+            typedEdits.show(posZEditor, juce::String(v3, 2));
         }
         else if (coordMode == WFSCoordinates::Mode::Cylindrical)
         {
-            posXEditor.setText(juce::String(v1, 2), juce::dontSendNotification);  // radius
-            posYEditor.setText(juce::String(v2, 1), juce::dontSendNotification);  // theta
-            posZEditor.setText(juce::String(v3, 2), juce::dontSendNotification);  // height
+            typedEdits.show(posXEditor, juce::String(v1, 2));  // radius
+            typedEdits.show(posYEditor, juce::String(v2, 1));  // theta
+            typedEdits.show(posZEditor, juce::String(v3, 2));  // height
         }
         else  // Spherical
         {
-            posXEditor.setText(juce::String(v1, 2), juce::dontSendNotification);  // radius
-            posYEditor.setText(juce::String(v2, 1), juce::dontSendNotification);  // theta
-            posZEditor.setText(juce::String(v3, 1), juce::dontSendNotification);  // phi
+            typedEdits.show(posXEditor, juce::String(v1, 2));  // radius
+            typedEdits.show(posYEditor, juce::String(v2, 1));  // theta
+            typedEdits.show(posZEditor, juce::String(v3, 1));  // phi
         }
     }
 
@@ -7628,9 +7641,9 @@ private:
                                 updatePositionLabelsAndValues();
 
                                 // Update offset editors
-                                offsetXEditor.setText (juce::String (static_cast<float> (parameters.getInputParam (idx, "inputOffsetX")), 2), juce::dontSendNotification);
-                                offsetYEditor.setText (juce::String (static_cast<float> (parameters.getInputParam (idx, "inputOffsetY")), 2), juce::dontSendNotification);
-                                offsetZEditor.setText (juce::String (static_cast<float> (parameters.getInputParam (idx, "inputOffsetZ")), 2), juce::dontSendNotification);
+                                typedEdits.show (offsetXEditor, juce::String (static_cast<float> (parameters.getInputParam (idx, "inputOffsetX")), 2));
+                                typedEdits.show (offsetYEditor, juce::String (static_cast<float> (parameters.getInputParam (idx, "inputOffsetY")), 2));
+                                typedEdits.show (offsetZEditor, juce::String (static_cast<float> (parameters.getInputParam (idx, "inputOffsetZ")), 2));
 
                                 // Z affects the floor-reflection off-floor condition
                                 updateFeatureWarnings();
@@ -7815,6 +7828,7 @@ private:
         // synchronously inside it): the editing control has already updated
         // itself, and one reload per drag event floods the message queue.
         const juce::ScopedValueSetter<bool> selfWriteScope(isSelfWriting, true);
+        parameters.getValueTreeState().beginEditStep("Input " + juce::String(currentChannel) + " " + paramId.toString());
         parameters.getClusterEdit().write(channelSlot(), paramId, value);
     }
 

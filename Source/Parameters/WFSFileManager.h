@@ -824,9 +824,11 @@ private:
         means a pre-marker file whose CSVs are slots — still correct to restore
         verbatim, because by flush time the live slot space equals the file's.
 
-        Deliberately NOT consumed by the flush: flushing is idempotent and runs at
-        both the system-config-alone tail and the end of applyInputsSection, so a
-        prune in the latter cannot leave a damaged CSV behind. */
+        Not consumed by the flush during a complete load: flushing is idempotent
+        and runs at the system config's tail and again at the end of
+        applyInputsSection, so a prune in the latter cannot leave a damaged CSV
+        behind. Dropped when that load is over: an input file reloaded on its own
+        later has no cluster orders, and put these back over the live ones. */
     struct PendingClusterOrders
     {
         bool valid = false;
@@ -834,6 +836,20 @@ private:
         std::map<int, juce::String> byClusterId;
     };
     PendingClusterOrders pendingClusterOrders;
+
+    /** In scope while the system config and the inputs of one show load. */
+    struct ScopedCompleteLoad
+    {
+        explicit ScopedCompleteLoad (WFSFileManager& m) : manager (m) { ++manager.completeLoadDepth; }
+        ~ScopedCompleteLoad()
+        {
+            if (--manager.completeLoadDepth == 0)
+                manager.pendingClusterOrders = {};
+        }
+        WFSFileManager& manager;
+        JUCE_DECLARE_NON_COPYABLE (ScopedCompleteLoad)
+    };
+    int completeLoadDepth = 0;
 
     /** Write the lifted cluster orders back, converting numbers->slots when the
         file was number-keyed. Safe to call more than once per load. */

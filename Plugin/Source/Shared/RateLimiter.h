@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <functional>
 #include <mutex>
 #include <unordered_map>
@@ -15,16 +16,27 @@ namespace wfs::plugin
                                            int                /*channelId*/,
                                            float              /*value*/)>;
 
+        using SendTripleFn = std::function<void (const juce::String& /*path*/, float, float, float)>;
+
         RateLimiter();
         ~RateLimiter() override;
 
         void setSendFunction (SendFn fn);
+        void setSendTripleFunction (SendTripleFn fn);
         void setWindowHz (double hz);
 
         void post (const juce::String& path,
                    int channelId,
                    float value,
                    float epsilon);
+
+        /** Three values in one message (an ADM position), whose path names the
+            channel. The latest triple goes out at the next tick, unless it
+            repeats the last one sent. */
+        void postTriple (const juce::String& path, int channelId, float v1, float v2, float v3, float epsilon);
+
+        /** The channel has moved in the app: its next triple is sent, repeat or not. */
+        void forgetSentTriples (int channelId);
 
         /** The app holds this value now. A post is dropped when it repeats what
             was last sent, which is only right while the app still has it: with
@@ -51,9 +63,22 @@ namespace wfs::plugin
             bool  hasLast = false;
         };
 
+        struct Triple
+        {
+            int channelId = 0;
+            std::array<float, 3> pending {}, lastSent {};
+            float epsilon = 0.0f;
+            bool  hasPending = false;
+            bool  hasLast = false;
+        };
+
+        void startIfNeeded();
+
         SendFn sendFn;
+        SendTripleFn sendTripleFn;
         double windowHz = 50.0;
         std::mutex lock;
         std::unordered_map<juce::String, std::unordered_map<int, Entry>> entries;
+        std::unordered_map<juce::String, Triple> triples;
     };
 }

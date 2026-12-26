@@ -191,7 +191,8 @@
       "inputBuffer": "InputBuffer (读取时延迟)",
       "outputBuffer": "OutputBuffer (写入时延迟)",
       "nativeGpu": "GPU InputBuffer",
-      "nativeGpuOutput": "GPU OutputBuffer"
+      "nativeGpuOutput": "GPU OutputBuffer",
+      "runsOnCpu": "{name} - 不可用，正在使用 CPU"
     },
     "stageShapes": {
       "box": "立方体",
@@ -442,6 +443,8 @@
       "mqttJsonQ": "Q:",
       "notAvailable": "不可用",
       "localhost": "本机 (127.0.0.1)",
+      "psnAllInterfaces": "所有接口",
+      "psnInterfaceMissing": "{name}（未连接）",
       "admAxisSwap": "源轴:",
       "admAzFlip": "反转方位角",
       "admAzOffset": "方位角偏移:",

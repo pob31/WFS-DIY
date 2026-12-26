@@ -34,7 +34,7 @@
 		231970F32BADB567EB15F753 /* include_juce_data_structures.mm */ = {isa = PBXBuildFile; fileRef = A355E1801ECBDBE86E2A9382; };
 		23CB50B5DA0A1EE2F2B8F557 /* stabilizer.cpp */ = {isa = PBXBuildFile; fileRef = 55796A709740F26550004E22; };
 		269DDC13DCCC582F13358897 /* resample.c */ = {isa = PBXBuildFile; fileRef = 403AF38C7EF863D5C2F6E15D; };
-		29ED6760F0ABC4DD32B62EA4 /* MetalFdnBackend.mm */ = {isa = PBXBuildFile; fileRef = 2F0AEF01382622E2313D95F5; };
+		29ED6760F0ABC4DD32B62EA4 /* MetalFdnBackend.mm */ = {isa = PBXBuildFile; fileRef = 2F0AEF01382622E2313D95F5; settings = { COMPILER_FLAGS = "-fobjc-arc"; }; };
 		2A10DF854F4DF8895DD6E6B1 /* include_juce_core.mm */ = {isa = PBXBuildFile; fileRef = 015EA0280AE439D59E4A3D5E; };
 		2C3D6E16B030BCDDAAB805DC /* MCPResourceRegistry.cpp */ = {isa = PBXBuildFile; fileRef = 1E9966AE6039DC7AE4A3C33A; };
 		2D18719EE35291280C362AFE /* OutputArrayHelperWindow.cpp */ = {isa = PBXBuildFile; fileRef = DB5876E9C4AB938D271F414A; };
@@ -52,7 +52,7 @@
 		3EDA18ECB7D32E52399C58BF /* MCPUndoEngine.cpp */ = {isa = PBXBuildFile; fileRef = 121398B0860404537150E40A; };
 		406EC09DAD158CFCBDBEF75F /* Accelerate.framework */ = {isa = PBXBuildFile; fileRef = 54B2A0562D44FAFD14948BD4; };
 		436F883BC4A204CEEF5346ED /* include_juce_graphics_libwebp_enc.c */ = {isa = PBXBuildFile; fileRef = 39BBD31F38FCE0CC2798F3E1; };
-		44B2246C3A3F3EBC8E3750AA /* MetalWfsBackend.mm */ = {isa = PBXBuildFile; fileRef = B66C4CD793ED18E9CF0CFA51; };
+		44B2246C3A3F3EBC8E3750AA /* MetalWfsBackend.mm */ = {isa = PBXBuildFile; fileRef = B66C4CD793ED18E9CF0CFA51; settings = { COMPILER_FLAGS = "-fobjc-arc"; }; };
 		459EE52E679CA2CEC84864BC /* htk_cobs.c */ = {isa = PBXBuildFile; fileRef = 360E76F3B4CA94B6AA76F5C5; };
 		4608A8A247562878CEC75B4C /* tools.c */ = {isa = PBXBuildFile; fileRef = 29AEEC9D7A1EE96E6EBACA16; };
 		48E3B5A686942E800C71DCE5 /* include_juce_graphics_libwebp_dec.c */ = {isa = PBXBuildFile; fileRef = 24194EC8FA3D7640AD94933E; };
@@ -76,7 +76,7 @@
 		70314EC1FEC594420C837FA2 /* include_juce_audio_processors.mm */ = {isa = PBXBuildFile; fileRef = EE3AAA7F4BDC53F0808AD4D0; };
 		72DBEA8965CEB4462D38F1C4 /* include_juce_audio_devices.mm */ = {isa = PBXBuildFile; fileRef = F5775FB8BB6E2B98B2D6B8DF; };
 		7618597F3E29C95EDC572AA4 /* OSCQueryServer.cpp */ = {isa = PBXBuildFile; fileRef = DE14BD20BA58B9D03EEBABCE; };
-		76767649FDF969EFFEC18E9F /* MetalObBackend.mm */ = {isa = PBXBuildFile; fileRef = 557EA9893EE5EE1977D74E63; };
+		76767649FDF969EFFEC18E9F /* MetalObBackend.mm */ = {isa = PBXBuildFile; fileRef = 557EA9893EE5EE1977D74E63; settings = { COMPILER_FLAGS = "-fobjc-arc"; }; };
 		7A8D87B4FFF599B560E7701B /* include_juce_dsp.mm */ = {isa = PBXBuildFile; fileRef = 6E10D0FC4C9B6E6575A85044; };
 		7B7A22DC1F299A0610E3F931 /* TrackingIngestQueue.cpp */ = {isa = PBXBuildFile; fileRef = C2D0E0B88786FC79407C1F11; };
 		7C8DD46797024C355A13462E /* superblock.c */ = {isa = PBXBuildFile; fileRef = 180E7A156998A0F9908403E9; };
@@ -104,7 +104,7 @@
 		99BBB112459F918510B37CA3 /* OSCConnection.cpp */ = {isa = PBXBuildFile; fileRef = 1D4034F17218DC090D63347F; };
 		A091FD93C0EE3F1A403175D9 /* include_juce_graphics_libwebp_dsp_dec_avx2.c */ = {isa = PBXBuildFile; fileRef = E18E0AF43AAD50B56E7A13B8; };
 		A28FEBA074BC5E68BE919896 /* include_juce_graphics_libwebp_dsp_dec.c */ = {isa = PBXBuildFile; fileRef = 6853F259D734E247030942FD; };
-		A32A477D3564CE88E991A18D /* MetalSdnBackend.mm */ = {isa = PBXBuildFile; fileRef = 9F333764A6A1446DF0903EC4; };
+		A32A477D3564CE88E991A18D /* MetalSdnBackend.mm */ = {isa = PBXBuildFile; fileRef = 9F333764A6A1446DF0903EC4; settings = { COMPILER_FLAGS = "-fobjc-arc"; }; };
 		A3B4C24DFA0B5886A2325C3D /* CoreAudio.framework */ = {isa = PBXBuildFile; fileRef = 496A4AFADE7E2E14B6D013E2; };
 		A4CC09F2DA7E16C75D0C1C27 /* include_juce_events.mm */ = {isa = PBXBuildFile; fileRef = 1BD908F5EE15BCFED1F87F23; };
 		A66BB50D77A88BEC2F63217B /* OSCLogger.cpp */ = {isa = PBXBuildFile; fileRef = 6EDCA6152CCF68F79BC3E7F4; };
@@ -173,7 +173,7 @@
 		FB1C54C98EEE10FB103FC6CA /* include_juce_graphics_libjpg_3.c */ = {isa = PBXBuildFile; fileRef = F555B876259BB1CA9CFC7AAC; };
 		FB906D74208E326B8AAC344E /* MetalKit.framework */ = {isa = PBXBuildFile; fileRef = 8C11E7326375A886C71FF31C; settings = { ATTRIBUTES = (Weak, ); }; };
 		FD2FC5D2F99B3A1B75B972FC /* include_juce_simpleweb2.cpp */ = {isa = PBXBuildFile; fileRef = A70FA3BA6E2E60FAE3C0A5E4; };
-		FD481701F21CACA3B20DE732 /* MetalIrBackend.mm */ = {isa = PBXBuildFile; fileRef = FF1F98F2F955D77C8315DF95; };
+		FD481701F21CACA3B20DE732 /* MetalIrBackend.mm */ = {isa = PBXBuildFile; fileRef = FF1F98F2F955D77C8315DF95; settings = { COMPILER_FLAGS = "-fobjc-arc"; }; };
 		FD5389BC78F5EC6BDF858A07 /* htk_crc16.c */ = {isa = PBXBuildFile; fileRef = B3B5C29B57C82165BFA63A90; };
 		FDC229349202F898CBA4ACF9 /* TrackingRTTrPReceiver.cpp */ = {isa = PBXBuildFile; fileRef = CDBED1B9FA3F02E13A4435CE; };
 		FF10ECC72E57991746A29D1E /* CudaWfsBackend.cpp */ = {isa = PBXBuildFile; fileRef = 868254CCFF4A0FB7BEF84A0C; };

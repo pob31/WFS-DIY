@@ -237,6 +237,16 @@ public:
         if (onMapSelectionChanged) onMapSelectionChanged();
     }
 
+    /** Select several inputs, as a marquee does (self-tests). */
+    void selectInputsProgrammatically (const std::set<int>& inputs)
+    {
+        clearSelection();
+        selectedInputs = inputs;
+        syncSelectedInputFromSet();
+        repaint();
+        if (onMapSelectionChanged) onMapSelectionChanged();
+    }
+
     /** Programmatically deselect everything on the map (for Stream Deck). */
     void deselectAllProgrammatically()
     {
@@ -312,6 +322,13 @@ public:
     /** Move all members of a cluster by a delta in meters (for SpaceMouse). */
     void moveClusterDelta (int clusterNum, float dx, float dy, float dz)
     {
+        if (isSharedPositionCluster (clusterNum))
+        {
+            moveSharedCluster (clusterNum, dx, dy, dz);
+            repaint();
+            return;
+        }
+
         int numInputs = parameters.getNumInputChannels();
         for (int i = 0; i < numInputs; ++i)
         {
@@ -443,14 +460,7 @@ public:
         }
         else
         {
-            float px = static_cast<float> (parameters.getInputParam (inputIndex, "inputPositionX")) + dx;
-            float py = static_cast<float> (parameters.getInputParam (inputIndex, "inputPositionY")) + dy;
-            float pz = static_cast<float> (parameters.getInputParam (inputIndex, "inputPositionZ")) + dz;
-            WFSConstraints::constrainPosition (parameters.getValueTreeState(), inputIndex, px, py, pz);
-            parameters.setInputParam (inputIndex, "inputPositionX", px);
-            parameters.setInputParam (inputIndex, "inputPositionY", py);
-            if (std::abs (dz) > 0.001f)
-                parameters.setInputParam (inputIndex, "inputPositionZ", pz);
+            movePositionByDelta (inputIndex, dx, dy, dz);
         }
 
         repaint();
@@ -727,6 +737,7 @@ public:
             {
                 touch.type = TouchInfo::Type::Input;
                 touch.targetIndex = hitInput;
+                beginTouchDragStep ("Touch Drag Input " + juce::String (hitInput + 1));
 
                 // Get flip-applied position to match visual coordinate system
                 auto rawPos = getInputPosition(hitInput);
@@ -757,6 +768,7 @@ public:
             {
                 touch.type = TouchInfo::Type::Input;
                 touch.targetIndex = hitRefInput;
+                beginTouchDragStep ("Touch Drag Cluster " + juce::String (hitCluster));
 
                 auto rawPos = getInputPosition(hitRefInput);
                 bool flipX = static_cast<int>(parameters.getInputParam(hitRefInput, "inputFlipX")) != 0;
@@ -785,6 +797,7 @@ public:
             {
                 touch.type = TouchInfo::Type::Barycenter;
                 touch.targetIndex = hitBarycenter;
+                beginTouchDragStep ("Touch Drag Cluster " + juce::String (hitBarycenter));
                 activeTouches[sourceIndex] = touch;
 
                 // Set up long-press state for navigation
@@ -1200,6 +1213,7 @@ public:
 
                     if (reverbTouchMirrorActive)
                     {
+                        reverbDragMirrored = true;
                         int numReverbs = parameters.getNumReverbChannels();
                         int pairIdx = (touch.targetIndex % 2 == 0) ? touch.targetIndex + 1 : touch.targetIndex - 1;
                         if (pairIdx >= 0 && pairIdx < numReverbs)
@@ -1267,6 +1281,7 @@ public:
 
             if (mirrorPair)
             {
+                reverbDragMirrored = true;
                 int numReverbs = parameters.getNumReverbChannels();
                 int pairIdx = (selectedReverbNode % 2 == 0) ? selectedReverbNode + 1 : selectedReverbNode - 1;
                 if (pairIdx >= 0 && pairIdx < numReverbs)
@@ -1442,8 +1457,12 @@ public:
             float deltaY = newStagePos.y - currentBarycenter.y;
 
             // Move all cluster members
+            const bool shared = isSharedPositionCluster(selectedBarycenter);
+            if (shared)
+                moveSharedCluster(selectedBarycenter, deltaX, deltaY, 0.0f);
+
             int numInputs = parameters.getNumInputChannels();
-            for (int i = 0; i < numInputs; ++i)
+            for (int i = 0; i < numInputs && ! shared; ++i)
             {
                 int inputCluster = static_cast<int>(parameters.getInputParam(i, "inputCluster"));
                 if (inputCluster == selectedBarycenter)
@@ -1509,14 +1528,9 @@ public:
                 {
                     isDraggingReverb = false;
                     reverbTouchMirrorActive = false;
-                    if (draggedInputIndex >= 0)
-                    {
-                        orientReverbTowardsOrigin (draggedInputIndex);
-                        int numReverbs = parameters.getNumReverbChannels();
-                        int pairIdx = (draggedInputIndex % 2 == 0) ? draggedInputIndex + 1 : draggedInputIndex - 1;
-                        if (pairIdx >= 0 && pairIdx < numReverbs)
-                            orientReverbTowardsOrigin (pairIdx);
-                    }
+                    if (travelled)
+                        orientDraggedReverb (draggedInputIndex);
+                    reverbDragMirrored = false;
                 }
 
                 // Second finger lifted during reverb mirror — deactivate mirroring
@@ -1569,14 +1583,9 @@ public:
         if (isDraggingReverb)
         {
             isDraggingReverb = false;
-            if (selectedReverbNode >= 0)
-            {
-                orientReverbTowardsOrigin (selectedReverbNode);
-                int numReverbs = parameters.getNumReverbChannels();
-                int pairIdx = (selectedReverbNode % 2 == 0) ? selectedReverbNode + 1 : selectedReverbNode - 1;
-                if (pairIdx >= 0 && pairIdx < numReverbs)
-                    orientReverbTowardsOrigin (pairIdx);
-            }
+            if (travelled)
+                orientDraggedReverb (selectedReverbNode);
+            reverbDragMirrored = false;
         }
 
         multiDragSnapshots.clear();
@@ -3103,6 +3112,7 @@ private:
     int selectedEffectNode = -1;  // 0-based effect index, -1 = none
     bool isDraggingEffect = false;
     bool isDraggingReverb = false;
+    bool reverbDragMirrored = false;       // the pair node moved with it
     bool reverbTouchMirrorActive = false;  // Two-finger touch activates pair mirroring
     juce::Point<float> reverbDragStartStagePos;
 
@@ -3265,6 +3275,29 @@ private:
     bool isMultiSelected() const { return selectedInputs.size() > 1; }
 
     /** Auto-orient a reverb node's feed direction toward the origin */
+    /** A finger lands on a marker. Fingers that move markers at the same time
+        share a step: their writes are mixed, and each step takes back whole ones. */
+    void beginTouchDragStep (const juce::String& name)
+    {
+        for (const auto& [source, touch] : activeTouches)
+            if (touch.type == TouchInfo::Type::Input || touch.type == TouchInfo::Type::Barycenter
+                || touch.type == TouchInfo::Type::Reverb)
+                return;
+        parameters.getValueTreeState().beginUndoTransaction (name);
+    }
+
+    /** After a drag: the node that moved, and its pair when that moved with it.
+        A press that only selects a node leaves the orientations as they are. */
+    void orientDraggedReverb (int reverbIdx)
+    {
+        if (reverbIdx < 0)
+            return;
+        orientReverbTowardsOrigin (reverbIdx);
+        const int pairIdx = reverbIdx % 2 == 0 ? reverbIdx + 1 : reverbIdx - 1;
+        if (reverbDragMirrored && pairIdx < parameters.getNumReverbChannels())
+            orientReverbTowardsOrigin (pairIdx);
+    }
+
     void orientReverbTowardsOrigin (int reverbIdx)
     {
         float px = static_cast<float>(parameters.getReverbParam (reverbIdx, "reverbPositionX"));
@@ -3320,6 +3353,20 @@ private:
             bool isTracked = isInputFullyTracked(idx);
             int cluster = static_cast<int>(parameters.getInputParam(idx, "inputCluster"));
             bool isReference = isClusterDragReference(idx, cluster);
+
+            // A Shared Position cluster moves as one, once, however many of its
+            // members are selected. A tracked member selected without the others
+            // moves alone, through its offset, as when it is dragged.
+            if (isSharedPositionCluster(cluster) && (!isTracked || std::any_of(selectedInputs.begin(), selectedInputs.end(),
+                    [this, cluster](int i)
+                    {
+                        return static_cast<int>(parameters.getInputParam(i, "inputCluster")) == cluster && !isInputFullyTracked(i);
+                    })))
+            {
+                if (movedClusters.insert(cluster).second)
+                    moveSharedCluster(cluster, dx, dy, dz);
+                continue;
+            }
 
             if (isTracked)
             {
@@ -3378,15 +3425,7 @@ private:
             }
             else
             {
-                // Normal input: move position with constraint check
-                float px = static_cast<float>(parameters.getInputParam(idx, "inputPositionX")) + dx;
-                float py = static_cast<float>(parameters.getInputParam(idx, "inputPositionY")) + dy;
-                float pz = static_cast<float>(parameters.getInputParam(idx, "inputPositionZ")) + dz;
-                WFSConstraints::constrainPosition(parameters.getValueTreeState(), idx, px, py, pz);
-                parameters.setInputParam(idx, "inputPositionX", px);
-                parameters.setInputParam(idx, "inputPositionY", py);
-                if (std::abs(dz) > 0.001f)
-                    parameters.setInputParam(idx, "inputPositionZ", pz);
+                movePositionByDelta(idx, dx, dy, dz);
             }
         }
 
@@ -3471,6 +3510,35 @@ private:
         return -1;  // Barycenter mode
     }
 
+    bool isSharedPositionCluster (int clusterNum) const
+    {
+        return clusterNum > 0
+            && static_cast<int> (parameters.getValueTreeState().getClusterParameter (
+                   clusterNum, WFSParameterIDs::clusterReferenceMode)) == 2;
+    }
+
+    /** Move a Shared Position cluster. One write: the store copies a member's
+        position to the others, so a loop over them would add the delta once per
+        member. A tracked member moves with them and keeps its offset. */
+    void moveSharedCluster (int clusterNum, float dx, float dy, float dz)
+    {
+        if (const int member = getClusterReferenceInput (clusterNum); member >= 0)
+            movePositionByDelta (member, dx, dy, dz);
+    }
+
+    /** Move an input's position, within its constraints. */
+    void movePositionByDelta (int inputIndex, float dx, float dy, float dz)
+    {
+        float px = static_cast<float> (parameters.getInputParam (inputIndex, "inputPositionX")) + dx;
+        float py = static_cast<float> (parameters.getInputParam (inputIndex, "inputPositionY")) + dy;
+        float pz = static_cast<float> (parameters.getInputParam (inputIndex, "inputPositionZ")) + dz;
+        WFSConstraints::constrainPosition (parameters.getValueTreeState(), inputIndex, px, py, pz);
+        parameters.setInputParam (inputIndex, "inputPositionX", px);
+        parameters.setInputParam (inputIndex, "inputPositionY", py);
+        if (std::abs (dz) > 0.001f)
+            parameters.setInputParam (inputIndex, "inputPositionZ", pz);
+    }
+
     // True when an input should be treated as a cluster for SCALE/ROTATION
     // gestures. In Shared Position mode (referenceMode == 2) every member
     // counts, because a two-finger gesture on any member should scale/rotate
@@ -3520,6 +3588,12 @@ private:
         float deltaX = newRefPos.x - effectiveOldX;
         float deltaY = newRefPos.y - effectiveOldY;
 
+        if (isSharedPositionCluster(clusterNum))
+        {
+            moveSharedCluster(clusterNum, deltaX, deltaY, 0.0f);
+            return;
+        }
+
         // Move all other cluster members by updating their positions
         int numInputs = parameters.getNumInputChannels();
         for (int i = 0; i < numInputs; ++i)
@@ -3547,6 +3621,12 @@ private:
         // Calculate delta from raw positions (no flip transformation)
         float deltaX = newRefPos.x - oldPosX;
         float deltaY = newRefPos.y - oldPosY;
+
+        if (isSharedPositionCluster(clusterNum))
+        {
+            moveSharedCluster(clusterNum, deltaX, deltaY, 0.0f);
+            return;
+        }
 
         // Move ALL cluster members including reference by the same delta
         int numInputs = parameters.getNumInputChannels();

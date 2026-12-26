@@ -43,9 +43,9 @@ namespace wfs::plugin
             "/wfs/input/positionY",
             "/wfs/input/positionZ"
         };
-        // An ADM Track is sent its position as ADM, but the WFS-DIY profile
-        // sends it on in metres, and what the app holds of those decides what
-        // may be left out as a repeat.
+        // An ADM Track has its position as ADM. The metres are heard for it too,
+        // to know that the source has moved in the app: what the Track sent last
+        // is then no longer a repeat.
         if (variantTag == "cartesian"
             || variantTag == "cylindrical"
             || variantTag == "spherical"
@@ -58,9 +58,11 @@ namespace wfs::plugin
     {
         if (evt.isThreeFloat)
         {
-            // 3f messages bypass the rate limiter (combined ADM triples and
-            // custom 3f sends are inherently low-frequency).
-            transport.sendFloats3 (evt.path, evt.v1, evt.v2, evt.v3);
+            {
+                std::lock_guard<std::mutex> sl (lock);
+                lastSent[evt.path] = { juce::Time::getMillisecondCounter(), evt.v1 };
+            }
+            rateLimiter.postTriple (evt.path, evt.channelId, evt.v1, evt.v2, evt.v3, 0.0001f);
         }
         else
         {
@@ -82,7 +84,7 @@ namespace wfs::plugin
         if (user == nullptr)
             return;
         auto* self = static_cast<MasterProcessor*> (user);
-        if (! self->isConnected())
+        if (! self->isSending())
             return;
         const auto path = juce::String::fromUTF8 (oscPath);
 
@@ -99,7 +101,7 @@ namespace wfs::plugin
         if (user == nullptr)
             return;
         auto* self = static_cast<MasterProcessor*> (user);
-        if (! self->isConnected())
+        if (! self->isSending())
             return;
 
         std::vector<OutEvent> events;
@@ -141,9 +143,17 @@ namespace wfs::plugin
           state (*this, nullptr, "MasterState", buildLayout())
     {
         admReceiver.onMessage = [this] (const juce::OSCMessage& message) { dispatchAdmInbound (message); };
+        enabled = state.getRawParameterValue ("enabled");
+        state.addParameterListener ("enabled", this);
         rateLimiter.setSendFunction ([this] (const juce::String& path, int chan, float value)
         {
-            transport.sendFloat (path, chan, value);
+            if (isSending())        // a value may have been waiting for its turn
+                transport.sendFloat (path, chan, value);
+        });
+        rateLimiter.setSendTripleFunction ([this] (const juce::String& path, float v1, float v2, float v3)
+        {
+            if (isSending())
+                transport.sendFloats3 (path, v1, v2, v3);
         });
         query.setOscCallback ([this] (const juce::String& path, float value)
         {
@@ -162,11 +172,33 @@ namespace wfs::plugin
         // kept this Master registered, Tracks kept calling it, and no new
         // Master could register until the host restarted.
         MasterProcessor::releaseResources();
+        state.removeParameterListener ("enabled", this);
 
         disconnectFromApp();
         // disconnectFromApp has joined the worker, which holds a reference to
         // *this and must be gone before any member dies.
         jassert (! inventoryWorker.isThreadRunning());
+    }
+
+    void MasterProcessor::parameterChanged (const juce::String&, float newValue)
+    {
+        // The app did not get what the Tracks did meanwhile, so nothing they
+        // send now is a repeat. Nothing is sent for it: the rig stays where it
+        // is until something moves.
+        if (newValue >= 0.5f)
+            rateLimiter.forgetSentValues();
+    }
+
+    MasterProcessor::ConnectionSettings MasterProcessor::getConnectionSettings() const
+    {
+        const juce::ScopedLock sl (connectionLock);
+        return connection;
+    }
+
+    void MasterProcessor::setConnectionSettings (const ConnectionSettings& settings)
+    {
+        const juce::ScopedLock sl (connectionLock);
+        connection = settings;
     }
 
     void MasterProcessor::prepareToPlay (double, int)
@@ -221,6 +253,13 @@ namespace wfs::plugin
         // Strip any prior profile child so we don't accumulate duplicates.
         root.removeChild (root.getChildWithName ("TargetProfileState"), nullptr);
         root.appendChild (profileRegistry.toState(), nullptr);
+
+        root.removeChild (root.getChildWithName ("Connection"), nullptr);
+        const auto where = getConnectionSettings();
+        root.appendChild (juce::ValueTree ("Connection", { { "host", where.host },
+                                                           { "oscPort", where.oscPort },
+                                                           { "httpPort", where.httpPort },
+                                                           { "admRxPort", where.admRxPort } }), nullptr);
         if (auto xml = root.createXml())
             copyXmlToBinary (*xml, destData);
     }
@@ -236,6 +275,18 @@ namespace wfs::plugin
                 profileRegistry.fromState (profileNode);
                 restored.removeChild (profileNode, nullptr);
             }
+
+            // Projects saved before 0.0.12 have none, and connect to the defaults
+            const auto node = restored.getChildWithName ("Connection");
+            ConnectionSettings where;
+            where.host      = node.getProperty ("host", where.host).toString();
+            where.oscPort   = node.getProperty ("oscPort", where.oscPort);
+            where.httpPort  = node.getProperty ("httpPort", where.httpPort);
+            where.admRxPort = node.getProperty ("admRxPort", where.admRxPort);
+            setConnectionSettings (where);
+            ++connectionRevision;
+            restored.removeChild (node, nullptr);
+
             state.replaceState (restored);
         }
     }
@@ -386,6 +437,8 @@ namespace wfs::plugin
             // This Track has heard none of what the app said of the input before.
             for (const auto& path : fullPathsFor (inputId, variantTag))
                 lastHeard.erase (path);
+            for (const char* kind : { "xyz", "aed" })
+                lastHeard.erase ("/adm/obj/" + juce::String (inputId) + "/" + kind);
         }
 
         // OscQueryClient::listen() records the path and sends the LISTEN
@@ -621,7 +674,38 @@ namespace wfs::plugin
                 else
                     applyAppValue (path, value);
             }
+
+            if (tag.startsWith ("adm-"))
+                publishAdmPosition (inputId, leaves.getProperty ("admPosition", juce::var()), isRecent);
         }
+    }
+
+    void MasterProcessor::publishAdmPosition (int inputId, const juce::var& node,
+                                              const std::function<bool (juce::uint32)>& isRecent)
+    {
+        const auto value = node.getProperty ("VALUE", juce::var());
+        if (! value.isArray() || value.size() != 4)
+        {
+            diagLog.add ("Input " + juce::String (inputId) + " has no ADM mapping in the app: "
+                         "assign one on its Network tab, or ADM Tracks cannot move it");
+            return;
+        }
+
+        const auto path = "/adm/obj/" + juce::String (inputId) + "/" + value[0].toString();
+        const juce::ScopedLock inbound (inboundLock);
+        {
+            // Overtaken by a move made since the reply was: the Track has that
+            std::lock_guard<std::mutex> sl (lock);
+            if (const auto heard = lastHeard.find (path); heard != lastHeard.end() && isRecent (heard->second))
+                return;
+            if (const auto sent = lastSent.find (path); sent != lastSent.end() && isRecent (sent->second.time))
+                return;
+        }
+
+        auto& loader = BridgeLoader::getInstance();
+        if (loader.isLoaded() && loader.masterDispatch3f != nullptr && bridgeHandle != nullptr)
+            loader.masterDispatch3f (bridgeHandle, inputId, path.toRawUTF8(),
+                                     static_cast<double> (value[1]), static_cast<double> (value[2]), static_cast<double> (value[3]));
     }
 
     void MasterProcessor::publishChannelInfo (int inputId)
@@ -706,9 +790,12 @@ namespace wfs::plugin
 
         const juce::ScopedLock inbound (inboundLock);
 
-        // The app has moved this source, in ADM units. The WFS-DIY profile sends
-        // an ADM Track's position on in metres, and this is no value of those.
+        // The app has moved this source: nothing sent before is a repeat now
         rateLimiter.forgetSentValues (inputId);
+        {
+            std::lock_guard<std::mutex> sl (lock);
+            lastHeard[addr] = juce::Time::getMillisecondCounter();
+        }
 
         auto argFloat = [] (const juce::OSCArgument& a) -> float
         {
@@ -789,7 +876,10 @@ namespace wfs::plugin
                        : genericPath == "/wfs/input/positionY" ? 1
                        : genericPath == "/wfs/input/positionZ" ? 2 : -1;
         if (axis >= 0)
+        {
             translator.noteRemotePosition (inputId, axis, value);
+            rateLimiter.forgetSentTriples (inputId);
+        }
 
         sendToTracks (inputId, genericPath, value);
     }

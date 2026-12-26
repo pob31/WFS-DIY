@@ -442,10 +442,31 @@ private:
             if (! configEditOpen || now - lastConfigEditMs > 500)
                 valueTreeState.beginUndoTransaction ("Config " + id.toString());
             configEditOpen = true;
+            admEdit.clear();
             lastConfigEditMs = now;
         }
         return valueTreeState.getUndoManager();
     }
+
+public:
+    /** The undo manager for one edit of an ADM mapping on the Network tab, which
+        writes to the mapping's node itself, with a step opened for it. `control`
+        names what is being moved: a drag of it is one step, and nothing else
+        joins that step, least of all the last System Config edit. */
+    juce::UndoManager* undoManagerForAdmEdit (const juce::String& control)
+    {
+        auto* undoManager = valueTreeState.getUndoManagerForDomain (UndoDomain::Config);
+        const auto now = juce::Time::getMillisecondCounter();
+        if (control != admEdit || now - lastConfigEditMs > 500)
+            undoManager->beginNewTransaction (control);
+        admEdit = control;
+        configEditOpen = false;
+        lastConfigEditMs = now;
+        return undoManager;
+    }
+
+private:
+    juce::String admEdit;   // the control whose step is open, if an ADM one is
 
     bool configEditOpen = false;
     juce::uint32 lastConfigEditMs = 0;

@@ -56,6 +56,42 @@ public:
     ~WFSValueTreeState() override;
 
     //==========================================================================
+    // Undo steps of the windows' controls
+    //==========================================================================
+
+    /** Open an undo step for an edit made with a button, a menu, a typed value or
+        a key, unless it belongs to the one that is open: a drag's further moves,
+        or the other writes of the same edit. Without it an edit joins whatever
+        step came last, and one Ctrl+Z takes both back. */
+    void beginEditStep (const juce::String& name);
+
+    /** The edit is still going on: a loop over many channels takes its time. */
+    void extendEditStep() { lastEditMs = juce::Time::currentTimeMillis(); }
+
+    //==========================================================================
+    // EQ bands switched off and on
+    //==========================================================================
+
+    /** Off is stored as shape 0. The shape a band had before that, for the
+        switch that turns it on again, or `fallback` when none was seen since the
+        channels were loaded. */
+    int getEqShapeBeforeOff (const juce::ValueTree& band, const juce::Identifier& shapeId, int fallback) const;
+    void noteEqShape (const juce::ValueTree& band, const juce::Identifier& shapeId);
+    void forgetEqShapes (const juce::ValueTree& family);
+
+    //==========================================================================
+    // Reverb nodes edited together
+    //==========================================================================
+
+    /** The Reverb tab's "Apply to all nodes", which the Stream Deck follows. For
+        the session only: on at every launch. */
+    bool areReverbNodesLinked() const noexcept { return reverbNodesLinked; }
+    void setReverbNodesLinked (bool linked) noexcept { reverbNodesLinked = linked; }
+
+    /** What stays each node's own however they are linked. */
+    static bool isReverbPerNodeParam (const juce::Identifier& id);
+
+    //==========================================================================
     // State Access
     //==========================================================================
 
@@ -272,6 +308,12 @@ public:
         and listeners see it. False when the slot or the output does not exist. */
     bool setInputOutputMute (int channelIndex, int outputIndex, bool muted);
 
+    /** Apply a mute macro to a channel's per-output mutes, as the tabs' selector
+        does: 1 mute all, 2 unmute all, 3 invert, 4 mute odd, 5 mute even, then
+        6 / 7 mute / unmute output array 1, up to 25 for array 10. `macroId` is
+        one of the three *MuteMacro parameters and says which family. */
+    void applyMuteMacro (const juce::Identifier& macroId, int channelIndex, int macro);
+
     juce::ValueTree getInputGradientMapsSection (int channelIndex);
     juce::ValueTree getInputGradientLayer (int channelIndex, int layerIndex);
 
@@ -314,6 +356,13 @@ public:
         so two sets sharing one were merged into one: delete the first of three
         and add another, and the third was lost on the next load. */
     static void renumberSamplerSets (juce::ValueTree sampler);
+
+    /** Remove a set from a <Sampler> node by its place, and correct the stored
+        active set. False when there is no such set. */
+    static bool removeSamplerSet (juce::ValueTree sampler, int setIndex);
+
+    /** The nearest set index a <Sampler> node has; 0 when it has none. */
+    static int clampSamplerSetIndex (const juce::ValueTree& sampler, int setIndex);
 
     /** How many sampler sets an input currently has. */
     int getNumInputSamplerSets (int channelIndex);
@@ -838,8 +887,9 @@ public:
     /** If sourceInputIndex belongs to a cluster whose referenceMode == 2 (Shared
         Position), copy the source input's inputPositionX/Y/Z to every other
         member so the shared-position invariant is maintained. No-op for inputs
-        not in a Shared-mode cluster. */
-    void propagateSharedClusterPosition (int sourceInputIndex);
+        not in a Shared-mode cluster. Pass the undo manager of the write that
+        moved the source, so that one undo brings every member back. */
+    void propagateSharedClusterPosition (int sourceInputIndex, juce::UndoManager* undoManager);
 
     /** Enforce the shared-position invariant on a cluster (1-based clusterIndex):
         if referenceMode == 2 and the cluster has at least one member, snap every
@@ -1336,6 +1386,10 @@ public:
         purpose (Ctrl+Z must not re-arm auto-placement). */
     void markPositionsUserOwned();
 
+    /** What a write to a position implies: a Shared Position cluster follows,
+        and the positions become the user's. Does nothing for other parameters. */
+    void positionWritten (const juce::Identifier& paramId, int channelIndex, juce::UndoManager* undoManager);
+
     //==========================================================================
     // Effect position ownership - ITS OWN LATCH, stored on <Effects> as
     // effectPositionsUserOwned, never the shared positionsUserOwned flag on
@@ -1747,6 +1801,15 @@ private:
     void setOutputEQBandParameterDirect (int channelIndex, int bandIndex, const juce::Identifier& id, const juce::var& value);
 
     ArrayMuteState arrayMutes;
+    bool reverbNodesLinked = true;
+    juce::int64 lastEditMs = 0;
+
+    struct EqShapeWatcher final : juce::ValueTree::Listener
+    {
+        void valueTreePropertyChanged (juce::ValueTree& node, const juce::Identifier& property) override;
+        std::map<juce::String, int> lastShape;     // where the band is in the tree -> shape
+    };
+    EqShapeWatcher eqShapes;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (WFSValueTreeState)
 };

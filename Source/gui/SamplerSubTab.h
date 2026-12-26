@@ -35,6 +35,9 @@ class SamplerSubTab : public juce::Component,
 public:
     /** Callback fired when sampler data changes (wired in MainComponent) */
     std::function<void()> onSamplerDataChanged;
+
+    /** A cell's time, offset or attenuation was edited: its audio is the same. */
+    std::function<void()> onCellValuesChanged;
     std::function<bool()> isQLabAvailable;
     std::function<void(int channelId, int setNumber, const juce::String& setName)> onQLabSetCueRequested;
 
@@ -488,10 +491,11 @@ public:
         setupHelpText();
     }
 
-    /** Set the current input channel (0-based) */
+    /** Set the current input channel (0-based). Another channel can come to the
+        same slot: a deletion, another show. */
     void setCurrentChannel (int channel)
     {
-        if (currentChannel != channel)
+        if (currentChannel != channel || samplerTree != parameters.getValueTreeState().getInputSamplerSection (channel))
         {
             stopPreview();
             currentChannel = channel;
@@ -502,6 +506,15 @@ public:
 
     int getCurrentChannel() const noexcept { return currentChannel; }
     int getActiveSetIndex() const noexcept { return activeSetIndex; }
+
+    /** The names of the sets this tab holds. */
+    juce::StringArray getSetNames() const
+    {
+        juce::StringArray names;
+        for (const auto& set : sets)
+            names.add (set.name);
+        return names;
+    }
 
     /** Reload data from ValueTree (call when channel changes or external edit occurs) */
     void loadFromValueTree()
@@ -1172,6 +1185,9 @@ private:
 
             saveCellProperty (idx, paramId, value);
         }
+
+        if (onCellValuesChanged)
+            onCellValuesChanged();
     }
 
     void onLoadCell()
@@ -1374,24 +1390,8 @@ private:
         if (activeSetIndex < 0 || activeSetIndex >= static_cast<int> (sets.size()))
             return;
 
-        // Remove from ValueTree
-        if (samplerTree.isValid())
-        {
-            int setCount = 0;
-            for (int i = 0; i < samplerTree.getNumChildren(); ++i)
-            {
-                if (samplerTree.getChild (i).hasType (WFSParameterIDs::SamplerSet))
-                {
-                    if (setCount == activeSetIndex)
-                    {
-                        samplerTree.removeChild (i, nullptr);
-                        break;
-                    }
-                    setCount++;
-                }
-            }
-            WFSValueTreeState::renumberSamplerSets (samplerTree);
-        }
+        // Corrects the stored active set too, which loadFromValueTree reads back
+        WFSValueTreeState::removeSamplerSet (samplerTree, activeSetIndex);
 
         sets.erase (sets.begin() + activeSetIndex);
         if (activeSetIndex >= static_cast<int> (sets.size()))

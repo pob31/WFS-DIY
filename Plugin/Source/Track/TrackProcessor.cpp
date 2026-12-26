@@ -58,6 +58,8 @@ namespace wfs::plugin
         return params;
     }
 
+    static constexpr const char* bypassParamID = "byps";
+
     juce::AudioProcessorValueTreeState::ParameterLayout TrackProcessor::buildLayout() const
     {
         using namespace juce;
@@ -124,6 +126,10 @@ namespace wfs::plugin
             *created = param.get();
             layout.add (std::move (param));
         }
+
+        // The ID of the bypass JUCE's VST3 wrapper adds by itself, so that lanes
+        // written against that one still drive it.
+        layout.add (std::make_unique<AudioParameterBool> (ParameterID (bypassParamID, 2), "Bypass", false));
         return layout;
     }
 
@@ -135,6 +141,8 @@ namespace wfs::plugin
           state (*this, nullptr, "TrackState", buildLayout())
     {
         weakThis = this;
+        bypass = state.getParameter (bypassParamID);
+        state.addParameterListener (bypassParamID, this);
         state.addParameterListener ("inputId", this);
 
         for (const auto& spec : getSharedTrackParams())
@@ -153,6 +161,7 @@ namespace wfs::plugin
         // First, so no dispatch is still inside this object when it goes.
         TrackProcessor::releaseResources();
 
+        state.removeParameterListener (bypassParamID, this);
         state.removeParameterListener ("inputId", this);
 
         for (const auto& spec : getSharedTrackParams())
@@ -397,6 +406,26 @@ namespace wfs::plugin
                      + ", " + juce::String (v[2], 3) + ")");
     }
 
+    void TrackProcessor::sendPositionsToApp()
+    {
+        if (! variant.positionsWired)
+            return;
+
+        if (isAdmVariant())
+        {
+            // The three ADM values as they are: the app applies its per-input
+            // mapping preset.
+            sendAdmPositionsToApp();
+        }
+        else
+        {
+            // The app takes metres in X, Y and Z only, so the native values are
+            // converted here.
+            recomputeCartesianFromDisplay();
+            sendCartesianPositionsToApp();
+        }
+    }
+
     void TrackProcessor::inbound3fCallback (void* user, const char* oscPath,
                                             int /*channelId*/,
                                             double v1, double v2, double v3)
@@ -492,7 +521,17 @@ namespace wfs::plugin
 
         if (applyingThread.load() == juce::Thread::getCurrentThreadId())
             return;
-        if (bridgeHandle == nullptr)
+
+        // Several Tracks may be stacked on one input, with bypass choosing the
+        // one that drives it. The host may go on writing the lanes of the others;
+        // the one that takes over says where its source is.
+        if (paramID == bypassParamID)
+        {
+            if (newValue < 0.5f)
+                sendPositionsToApp();
+            return;
+        }
+        if (isBypassed() || bridgeHandle == nullptr)
             return;
 
         auto& loader = BridgeLoader::getInstance();
@@ -552,22 +591,7 @@ namespace wfs::plugin
             {
                 if (paramID == pos.paramID)
                 {
-                    if (isAdmVariant())
-                    {
-                        // Send /adm/obj/<id>/xyz or /aed with the three
-                        // current ADM display values. No coord conversion —
-                        // the app applies its per-input mapping preset.
-                        sendAdmPositionsToApp();
-                    }
-                    else
-                    {
-                        // Native variants: recompute the cached Cartesian
-                        // and push all three X/Y/Z. The app only accepts
-                        // Cartesian at its OSC router; we convert at the
-                        // boundary.
-                        recomputeCartesianFromDisplay();
-                        sendCartesianPositionsToApp();
-                    }
+                    sendPositionsToApp();
                     return;
                 }
             }

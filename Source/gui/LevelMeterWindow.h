@@ -583,7 +583,13 @@ private:
 
         // Update output meters
         // Solo highlighting and contribution mode
+        // Cleared on another tab, by an undo or by Clear Solo, it is soloed no more
         int soloInput = levelManager.getVisualSoloInput();
+        if (soloInput >= 0 && ! valueTreeState.isInputSoloed(soloInput))
+        {
+            levelManager.setVisualSoloInput(-1);
+            soloInput = -1;
+        }
         bool isSingleMode = (valueTreeState.getBinauralSoloMode() == 0);
         int numSoloed = valueTreeState.getNumSoloedInputs();
 

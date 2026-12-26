@@ -1255,7 +1255,7 @@ namespace WFSParameterDefaults
 
     constexpr int effectMuteMacroDefault          = 0;       // 0=Mute Macro Select (no action)
     constexpr int effectMuteMacroMin              = 0;
-    constexpr int effectMuteMacroMax              = 4;
+    constexpr int effectMuteMacroMax              = 25;     // as inputs and reverbs
 
     constexpr int effectMuteReverbSendsDefault    = 0;
 

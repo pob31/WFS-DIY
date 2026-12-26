@@ -1,6 +1,6 @@
 {
   "schema_version": "1.0",
-  "input_hash": "7feaa565fe3deb38304fde9bbc6bda807ea69363c58c25d819ba0a29aeb1d582",
+  "input_hash": "a89e29c50fb236dce137d6337bf504110ccce0881ef41947a0d7ae625098b545",
   "source_csvs": [
     "WFS-UI_config.csv",
     "WFS-UI_input.csv",
@@ -10509,7 +10509,7 @@
     },
     {
       "name": "input_lfo_set_gyrophone",
-      "description": "Continuous brightness-cone rotation modulator. -1 = anti-clockwise (viewed from above), 0 = off, +1 = clockwise. One full revolution per LFO period. NOTE: positive = clockwise here, the OPPOSITE of the inputRotation/outputOrientation convention where positive = counter-clockwise. Enum: Anti-Clockwise; OFF; Clockwise. Use `session_get_state()` first if unsure which channels exist.",
+      "description": "Continuous brightness-cone rotation modulator. -1 = anti-clockwise (viewed from above), 0 = off, +1 = clockwise. One full revolution per LFO period. NOTE: positive = clockwise here, the OPPOSITE of the inputRotation/outputOrientation convention where positive = counter-clockwise. Enum: Anti-Clockwise (-1) ; OFF (0) ; Clockwise (1). Use `session_get_state()` first if unsure which channels exist.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -10527,7 +10527,7 @@
               "Clockwise"
             ],
             "description": "Gyrophone (enum).",
-            "default": "AntiClockwise"
+            "default": "OFF"
           }
         },
         "required": [
@@ -10543,7 +10543,12 @@
         "wfs_synthesis"
       ],
       "internal_osc_path": "/wfs/input/LFOgyrophone",
-      "internal_variable": "inputLFOgyrophone"
+      "internal_variable": "inputLFOgyrophone",
+      "enum_string_to_int": {
+        "AntiClockwise": -1,
+        "OFF": 0,
+        "Clockwise": 1
+      }
     },
     {
       "name": "input_lfo_set_period",
@@ -14728,7 +14733,7 @@
     },
     {
       "name": "network_set_ts_protocol",
-      "description": "Select the Protocol: DISABLED, OSC, REMOTE, ADM-OSC, QLab or Go.dot. Enum: DISABLED ; OSC ; Remote ; ADM-OSC ; QLab ; Go.dot.",
+      "description": "Select the Protocol: DISABLED, OSC, REMOTE, ADM-OSC, QLab or Go.dot. Enum: DISABLED (0) ; OSC (1) ; Remote (2) ; ADM-OSC (3) ; QLab (7) ; Go.dot (10).",
       "parameters": {
         "type": "object",
         "properties": {
@@ -14766,6 +14771,14 @@
       ],
       "internal_osc_path": "/wfs/network/networkTSProtocol",
       "internal_variable": "networkTSProtocol",
+      "enum_string_to_int": {
+        "DISABLED": 0,
+        "OSC": 1,
+        "Remote": 2,
+        "ADMOSC": 3,
+        "QLab": 7,
+        "Godot": 10
+      },
       "value_arg_name": "protocol"
     },
     {
@@ -17866,7 +17879,7 @@
     },
     {
       "name": "reverb_post_processing_expander_set_post_exp_bypass",
-      "description": "Enable or disable the post-expander for the reverb return signal. Enum: Expander OFF ; Expander ON. Use `session_get_state()` first if unsure which channels exist.",
+      "description": "Enable or disable the post-expander for the reverb return signal. Enum: Active (0) ; Bypassed (1). Use `session_get_state()` first if unsure which channels exist.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -17879,11 +17892,11 @@
           "value": {
             "type": "string",
             "enum": [
-              "ExpanderOFF",
-              "ExpanderON"
+              "Active",
+              "Bypassed"
             ],
             "description": "Expander Bypass (enum).",
-            "default": "ExpanderON"
+            "default": "Bypassed"
           }
         },
         "required": [
@@ -17899,7 +17912,11 @@
         "reverb"
       ],
       "internal_osc_path": "/wfs/config/reverb/postExpBypass",
-      "internal_variable": "reverbPostExpBypass"
+      "internal_variable": "reverbPostExpBypass",
+      "enum_string_to_int": {
+        "Active": 0,
+        "Bypassed": 1
+      }
     },
     {
       "name": "reverb_post_processing_expander_set_post_exp_ratio",
@@ -18043,7 +18060,7 @@
     },
     {
       "name": "reverb_pre_processing_compressor_set_pre_comp_bypass",
-      "description": "Enable or disable the pre-compressor for the reverb feed signal. Enum: Compressor OFF ; Compressor ON. Use `session_get_state()` first if unsure which channels exist.",
+      "description": "Enable or disable the pre-compressor for the reverb feed signal. Enum: Active (0) ; Bypassed (1). Use `session_get_state()` first if unsure which channels exist.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -18056,11 +18073,11 @@
           "value": {
             "type": "string",
             "enum": [
-              "CompressorOFF",
-              "CompressorON"
+              "Active",
+              "Bypassed"
             ],
             "description": "Compressor Bypass (enum).",
-            "default": "CompressorON"
+            "default": "Bypassed"
           }
         },
         "required": [
@@ -18076,7 +18093,11 @@
         "reverb"
       ],
       "internal_osc_path": "/wfs/config/reverb/preCompBypass",
-      "internal_variable": "reverbPreCompBypass"
+      "internal_variable": "reverbPreCompBypass",
+      "enum_string_to_int": {
+        "Active": 0,
+        "Bypassed": 1
+      }
     },
     {
       "name": "reverb_pre_processing_compressor_set_pre_comp_ratio",
@@ -18860,21 +18881,16 @@
     },
     {
       "name": "system_binaural_renderer_set_binaural_output_channel",
-      "description": "Select output channel pair for binaural monitoring. Off disables binaural output. Enum: Select... ; 1-2 ; 3-4 ; 5-6 ; ... ; 63-64. [TIER 2: needs a confirm-token round trip OR an open Tier-2 auto-confirm / safety-gate window.]",
+      "description": "Select output channel pair for binaural monitoring: the first of the two hardware outputs, counted from 0 (0 = outputs 1-2, 2 = outputs 3-4). -1 = none, which disables binaural output. [TIER 2: needs a confirm-token round trip OR an open Tier-2 auto-confirm / safety-gate window.]",
       "parameters": {
         "type": "object",
         "properties": {
           "value": {
-            "type": "string",
-            "enum": [
-              "Select",
-              "12",
-              "34",
-              "56",
-              "...",
-              "6364"
-            ],
-            "description": "Binaural Output (enum)."
+            "type": "integer",
+            "minimum": -1,
+            "maximum": 126,
+            "description": "Binaural Output.",
+            "default": -1
           },
           "confirm": {
             "type": "string",

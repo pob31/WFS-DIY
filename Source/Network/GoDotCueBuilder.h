@@ -153,7 +153,7 @@ private:
                     if (itemId.isEmpty() || ! grid.isIncluded (itemId, effectId - 1))
                         continue;
 
-                    if (paths.find (paramId) == paths.end())
+                    if (paths.find (paramId) == paths.end() || QLabCueBuilder::hasNoCueValue (node, paramId))
                         continue;
 
                     const auto name = GoDot::effectNameOf (paramId);

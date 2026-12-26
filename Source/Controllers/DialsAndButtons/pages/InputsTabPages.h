@@ -348,7 +348,7 @@ inline StreamDeckPage createInputParametersPage (WFSValueTreeState& state,
         sec.sectionName = LOC ("streamDeck.inputs.sections.positionAdvanced");
         sec.sectionColour = juce::Colour (0xFFC9A94E);  // Yellow
 
-        // Bottom buttons: Sideline | Tracking | Max Speed | [empty]
+        // Bottom buttons: Sideline | Tracking | Max Speed | Height Factor 0 / 100 %
         sec.buttons[0] = makeToggleButton (LOC ("streamDeck.inputs.buttons.sideline"),
                                             juce::Colour (0xFF3A3A3A), juce::Colour (0xFFC9A94E),
                                             state, clusterEdit, ch, inputSidelinesActive);
@@ -386,12 +386,21 @@ inline StreamDeckPage createInputParametersPage (WFSValueTreeState& state,
                                      state, clusterEdit, ch, inputHeightFactor);
         sec.dials[3].barColour = juce::Colour (0xFF26A69A);  // Teal (height factor)
 
-        // Push toggles between 0% and 100%
-        sec.dials[3].onPress = [&state, &clusterEdit, ch]()
+        // Between 0% and 100%: on a button, since press + turn is the dial's
+        // fine step
         {
-            int current = static_cast<int> (state.getInputParameter (ch, inputHeightFactor));
-            clusterEdit.write (ch, inputHeightFactor, (current >= 100) ? 0 : 100);
-        };
+            auto& btn = sec.buttons[3];
+            btn.label = LOC ("streamDeck.inputs.dials.heightFactor") + "\n0 / 100 %";
+            btn.colour = juce::Colour (0xFF3A3A3A);
+            btn.activeColour = juce::Colour (0xFF26A69A);
+            btn.type = ButtonBinding::Toggle;
+            btn.getState = [&state, ch]() { return static_cast<int> (state.getInputParameter (ch, inputHeightFactor)) >= 100; };
+            btn.onPress = [&state, &clusterEdit, ch]()
+            {
+                int current = static_cast<int> (state.getInputParameter (ch, inputHeightFactor));
+                clusterEdit.write (ch, inputHeightFactor, (current >= 100) ? 0 : 100);
+            };
+        }
     }
 
     page.numSections = 3;

@@ -41,10 +41,10 @@ inline ToolDescriptor describe (WFSValueTreeState& state, const Apply* apply)
         "Move, rotate, scale and/or re-level every input of a cluster at once, as the Clusters tab's "
         "joysticks and dials do: about the cluster's reference point (first input or barycentre), a "
         "tracked member moved through its offset, each member's stage and distance constraints "
-        "applied. Give any of: dx/dy/dz (metres), rotate (degrees, counter-clockwise in the plane), "
+        "applied. In a Shared Position cluster rotate and scale act on the members' offsets. Give any of: dx/dy/dz (metres), rotate (degrees, counter-clockwise in the plane), "
         "scale (factor, or scale_x/scale_y for the plane's two axes), attenuation (dB added to every "
         "member, kept within -92..0), plane (XY default, XZ, YZ) for rotate and scale. Applied in that "
-        "order. Returns the members' new positions. Not undoable over MCP (the Clusters tab's undo "
+        "order. Returns the members' new positions and offsets. Not undoable over MCP (the Clusters tab's undo "
         "has it).") + juce::String (kTier2DescriptionSuffix);
 
     auto props = std::make_unique<juce::DynamicObject>();
@@ -127,6 +127,9 @@ inline ToolDescriptor describe (WFSValueTreeState& state, const Apply* apply)
             p->setProperty ("x", state.getInputParameter (slot, WFSParameterIDs::inputPositionX));
             p->setProperty ("y", state.getInputParameter (slot, WFSParameterIDs::inputPositionY));
             p->setProperty ("z", state.getInputParameter (slot, WFSParameterIDs::inputPositionZ));
+            p->setProperty ("offset_x", state.getInputParameter (slot, WFSParameterIDs::inputOffsetX));
+            p->setProperty ("offset_y", state.getInputParameter (slot, WFSParameterIDs::inputOffsetY));
+            p->setProperty ("offset_z", state.getInputParameter (slot, WFSParameterIDs::inputOffsetZ));
             p->setProperty ("attenuation", state.getInputParameter (slot, WFSParameterIDs::inputAttenuation));
             positions.add (juce::var (p.release()));
         }

@@ -142,6 +142,13 @@ private:
     void valueTreePropertyChanged (juce::ValueTree& treeWhosePropertyChanged,
                                    const juce::Identifier& property) override;
 
+    /** Records name their channels by id. A channel that is removed frees its
+        id for another one, and a renumbering hands them round: what a record
+        wrote to is then no longer what its id finds, so it leaves undo. */
+    void valueTreeChildRemoved (juce::ValueTree& parent, juce::ValueTree& child, int index) override;
+    void valueTreeChildOrderChanged (juce::ValueTree& parent, int oldIndex, int newIndex) override;
+    void forgetRecordsOf (const juce::Identifier& container);
+
     /** Per-parameter "most recent writer" entry. Updated on every
         property change observed via valueTreePropertyChanged. */
     struct LastWriter

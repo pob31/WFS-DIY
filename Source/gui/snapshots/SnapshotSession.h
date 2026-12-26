@@ -365,6 +365,11 @@ public:
 
         if (writeToQLabEnabled)
         {
+            // Go.dot told first, as in store(): it refuses a cue that names a
+            // channel it has not read about yet.
+            if (onSnapshotsChanged)
+                onSnapshotsChanged();
+
             // Saved first: onQLabExportRequested reads the XML from disk.
             if (onQLabExportRequested)
                 onQLabExportRequested (name, scope);

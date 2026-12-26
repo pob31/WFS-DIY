@@ -30,7 +30,7 @@ All six plugins share one code base. The five Track variants differ only in a co
 
 | paramID | Label | Type | Range | Default | Notes |
 |---|---|---|---|---|---|
-| `enabled` | Enabled | Bool | 0 / 1 | 1 | Master enable. When off, no OSC traffic is sent regardless of Connect state. |
+| `enabled` | Enabled | Bool | 0 / 1 | 1 | Master enable. When off, no OSC traffic is sent regardless of Connect state; the Tracks go on following the app. Switched on again, the rig stays where it is until a Track moves. |
 
 That's the only DAW-automatable parameter. All other Master state is persisted via `getStateInformation()` / `setStateInformation()`, not exposed as automatable parameters.
 
@@ -52,11 +52,12 @@ That's the only DAW-automatable parameter. All other Master state is persisted v
 - Master owns all OSC I/O; Track plugins have **no network code**. Tracks register with Master via the process-wide `WFS-DIY-PluginBridge` shared library (see §5).
 - Outbound from Master to the app:
   - Native Track outbound → `/wfs/input/<param> <id> <value>` (UDP to the configured host/UDP port)
-  - ADM Track outbound → `/adm/obj/<id>/xyz <x> <y> <z>` or `/adm/obj/<id>/aed <az> <el> <dist>` (UDP, combined path)
+  - ADM Track outbound → `/adm/obj/<id>/xyz <x> <y> <z>` or `/adm/obj/<id>/aed <az> <el> <dist>` (UDP, combined path), as they are: the app applies the mapping assigned to that input. An input without a mapping (the default) is not moved. The ADM-OSC and Custom profiles convert with the profile's own mapping instead.
 - Inbound to Master:
   - OSCQuery WebSocket pushes (from the app's OSCQuery server): used to sync plugin parameters when the app is edited directly (e.g. from the Map tab).
   - ADM-OSC UDP on the ADM Rx port: used to sync ADM Track positions when the app echoes updates.
-- Rate limiting: outbound OSC is rate-limited per parameter (see `Plugin/Source/Shared/RateLimiter.cpp`) to avoid flooding the app during automation replay.
+  - On connecting, or when its Input ID changes, an ADM Track takes the position the app reports in the units of the input's mapping (`/wfs/input/<id>/admPosition`, read-only, OSCQuery). It needs no ADM-OSC target.
+- Rate limiting: outbound OSC, ADM positions included, is limited to 50 Hz per parameter (see `Plugin/Source/Shared/RateLimiter.cpp`) to avoid flooding the app during automation replay.
 
 ---
 
@@ -223,7 +224,7 @@ This is the happy-path sequence to get a new DAW project driving a running WFS-D
 | Track parameters move but the app doesn't react | Input ID on the Track doesn't exist in the app — the line under the field reads *no such channel*. Numbers are permanent and deletions leave gaps, so a number below the channel count can still name nothing (check System Config → Input Channels). Otherwise the app's OSC Source Filter is set to *Registered Only* without the DAW's IP registered as a target. |
 | Stereo Width / Stereo Axis are missing from the Track | That channel is mono. The two controls appear only when the app reports the channel as stereo; the identity line under Input ID says which it is. If it is blank, the Master has not read the app's channel list yet — check the Master is connected. |
 | App moves on the Map tab, plugin doesn't follow | OSCQuery connection dropped (check Status label). Reconnect. |
-| ADM Track moves but the app doesn't | No ADM-OSC target configured on the app side, or no ADM mapping has the relevant input assigned. See §4.1 step 3. |
+| ADM Track moves but the app doesn't | The input has no ADM mapping assigned in the app (the Master's log says so), or one of the other kind: Cartesian for a polar Track, or the reverse. See §4.1 step 3. No ADM-OSC target is needed for this direction. |
 | ADM app changes don't update the ADM Track | ADM-OSC Rx port on Master is 0 or blocked by firewall, or the app's ADM target isn't configured to send to that port. |
 
 ---

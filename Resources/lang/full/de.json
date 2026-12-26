@@ -200,7 +200,8 @@
       "inputBuffer": "InputBuffer (Lesezeitverzögerungen)",
       "outputBuffer": "OutputBuffer (Schreibzeitverzögerungen)",
       "nativeGpu": "GPU InputBuffer",
-      "nativeGpuOutput": "GPU OutputBuffer"
+      "nativeGpuOutput": "GPU OutputBuffer",
+      "runsOnCpu": "{name} - nicht verfügbar, läuft auf der CPU"
     },
     "stageShapes": {
       "box": "Quader",
@@ -442,6 +443,8 @@
       "mqttJsonQ": "Q:",
       "notAvailable": "Nicht verfügbar",
       "localhost": "Localhost (127.0.0.1)",
+      "psnAllInterfaces": "Alle Schnittstellen",
+      "psnInterfaceMissing": "{name} (nicht verbunden)",
       "admAxisSwap": "Quellachse:",
       "admAzFlip": "Azimut invertieren",
       "admAzOffset": "Az.-Offset:",

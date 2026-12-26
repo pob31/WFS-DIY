@@ -1,6 +1,7 @@
 #pragma once
 
 #include <JuceHeader.h>
+#include <optional>
 #include "../Shared/PluginAdmMapping.h"
 #include "../Parameters/WFSParameterIDs.h"
 #include "../Parameters/WFSParameterDefaults.h"
@@ -45,6 +46,13 @@ namespace ADMOSCMapping
         const auto v = PluginAdmMapping::applyPolarMapping (admAz, admEl, admDist, cfg);
         return { v.x, v.y, v.z };
     }
+
+    /** A position in the ADM units of one mapping: /xyz, or /aed when polar. */
+    struct AdmPosition
+    {
+        bool polar = false;
+        float v1 = 0.0f, v2 = 0.0f, v3 = 0.0f;
+    };
 
     //==========================================================================
     // ValueTree Loaders (app-side only)
@@ -109,5 +117,30 @@ namespace ADMOSCMapping
         }
 
         return cfg;
+    }
+
+    /** A position in metres as ADM, through mapping 0-7 of the <ADMOSC> node (0-3
+        Cartesian, 4-7 polar, each in tree order); nothing for any other number. */
+    inline std::optional<AdmPosition> toAdm (const juce::ValueTree& admosc, int mapping, float x, float y, float z)
+    {
+        const bool polar = mapping >= 4;
+        int index = polar ? mapping - 4 : mapping;
+        if (index < 0 || index >= 4)
+            return {};
+
+        for (const auto& node : admosc)
+        {
+            if (! node.hasType (polar ? ADMPolarMapping : ADMCartMapping) || index-- > 0)
+                continue;
+
+            AdmPosition p;
+            p.polar = polar;
+            if (polar)
+                inversePolarMapping (x, y, z, loadPolarConfig (node), p.v1, p.v2, p.v3);
+            else
+                inverseCartesianMapping (x, y, z, loadCartesianConfig (node), p.v1, p.v2, p.v3);
+            return p;
+        }
+        return {};
     }
 }

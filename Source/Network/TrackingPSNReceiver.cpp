@@ -1,6 +1,16 @@
 #include "TrackingPSNReceiver.h"
 #include "../../spatcore/dsp/TrackingPositionFilter.h"
 #include "OSCLogger.h"
+#include "TrackingOrientation.h"
+
+#if JUCE_WINDOWS
+ #include <winsock2.h>
+ #include <ws2tcpip.h>
+#else
+ #include <arpa/inet.h>
+ #include <netinet/in.h>
+ #include <sys/socket.h>
+#endif
 
 namespace WFSNetwork
 {
@@ -28,25 +38,26 @@ TrackingPSNReceiver::~TrackingPSNReceiver()
 }
 
 bool TrackingPSNReceiver::start(int portNumber,
-                                 const juce::String& interface,
+                                 const juce::String& interfaceAddress,
                                  const juce::String& multicast)
 {
     // Stop any existing receiver
     stop();
 
     port = portNumber;
-    networkInterface = interface;
+    networkInterface = interfaceAddress;
     multicastAddress = multicast;
 
-    // Bind socket to port
-    if (!socket.bindToPort(port, networkInterface))
+    // On every address: outside Windows, a socket bound to an interface's own
+    // address never gets what is sent to a multicast group.
+    if (!socket.bindToPort(port))
     {
         DBG("TrackingPSNReceiver: Failed to bind to port " << port);
         return false;
     }
 
     // Join multicast group
-    if (!socket.joinMulticast(multicastAddress))
+    if (!joinGroup())
     {
         DBG("TrackingPSNReceiver: Failed to join multicast group " << multicastAddress);
         socket.shutdown();
@@ -58,6 +69,38 @@ bool TrackingPSNReceiver::start(int portNumber,
     startThread();
 
     return true;
+}
+
+bool TrackingPSNReceiver::joinGroup()
+{
+    const auto handle = socket.getRawSocketHandle();
+
+   #if JUCE_LINUX && defined (IP_MULTICAST_ALL)
+    // Linux hands a socket the groups any program on the computer has joined,
+    // on any interface, unless told not to
+    const int off = 0;
+    setsockopt (handle, IPPROTO_IP, IP_MULTICAST_ALL, &off, sizeof (off));
+   #endif
+
+    const auto join = [this, handle] (const juce::String& address)
+    {
+        ip_mreq request {};
+        return inet_pton (AF_INET, multicastAddress.toRawUTF8(), &request.imr_multiaddr) == 1
+            && inet_pton (AF_INET, address.toRawUTF8(), &request.imr_interface) == 1
+            && setsockopt (handle, IPPROTO_IP, IP_ADD_MEMBERSHIP,
+                           reinterpret_cast<const char*> (&request), sizeof (request)) == 0;
+    };
+
+    if (networkInterface.isNotEmpty())
+        return join (networkInterface);
+
+    // No interface chosen: all of them. Joining on the default one alone finds
+    // the tracker only when it happens to be on that network.
+    bool joined = false;
+    for (const auto& address : juce::IPAddress::getAllAddresses (false))
+        if (! address.isNull() && address.address[0] < 224)
+            joined = join (address.toString()) || joined;
+    return joined;
 }
 
 void TrackingPSNReceiver::stop()
@@ -135,9 +178,6 @@ void TrackingPSNReceiver::run()
             }
         }
     }
-
-    // Leave multicast group on exit
-    socket.leaveMulticast(multicastAddress);
 }
 
 //==============================================================================
@@ -178,9 +218,9 @@ void TrackingPSNReceiver::processTrackerData(const ::psn::tracker& tracker)
     if (tracker.is_ori_set())
     {
         auto ori = tracker.get_ori();
-        // PSN orientation: x=pitch, y=roll, z=yaw (in degrees typically)
-        // Map Z-axis (yaw) to inputRotation for directivity
-        update.rotation = ori.z;
+        // A rotation axis whose length is the angle in radians (PosiStageNet
+        // 2.03). Its yaw goes to inputRotation, for the directivity.
+        update.rotation = TrackingOrientation::yawFromRotationVector (ori.x, ori.y, ori.z);
         update.hasOri = true;
     }
 
@@ -194,6 +234,10 @@ void TrackingPSNReceiver::routePositionToInputs(int trackingId, float x, float y
 
     int numInputs = state.getNumInputChannels();
     bool anyRouted = false;
+
+    // Inputs can be added while tracking runs
+    if (positionFilter != nullptr && positionFilter->getNumInputs() < numInputs)
+        positionFilter->resize (numInputs);
 
     for (int ch = 0; ch < numInputs; ++ch)
     {
@@ -283,8 +327,10 @@ void TrackingPSNReceiver::routeOrientationToInputs(int trackingId, float rotatio
             continue;
 
         // Update inputRotation in directivity section — live tracking, not a user edit.
+        // Through the store, like the position.
+        OriginTagScope originScope { OriginTag::Tracking };
         ParameterDirtyTracker::ScopedInternalWrite guard (dirtyTracker);
-        directivitySection.setProperty(WFSParameterIDs::inputRotation, rotation, nullptr);
+        state.setParameterWithoutUndo (WFSParameterIDs::inputRotation, TrackingOrientation::toInputRotation (rotation), ch);
 
         anyRouted = true;
     }

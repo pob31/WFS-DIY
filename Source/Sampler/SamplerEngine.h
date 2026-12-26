@@ -58,6 +58,32 @@ public:
         cells = newCells;
     }
 
+    /** The numbers of the loaded cells - times, offsets, attenuation - without
+        touching their audio (message thread). */
+    void updateCellValues (const std::vector<SamplerData::SampleCell>& newValues)
+    {
+        juce::SpinLock::ScopedLockType lock (cellLock);
+        for (size_t i = 0; i < cells.size() && i < newValues.size(); ++i)
+        {
+            const auto& from = newValues[i];
+            auto& to = cells[i];
+            to.inTime      = from.inTime;
+            to.outTime     = from.outTime;
+            to.offsetX     = from.offsetX;
+            to.offsetY     = from.offsetY;
+            to.offsetZ     = from.offsetZ;
+            to.attenuation = from.attenuation;
+        }
+    }
+
+    /** The attenuation a loaded cell plays at, dB (self-tests). */
+    float getCellAttenuation (int cellIndex) const
+    {
+        const juce::SpinLock::ScopedLockType lock (cellLock);
+        return juce::isPositiveAndBelow (cellIndex, static_cast<int> (cells.size()))
+                   ? cells[static_cast<size_t> (cellIndex)].attenuation : 0.0f;
+    }
+
     void loadSet (const SamplerData::SamplerSet& newSet)
     {
         juce::SpinLock::ScopedLockType lock (setLock);
@@ -464,7 +490,7 @@ private:
     int fadeOutTotal = 0;
 
     // Cell data (protected by SpinLock for message→audio thread sync)
-    juce::SpinLock cellLock;
+    mutable juce::SpinLock cellLock;
     std::vector<SamplerData::SampleCell> cells;
     std::shared_ptr<juce::AudioBuffer<float>> currentBuffer;
 

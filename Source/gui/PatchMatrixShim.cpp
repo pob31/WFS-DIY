@@ -4,6 +4,7 @@
 #include "ColorScheme.h"
 #include "ColorUtilities.h"
 #include "InputColour.h"
+#include "../Network/OSCProtocolTypes.h"
 #include "WfsLookAndFeel.h"
 #include "../Accessibility/TTSManager.h"
 #include "../Localization/LocalizationManager.h"
@@ -80,6 +81,11 @@ PatchMatrixComponent::makeConfig (WFSValueTreeState& parameters, bool isInputPat
         // for a state that cannot occur there.
         config.showRowCapacityBadge = true;
     }
+
+    config.loadInProgress = []
+    {
+        return WFSNetwork::getCurrentOriginTag() == WFSNetwork::OriginTag::Snapshot;
+    };
 
     config.channelNameProvider = [&parameters, isInputPatch] (int channel) -> juce::String
     {

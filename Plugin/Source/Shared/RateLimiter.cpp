@@ -15,6 +15,12 @@ namespace wfs::plugin
         sendFn = std::move (fn);
     }
 
+    void RateLimiter::setSendTripleFunction (SendTripleFn fn)
+    {
+        std::lock_guard<std::mutex> sl (lock);
+        sendTripleFn = std::move (fn);
+    }
+
     void RateLimiter::setWindowHz (double hz)
     {
         windowHz = juce::jlimit (1.0, 500.0, hz);
@@ -35,11 +41,38 @@ namespace wfs::plugin
             e.hasPending = true;
         }
 
+        startIfNeeded();
+    }
+
+    void RateLimiter::postTriple (const juce::String& path, int channelId, float v1, float v2, float v3, float epsilon)
+    {
+        {
+            std::lock_guard<std::mutex> sl (lock);
+            auto& e = triples[path];
+            e.channelId  = channelId;
+            e.pending    = { v1, v2, v3 };
+            e.epsilon    = epsilon;
+            e.hasPending = true;
+        }
+
+        startIfNeeded();
+    }
+
+    void RateLimiter::startIfNeeded()
+    {
         // Start the timer lazily on first post — avoids a running timer
         // during host scan, which some strict live-sound hosts (e.g.
         // Live Professor) treat as a scan failure.
         if (! isTimerRunning())
             startTimerHz (static_cast<int> (windowHz));
+    }
+
+    void RateLimiter::forgetSentTriples (int channelId)
+    {
+        std::lock_guard<std::mutex> sl (lock);
+        for (auto& [path, e] : triples)
+            if (e.channelId == channelId)
+                e.hasLast = false;
     }
 
     void RateLimiter::noteRemoteValue (const juce::String& path, int channelId, float value)
@@ -56,6 +89,8 @@ namespace wfs::plugin
         for (auto& [path, perChan] : entries)
             for (auto& [chan, e] : perChan)
                 e.hasLast = false;
+        for (auto& [path, e] : triples)
+            e.hasLast = false;
     }
 
     void RateLimiter::forgetSentValues (int channelId)
@@ -64,11 +99,15 @@ namespace wfs::plugin
         for (auto& [path, perChan] : entries)
             if (const auto e = perChan.find (channelId); e != perChan.end())
                 e->second.hasLast = false;
+        for (auto& [path, e] : triples)
+            if (e.channelId == channelId)
+                e.hasLast = false;
     }
 
     void RateLimiter::timerCallback()
     {
         std::vector<std::tuple<juce::String, int, float>> toSend;
+        std::vector<std::pair<juce::String, std::array<float, 3>>> triplesToSend;
         {
             std::lock_guard<std::mutex> sl (lock);
             for (auto& [path, perChan] : entries)
@@ -91,10 +130,31 @@ namespace wfs::plugin
                     e.hasPending = false;
                 }
             }
+
+            for (auto& [path, e] : triples)
+            {
+                if (! e.hasPending)
+                    continue;
+                e.hasPending = false;
+
+                bool changed = ! e.hasLast;
+                for (size_t i = 0; i < 3; ++i)
+                    changed = changed || std::abs (e.pending[i] - e.lastSent[i]) > e.epsilon;
+                if (changed)
+                {
+                    triplesToSend.emplace_back (path, e.pending);
+                    e.lastSent = e.pending;
+                    e.hasLast  = true;
+                }
+            }
         }
 
         if (sendFn)
             for (auto& [path, chan, val] : toSend)
                 sendFn (path, chan, val);
+
+        if (sendTripleFn)
+            for (auto& [path, v] : triplesToSend)
+                sendTripleFn (path, v[0], v[1], v[2]);
     }
 }

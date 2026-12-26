@@ -51,7 +51,7 @@ public:
     /**
      * Start listening for PSN packets.
      * @param port UDP port to listen on (default: 56565)
-     * @param networkInterface Network interface to bind to (empty = default)
+     * @param networkInterface Address of the interface to listen on (empty = all of them)
      * @param multicastAddress PSN multicast group (default: 236.10.10.10)
      * @return true if started successfully
      */
@@ -131,6 +131,7 @@ private:
 
     // Socket for UDP reception
     juce::DatagramSocket socket;
+    bool joinGroup();
 
     // PSN decoder
     ::psn::psn_decoder decoder;

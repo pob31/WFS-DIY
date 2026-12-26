@@ -377,10 +377,12 @@ WFSValueTreeState::WFSValueTreeState()
 
     initializeDefaultState();
     state.addListener (this);
+    state.addListener (&eqShapes);
 }
 
 WFSValueTreeState::~WFSValueTreeState()
 {
+    state.removeListener (&eqShapes);
     state.removeListener (this);
 }
 
@@ -764,6 +766,37 @@ void WFSValueTreeState::setParameter (const juce::Identifier& paramId, const juc
     }
 
     TreeParameterStore::setParameter (paramId, value, channelIndex);
+    positionWritten (paramId, channelIndex, getActiveUndoManager());
+}
+
+void WFSValueTreeState::positionWritten (const juce::Identifier& paramId, int channelIndex, juce::UndoManager* undoManager)
+{
+    // Every way of writing one parameter ends here: the typed setters (tabs, Map,
+    // most of OSC) and the generic ones (MCP tools and their undo, reverb and
+    // output OSC). The engine's own layout helpers write with setProperty and
+    // stay out, as do file loads.
+    //
+    // A return offset counts as a position: it is where the reverb or the effect
+    // is heard. Effects have a latch of their own (markEffectPositionsUserOwned).
+    const bool input  = paramId == inputPositionX || paramId == inputPositionY || paramId == inputPositionZ;
+    const bool effect = paramId == effectPositionX     || paramId == effectPositionY     || paramId == effectPositionZ
+                     || paramId == effectReturnOffsetX || paramId == effectReturnOffsetY || paramId == effectReturnOffsetZ;
+    const bool other  = paramId == outputPositionX     || paramId == outputPositionY     || paramId == outputPositionZ
+                     || paramId == reverbPositionX     || paramId == reverbPositionY     || paramId == reverbPositionZ
+                     || paramId == reverbReturnOffsetX || paramId == reverbReturnOffsetY || paramId == reverbReturnOffsetZ;
+
+    if (! (input || effect || other) || ! getTreeForParameter (paramId, channelIndex).isValid())
+        return;   // not a position, or a channel that is not there: nothing was written
+
+    // The members of a Shared Position cluster stay together
+    if (input)
+        propagateSharedClusterPosition (channelIndex, undoManager);
+
+    // Somebody is positioning things: automatic placement must never fight them
+    if (effect)
+        markEffectPositionsUserOwned();
+    else
+        markPositionsUserOwned();
 }
 
 bool WFSValueTreeState::isProcessingEnabled() const
@@ -802,6 +835,7 @@ void WFSValueTreeState::setParameterWithoutUndo (const juce::Identifier& paramId
     if (paramId == stereoInputChannels) { return; }  // obsolete — see setParameter
 
     TreeParameterStore::setParameterWithoutUndo (paramId, value, channelIndex);
+    positionWritten (paramId, channelIndex, nullptr);
 }
 
 //==============================================================================
@@ -838,20 +872,7 @@ void WFSValueTreeState::setInputParameter (int channelIndex, const juce::Identif
         {
             writeProperty (child, paramId, value, getActiveUndoManager());
 
-            // Maintain the Shared-Position cluster invariant: any write to
-            // inputPositionX/Y/Z on a shared-mode cluster member propagates
-            // to every other member. No-op for inputs not in Shared mode.
-            if (paramId == inputPositionX || paramId == inputPositionY || paramId == inputPositionZ)
-            {
-                propagateSharedClusterPosition (channelIndex);
-
-                // A position write through the user-facing API (UI tabs, Map
-                // tab, OSC, MCP) means the user is positioning things: latch
-                // ownership so auto-placement never fights them. The engine's
-                // own layout helpers write via setProperty and bypass this.
-                markPositionsUserOwned();
-            }
-
+            positionWritten (paramId, channelIndex, getActiveUndoManager());
             return;
         }
     }
@@ -998,6 +1019,111 @@ bool WFSValueTreeState::setInputOutputMute (int channelIndex, int outputIndex, b
     return true;
 }
 
+void WFSValueTreeState::beginEditStep (const juce::String& name)
+{
+    // The writes of one edit come within a few milliseconds, and so do the
+    // repeats of a held key.
+    constexpr juce::int64 sameEditMs = 60;
+    const auto now = juce::Time::currentTimeMillis();
+    const auto last = std::exchange (lastEditMs, now);
+
+    // Under a finger or a mouse button: one step since it went down. A slider
+    // opens it itself; its time and the press's come from two clocks.
+    juce::int64 pressedMs = 0;
+    auto& desktop = juce::Desktop::getInstance();
+    for (int i = 0; i < desktop.getNumDraggingMouseSources(); ++i)
+        if (const auto* source = desktop.getDraggingMouseSource (i))
+            pressedMs = juce::jmax (pressedMs, source->getLastMouseDownTime().toMilliseconds());
+
+    if (pressedMs > 0 ? getUndoStepOpenedMs() < pressedMs - 50 : now - last > sameEditMs)
+        beginUndoTransaction (name);
+}
+
+namespace
+{
+    /** Where a node is: its place under each parent, up to the root. */
+    juce::String treePathOf (juce::ValueTree node)
+    {
+        juce::String path;
+        for (auto parent = node.getParent(); parent.isValid(); node = parent, parent = node.getParent())
+            path = node.getType().toString() + juce::String (parent.indexOf (node)) + "/" + path;
+        return path;
+    }
+}
+
+void WFSValueTreeState::EqShapeWatcher::valueTreePropertyChanged (juce::ValueTree& node, const juce::Identifier& property)
+{
+    if (property == eqShape || property == reverbPreEQshape || property == reverbPostEQshape)
+        if (const int shape = WFSVar::toInt (node.getProperty (property)); shape != 0)
+            lastShape[treePathOf (node)] = shape;
+}
+
+void WFSValueTreeState::noteEqShape (const juce::ValueTree& band, const juce::Identifier& shapeId)
+{
+    auto node = band;
+    if (node.isValid())
+        eqShapes.valueTreePropertyChanged (node, shapeId);
+}
+
+int WFSValueTreeState::getEqShapeBeforeOff (const juce::ValueTree& band, const juce::Identifier& shapeId, int fallback) const
+{
+    juce::ignoreUnused (shapeId);
+    const auto found = eqShapes.lastShape.find (treePathOf (band));
+    return found != eqShapes.lastShape.end() ? found->second : fallback;
+}
+
+void WFSValueTreeState::forgetEqShapes (const juce::ValueTree& family)
+{
+    const auto prefix = treePathOf (family);
+    for (auto it = eqShapes.lastShape.begin(); it != eqShapes.lastShape.end();)
+        it = it->first.startsWith (prefix) ? eqShapes.lastShape.erase (it) : std::next (it);
+}
+
+bool WFSValueTreeState::isReverbPerNodeParam (const juce::Identifier& id)
+{
+    for (const auto* own : { &reverbName, &reverbPositionX, &reverbPositionY, &reverbPositionZ,
+                             &reverbReturnOffsetX, &reverbReturnOffsetY, &reverbReturnOffsetZ,
+                             &reverbCoordinateMode, &reverbOrientation, &reverbPitch })
+        if (id == *own)
+            return true;
+    return false;
+}
+
+void WFSValueTreeState::applyMuteMacro (const juce::Identifier& macroId, int channelIndex, int macro)
+{
+    const bool input = macroId == inputMuteMacro, effect = macroId == effectMuteMacro;
+    const auto& rowId = input ? inputMutes : effect ? effectMutes : reverbMutes;
+    const auto raw = input ? getInputParameter (channelIndex, rowId)
+                   : effect ? getEffectParameter (channelIndex, rowId) : getReverbParameter (channelIndex, rowId);
+    if (raw.isVoid() || macro < 1 || macro > 25)
+        return;
+
+    const int numOutputs = getNumOutputChannels();
+    auto row = juce::StringArray::fromTokens (normaliseMuteList (raw, perOutputRowWidth (raw, numOutputs)), ",", "");
+    for (int i = 0; i < juce::jmin (numOutputs, row.size()); ++i)
+    {
+        bool muted = row[i] == "1";
+        switch (macro)
+        {
+            case 1: muted = true;          break;
+            case 2: muted = false;         break;
+            case 3: muted = ! muted;       break;
+            case 4: muted = i % 2 == 0;    break;   // outputs 1, 3, 5...
+            case 5: muted = i % 2 == 1;    break;
+            default:
+                if (WFSVar::toInt (getOutputParameter (i, outputArray)) == (macro - 6) / 2 + 1)
+                    muted = macro % 2 == 0;
+                break;
+        }
+        row.set (i, muted ? "1" : "0");
+    }
+
+    const auto text = row.joinIntoString (",");
+    if (input)       setInputParameter (channelIndex, rowId, text);
+    else if (effect) setEffectParameter (channelIndex, rowId, text);
+    else             setReverbParameter (channelIndex, rowId, text);
+}
+
 juce::ValueTree WFSValueTreeState::getInputGradientMapsSection (int channelIndex)
 {
     return getInputState (channelIndex).getChildWithName (GradientMaps);
@@ -1099,14 +1225,38 @@ void WFSValueTreeState::renumberSamplerSets (juce::ValueTree sampler)
 
 bool WFSValueTreeState::removeInputSamplerSet (int channelIndex, int setIndex)
 {
-    auto set = getInputSamplerSet (channelIndex, setIndex);
-    if (! set.isValid())
-        return false;
+    return removeSamplerSet (getInputSamplerSection (channelIndex), setIndex);
+}
 
-    auto sampler = getInputSamplerSection (channelIndex);
-    sampler.removeChild (set, nullptr);
-    renumberSamplerSets (sampler);
-    return true;
+int WFSValueTreeState::clampSamplerSetIndex (const juce::ValueTree& sampler, int setIndex)
+{
+    int sets = 0;
+    for (const auto& child : sampler)
+        sets += child.hasType (SamplerSet) ? 1 : 0;
+    return juce::jlimit (0, juce::jmax (0, sets - 1), setIndex);
+}
+
+bool WFSValueTreeState::removeSamplerSet (juce::ValueTree sampler, int setIndex)
+{
+    int ordinal = 0;
+    for (int i = 0; i < sampler.getNumChildren(); ++i)
+    {
+        if (! sampler.getChild (i).hasType (SamplerSet) || ordinal++ != setIndex)
+            continue;
+
+        sampler.removeChild (i, nullptr);
+        renumberSamplerSets (sampler);
+
+        // The active set is stored by its place: it moves down with the ones
+        // above the hole, and never points past the end, where the sampler was
+        // silent once the show was opened again.
+        const int active = static_cast<int> (sampler.getProperty (inputSamplerActiveSet, 0));
+        const int corrected = clampSamplerSetIndex (sampler, active > setIndex ? active - 1 : active);
+        if (corrected != active)
+            sampler.setProperty (inputSamplerActiveSet, corrected, nullptr);
+        return true;
+    }
+    return false;
 }
 
 juce::ValueTree WFSValueTreeState::getInputGradientShape (int channelIndex, int layerIndex, int shapeIndex)
@@ -1209,12 +1359,7 @@ void WFSValueTreeState::setOutputParameter (int channelIndex, const juce::Identi
         if (child.hasProperty (paramId))
         {
             writeProperty (child, paramId, value, getActiveUndoManager());
-
-            // Speaker positions are never auto-placed, but editing one still
-            // signals the user is positioning things (see the input twin).
-            if (paramId == outputPositionX || paramId == outputPositionY || paramId == outputPositionZ)
-                markPositionsUserOwned();
-
+            positionWritten (paramId, channelIndex, getActiveUndoManager());
             return;
         }
     }
@@ -1588,14 +1733,7 @@ void WFSValueTreeState::setReverbParameter (int channelIndex, const juce::Identi
         if (child.hasProperty (paramId))
         {
             writeProperty (child, paramId, value, getActiveUndoManager());
-
-            // Node or return position edits latch user ownership of positions
-            // (see the input twin). Return offsets count: they are where the
-            // reverb is perceived, edited from the same tab.
-            if (paramId == reverbPositionX     || paramId == reverbPositionY     || paramId == reverbPositionZ
-             || paramId == reverbReturnOffsetX || paramId == reverbReturnOffsetY || paramId == reverbReturnOffsetZ)
-                markPositionsUserOwned();
-
+            positionWritten (paramId, channelIndex, getActiveUndoManager());
             return;
         }
 
@@ -1903,14 +2041,7 @@ void WFSValueTreeState::setEffectParameter (int channelIndex, const juce::Identi
         if (child.hasProperty (paramId))
         {
             writeProperty (child, paramId, value, getActiveUndoManager());
-
-            // Placing a return by hand ends automatic layout, exactly as it does
-            // for inputs and reverbs - but through the effects-only latch. The
-            // return offsets count: that is where the effect is perceived.
-            if (paramId == effectPositionX     || paramId == effectPositionY     || paramId == effectPositionZ
-             || paramId == effectReturnOffsetX || paramId == effectReturnOffsetY || paramId == effectReturnOffsetZ)
-                markEffectPositionsUserOwned();
-
+            positionWritten (paramId, channelIndex, getActiveUndoManager());
             return;
         }
     }
@@ -4418,7 +4549,18 @@ void WFSValueTreeState::setNumInputChannels (int numChannels)
     auto inputs = getInputsState();
 
     while (inputs.getNumChildren() > numChannels)
-        if (! removeInputChannel (getHighestChannelNumber()).wasOk()) break;
+    {
+        if (removeInputChannel (getHighestChannelNumber()).wasOk())
+            continue;
+
+        // A file's channels can lack a number (migrateInputChannelModel repairs
+        // that, later), so they cannot be removed by one. Giving up here would
+        // leave more channels than the engine has slots for.
+        const int last = inputs.getNumChildren() - 1;
+        inputs.removeChild (last, nullptr);
+        removeInputPatchRow (last);
+        remapClusterInputOrders ([last] (int slot) { return slot == last ? -1 : slot; });
+    }
     while (inputs.getNumChildren() < numChannels)
         if (! addInputChannel (false).wasOk()) break;
 
@@ -5193,6 +5335,13 @@ void WFSValueTreeState::replaceState (const juce::ValueTree& newState)
         // is the whole backward-compatibility story, and it must run after
         // ensureCompleteSchema so the IO node exists to hold the flag.
         markChannelNumbersUserOwned ("project load (state replace)");
+
+        // The file can list more channels than the engine has slots for; each
+        // setter caps its family and stores the true count.
+        setNumInputChannels (getNumInputChannels());
+        setNumOutputChannels (getNumOutputChannels());
+        setNumReverbChannels (getNumReverbChannels());
+        setNumEffectChannels (getNumEffectChannels());
 
         // A wholesale replace brings <Clusters> and <Inputs> in together, so a
         // slot-keyed clusterInputOrder is internally consistent and needs nothing
@@ -7871,7 +8020,7 @@ static int findFirstOrderedClusterMember (juce::ValueTree inputs,
     return -1;
 }
 
-void WFSValueTreeState::propagateSharedClusterPosition (int sourceInputIndex)
+void WFSValueTreeState::propagateSharedClusterPosition (int sourceInputIndex, juce::UndoManager* undoManager)
 {
     auto sourceInput = getInputState (sourceInputIndex);
     if (! sourceInput.isValid())
@@ -7910,11 +8059,11 @@ void WFSValueTreeState::propagateSharedClusterPosition (int sourceInputIndex)
         // Skip the write when it's already correct — avoids reentry loops if
         // any listener calls back into propagation.
         if (static_cast<float> (pos.getProperty (inputPositionX)) != x)
-            pos.setProperty (inputPositionX, x, nullptr);
+            pos.setProperty (inputPositionX, x, undoManager);
         if (static_cast<float> (pos.getProperty (inputPositionY)) != y)
-            pos.setProperty (inputPositionY, y, nullptr);
+            pos.setProperty (inputPositionY, y, undoManager);
         if (static_cast<float> (pos.getProperty (inputPositionZ)) != z)
-            pos.setProperty (inputPositionZ, z, nullptr);
+            pos.setProperty (inputPositionZ, z, undoManager);
     }
 }
 

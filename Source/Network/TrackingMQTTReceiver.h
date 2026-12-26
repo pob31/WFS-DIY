@@ -7,6 +7,7 @@
 #include "../../spatcore/control/osc/TrackingIngestQueue.h"
 #include "../../spatcore/control/osc/NetworkStringUtils.h"
 #include <array>
+#include <memory>
 
 class TrackingPositionFilter;
 
@@ -239,7 +240,7 @@ public:
     /** Get the tag ID for a slot (0-31). */
     juce::String getTagId (int slot) const;
 
-    /** Set all tag IDs from a comma-separated string. */
+    /** Set all tag IDs from a comma-separated string (empty clears them). */
     void setTagIdsFromString (const juce::String& commaSeparated);
 
     /** Get all tag IDs as a comma-separated string. */
@@ -276,7 +277,10 @@ private:
     void run() override;
 
     // MQTT protocol handling
+    bool stopRequested() const { return shouldStop.load() || threadShouldExit(); }
     bool connectToBroker();
+    /** Read exactly numBytes, giving up at the timeout or when asked to stop. */
+    bool readReply (uint8_t* dest, int numBytes, int timeoutMs);
     bool sendSubscribe();
     /** False when the socket, reported readable, had nothing to read: closed. */
     bool processIncomingData();
@@ -294,7 +298,8 @@ private:
 
     // State
     WFSValueTreeState& state;
-    juce::StreamingSocket socket;
+    // Made by connectToBroker; touched by the receiver thread only
+    std::unique_ptr<juce::StreamingSocket> socket;
 
     // Configuration
     juce::String brokerHost;

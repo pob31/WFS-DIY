@@ -855,6 +855,8 @@ private:
     float previousDialAngle = 0.0f;
     float layoutScale = 1.0f;
     bool isLoadingParameters = false;
+    bool isSelfWriting = false;           // a control of this tab is writing
+    bool clusterRefreshPending = false;
     juce::String labelTextBeforeEdit;      // what a value label showed when its editor opened
 
     /** Scale a reference pixel value by layoutScale with a 65% minimum floor */
@@ -1532,7 +1534,10 @@ private:
         if (isLoadingParameters || selectedCluster < 1) return;
         auto lfoSection = parameters.getValueTreeState().getClusterLFOSection(selectedCluster);
         if (lfoSection.isValid())
+        {
+            const juce::ScopedValueSetter<bool> ownWrite (isSelfWriting, true);
             lfoSection.setProperty(paramId, value, nullptr);
+        }
     }
 
     //==========================================================================
@@ -2428,6 +2433,7 @@ private:
             if (i > 0) order += ",";
             order += juce::String(assignedInputs[static_cast<size_t>(i)]);
         }
+        const juce::ScopedValueSetter<bool> ownWrite (isSelfWriting, true);
         parameters.getValueTreeState().setClusterParameter(
             selectedCluster, WFSParameterIDs::clusterInputOrder, order);
     }
@@ -2546,6 +2552,17 @@ private:
     // Reference Point Calculation
     //==========================================================================
 
+    int getReferenceMode() const
+    {
+        return static_cast<int>(parameters.getValueTreeState().getClusterParameter(
+            selectedCluster, WFSParameterIDs::clusterReferenceMode));
+    }
+
+    /** In Shared Position mode the members are at one point and the formation is
+        in their offsets: a write to one position moves them all, and rotation
+        and scale act on the offsets. */
+    bool isSharedPosition() const { return getReferenceMode() == 2; }
+
     std::tuple<float, float, float> calculateReferencePoint()
     {
         if (assignedInputs.empty())
@@ -2557,9 +2574,9 @@ private:
                 return getInputPosition(inputIdx);
         }
 
-        int mode = referenceModeSelector.getSelectedId() - 1;
-
-        if (mode == 0)
+        // From the show, not the selector: cluster_transform runs this on a
+        // cluster that need not be the one on screen
+        if (getReferenceMode() == 0)
         {
             return getInputPosition(assignedInputs[0]);
         }
@@ -2813,6 +2830,9 @@ private:
                 }
 
                 setInputPosition(inputIdx, newX, newY, newZ);
+
+                if (isSharedPosition())
+                    break;   // the others followed; moving them too would add the delta again
             }
         }
     }
@@ -2832,7 +2852,8 @@ private:
         if (assignedInputs.empty())
             return;
 
-        auto [refX, refY, refZ] = calculateReferencePoint();
+        const bool onOffsets = isSharedPosition();
+        auto [refX, refY, refZ] = onOffsets ? std::make_tuple(0.0f, 0.0f, 0.0f) : calculateReferencePoint();
 
         float rad = juce::degreesToRadians(angleDeg);
         float cosA = std::cos(rad);
@@ -2840,7 +2861,7 @@ private:
 
         for (int inputIdx : assignedInputs)
         {
-            auto [px, py, pz] = getInputPosition(inputIdx);
+            auto [px, py, pz] = onOffsets ? getInputOffset(inputIdx) : getInputPosition(inputIdx);
             float newX = px, newY = py, newZ = pz;
 
             switch (currentPlane)
@@ -2859,7 +2880,10 @@ private:
                     break;
             }
 
-            setInputPosition(inputIdx, newX, newY, newZ);
+            if (onOffsets)
+                setInputOffset(inputIdx, newX, newY, newZ);
+            else
+                setInputPosition(inputIdx, newX, newY, newZ);
         }
     }
 
@@ -2868,11 +2892,12 @@ private:
         if (assignedInputs.empty())
             return;
 
-        auto [refX, refY, refZ] = calculateReferencePoint();
+        const bool onOffsets = isSharedPosition();
+        auto [refX, refY, refZ] = onOffsets ? std::make_tuple(0.0f, 0.0f, 0.0f) : calculateReferencePoint();
 
         for (int inputIdx : assignedInputs)
         {
-            auto [px, py, pz] = getInputPosition(inputIdx);
+            auto [px, py, pz] = onOffsets ? getInputOffset(inputIdx) : getInputPosition(inputIdx);
             float newX = px, newY = py, newZ = pz;
 
             switch (currentPlane)
@@ -2891,7 +2916,10 @@ private:
                     break;
             }
 
-            setInputPosition(inputIdx, newX, newY, newZ);
+            if (onOffsets)
+                setInputOffset(inputIdx, newX, newY, newZ);
+            else
+                setInputPosition(inputIdx, newX, newY, newZ);
         }
     }
 
@@ -3027,31 +3055,36 @@ private:
                 inputsList.repaint();
             });
         }
-        else if (property == WFSParameterIDs::clusterLFOactive
-                 && ! isLoadingParameters)
+        else if (! isLoadingParameters && ! isSelfWriting && ! clusterRefreshPending && selectedCluster > 0)
         {
-            // Remote (or any external) mutation of the selected cluster's LFO
-            // active flag must refresh the toggle button here.
-            auto selectedLFO = parameters.getValueTreeState()
-                                   .getClusterLFOSection(selectedCluster);
-            if (treeWhosePropertyHasChanged == selectedLFO)
+            // The selected cluster changed by OSC, the AI, the Stream Deck or a
+            // preset cue: show it, or the next touch of a dial starts from the
+            // old value and writes that back. Once for a preset's 22 writes.
+            auto& state = parameters.getValueTreeState();
+            if (treeWhosePropertyHasChanged == state.getClusterLFOSection (selectedCluster)
+                || treeWhosePropertyHasChanged == state.getClusterState (selectedCluster))
             {
-                juce::Component::SafePointer<ClustersTab> safeThis(this);
-                juce::MessageManager::callAsync([safeThis]() {
+                clusterRefreshPending = true;
+                juce::MessageManager::callAsync ([safeThis = juce::Component::SafePointer<ClustersTab> (this)]
+                {
                     if (auto* self = safeThis.getComponent())
                     {
-                        bool active = static_cast<int>(
-                            self->parameters.getValueTreeState()
-                                 .getClusterLFOSection(self->selectedCluster)
-                                 .getProperty(WFSParameterIDs::clusterLFOactive, 0)) != 0;
-                        self->lfoActiveButton.setToggleState(active, juce::dontSendNotification);
-                        self->lfoActiveButton.setButtonText(active
-                            ? LOC("clusters.toggles.lfoOn")
-                            : LOC("clusters.toggles.lfoOff"));
+                        self->clusterRefreshPending = false;
+                        self->showSelectedCluster();
                     }
                 });
             }
         }
+    }
+
+    /** The selected cluster's stored values in its controls. */
+    void showSelectedCluster()
+    {
+        referenceModeSelector.setSelectedId (getReferenceMode() + 1, juce::dontSendNotification);
+        updateAssignedInputsList();
+        updateReferencePositionDisplay();
+        updateStatusLabel();
+        loadClusterLFOParameters();
     }
 
     void valueTreeChildAdded(juce::ValueTree&, juce::ValueTree&) override

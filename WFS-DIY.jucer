@@ -1,7 +1,7 @@
 ﻿<?xml version="1.0" encoding="UTF-8"?>
 
 <JUCERPROJECT id="k6c2zA" name="WFS-DIY" projectType="guiapp" useAppConfig="0"
-              addUsingNamespaceToJuceHeader="0" jucerFormatVersion="1" version="1.0.0beta74"
+              addUsingNamespaceToJuceHeader="0" jucerFormatVersion="1" compilerFlagSchemes="metalArc" version="1.0.0beta74"
               bundleIdentifier="com.wfsdiy.app" companyEmail="contact@pixetbel.org"
               companyName="Pix et Bel" companyWebsite="wfs-diy.net"
               microphonePermissionNeeded="1"
@@ -565,7 +565,7 @@
               file="spatcore/wfs/NativeGpuWfsAlgorithm.h"/>
         <FILE id="ngpuBakH" name="MetalWfsBackend.h" compile="0" resource="0"
               file="spatcore/gpu/MetalWfsBackend.h"/>
-        <FILE id="ngpuBakM" name="MetalWfsBackend.mm" compile="1" resource="0"
+        <FILE id="ngpuBakM" name="MetalWfsBackend.mm" compile="1" resource="0" compilerFlagScheme="metalArc"
               file="spatcore/gpu/MetalWfsBackend.mm"/>
         <FILE id="ngpuKrnl" name="MetalWfsKernels.h" compile="0" resource="0"
               file="spatcore/gpu/MetalWfsKernels.h"/>
@@ -591,7 +591,7 @@
               file="spatcore/gpu/ObGpuBackend.h"/>
         <FILE id="obMtlBakH" name="MetalObBackend.h" compile="0" resource="0"
               file="spatcore/gpu/MetalObBackend.h"/>
-        <FILE id="obMtlBakM" name="MetalObBackend.mm" compile="1" resource="0"
+        <FILE id="obMtlBakM" name="MetalObBackend.mm" compile="1" resource="0" compilerFlagScheme="metalArc"
               file="spatcore/gpu/MetalObBackend.mm"/>
         <FILE id="obMtlKrnl" name="MetalObKernels.h" compile="0" resource="0"
               file="spatcore/gpu/MetalObKernels.h"/>
@@ -611,7 +611,7 @@
               file="spatcore/gpu/IrConvHostState.h"/>
         <FILE id="irMtlBakH" name="MetalIrBackend.h" compile="0" resource="0"
               file="spatcore/gpu/MetalIrBackend.h"/>
-        <FILE id="irMtlBakM" name="MetalIrBackend.mm" compile="1" resource="0"
+        <FILE id="irMtlBakM" name="MetalIrBackend.mm" compile="1" resource="0" compilerFlagScheme="metalArc"
               file="spatcore/gpu/MetalIrBackend.mm"/>
         <FILE id="irMtlKrnl" name="MetalIrKernels.h" compile="0" resource="0"
               file="spatcore/gpu/MetalIrKernels.h"/>
@@ -633,7 +633,7 @@
               file="spatcore/gpu/FdnHostConfig.h"/>
         <FILE id="fdnMtlBakH" name="MetalFdnBackend.h" compile="0" resource="0"
               file="spatcore/gpu/MetalFdnBackend.h"/>
-        <FILE id="fdnMtlBakM" name="MetalFdnBackend.mm" compile="1" resource="0"
+        <FILE id="fdnMtlBakM" name="MetalFdnBackend.mm" compile="1" resource="0" compilerFlagScheme="metalArc"
               file="spatcore/gpu/MetalFdnBackend.mm"/>
         <FILE id="fdnMtlKrnl" name="MetalFdnKernels.h" compile="0" resource="0"
               file="spatcore/gpu/MetalFdnKernels.h"/>
@@ -655,7 +655,7 @@
               file="spatcore/gpu/SdnHostConfig.h"/>
         <FILE id="sdnMtlBakH" name="MetalSdnBackend.h" compile="0" resource="0"
               file="spatcore/gpu/MetalSdnBackend.h"/>
-        <FILE id="sdnMtlBakM" name="MetalSdnBackend.mm" compile="1" resource="0"
+        <FILE id="sdnMtlBakM" name="MetalSdnBackend.mm" compile="1" resource="0" compilerFlagScheme="metalArc"
               file="spatcore/gpu/MetalSdnBackend.mm"/>
         <FILE id="sdnMtlKrnl" name="MetalSdnKernels.h" compile="0" resource="0"
               file="spatcore/gpu/MetalSdnKernels.h"/>
@@ -739,12 +739,12 @@
       <CONFIGURATIONS>
         <CONFIGURATION isDebug="1" name="Debug" targetName="WFS-DIY" headerPath="..\..\ThirdParty\PSN-CPP;..\..\ThirdParty\headtracker\host\libheadtracker\include;..\..\ThirdParty\headtracker\firmware\common\protocol;..\..\ThirdParty\hidapi;..\..\ThirdParty\hidapi\hidapi;..\..\ThirdParty\libmysofa\src\hrtf;..\..\ThirdParty\zlib"
                        externalLibraries="setupapi.lib"
-                       extraCompilerFlags="/bigobj" defines="SIMPLEWEB_SECURE_SUPPORTED=0;WFS_GPU_NATIVE=1;WFS_GPU_PLUGINS=1"
+                       extraCompilerFlags="/bigobj" extraLinkerFlags="/DEPENDENTLOADFLAG:0x1000" defines="SIMPLEWEB_SECURE_SUPPORTED=0;WFS_GPU_NATIVE=1;WFS_GPU_PLUGINS=1"
                        prebuildCommand="cd /d &quot;$(SolutionDir)..\..&quot; &amp;&amp; (where python &gt;nul 2&gt;&amp;1 &amp;&amp; python -B tools\generate_mcp_tools.py) &amp; exit /b 0"
                        postbuildCommand="xcopy /E /I /Y &quot;$(SolutionDir)..\..\Resources\lang&quot; &quot;$(OutDir)lang&quot; &amp; xcopy /E /I /Y &quot;$(SolutionDir)..\..\Documentation\MCP\resources&quot; &quot;$(OutDir)MCP\resources&quot; &amp; xcopy /D /E /I /Y &quot;$(SolutionDir)..\..\assets\SOFA&quot; &quot;$(OutDir)SOFA&quot;"/>
         <CONFIGURATION isDebug="0" name="Release" targetName="WFS-DIY" headerPath="..\..\ThirdParty\PSN-CPP;..\..\ThirdParty\headtracker\host\libheadtracker\include;..\..\ThirdParty\headtracker\firmware\common\protocol;..\..\ThirdParty\hidapi;..\..\ThirdParty\hidapi\hidapi;..\..\ThirdParty\libmysofa\src\hrtf;..\..\ThirdParty\zlib"
                        externalLibraries="setupapi.lib"
-                       extraCompilerFlags="/bigobj" defines="SIMPLEWEB_SECURE_SUPPORTED=0;WFS_GPU_NATIVE=1;WFS_GPU_PLUGINS=1"
+                       extraCompilerFlags="/bigobj" extraLinkerFlags="/DEPENDENTLOADFLAG:0x1000" defines="SIMPLEWEB_SECURE_SUPPORTED=0;WFS_GPU_NATIVE=1;WFS_GPU_PLUGINS=1"
                        prebuildCommand="cd /d &quot;$(SolutionDir)..\..&quot; &amp;&amp; (where python &gt;nul 2&gt;&amp;1 &amp;&amp; python -B tools\generate_mcp_tools.py) &amp; exit /b 0"
                        postbuildCommand="xcopy /E /I /Y &quot;$(SolutionDir)..\..\Resources\lang&quot; &quot;$(OutDir)lang&quot; &amp; xcopy /E /I /Y &quot;$(SolutionDir)..\..\Documentation\MCP\resources&quot; &quot;$(OutDir)MCP\resources&quot; &amp; xcopy /D /E /I /Y &quot;$(SolutionDir)..\..\assets\SOFA&quot; &quot;$(OutDir)SOFA&quot;"/>
       </CONFIGURATIONS>
@@ -767,7 +767,7 @@
         <MODULEPATH id="roli_blocks_basics" path="ThirdParty"/>
       </MODULEPATHS>
     </VS2022>
-    <XCODE_MAC targetFolder="Builds/MacOSX" customPList="&lt;plist&gt;&lt;dict&gt;&#10;  &lt;key&gt;NSMicrophoneUsageDescription&lt;/key&gt;&#10;  &lt;string&gt;WFS-DIY needs audio input access for Wave Field Synthesis processing.&lt;/string&gt;&#10;  &lt;key&gt;NSCameraUsageDescription&lt;/key&gt;&#10;  &lt;string&gt;WFS-DIY uses the camera for webcam head tracking in the binaural renderer.&lt;/string&gt;&#10;  &lt;key&gt;NSDocumentsFolderUsageDescription&lt;/key&gt;&#10;  &lt;string&gt;WFS-DIY saves session data (project files, snapshots, configuration) to your Documents folder.&lt;/string&gt;&#10;  &lt;key&gt;NSLocalNetworkUsageDescription&lt;/key&gt;&#10;  &lt;string&gt;WFS-DIY exchanges OSC with the WFS Control tablet and other controllers on your local network.&lt;/string&gt;&#10;  &lt;key&gt;CFBundleDocumentTypes&lt;/key&gt;&#10;  &lt;array&gt;&#10;    &lt;dict&gt;&#10;      &lt;key&gt;CFBundleTypeExtensions&lt;/key&gt;&#10;      &lt;array&gt;&lt;string&gt;wfs&lt;/string&gt;&lt;/array&gt;&#10;      &lt;key&gt;CFBundleTypeName&lt;/key&gt;&#10;      &lt;string&gt;WFS-DIY Project&lt;/string&gt;&#10;      &lt;key&gt;CFBundleTypeRole&lt;/key&gt;&#10;      &lt;string&gt;Editor&lt;/string&gt;&#10;      &lt;key&gt;CFBundleTypeIconFile&lt;/key&gt;&#10;      &lt;string&gt;Icon.icns&lt;/string&gt;&#10;      &lt;key&gt;LSHandlerRank&lt;/key&gt;&#10;      &lt;string&gt;Owner&lt;/string&gt;&#10;      &lt;key&gt;LSItemContentTypes&lt;/key&gt;&#10;      &lt;array&gt;&lt;string&gt;com.wfsdiy.project&lt;/string&gt;&lt;/array&gt;&#10;    &lt;/dict&gt;&#10;  &lt;/array&gt;&#10;  &lt;key&gt;UTExportedTypeDeclarations&lt;/key&gt;&#10;  &lt;array&gt;&#10;    &lt;dict&gt;&#10;      &lt;key&gt;UTTypeIdentifier&lt;/key&gt;&#10;      &lt;string&gt;com.wfsdiy.project&lt;/string&gt;&#10;      &lt;key&gt;UTTypeDescription&lt;/key&gt;&#10;      &lt;string&gt;WFS-DIY Project File&lt;/string&gt;&#10;      &lt;key&gt;UTTypeConformsTo&lt;/key&gt;&#10;      &lt;array&gt;&lt;string&gt;public.xml&lt;/string&gt;&lt;/array&gt;&#10;      &lt;key&gt;UTTypeTagSpecification&lt;/key&gt;&#10;      &lt;dict&gt;&#10;        &lt;key&gt;public.filename-extension&lt;/key&gt;&#10;        &lt;array&gt;&lt;string&gt;wfs&lt;/string&gt;&lt;/array&gt;&#10;      &lt;/dict&gt;&#10;    &lt;/dict&gt;&#10;  &lt;/array&gt;&#10;&lt;/dict&gt;&lt;/plist&gt;"
+    <XCODE_MAC targetFolder="Builds/MacOSX" metalArc="-fobjc-arc" customPList="&lt;plist&gt;&lt;dict&gt;&#10;  &lt;key&gt;NSMicrophoneUsageDescription&lt;/key&gt;&#10;  &lt;string&gt;WFS-DIY needs audio input access for Wave Field Synthesis processing.&lt;/string&gt;&#10;  &lt;key&gt;NSCameraUsageDescription&lt;/key&gt;&#10;  &lt;string&gt;WFS-DIY uses the camera for webcam head tracking in the binaural renderer.&lt;/string&gt;&#10;  &lt;key&gt;NSDocumentsFolderUsageDescription&lt;/key&gt;&#10;  &lt;string&gt;WFS-DIY saves session data (project files, snapshots, configuration) to your Documents folder.&lt;/string&gt;&#10;  &lt;key&gt;NSLocalNetworkUsageDescription&lt;/key&gt;&#10;  &lt;string&gt;WFS-DIY exchanges OSC with the WFS Control tablet and other controllers on your local network.&lt;/string&gt;&#10;  &lt;key&gt;CFBundleDocumentTypes&lt;/key&gt;&#10;  &lt;array&gt;&#10;    &lt;dict&gt;&#10;      &lt;key&gt;CFBundleTypeExtensions&lt;/key&gt;&#10;      &lt;array&gt;&lt;string&gt;wfs&lt;/string&gt;&lt;/array&gt;&#10;      &lt;key&gt;CFBundleTypeName&lt;/key&gt;&#10;      &lt;string&gt;WFS-DIY Project&lt;/string&gt;&#10;      &lt;key&gt;CFBundleTypeRole&lt;/key&gt;&#10;      &lt;string&gt;Editor&lt;/string&gt;&#10;      &lt;key&gt;CFBundleTypeIconFile&lt;/key&gt;&#10;      &lt;string&gt;Icon.icns&lt;/string&gt;&#10;      &lt;key&gt;LSHandlerRank&lt;/key&gt;&#10;      &lt;string&gt;Owner&lt;/string&gt;&#10;      &lt;key&gt;LSItemContentTypes&lt;/key&gt;&#10;      &lt;array&gt;&lt;string&gt;com.wfsdiy.project&lt;/string&gt;&lt;/array&gt;&#10;    &lt;/dict&gt;&#10;  &lt;/array&gt;&#10;  &lt;key&gt;UTExportedTypeDeclarations&lt;/key&gt;&#10;  &lt;array&gt;&#10;    &lt;dict&gt;&#10;      &lt;key&gt;UTTypeIdentifier&lt;/key&gt;&#10;      &lt;string&gt;com.wfsdiy.project&lt;/string&gt;&#10;      &lt;key&gt;UTTypeDescription&lt;/key&gt;&#10;      &lt;string&gt;WFS-DIY Project File&lt;/string&gt;&#10;      &lt;key&gt;UTTypeConformsTo&lt;/key&gt;&#10;      &lt;array&gt;&lt;string&gt;public.xml&lt;/string&gt;&lt;/array&gt;&#10;      &lt;key&gt;UTTypeTagSpecification&lt;/key&gt;&#10;      &lt;dict&gt;&#10;        &lt;key&gt;public.filename-extension&lt;/key&gt;&#10;        &lt;array&gt;&lt;string&gt;wfs&lt;/string&gt;&lt;/array&gt;&#10;      &lt;/dict&gt;&#10;    &lt;/dict&gt;&#10;  &lt;/array&gt;&#10;&lt;/dict&gt;&lt;/plist&gt;"
                postbuildCommand="mkdir -p &quot;${BUILT_PRODUCTS_DIR}/${PRODUCT_NAME}.app/Contents/Resources/lang&quot;&#10;cp -R &quot;${SRCROOT}/../../Resources/lang/&quot; &quot;${BUILT_PRODUCTS_DIR}/${PRODUCT_NAME}.app/Contents/Resources/lang/&quot;&#10;mkdir -p &quot;${BUILT_PRODUCTS_DIR}/${PRODUCT_NAME}.app/Contents/Resources/MCP/resources&quot;&#10;cp -R &quot;${SRCROOT}/../../Documentation/MCP/resources/&quot; &quot;${BUILT_PRODUCTS_DIR}/${PRODUCT_NAME}.app/Contents/Resources/MCP/resources/&quot;&#10;cp &quot;${SRCROOT}/../../Source/Network/MCP/generated_tools.json&quot; &quot;${BUILT_PRODUCTS_DIR}/${PRODUCT_NAME}.app/Contents/Resources/MCP/&quot;&#10;mkdir -p &quot;${BUILT_PRODUCTS_DIR}/${PRODUCT_NAME}.app/Contents/Resources/SOFA&quot;&#10;cp -R &quot;${SRCROOT}/../../assets/SOFA/&quot; &quot;${BUILT_PRODUCTS_DIR}/${PRODUCT_NAME}.app/Contents/Resources/SOFA/&quot;&#10;echo &quot;Copied localisation + MCP files to bundle&quot;"
                smallIcon="SCj321" bigIcon="SCj321">
       <CONFIGURATIONS>

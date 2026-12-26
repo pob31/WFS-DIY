@@ -24,6 +24,12 @@
     #include <iphlpapi.h>
     #pragma comment(lib, "iphlpapi.lib")
     #pragma comment(lib, "ws2_32.lib")
+#elif JUCE_LINUX
+    #include <ifaddrs.h>
+    #include <netinet/in.h>
+    #include <arpa/inet.h>
+    #include <sys/socket.h>
+    #include <net/if.h>
 #elif JUCE_MAC
     #include <ifaddrs.h>
     #include <netinet/in.h>
@@ -2839,6 +2845,7 @@ private:
     juce::ComboBox trackingPsnInterfaceSelector;
     juce::StringArray psnInterfaceNames;
     juce::StringArray psnInterfaceIPs;
+    juce::String trackingStartedWith;   // see updateTrackingReceiver
 
     // MQTT controls (shown when protocol is MQTT)
     juce::Label trackingMqttHostLabel;
@@ -2881,7 +2888,7 @@ private:
         admMappingGraph.onParameterDragged = [this](int axis, int pointIndex,
             float newBp, float newInner, float newOuter, float newCenter, bool /*isPos*/)
         {
-            auto um = getConfigUndoManager();
+            auto um = parameters.undoManagerForAdmEdit("ADM axis " + juce::String(currentAdmMapping) + "/" + juce::String(axis) + "/" + juce::String(pointIndex));
             auto mappingNode = findAdmMappingNode(currentAdmMapping);
             if (!mappingNode.isValid()) return;
             auto axisNode = findAxisNode(mappingNode, axis);
@@ -2905,7 +2912,7 @@ private:
 
         admMappingGraph.onSwapChanged = [this](int axis, int newSwapValue)
         {
-            auto um = getConfigUndoManager();
+            auto um = parameters.undoManagerForAdmEdit("ADM swap " + juce::String(currentAdmMapping) + "/" + juce::String(axis));
             auto mappingNode = findAdmMappingNode(currentAdmMapping);
             if (!mappingNode.isValid()) return;
             auto axisNode = findAxisNode(mappingNode, axis);
@@ -2915,7 +2922,7 @@ private:
 
         admMappingGraph.onFlipChanged = [this](int axis, bool newFlipState)
         {
-            auto um = getConfigUndoManager();
+            auto um = parameters.undoManagerForAdmEdit("ADM flip " + juce::String(currentAdmMapping) + "/" + juce::String(axis));
             auto mappingNode = findAdmMappingNode(currentAdmMapping);
             if (!mappingNode.isValid()) return;
             auto axisNode = findAxisNode(mappingNode, axis);
@@ -2950,7 +2957,7 @@ private:
         admPolarGraph.onDistDragged = [this](int pointIndex, float newBp, float newInner,
                                               float newOuter, float newCenter)
         {
-            auto um = getConfigUndoManager();
+            auto um = parameters.undoManagerForAdmEdit("ADM distance " + juce::String(currentAdmMapping) + "/" + juce::String(pointIndex));
             auto mappingNode = findAdmMappingNode(currentAdmMapping);
             if (!mappingNode.isValid()) return;
             switch (pointIndex)
@@ -2969,21 +2976,21 @@ private:
         };
         admPolarGraph.onAzOffsetChanged = [this](float newAzOffset)
         {
-            auto um = getConfigUndoManager();
+            auto um = parameters.undoManagerForAdmEdit("ADM azimuth offset " + juce::String(currentAdmMapping));
             auto mappingNode = findAdmMappingNode(currentAdmMapping);
             if (!mappingNode.isValid()) return;
             mappingNode.setProperty(WFSParameterIDs::admPolarAzimuthOffset, newAzOffset, um);
         };
         admPolarGraph.onAzFlipChanged = [this](bool azFlip)
         {
-            auto um = getConfigUndoManager();
+            auto um = parameters.undoManagerForAdmEdit("ADM azimuth flip " + juce::String(currentAdmMapping));
             auto mappingNode = findAdmMappingNode(currentAdmMapping);
             if (!mappingNode.isValid()) return;
             mappingNode.setProperty(WFSParameterIDs::admPolarAzimuthFlip, azFlip ? 1 : 0, um);
         };
         admPolarGraph.onElFlipChanged = [this](bool elFlip)
         {
-            auto um = getConfigUndoManager();
+            auto um = parameters.undoManagerForAdmEdit("ADM elevation flip " + juce::String(currentAdmMapping));
             auto mappingNode = findAdmMappingNode(currentAdmMapping);
             if (!mappingNode.isValid()) return;
             mappingNode.setProperty(WFSParameterIDs::admPolarElevationFlip, elFlip ? 1 : 0, um);
@@ -3699,6 +3706,9 @@ private:
         updateTargetRowVisibility();
         updateAddButtonState();
         updateAdmOscAppearance();
+
+        // The cleared row is what disconnects it: it was still being sent to
+        updateOSCManagerConfig();
     }
 
     void updateTargetRowVisibility()
@@ -4033,6 +4043,9 @@ private:
         trackingMqttJsonQLabel.setAlpha(alpha);
         trackingMqttJsonQCombo.setAlpha(alpha);
 
+        if (isPsnProtocol)
+            showStoredPsnInterface();
+
         // Update tracking receiver state
         updateTrackingReceiver();
     }
@@ -4041,7 +4054,9 @@ private:
      * Start/stop the tracking receiver based on current settings.
      * Handles both OSC and PSN protocols.
      * Called when tracking enabled, protocol, port, path, or interface changes.
-     * @param forceRestart If true, always restart the receiver (e.g., when port changes)
+     * A running receiver is restarted only when what it was started with (port,
+     * interface, broker, topic) has changed: this runs on every snapshot recall.
+     * @param forceRestart If true, always restart the receiver
      */
     void updateTrackingReceiver(bool forceRestart = false)
     {
@@ -4054,6 +4069,13 @@ private:
         bool isPsnProtocol = (protocolId == 3);   // PSN = ID 3
         bool isRttrpProtocol = (protocolId == 4); // RTTrP = ID 4
         bool isMqttProtocol = (protocolId == 5);  // MQTT = ID 5
+
+        // True, once, when a receiver running with other settings has to restart
+        const auto settingsChanged = [this, protocolId](int port, const juce::String& where = {}, const juce::String& topic = {})
+        {
+            const auto settings = juce::StringArray { juce::String(protocolId), juce::String(port), where, topic }.joinIntoString("|");
+            return std::exchange(trackingStartedWith, settings) != settings;
+        };
 
         // Get transformation values (shared by all protocols)
         float offsetX = (float) parameters.getConfigParam("trackingOffsetX");
@@ -4108,7 +4130,7 @@ private:
             }
 
             // Start or update the tracking receiver
-            bool needsRestart = forceRestart || !oscManager->isTrackingReceiverRunning();
+            bool needsRestart = settingsChanged(port) || forceRestart || !oscManager->isTrackingReceiverRunning();
 
             if (needsRestart)
             {
@@ -4154,7 +4176,7 @@ private:
             }
 
             // Start or update the PSN receiver
-            bool needsRestart = forceRestart || !oscManager->isPSNReceiverRunning();
+            bool needsRestart = settingsChanged(port, psnInterface) || forceRestart || !oscManager->isPSNReceiverRunning();
 
             if (needsRestart)
             {
@@ -4190,7 +4212,7 @@ private:
             }
 
             // Start or update the RTTrP receiver
-            bool needsRestart = forceRestart || !oscManager->isRTTrPReceiverRunning();
+            bool needsRestart = settingsChanged(port) || forceRestart || !oscManager->isRTTrPReceiverRunning();
 
             if (needsRestart)
             {
@@ -4228,7 +4250,7 @@ private:
                 return;
             }
 
-            bool needsRestart = forceRestart || !oscManager->isMQTTReceiverRunning();
+            bool needsRestart = settingsChanged(port, host, topic) || forceRestart || !oscManager->isMQTTReceiverRunning();
 
             if (needsRestart)
             {
@@ -4260,6 +4282,7 @@ private:
             }
             else
             {
+                oscManager->loadMQTTMapping();
                 oscManager->updateMQTTTransformations(offsetX, offsetY, offsetZ,
                                                        scaleX, scaleY, scaleZ,
                                                        flipX, flipY, flipZ);
@@ -4400,12 +4423,10 @@ private:
 
         auto* panel = new TagIdPanel (32);
 
-        // Load current values
+        // The show's table, whether or not tracking runs
+        const auto stored = juce::StringArray::fromTokens (parameters.getConfigParam ("trackingMqttTagIds").toString(), ",", "");
         for (int i = 0; i < 32; ++i)
-        {
-            if (oscManager != nullptr && oscManager->getMQTTReceiver() != nullptr)
-                panel->editors[i]->setText (oscManager->getMQTTReceiver()->getTagId (i), juce::dontSendNotification);
-        }
+            panel->editors[i]->setText (stored[i].trim(), juce::dontSendNotification);
 
         // Keep a raw pointer to read editors from callback (panel is owned by dialog)
         auto* panelPtr = panel;
@@ -4431,23 +4452,18 @@ private:
             // Save tag IDs when dialog closes (callback fires before dialog is destroyed)
             juce::ModalComponentManager::getInstance()->attachCallback (
                 dialog,
-                juce::ModalCallbackFunction::create ([this, panelPtr] (int)
+                juce::ModalCallbackFunction::create ([this, panelPtr] (int result)
                 {
-                    if (oscManager == nullptr)
-                        return;
+                    if (result != 1)
+                        return;   // Escape or the close button: nothing to keep
 
-                    auto* receiver = oscManager->getMQTTReceiver();
                     juce::StringArray ids;
-
-                    for (int i = 0; i < 32; ++i)
-                    {
-                        juce::String tagId = panelPtr->editors[i]->getText().trim().toUpperCase();
-                        if (receiver != nullptr)
-                            receiver->setTagId (i, tagId);
-                        ids.add (tagId);
-                    }
+                    for (auto* editor : panelPtr->editors)
+                        ids.add (editor->getText().trim().toUpperCase());
 
                     parameters.setConfigParam ("trackingMqttTagIds", ids.joinIntoString (","));
+                    if (oscManager != nullptr)
+                        oscManager->loadMQTTMapping();
                 }));
         }
     }
@@ -4473,7 +4489,8 @@ private:
         // 500 on the way, and a cleared box stored 0 (re-audit F8).
         for (auto* editor : { &udpPortEditor, &tcpPortEditor, &trackingPortEditor, &oscQueryPortEditor,
                               &trackingOffsetXEditor, &trackingOffsetYEditor, &trackingOffsetZEditor,
-                              &trackingScaleXEditor, &trackingScaleYEditor, &trackingScaleZEditor })
+                              &trackingScaleXEditor, &trackingScaleYEditor, &trackingScaleZEditor,
+                              &trackingMqttHostEditor, &trackingMqttTopicEditor })
             typedEdits.watch(*editor);
 
         trackingPortEditor.setText("5000", false);
@@ -4653,8 +4670,8 @@ private:
 
 public:
     /** Reload the tab from the tree and apply what changed, as the GUI handlers
-        do. Restarts the tracking receiver only when a tracking value changed,
-        and moves the OSC Query server only when its port changed. */
+        do. Restarts the tracking receiver only when a setting it was started with
+        changed, and moves the OSC Query server only when its port changed. */
     void applyExternalChange()
     {
         const bool tracking = externalApplyTracking;
@@ -4665,10 +4682,7 @@ public:
         updateOSCManagerConfig();
 
         if (tracking)
-        {
-            updateTrackingReceiver (true);
-            updateTrackingTransformations();
-        }
+            updateTrackingReceiver();
 
         if (oscQuery && oscManager != nullptr && oscManager->isOSCQueryRunning()
             && oscManager->getOSCQueryHttpPort() != storedOscQueryPort())
@@ -4715,13 +4729,15 @@ private:
             commitNumericEditor(editor);
     }
 
-    /** The numeric fields written when they close rather than per keystroke. */
+    /** The fields written when they close rather than per keystroke: the numeric
+        ones, and the MQTT broker and topic, which a receiver connects to. */
     bool isCommitOnClose(juce::TextEditor& editor) const
     {
         if (&editor == &udpPortEditor || &editor == &tcpPortEditor || &editor == &trackingPortEditor
             || &editor == &oscQueryPortEditor
             || &editor == &trackingOffsetXEditor || &editor == &trackingOffsetYEditor || &editor == &trackingOffsetZEditor
-            || &editor == &trackingScaleXEditor || &editor == &trackingScaleYEditor || &editor == &trackingScaleZEditor)
+            || &editor == &trackingScaleXEditor || &editor == &trackingScaleYEditor || &editor == &trackingScaleZEditor
+            || &editor == &trackingMqttHostEditor || &editor == &trackingMqttTopicEditor)
             return true;
 
         return targetRowIndexOf(editor) >= 0;
@@ -4758,16 +4774,25 @@ private:
             editor.setText(juce::String((int) parameters.getConfigParam("trackingPort")), false);
         else if (&editor == &oscQueryPortEditor)
             editor.setText(juce::String(storedOscQueryPort()), false);
+        else if (&editor == &trackingMqttHostEditor || &editor == &trackingMqttTopicEditor)
+            editor.setText(parameters.getConfigParam(&editor == &trackingMqttHostEditor ? "trackingMqttHost" : "trackingMqttTopic").toString(), false);
         else if (const auto name = trackingConfigName(editor, *this); name.isNotEmpty())
             editor.setText(juce::String((float) parameters.getConfigParam(name)), false);
         else if (const int row = targetRowIndexOf(editor); row >= 0)
             restoreTargetRowNumbers(row);
     }
 
-    /** Read a closed numeric field, write it, or put the stored value back. */
+    /** Read a closed field, write it, or put the stored value back. */
     void commitNumericEditor(juce::TextEditor& editor)
     {
         const auto text = editor.getText();
+
+        if (&editor == &trackingMqttHostEditor || &editor == &trackingMqttTopicEditor)
+        {
+            parameters.setConfigParam(&editor == &trackingMqttHostEditor ? "trackingMqttHost" : "trackingMqttTopic", text.trim());
+            updateTrackingReceiver();
+            return;
+        }
 
         if (&editor == &udpPortEditor || &editor == &tcpPortEditor || &editor == &trackingPortEditor
             || &editor == &oscQueryPortEditor)
@@ -5047,15 +5072,6 @@ private:
                 // Invalid path - show red outline
                 editor->setColour(juce::TextEditor::outlineColourId, juce::Colours::red);
             }
-        }
-        // MQTT editors
-        else if (editor == &trackingMqttHostEditor || editor == &trackingMqttTopicEditor)
-        {
-            if (editor == &trackingMqttHostEditor)
-                parameters.setConfigParam("trackingMqttHost", text.trim());
-            else
-                parameters.setConfigParam("trackingMqttTopic", text.trim());
-            updateTrackingReceiver(true);  // Force restart with new settings
         }
     }
 
@@ -5337,27 +5353,36 @@ private:
     }
 
     /**
-     * Refresh the PSN interface selector before popup.
-     * Similar to refreshNetworkInterfacesBeforePopup but for the PSN multicast interface.
+     * List the adapters again as the PSN interface list opens, so that one
+     * plugged in since is offered.
      */
     void refreshPsnInterfacesBeforePopup()
     {
-        // Remember current selection
-        juce::String previousSelection;
-        int selectedId = trackingPsnInterfaceSelector.getSelectedId();
-        if (selectedId > 0)
-        {
-            int index = selectedId - 1;
-            if (index < psnInterfaceNames.size())
-                previousSelection = psnInterfaceNames[index];
-        }
+        listPsnInterfaces();
+        updateTrackingReceiver();   // the chosen adapter may be back, or have a new address
+    }
 
-        // Clear existing items
-        trackingPsnInterfaceSelector.clear();
+    /** Select the saved PSN interface, listing the adapters again if it is not
+        the one shown. Runs on every cue, so it asks the system only then. */
+    void showStoredPsnInterface()
+    {
+        const int index = trackingPsnInterfaceSelector.getSelectedId() - 1;
+        if (! juce::isPositiveAndBelow(index, psnInterfaceNames.size())
+            || psnInterfaceNames[index] != parameters.getConfigParam("trackingPsnInterface").toString())
+            listPsnInterfaces();
+    }
+
+    void listPsnInterfaces()
+    {
+        trackingPsnInterfaceSelector.clear(juce::dontSendNotification);
         psnInterfaceNames.clear();
         psnInterfaceIPs.clear();
 
-        int interfaceIndex = 1;
+        // Saved as an empty name, which is also the default
+        trackingPsnInterfaceSelector.addItem(LOC("network.labels.psnAllInterfaces"), 1);
+        psnInterfaceNames.add({});
+        psnInterfaceIPs.add({});
+        int interfaceIndex = 2;
 
 #if JUCE_WINDOWS
         // Windows: Use GetAdaptersAddresses
@@ -5422,17 +5447,8 @@ private:
         if (pAddresses != nullptr)
             free(pAddresses);
 
-        // Add localhost option
-        int nextIndex = interfaceIndex;
-        if (nextIndex == 1 || trackingPsnInterfaceSelector.getNumItems() == 0)
-        {
-            trackingPsnInterfaceSelector.addItem(LOC("network.labels.localhost"), nextIndex);
-            psnInterfaceNames.add("Localhost");
-            psnInterfaceIPs.add("127.0.0.1");
-        }
-
-#elif JUCE_MAC
-        // macOS: Use getifaddrs
+#elif JUCE_MAC || JUCE_LINUX
+        // macOS, Linux: Use getifaddrs
         struct ifaddrs* ifAddrList = nullptr;
         if (getifaddrs(&ifAddrList) == 0)
         {
@@ -5464,39 +5480,23 @@ private:
             freeifaddrs(ifAddrList);
         }
 
-        // Add localhost if no other interfaces found
-        int nextIndex = interfaceIndex;
-        if (nextIndex == 1 || trackingPsnInterfaceSelector.getNumItems() == 0)
-        {
-            trackingPsnInterfaceSelector.addItem(LOC("network.labels.localhost"), nextIndex);
-            psnInterfaceNames.add("Localhost");
-            psnInterfaceIPs.add("127.0.0.1");
-        }
-#else
-        // Unsupported platform - just add localhost
-        trackingPsnInterfaceSelector.addItem(LOC("network.labels.localhost"), 1);
-        psnInterfaceNames.add("Localhost");
-        psnInterfaceIPs.add("127.0.0.1");
 #endif
 
-        // Restore previous selection or select first item
-        if (previousSelection.isNotEmpty())
+        const auto stored = parameters.getConfigParam("trackingPsnInterface").toString();
+        int index = psnInterfaceNames.indexOf(stored);
+        if (index < 0 && stored == "Localhost")
         {
-            for (int i = 0; i < psnInterfaceNames.size(); ++i)
-            {
-                if (psnInterfaceNames[i] == previousSelection)
-                {
-                    trackingPsnInterfaceSelector.setSelectedId(i + 1, juce::dontSendNotification);
-                    return;
-                }
-            }
+            index = 0;   // what older versions stored when they could list no adapter
         }
-
-        // Select first item by default if nothing saved
-        if (trackingPsnInterfaceSelector.getSelectedId() == 0 && trackingPsnInterfaceSelector.getNumItems() > 0)
+        else if (index < 0)
         {
-            trackingPsnInterfaceSelector.setSelectedId(1, juce::sendNotification);
+            // Not there now: keep showing it, and listen everywhere meanwhile
+            trackingPsnInterfaceSelector.addItem(LOC("network.labels.psnInterfaceMissing").replace("{name}", stored), interfaceIndex);
+            index = psnInterfaceNames.size();
+            psnInterfaceNames.add(stored);
+            psnInterfaceIPs.add({});
         }
+        trackingPsnInterfaceSelector.setSelectedId(index + 1, juce::dontSendNotification);
     }
 
     void updateCurrentIP()

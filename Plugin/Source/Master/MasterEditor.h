@@ -20,6 +20,8 @@ namespace wfs::plugin
     private:
         void timerCallback() override;
         void onConnectClicked();
+        void showConnectionSettings();
+        int  shownConnectionRevision = 0;
         void onProfileChanged();
         void rebuildProfilePane();
         void layoutProfilePane (juce::Rectangle<int>& area);
