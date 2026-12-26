@@ -39,6 +39,7 @@ import argparse
 import os
 import shutil
 import sys
+import time
 from pathlib import Path
 
 import common
@@ -486,6 +487,51 @@ def check_group3(c: Checker) -> None:
     c.expect("array assigned", int(c.get("outputArray", 10)) == 4, c.get("outputArray", 10))
 
 
+def check_undo_history(c: Checker) -> None:
+    """Audit 2026-12-26, mcp-R2, R5, R6."""
+    osc = common.OSCSender(delay=0.1)
+    # Another parameter on each: a change the operator makes to one parameter
+    # counts for every channel's.
+    for channel, variable, value in ((1, "inputAttenuation", -20.0), (2, "inputCommonAtten", 40),
+                                     (3, "inputRotation", 23), (4, "inputTilt", -24)):
+        c.ok("wfs_set_parameter", {"variable": variable, "channel_id": channel, "value": value}, confirm=True)
+    everything = c.ok("mcp_get_ai_change_history")["records"]
+    newest = c.ok("mcp_get_ai_change_history", {"limit": 2})["records"]
+    c.expect("a limited history names its records by their place in the whole one",
+             [r["index"] for r in newest] == [len(everything) - 2, len(everything) - 1], newest)
+    full = c.ok("mcp_get_ai_change_history", {"limit": 1, "compact": False})["records"]
+    c.expect("...and the full form has the index too", full[0].get("index") == len(everything) - 1, full[0].get("index"))
+
+    # The operator has moved input 1 since: undoing that one is refused, and
+    # leaves the history as it was.
+    osc.send("/wfs/input/attenuation", [("i", 1), ("f", -3.0)])
+    time.sleep(0.4)
+    c.app.tool("mcp_undo_last_ai_change", {"record_index": len(everything) - 4})
+    c.expect("an undo the operator has overtaken changes nothing", c.get("inputAttenuation", 1) == -3.0, c.get("inputAttenuation", 1))
+    again = c.ok("mcp_get_ai_change_history")["records"]
+    c.expect("...and leaves the history in its order", again == everything, [r["operator_description"] for r in again[-4:]])
+    before = int(c.get("inputTilt", 4))
+    c.undo()
+    c.expect("...so the next undo takes back the newest change", before == -24 and int(c.get("inputTilt", 4)) != -24,
+             (before, c.get("inputTilt", 4)))
+
+    # A number that is free again names another channel: nothing is undone on it.
+    created = c.ok("input_create", {}, confirm=True)
+    number = max(i["id"] for i in c.ok("session_get_state")["inputs"])
+    c.ok("wfs_set_parameter", {"variable": "inputAttenuation", "channel_id": number, "value": -33.0}, confirm=True)
+    c.ok("input_delete", {"input_id": number}, confirm=True)
+    c.ok("input_create", {}, confirm=True)
+    osc.send("/wfs/input/attenuation", [("i", number), ("f", -9.0)])
+    time.sleep(0.4)
+    c.ok("wfs_set_parameter", {"variable": "inputAttenuation", "channel_id": number, "value": -8.0}, confirm=True)
+    c.undo()
+    c.expect("a change to the new channel is undone", c.get("inputAttenuation", number) == -9.0, c.get("inputAttenuation", number))
+    c.app.tool("mcp_undo_last_ai_change")
+    c.expect("...and one to the deleted channel that had its number is not", c.get("inputAttenuation", number) == -9.0,
+             (created, c.get("inputAttenuation", number)))
+    osc.close()
+
+
 def main() -> int:
     p = argparse.ArgumentParser()
     p.add_argument("--exe", default=None)
@@ -511,7 +557,8 @@ def main() -> int:
                          ("map shapes", check_map_shapes),
                          ("audit group 1", check_group1),
                          ("audit group 2", check_group2),
-                         ("audit group 3", check_group3)]:
+                         ("audit group 3", check_group3),
+                         ("undo history", check_undo_history)]:
             print(f"[coverage] {name}")
             try:
                 fn(c)

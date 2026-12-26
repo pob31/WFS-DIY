@@ -565,6 +565,7 @@ bool WFSFileManager::loadCompleteConfig()
         }
     }
     ScopedChannelIdentityBypass innerLoadsBypass (*this);
+    const ScopedCompleteLoad oneShow (*this);
 
     // Load all individual configuration files
     bool success = true;
@@ -670,6 +671,7 @@ bool WFSFileManager::loadCompleteConfigBackup (int backupIndex)
         }
     }
     ScopedChannelIdentityBypass innerLoadsBypass (*this);
+    const ScopedCompleteLoad oneShow (*this);
 
     bool success = true;
     juce::StringArray errors;
@@ -3953,6 +3955,22 @@ bool WFSFileManager::applyInputsSection (const juce::ValueTree& inputsTree)
     auto existingInputs = valueTreeState.getInputsState();
     if (existingInputs.isValid())
     {
+        // An input file on its own holds no cluster orders: the live ones stay,
+        // carried by channel number over the slots that may move below.
+        if (completeLoadDepth == 0)
+        {
+            pendingClusterOrders = {};
+            pendingClusterOrders.valid = pendingClusterOrders.numberKeyed = true;
+            for (const auto& cluster : valueTreeState.getClustersState())
+            {
+                juce::StringArray numbers;
+                for (const auto& slot : juce::StringArray::fromTokens (cluster.getProperty (clusterInputOrder, "").toString(), ",", ""))
+                    if (const int number = valueTreeState.getInputChannelNumber (slot.trim().getIntValue()); number > 0)
+                        numbers.add (juce::String (number));
+                pendingClusterOrders.byClusterId[static_cast<int> (cluster.getProperty (WFSParameterIDs::id, 0))] = numbers.joinIntoString (",");
+            }
+        }
+
         // Captured before the merge: how many channels the config section left
         // in the tree. Compared against the file's own child count below to tell
         // a ghost apart from two files that are simply out of sync.

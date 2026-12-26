@@ -5265,6 +5265,21 @@ void MainComponent::runValueGatesSelfTest()
                    "G20: a show from before effects opens without the last show's (got " + juce::String (vts.getNumEffectChannels()) + ")");
         }
 
+        // state-R2: an input file has no cluster orders, and leaves them alone.
+        {
+            auto cluster = vts.getClustersState().getChild (0);
+            const auto order = [&cluster] { return cluster.getProperty (clusterInputOrder).toString(); };
+            check (vts.getNumInputChannels() >= 3 && fm.saveCompleteConfig() && fm.loadCompleteConfig(), "G20: (set-up) a show is opened");
+            cluster.setProperty (clusterInputOrder, "2,0,1", nullptr);
+            const bool reloaded = fm.saveInputConfig() && fm.loadInputConfig();
+            check (reloaded && order() == "2,0,1",
+                   "G20: Reload Input Config keeps the cluster's member order (got " + order() + ")");
+            check (fm.saveCompleteConfig(), "G20: (set-up) saved");
+            cluster.setProperty (clusterInputOrder, "0,1,2", nullptr);
+            const bool reopened = fm.loadCompleteConfig();
+            check (reopened && order() == "2,0,1", "G20: ...and opening the show brings the saved one (got " + order() + ")");
+        }
+
         // state-R5: the active sampler set is stored by its place.
         {
             while (vts.getNumInputSamplerSets (0) > 0)

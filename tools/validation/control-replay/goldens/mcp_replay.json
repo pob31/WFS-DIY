@@ -1265,7 +1265,7 @@
       "result": {
         "content": [
           {
-            "text": "{\"buffer_capacity\": 100, \"compact\": false, \"count\": 1, \"records\": [{\"affected_groups\": [], \"affected_parameters\": [], \"after_state\": null, \"arguments\": {\"confirm\": \"<TOKEN>\"}, \"before_state\": null, \"is_self_corrected\": false, \"operator_description\": \"Saved session to C:\\\\Users\\\\pierr\\\\AppData\\\\Local\\\\Temp\\\\wfs-control-replay\\\\mcp_replay\\\\golden-project (disk write - not undoable)\", \"origin\": \"MCP\", \"timestamp_iso\": \"<TIMESTAMP>\", \"tool_name\": \"session_save\", \"undoable\": false}]}",
+            "text": "{\"buffer_capacity\": 100, \"compact\": false, \"count\": 1, \"records\": [{\"affected_groups\": [], \"affected_parameters\": [], \"after_state\": null, \"arguments\": {\"confirm\": \"<TOKEN>\"}, \"before_state\": null, \"index\": 18, \"is_self_corrected\": false, \"operator_description\": \"Saved session to C:\\\\Users\\\\pierr\\\\AppData\\\\Local\\\\Temp\\\\wfs-control-replay\\\\mcp_replay\\\\golden-project (disk write - not undoable)\", \"origin\": \"MCP\", \"timestamp_iso\": \"<TIMESTAMP>\", \"tool_name\": \"session_save\", \"undoable\": false}]}",
             "type": "text"
           }
         ],
