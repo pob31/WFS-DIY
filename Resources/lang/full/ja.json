@@ -191,7 +191,8 @@
       "inputBuffer": "InputBuffer (読み取り時遅延)",
       "outputBuffer": "OutputBuffer (書き込み時遅延)",
       "nativeGpu": "GPU InputBuffer",
-      "nativeGpuOutput": "GPU OutputBuffer"
+      "nativeGpuOutput": "GPU OutputBuffer",
+      "runsOnCpu": "{name} - 使用不可、CPUで実行中"
     },
     "stageShapes": {
       "box": "ボックス",

@@ -786,6 +786,14 @@ MainComponent::MainComponent()
         }
     };
 
+    // A cell's numbers were edited: the engine plays its own copy of them
+    inputsTab->getSamplerSubTab().onCellValuesChanged = [this]()
+    {
+        const int slot = parameters.getValueTreeState().getSlotForChannelNumber (inputsTab->getCurrentChannel());
+        if (samplerManager != nullptr && slot >= 0)
+            samplerManager->updateCellValues (slot, parameters.getValueTreeState().getInputSamplerSection (slot));
+    };
+
     // Sampler preview callback — trigger/stop cell playback
     inputsTab->getSamplerSubTab().onPreviewCell = [this] (int channelIndex, int cellIndex, bool noteOn)
     {
@@ -5229,6 +5237,69 @@ void MainComponent::runValueGatesSelfTest()
             check (loaded, "G17: ...or 80 inputs (got " + juce::String (vts.getNumInputChannels()) + ") " + fm.getLastError());
         }
 
+        // G20: audit 2026-12-26. state-R3: a show saved before effects existed has no
+        // effects.xml and no count for them, and keeps none of the session's.
+        {
+            fm.setProjectFolder (show);
+            vts.setNumEffectChannels (0);
+            check (fm.saveCompleteConfig(), "G20: (set-up) the show is saved");
+            show.getChildFile ("effects.xml").deleteFile();
+            auto system = show.getChildFile ("system.xml");
+            auto text = system.loadFileAsString();
+            check (text.contains (" effectChannels=\"0\""), "G20: (set-up) the count is there to take out");
+            system.replaceWithText (text.replace (" effectChannels=\"0\"", ""));
+            vts.setNumEffectChannels (4);
+            const bool opened = fm.loadCompleteConfig();
+            check (opened && vts.getNumEffectChannels() == 0,
+                   "G20: a show from before effects opens without the last show's (got " + juce::String (vts.getNumEffectChannels()) + ")");
+        }
+
+        // state-R5: the active sampler set is stored by its place.
+        {
+            while (vts.getNumInputSamplerSets (0) > 0)
+                vts.removeInputSamplerSet (0, 0);
+            for (const char* name : { "A", "B", "C" })
+                vts.addInputSamplerSet (0, name);
+            auto sampler = vts.getInputSamplerSection (0);
+            const auto active = [&sampler] { return static_cast<int> (sampler.getProperty (inputSamplerActiveSet, -9)); };
+            sampler.setProperty (inputSamplerActiveSet, 2, nullptr);
+            vts.removeInputSamplerSet (0, 0);
+            check (active() == 1, "G20: a set deleted below the active one: the same set stays active (got " + juce::String (active()) + ")");
+            vts.removeInputSamplerSet (0, 1);
+            check (active() == 0, "G20: the active set deleted, the last in the list: not past the end (got " + juce::String (active()) + ")");
+        }
+
+        // state-R4: an ADM mapping edit is an undo step of its own.
+        {
+            WFSValueTreeState::ScopedUndoDomain domain (vts, UndoDomain::Config);
+            const auto level = [this] { return WFSVar::toFloat (parameters.getConfigParam ("MasterLevel"), 99.0f); };
+            auto axis = vts.getADMOSCState().getChildWithName (ADMCartMapping).getChildWithName (ADMCartAxis);
+            const auto flip = [&axis] { return static_cast<int> (axis.getProperty (admCartSignFlip)); };
+            const int flipBefore = flip();
+            parameters.setConfigParam ("MasterLevel", -40.0f);
+            juce::Thread::sleep (600);
+            parameters.setConfigParam ("MasterLevel", -12.0f);
+            axis.setProperty (admCartSignFlip, 1 - flipBefore, parameters.undoManagerForAdmEdit ("flip"));
+            parameters.setConfigParam ("SystemLatency", 7.0f);
+            vts.undo();
+            check (flip() == 1 - flipBefore && level() == -12.0f, "G20: an edit after an ADM one is not in its step");
+            vts.undo();
+            check (flip() == flipBefore && level() == -12.0f,
+                   "G20: undoing an ADM mapping edit leaves the master level alone (got " + juce::String (level()) + ")");
+        }
+
+        // gui-R3: a loaded cell takes new numbers and keeps its audio.
+        {
+            SamplerEngine engine;
+            std::vector<SamplerData::SampleCell> cells (3);
+            cells[1].audioBuffer = std::make_shared<juce::AudioBuffer<float>> (1, 16);
+            engine.loadCells (cells);
+            cells[1].audioBuffer = nullptr;
+            cells[1].attenuation = -20.0f;
+            engine.updateCellValues (cells);
+            check (engine.getCellAttenuation (1) == -20.0f, "G20: an edited cell attenuation reaches the sampler engine");
+        }
+
         fm.setProjectFolder (original);
         check (fm.loadCompleteConfig(), "G16: the session is put back: " + fm.getLastError());
         fm.setProjectFolder (previousFolder);
@@ -5678,6 +5749,45 @@ void MainComponent::runEngineReconfigSelfTest()
         vts.setBinauralOutputChannel (binauralChannelBefore);
         for (int tick = 0; tick < 8 && binauralProcessor->isEnabled() != binauralBefore; ++tick)
             timerCallback();
+    }
+
+    // --- E11: which algorithm a show runs (audit 2026-12-26, audio-R10, R11) --
+    {
+        const auto idBefore = parameters.getConfigParam ("ProcessingAlgorithm");
+        const auto deviceBefore = parameters.getConfigParam ("ProcessingAlgorithmDevice");
+        const auto choose = [this] (int id, const char* deviceId)
+        {
+            parameters.setConfigParam ("ProcessingAlgorithm", id);
+            parameters.setConfigParam ("ProcessingAlgorithmDevice", deviceId);
+        };
+
+        choose (2, "cpu");
+        handleAlgorithmSelectionChange (2);
+        choose (0, "cuda:0");    // a show whose menu nobody touched, over one that ran on a GPU
+        handleConfigReloaded();
+        check (currentAlgorithm == ProcessingAlgorithm::InputBuffer && currentDeviceId == "cpu" && blocksDuring (300).processed > 0,
+               "E11: a show that never chose an algorithm runs the one its menu shows, not the last show's");
+#if WFS_GPU_NATIVE
+        choose (4, "cuda:99");   // a GPU this computer does not have
+        handleAlgorithmSelectionChange (4);
+        check (currentAlgorithm == ProcessingAlgorithm::OutputBuffer && blocksDuring (300).processed > 0,
+               "E11: without its GPU the show runs on the CPU twin");
+        check (static_cast<int> (parameters.getConfigParam ("ProcessingAlgorithm")) == 4
+                   && parameters.getConfigParam ("ProcessingAlgorithmDevice").toString() == "cuda:99",
+               "E11: ...and keeps its own choice, which a save would have lost");
+        const auto scopesBefore = audioStructureScopesEntered.load();
+        handleConfigReloaded();
+        check (currentAlgorithm == ProcessingAlgorithm::OutputBuffer && audioStructureScopesEntered.load() == scopesBefore,
+               "E11: a recall does not try that GPU again");
+        choose (1, "cpu");
+        handleConfigReloaded();
+        check (currentAlgorithm == ProcessingAlgorithm::InputBuffer && ! gpuFallback.has_value(),
+               "E11: another show, on the CPU by choice, clears it");
+        juce::ModalComponentManager::getInstance()->cancelAllModalComponents();   // the "GPU initialization failed" box
+#endif
+        parameters.setConfigParam ("ProcessingAlgorithm", idBefore);
+        parameters.setConfigParam ("ProcessingAlgorithmDevice", deviceBefore);
+        handleAlgorithmSelectionChange (juce::jmax (1, static_cast<int> (idBefore)));
     }
 
     // Left stopped, so the session can quit without the "processing is
@@ -14800,7 +14910,9 @@ void MainComponent::syncSamplerChannel (int slot, bool reloadCells)
     if (reloadCells || ! wasActive)
         samplerManager->loadChannelCells (slot, samplerTree, parameters.getFileManager().getSamplesFolder());
 
-    const int setIdx = WFSVar::toInt (samplerTree.getProperty (WFSParameterIDs::inputSamplerActiveSet), 0);
+    // Within the sets there are: shows were saved with an active set past the end
+    const int setIdx = WFSValueTreeState::clampSamplerSetIndex (
+        samplerTree, WFSVar::toInt (samplerTree.getProperty (WFSParameterIDs::inputSamplerActiveSet), 0));
     samplerManager->loadChannelSetFromTree (slot, samplerTree, setIdx);
     applySamplerSetPosition (slot, samplerTree, setIdx);
 }
@@ -16115,8 +16227,27 @@ void MainComponent::sendVisualisationToRemotes(int targetIndex)
         lastVisSendMs = juce::Time::getMillisecondCounter();
 }
 
+MainComponent::AlgorithmChoice MainComponent::getChosenAlgorithm() const
+{
+    AlgorithmChoice choice;
+    choice.id = juce::jmax (1, static_cast<int> (parameters.getConfigParam ("ProcessingAlgorithm")));   // 0: never chosen, runs as 1
+    if (choice.id >= 3)
+        choice.device = parameters.getConfigParam ("ProcessingAlgorithmDevice").toString();
+    return choice;
+}
+
+void MainComponent::setGpuFallback (std::optional<AlgorithmChoice> choiceThatFailed)
+{
+    gpuFallback = std::move (choiceThatFailed);
+    if (systemConfigTab != nullptr)
+        systemConfigTab->setAlgorithmRunsOnCpu (gpuFallback.has_value());
+}
+
 void MainComponent::handleAlgorithmSelectionChange(int selectedId)
 {
+    // Chosen, or loaded with a show: a GPU that failed before gets another try
+    setGpuFallback ({});
+
     ProcessingAlgorithm newAlgorithm = currentAlgorithm;
     if (selectedId == 1)
         newAlgorithm = ProcessingAlgorithm::InputBuffer;
@@ -16130,14 +16261,20 @@ void MainComponent::handleAlgorithmSelectionChange(int selectedId)
 #endif
 
     // Read the device too: switching between two GPU devices is the same algoId,
-    // so the algorithm alone would mask a device change.
-    std::string newDeviceId = parameters.getConfigParam("ProcessingAlgorithmDevice").toString().toStdString();
+    // so the algorithm alone would mask a device change. The CPU algorithms have
+    // none: the one stored may be left over from another show.
+    std::string newDeviceId;
+    if (selectedId >= 3)
+        newDeviceId = parameters.getConfigParam("ProcessingAlgorithmDevice").toString().toStdString();
     if (newDeviceId.empty())
         newDeviceId = "cpu";
 
-    if (newAlgorithm == currentAlgorithm && newDeviceId == currentDeviceId)
-        return;
+    if (newAlgorithm != currentAlgorithm || newDeviceId != currentDeviceId)
+        switchAlgorithm (newAlgorithm, newDeviceId);
+}
 
+void MainComponent::switchAlgorithm (ProcessingAlgorithm newAlgorithm, const std::string& newDeviceId)
+{
     const bool wasEnabled = processingEnabled;
 
     // Releases the OUTGOING algorithm's processors (reads currentAlgorithm,
@@ -16148,8 +16285,9 @@ void MainComponent::handleAlgorithmSelectionChange(int selectedId)
 
     currentAlgorithm = newAlgorithm;
     currentDeviceId = newDeviceId;
-    WFSLogger::getInstance().logInfo ("Processing algorithm changed to id "
-                                      + juce::String (selectedId)
+    WFSLogger::getInstance().logInfo ("Processing algorithm changed to "
+                                      + juce::String (newAlgorithm == ProcessingAlgorithm::InputBuffer ? "InputBuffer"
+                                                      : newAlgorithm == ProcessingAlgorithm::OutputBuffer ? "OutputBuffer" : "a GPU algorithm")
                                       + " device " + juce::String (currentDeviceId)
                                       + (wasEnabled ? " - restarting engine" : ""));
 
@@ -16175,11 +16313,11 @@ bool MainComponent::fallBackFromFailedGpu()
                                          + (scatter ? "OutputBuffer" : "InputBuffer") + " algorithm");
 
     // The CPU twin of the algorithm that failed, started again if it was
-    // running. Not a dialog: this can happen in the middle of a show.
-    const int cpuAlgorithm = scatter ? 2 : 1;
-    parameters.setConfigParam ("ProcessingAlgorithm", cpuAlgorithm);
-    parameters.setConfigParam ("ProcessingAlgorithmDevice", "cpu");
-    handleAlgorithmSelectionChange (cpuAlgorithm);
+    // running. Not a dialog: this can happen in the middle of a show. The show
+    // keeps its choice: written over it, one driver reset, or one evening on a
+    // laptop, moved the show to the CPU for good.
+    setGpuFallback (getChosenAlgorithm());
+    switchAlgorithm (scatter ? ProcessingAlgorithm::OutputBuffer : ProcessingAlgorithm::InputBuffer, "cpu");
 
     showGpuFallback (reason);
     return true;
@@ -16647,18 +16785,18 @@ void MainComponent::handleConfigReloaded()
     // A load that changes none of them - every snapshot recall - reshapes
     // nothing, so a cue cannot put a dropout into the show.
 
-    // The show's algorithm, when the engine is running another one. By id alone,
-    // and only for a choice that was made: a recall never changes it.
-    if (audioEngineStarted)
+    // The show's algorithm, when the engine is running another one. By id alone:
+    // a recall never changes it, and does not retry a GPU that has failed.
+    if (audioEngineStarted && ! (gpuFallback.has_value() && *gpuFallback == getChosenAlgorithm()))
     {
-        const int wanted = static_cast<int> (parameters.getConfigParam ("ProcessingAlgorithm"));
+        const int wanted = getChosenAlgorithm().id;
         const int running = currentAlgorithm == ProcessingAlgorithm::InputBuffer ? 1
                           : currentAlgorithm == ProcessingAlgorithm::OutputBuffer ? 2
 #if WFS_GPU_NATIVE
                           : currentAlgorithm == ProcessingAlgorithm::NativeGpuWfs ? 3
 #endif
                           : 4;
-        if (wanted > 0 && wanted != running)
+        if (wanted != running || gpuFallback.has_value())
             handleAlgorithmSelectionChange (wanted);
     }
 
@@ -17918,16 +18056,20 @@ void MainComponent::startAudioEngine()
 
     // Pick up an algorithm change made while processing was stopped
     {
-        int algoId = (int) parameters.getConfigParam("ProcessingAlgorithm");
+        // The show's own choice, unless that is the one the GPU could not run
+        const auto chosen = getChosenAlgorithm();
+        if (gpuFallback.has_value() && *gpuFallback != chosen)
+            setGpuFallback ({});
+        const int algoId = gpuFallback.has_value() ? (chosen.id == 4 ? 2 : 1) : chosen.id;
         if (algoId == 1) currentAlgorithm = ProcessingAlgorithm::InputBuffer;
         else if (algoId == 2) currentAlgorithm = ProcessingAlgorithm::OutputBuffer;
 #if WFS_GPU_NATIVE
         else if (algoId == 3) currentAlgorithm = ProcessingAlgorithm::NativeGpuWfs;
         else if (algoId == 4) currentAlgorithm = ProcessingAlgorithm::NativeGpuOutputBuffer;
 
-        currentDeviceId = parameters.getConfigParam("ProcessingAlgorithmDevice").toString().toStdString();
+        currentDeviceId = algoId >= 3 ? chosen.device.toStdString() : std::string("cpu");
         if (currentDeviceId.empty())
-            currentDeviceId = (algoId >= 3) ? GpuDeviceManager::instance().firstGpuId() : std::string("cpu");
+            currentDeviceId = GpuDeviceManager::instance().firstGpuId();
 #endif
     }
 
@@ -17996,7 +18138,8 @@ void MainComponent::startAudioEngine()
             nativeGpuAlgorithm.clear();
 
             currentAlgorithm = ProcessingAlgorithm::InputBuffer;
-            parameters.setConfigParam("ProcessingAlgorithm", 1);
+            currentDeviceId = "cpu";
+            setGpuFallback (getChosenAlgorithm());   // the show keeps its choice, see fallBackFromFailedGpu
 
             inputAlgorithm.prepare(numRenderSources, numOutputChannels,
                                    sampleRate, blockSize,
@@ -18049,7 +18192,8 @@ void MainComponent::startAudioEngine()
             nativeGpuOutputAlgorithm.clear();
 
             currentAlgorithm = ProcessingAlgorithm::OutputBuffer;
-            parameters.setConfigParam("ProcessingAlgorithm", 2);
+            currentDeviceId = "cpu";
+            setGpuFallback (getChosenAlgorithm());
 
             outputAlgorithm.prepare(numRenderSources, numOutputChannels,
                                     sampleRate, blockSize,

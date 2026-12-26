@@ -191,7 +191,8 @@
       "inputBuffer": "InputBuffer (retardos en lectura)",
       "outputBuffer": "OutputBuffer (retardos en escritura)",
       "nativeGpu": "GPU InputBuffer",
-      "nativeGpuOutput": "GPU OutputBuffer"
+      "nativeGpuOutput": "GPU OutputBuffer",
+      "runsOnCpu": "{name} - no disponible, se ejecuta en la CPU"
     },
     "stageShapes": {
       "box": "Caja",

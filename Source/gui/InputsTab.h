@@ -514,6 +514,8 @@ public:
     /** Refresh UI from ValueTree - call after config reload */
     void refreshFromValueTree()
     {
+        gradientMapEditor.forgetEdits();   // the show, or this input's scene, has changed under it
+
         // Re-acquire ioTree reference in case config was replaced (e.g., copyPropertiesAndChildrenFrom)
         auto newIOTree = parameters.getConfigTree().getChildWithName(WFSParameterIDs::IO);
         if (newIOTree != ioTree)

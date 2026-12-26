@@ -538,6 +538,9 @@ public:
     /** Set the ValueTree to edit (call when channel changes) */
     void setGradientMapsTree (const juce::ValueTree& gmTree)
     {
+        if (gmTree != gradientMapsTree)
+            forgetEdits();
+
         if (gradientMapsTree.isValid())
             gradientMapsTree.removeListener (this);
 
@@ -548,6 +551,22 @@ public:
 
         loadFromValueTree();
         repaint();
+    }
+
+    /** Drop the undo history, the selection and any gesture under way: they are
+        copies and positions in the layer that was here. Another input is shown, or
+        a load or a recall has put other shapes in the same place; undo would
+        write the old ones over them. */
+    void forgetEdits()
+    {
+        undoStack.clear();
+        redoStack.clear();
+        selectedShapeIndices.clear();
+        isDragging = false;
+        isDraggingOriginHandle = false;
+        polygonVertices.clear();
+        isBuildingPolygon = false;
+        updateShapePropertyPanel();
     }
 
     /** Set stage configuration for coordinate transforms */

@@ -160,6 +160,22 @@ public:
         engines[idx]->loadCells (cells);
     }
 
+    /** Hand a channel's engine the numbers of its cells after an edit, on every
+        step of a drag: loadChannelCells reads the audio files again. */
+    void updateCellValues (int channelIndex, const juce::ValueTree& samplerNode)
+    {
+        const auto idx = static_cast<size_t> (channelIndex);
+        if (idx >= engines.size() || engines[idx] == nullptr)
+            return;
+
+        std::vector<SamplerData::SampleCell> cells (static_cast<size_t> (WFSParameterDefaults::samplerGridCells));
+        for (const auto& child : samplerNode)
+            if (child.hasType (WFSParameterIDs::SamplerCell))
+                if (const int id = child.getProperty ("id", -1); juce::isPositiveAndBelow (id, WFSParameterDefaults::samplerGridCells))
+                    cells[static_cast<size_t> (id)].loadFromValueTree (child);
+        engines[idx]->updateCellValues (cells);
+    }
+
     /** Load a set by index from the sampler ValueTree for a channel */
     void loadChannelSetFromTree (int channelIndex, const juce::ValueTree& samplerNode, int setIndex)
     {

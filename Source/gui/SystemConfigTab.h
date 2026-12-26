@@ -2235,6 +2235,18 @@ public:
         onChannelCountChanged = callback;
     }
 
+    /** The GPU algorithm the show asks for could not run and its CPU twin does. */
+    void setAlgorithmRunsOnCpu (bool onCpu)
+    {
+        if (algorithmRunsOnCpu == onCpu)
+            return;
+        algorithmRunsOnCpu = onCpu;
+        selectStoredAlgorithm();
+#if WFS_GPU_NATIVE
+        updateGpuDepthVisibility();
+#endif
+    }
+
     /** Show the renderer's source total next to the input-channel count when
         stereo-pair channels claim derived slice slots (doc §6). Called by
         MainComponent whenever the render-source map is rebuilt. */
@@ -2802,22 +2814,7 @@ private:
         systemLatencyEditor.setText(juce::String((float)parameters.getConfigParam("SystemLatency"), 2), false);
         haasEffectEditor.setText(juce::String((float)parameters.getConfigParam("HaasEffect"), 2), false);
 
-        // Algorithm selector — restore by (algoId, deviceId). Devices can differ
-        // between sessions, so match the stored pair against the live entries
-        // (falls back to CPU if the stored GPU device is gone).
-        {
-            const int algoId = (int) parameters.getConfigParam("ProcessingAlgorithm");
-            juce::String devId = parameters.getConfigParam("ProcessingAlgorithmDevice").toString();
-#if WFS_GPU_NATIVE
-            if (algoId >= 3 && devId.isEmpty())
-                devId = juce::String (GpuDeviceManager::instance().firstGpuId());  // migrate legacy GPU selection
-#endif
-            int comboId = (algoId == 2) ? 2 : 1;
-            for (const auto& e : algorithmEntries)
-                if (e.algoId == algoId && (algoId <= 2 || e.deviceId == devId))
-                    { comboId = e.comboId; break; }
-            algorithmSelector.setSelectedId (comboId, juce::dontSendNotification);
-        }
+        selectStoredAlgorithm();
 
 #if WFS_GPU_NATIVE
         {
@@ -4280,12 +4277,46 @@ public:
 #if WFS_GPU_NATIVE
     void updateGpuDepthVisibility()
     {
+        if (algorithmRunsOnCpu)
+            return;   // the menu shows a note, not an entry
         const AlgoEntry* e = findAlgoEntry (algorithmSelector.getSelectedId());
         const bool gpuSelected = (e != nullptr && (e->algoId == 3 || e->algoId == 4));
         gpuDepthLabel.setVisible(gpuSelected);
         gpuDepthSelector.setVisible(gpuSelected);
     }
 #endif
+
+    /** Show the stored algorithm, by (algoId, deviceId). Devices can differ between
+        sessions, so the pair is matched against the live entries (falls back to CPU
+        if the stored GPU device is gone). */
+    void selectStoredAlgorithm()
+    {
+        const int algoId = (int) parameters.getConfigParam("ProcessingAlgorithm");
+        juce::String devId = parameters.getConfigParam("ProcessingAlgorithmDevice").toString();
+#if WFS_GPU_NATIVE
+        if (algoId >= 3 && devId.isEmpty())
+            devId = juce::String (GpuDeviceManager::instance().firstGpuId());  // migrate legacy GPU selection
+#endif
+        int comboId = (algoId == 2) ? 2 : 1;
+        for (const auto& e : algorithmEntries)
+            if (e.algoId == algoId && (algoId <= 2 || e.deviceId == devId))
+                { comboId = e.comboId; break; }
+        algorithmSelector.setSelectedId (comboId, juce::dontSendNotification);
+        showAlgorithmFallback();
+    }
+
+    /** Say in the menu that the chosen GPU algorithm runs on the CPU for now. A
+        text that is no entry also makes the entry selectable again, to retry it. */
+    void showAlgorithmFallback()
+    {
+        // Named by the show's choice: the menu may have no entry for its device
+        const bool output = (int) parameters.getConfigParam("ProcessingAlgorithm") == 4;
+        if (algorithmRunsOnCpu)
+            algorithmSelector.setText (LOC ("systemConfig.algorithms.runsOnCpu")
+                                           .replace ("{name}", output ? LOC ("systemConfig.algorithms.nativeGpuOutput")
+                                                                      : LOC ("systemConfig.algorithms.nativeGpu")),
+                                       juce::dontSendNotification);
+    }
 
     void updateStageParameterVisibility()
     {
@@ -5438,6 +5469,7 @@ public:
     ProcessingCallback onProcessingChanged;
     ChannelCountCallback onChannelCountChanged;
     AlgorithmCallback onAlgorithmChanged;
+    bool algorithmRunsOnCpu = false;
     GpuDepthCallback onGpuDepthChanged;
     AudioInterfaceCallback onAudioInterfaceWindowRequested;
     ConfigReloadedCallback onConfigReloaded;

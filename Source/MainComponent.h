@@ -1,6 +1,7 @@
 #pragma once
 
 #include <JuceHeader.h>
+#include <optional>
 #include <map>
 #include <set>
 #include <array>
@@ -905,6 +906,23 @@ private:
         lets a new family reach the funnel without touching nine call sites. */
     void handleChannelCountChange();
     void handleAlgorithmSelectionChange(int selectedId);
+
+    /** What the show asks for: the menu's algorithm, and its device for a GPU one. */
+    struct AlgorithmChoice
+    {
+        int id = 1;
+        juce::String device;
+        bool operator== (const AlgorithmChoice& o) const { return id == o.id && device == o.device; }
+        bool operator!= (const AlgorithmChoice& o) const { return ! (*this == o); }
+    };
+    AlgorithmChoice getChosenAlgorithm() const;
+    void switchAlgorithm (ProcessingAlgorithm newAlgorithm, const std::string& newDeviceId);
+
+    /** The choice a GPU could not run, while its CPU twin runs in its place. Kept
+        here and never in the show. Another choice, or the same one made again,
+        clears it. */
+    std::optional<AlgorithmChoice> gpuFallback;
+    void setGpuFallback (std::optional<AlgorithmChoice> choiceThatFailed);
     void handleGpuDepthChange(int depthBlocks);
 #if WFS_GPU_NATIVE
     /** Replace a GPU algorithm that failed with its CPU twin. True when it did. */

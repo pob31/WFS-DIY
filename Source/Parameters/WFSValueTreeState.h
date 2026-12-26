@@ -315,6 +315,13 @@ public:
         and add another, and the third was lost on the next load. */
     static void renumberSamplerSets (juce::ValueTree sampler);
 
+    /** Remove a set from a <Sampler> node by its place, and correct the stored
+        active set. False when there is no such set. */
+    static bool removeSamplerSet (juce::ValueTree sampler, int setIndex);
+
+    /** The nearest set index a <Sampler> node has; 0 when it has none. */
+    static int clampSamplerSetIndex (const juce::ValueTree& sampler, int setIndex);
+
     /** How many sampler sets an input currently has. */
     int getNumInputSamplerSets (int channelIndex);
 

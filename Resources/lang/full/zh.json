@@ -191,7 +191,8 @@
       "inputBuffer": "InputBuffer (读取时延迟)",
       "outputBuffer": "OutputBuffer (写入时延迟)",
       "nativeGpu": "GPU InputBuffer",
-      "nativeGpuOutput": "GPU OutputBuffer"
+      "nativeGpuOutput": "GPU OutputBuffer",
+      "runsOnCpu": "{name} - 不可用，正在使用 CPU"
     },
     "stageShapes": {
       "box": "立方体",

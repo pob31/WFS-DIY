@@ -1118,14 +1118,38 @@ void WFSValueTreeState::renumberSamplerSets (juce::ValueTree sampler)
 
 bool WFSValueTreeState::removeInputSamplerSet (int channelIndex, int setIndex)
 {
-    auto set = getInputSamplerSet (channelIndex, setIndex);
-    if (! set.isValid())
-        return false;
+    return removeSamplerSet (getInputSamplerSection (channelIndex), setIndex);
+}
 
-    auto sampler = getInputSamplerSection (channelIndex);
-    sampler.removeChild (set, nullptr);
-    renumberSamplerSets (sampler);
-    return true;
+int WFSValueTreeState::clampSamplerSetIndex (const juce::ValueTree& sampler, int setIndex)
+{
+    int sets = 0;
+    for (const auto& child : sampler)
+        sets += child.hasType (SamplerSet) ? 1 : 0;
+    return juce::jlimit (0, juce::jmax (0, sets - 1), setIndex);
+}
+
+bool WFSValueTreeState::removeSamplerSet (juce::ValueTree sampler, int setIndex)
+{
+    int ordinal = 0;
+    for (int i = 0; i < sampler.getNumChildren(); ++i)
+    {
+        if (! sampler.getChild (i).hasType (SamplerSet) || ordinal++ != setIndex)
+            continue;
+
+        sampler.removeChild (i, nullptr);
+        renumberSamplerSets (sampler);
+
+        // The active set is stored by its place: it moves down with the ones
+        // above the hole, and never points past the end, where the sampler was
+        // silent once the show was opened again.
+        const int active = static_cast<int> (sampler.getProperty (inputSamplerActiveSet, 0));
+        const int corrected = clampSamplerSetIndex (sampler, active > setIndex ? active - 1 : active);
+        if (corrected != active)
+            sampler.setProperty (inputSamplerActiveSet, corrected, nullptr);
+        return true;
+    }
+    return false;
 }
 
 juce::ValueTree WFSValueTreeState::getInputGradientShape (int channelIndex, int layerIndex, int shapeIndex)

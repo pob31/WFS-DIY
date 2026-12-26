@@ -2888,7 +2888,7 @@ private:
         admMappingGraph.onParameterDragged = [this](int axis, int pointIndex,
             float newBp, float newInner, float newOuter, float newCenter, bool /*isPos*/)
         {
-            auto um = getConfigUndoManager();
+            auto um = parameters.undoManagerForAdmEdit("ADM axis " + juce::String(currentAdmMapping) + "/" + juce::String(axis) + "/" + juce::String(pointIndex));
             auto mappingNode = findAdmMappingNode(currentAdmMapping);
             if (!mappingNode.isValid()) return;
             auto axisNode = findAxisNode(mappingNode, axis);
@@ -2912,7 +2912,7 @@ private:
 
         admMappingGraph.onSwapChanged = [this](int axis, int newSwapValue)
         {
-            auto um = getConfigUndoManager();
+            auto um = parameters.undoManagerForAdmEdit("ADM swap " + juce::String(currentAdmMapping) + "/" + juce::String(axis));
             auto mappingNode = findAdmMappingNode(currentAdmMapping);
             if (!mappingNode.isValid()) return;
             auto axisNode = findAxisNode(mappingNode, axis);
@@ -2922,7 +2922,7 @@ private:
 
         admMappingGraph.onFlipChanged = [this](int axis, bool newFlipState)
         {
-            auto um = getConfigUndoManager();
+            auto um = parameters.undoManagerForAdmEdit("ADM flip " + juce::String(currentAdmMapping) + "/" + juce::String(axis));
             auto mappingNode = findAdmMappingNode(currentAdmMapping);
             if (!mappingNode.isValid()) return;
             auto axisNode = findAxisNode(mappingNode, axis);
@@ -2957,7 +2957,7 @@ private:
         admPolarGraph.onDistDragged = [this](int pointIndex, float newBp, float newInner,
                                               float newOuter, float newCenter)
         {
-            auto um = getConfigUndoManager();
+            auto um = parameters.undoManagerForAdmEdit("ADM distance " + juce::String(currentAdmMapping) + "/" + juce::String(pointIndex));
             auto mappingNode = findAdmMappingNode(currentAdmMapping);
             if (!mappingNode.isValid()) return;
             switch (pointIndex)
@@ -2976,21 +2976,21 @@ private:
         };
         admPolarGraph.onAzOffsetChanged = [this](float newAzOffset)
         {
-            auto um = getConfigUndoManager();
+            auto um = parameters.undoManagerForAdmEdit("ADM azimuth offset " + juce::String(currentAdmMapping));
             auto mappingNode = findAdmMappingNode(currentAdmMapping);
             if (!mappingNode.isValid()) return;
             mappingNode.setProperty(WFSParameterIDs::admPolarAzimuthOffset, newAzOffset, um);
         };
         admPolarGraph.onAzFlipChanged = [this](bool azFlip)
         {
-            auto um = getConfigUndoManager();
+            auto um = parameters.undoManagerForAdmEdit("ADM azimuth flip " + juce::String(currentAdmMapping));
             auto mappingNode = findAdmMappingNode(currentAdmMapping);
             if (!mappingNode.isValid()) return;
             mappingNode.setProperty(WFSParameterIDs::admPolarAzimuthFlip, azFlip ? 1 : 0, um);
         };
         admPolarGraph.onElFlipChanged = [this](bool elFlip)
         {
-            auto um = getConfigUndoManager();
+            auto um = parameters.undoManagerForAdmEdit("ADM elevation flip " + juce::String(currentAdmMapping));
             auto mappingNode = findAdmMappingNode(currentAdmMapping);
             if (!mappingNode.isValid()) return;
             mappingNode.setProperty(WFSParameterIDs::admPolarElevationFlip, elFlip ? 1 : 0, um);

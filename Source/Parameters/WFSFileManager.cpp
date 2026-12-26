@@ -3825,7 +3825,12 @@ bool WFSFileManager::applyConfigSection (const juce::ValueTree& configTree)
         int inputCount = ioSection.getProperty (inputChannels, 0);
         int outputCount = ioSection.getProperty (outputChannels, 0);
         int reverbCount = ioSection.getProperty (reverbChannels, 0);
-        int effectCount = ioSection.getProperty (effectChannels, 0);
+        // From the FILE: the merge keeps what a file does not mention, and a show
+        // saved before effects existed mentions none. The live count came back
+        // here, and the previous show's effects played on in it.
+        const auto fileIO = configTree.getChildWithName (IO);
+        int effectCount = fileIO.isValid() ? static_cast<int> (fileIO.getProperty (effectChannels, 0))
+                                           : static_cast<int> (ioSection.getProperty (effectChannels, 0));
 
         // The merge copies children too, so the inventory rode in with it —
         // evict it again. Runtime state is the <Input> nodes; keeping a second

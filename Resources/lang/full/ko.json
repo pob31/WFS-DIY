@@ -191,7 +191,8 @@
       "inputBuffer": "InputBuffer (읽기 시간 지연)",
       "outputBuffer": "OutputBuffer (쓰기 시간 지연)",
       "nativeGpu": "GPU InputBuffer",
-      "nativeGpuOutput": "GPU OutputBuffer"
+      "nativeGpuOutput": "GPU OutputBuffer",
+      "runsOnCpu": "{name} - 사용할 수 없음, CPU로 실행 중"
     },
     "stageShapes": {
       "box": "박스",

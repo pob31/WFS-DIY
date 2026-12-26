@@ -195,7 +195,8 @@
       "inputBuffer": "InputBuffer (read-time delays)",
       "outputBuffer": "OutputBuffer (write-time delays)",
       "nativeGpu": "GPU InputBuffer",
-      "nativeGpuOutput": "GPU OutputBuffer"
+      "nativeGpuOutput": "GPU OutputBuffer",
+      "runsOnCpu": "{name} - not available, running on the CPU"
     },
 
     "stageShapes": {

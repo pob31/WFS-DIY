@@ -68,6 +68,10 @@ if(WFS_HEADTRACK_BUNDLED_OPENCV)
     set(WITH_WEBP OFF CACHE BOOL "" FORCE)
     set(WITH_OPENJPEG OFF CACHE BOOL "" FORCE)
     set(WITH_JASPER OFF CACHE BOOL "" FORCE)
+    # Orbbec depth cameras. On Apple, OpenCV 4.10 turns their SDK on and includes
+    # its script by ${CMAKE_SOURCE_DIR}, which is this folder, not OpenCV's: the
+    # configure step failed, and every macOS release went out without the plugin.
+    set(WITH_OBSENSOR OFF CACHE BOOL "" FORCE)
     set(OPENCV_ENABLE_NONFREE OFF CACHE BOOL "" FORCE)
 
     FetchContent_Declare(opencv

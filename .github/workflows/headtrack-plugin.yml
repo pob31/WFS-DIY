@@ -66,6 +66,20 @@ jobs:
       - name: Build plugin
         run: bash tools/headtrack/build-headtrack-plugin.sh Release
 
+  # What the release builds, and the job above does not: OpenCV from source,
+  # inside the plugin, for both processor types.
+  macos-bundled:
+    name: plugin (macOS, bundled OpenCV)
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          submodules: recursive
+      - name: Build plugin
+        run: |
+          BUNDLED_OPENCV=1 bash tools/headtrack/build-headtrack-plugin.sh Release
+          lipo tools/headtrack/build-bundled/libwfs_headtrack.dylib -verify_arch arm64 x86_64
+
   linux:
     name: plugin (Linux)
     runs-on: ubuntu-latest

@@ -35,6 +35,9 @@ class SamplerSubTab : public juce::Component,
 public:
     /** Callback fired when sampler data changes (wired in MainComponent) */
     std::function<void()> onSamplerDataChanged;
+
+    /** A cell's time, offset or attenuation was edited: its audio is the same. */
+    std::function<void()> onCellValuesChanged;
     std::function<bool()> isQLabAvailable;
     std::function<void(int channelId, int setNumber, const juce::String& setName)> onQLabSetCueRequested;
 
@@ -1172,6 +1175,9 @@ private:
 
             saveCellProperty (idx, paramId, value);
         }
+
+        if (onCellValuesChanged)
+            onCellValuesChanged();
     }
 
     void onLoadCell()
@@ -1374,24 +1380,8 @@ private:
         if (activeSetIndex < 0 || activeSetIndex >= static_cast<int> (sets.size()))
             return;
 
-        // Remove from ValueTree
-        if (samplerTree.isValid())
-        {
-            int setCount = 0;
-            for (int i = 0; i < samplerTree.getNumChildren(); ++i)
-            {
-                if (samplerTree.getChild (i).hasType (WFSParameterIDs::SamplerSet))
-                {
-                    if (setCount == activeSetIndex)
-                    {
-                        samplerTree.removeChild (i, nullptr);
-                        break;
-                    }
-                    setCount++;
-                }
-            }
-            WFSValueTreeState::renumberSamplerSets (samplerTree);
-        }
+        // Corrects the stored active set too, which loadFromValueTree reads back
+        WFSValueTreeState::removeSamplerSet (samplerTree, activeSetIndex);
 
         sets.erase (sets.begin() + activeSetIndex);
         if (activeSetIndex >= static_cast<int> (sets.size()))
