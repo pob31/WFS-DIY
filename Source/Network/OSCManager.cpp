@@ -404,6 +404,9 @@ bool OSCManager::startListening()
     WFSLogger::getInstance().logInfo ("OSC listening: UDP " + juce::String(globalConfig.udpReceivePort)
                                       + ", TCP " + juce::String(globalConfig.tcpReceivePort));
 
+    // The targets are applied before listening starts, when these cannot open yet
+    updateADMOSCListeners();
+
     return true;
 }
 
@@ -7336,7 +7339,8 @@ void OSCManager::updateADMOSCListeners()
         }
         else
         {
-            DBG ("ADM-OSC: failed to bind extra listener to port " << port);
+            logger.logText ("ADM-OSC: cannot listen on port " + juce::String (port) + " (in use?)");
+            WFSLogger::getInstance().logWarning ("ADM-OSC: cannot listen on UDP port " + juce::String (port) + " - is another program using it?");
         }
     }
 }

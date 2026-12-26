@@ -1,4 +1,5 @@
 #include "OSCQueryServer.h"
+#include "ADMOSCMapping.h"
 #include "OSCMessageRouter.h"
 #include "OSCProtocolTypes.h"
 #include "../Parameters/WFSParameterIDs.h"
@@ -1108,6 +1109,27 @@ juce::DynamicObject* OSCQueryServer::buildInputChannelJson(int channelIndex)
                                        0, 0, "channelType");
         typeNode->setProperty("ACCESS", 1);   // read-only
         contents->setProperty("channelType", juce::var(typeNode));
+    }
+
+    // Where the input is in ADM units, through the mapping assigned to it: what
+    // an ADM Track in the DAW starts from, because ADM-OSC itself is only sent
+    // when something moves. Absent when no mapping is assigned. Read-only.
+    {
+        const auto number = [this, channelIndex](const juce::Identifier& id)
+        {
+            return static_cast<float>(state.getInputParameter(channelIndex, id));
+        };
+        if (const auto adm = ADMOSCMapping::toAdm(state.getADMOSCState(),
+                                                  static_cast<int>(state.getInputParameter(channelIndex, WFSParameterIDs::inputAdmMapping)),
+                                                  number(WFSParameterIDs::inputPositionX),
+                                                  number(WFSParameterIDs::inputPositionY),
+                                                  number(WFSParameterIDs::inputPositionZ)))
+        {
+            auto* node = makeParamNode(basePath + "/admPosition", "sfff", adm->polar ? "aed" : "xyz", 0, 0, "admPosition");
+            node->setProperty("VALUE", juce::Array<juce::var> { adm->polar ? "aed" : "xyz", adm->v1, adm->v2, adm->v3 });
+            node->setProperty("ACCESS", 1);
+            contents->setProperty("admPosition", juce::var(node));
+        }
     }
 
     return channel;

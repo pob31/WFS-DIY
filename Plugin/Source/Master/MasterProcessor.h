@@ -1,5 +1,6 @@
 #pragma once
 
+#include <functional>
 #include <map>
 #include <mutex>
 #include <set>
@@ -74,6 +75,10 @@ namespace wfs::plugin
         std::vector<juce::String> fullPathsFor (int inputId, const juce::String& variantTag) const;
         void publishCurrentValues (const juce::var& inputTree, const std::set<int>& inputs,
                                    juce::uint32 fetchStarted);
+        /** Give an ADM Track the position the app reports for its input, from the
+            input's admPosition node. */
+        void publishAdmPosition (int inputId, const juce::var& node,
+                                 const std::function<bool (juce::uint32)>& isRecent);
         void onTrackRegistered (int inputId, const juce::String& variantTag);
         void onTrackUnregistered (int inputId);
         void subscribeInput (int inputId, const juce::String& variantTag);
