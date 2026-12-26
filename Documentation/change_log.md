@@ -77,7 +77,7 @@ All notable changes to WFS DIY are documented in this file, organized by release
 ### Chore / Internal
 - New control-replay drivers `tracking_protocols_check.py`, `shared_cluster_check.py`, `adm_osc_check.py` and `cue_order_check.py`; self-tests G17 to G23, N15 and E11; `WFSPluginLinkTest` covers ADM Tracks, the Master's saved state, Enabled and bypass.
 - The five Metal backends are compiled with ARC (`metalArc` compiler flag scheme in the `.jucer`).
-- spatcore: PR #43. Offline renders: every CPU speaker and reverb path and every effects module unchanged; `effects/engine` changed as intended, because sends glide to a new level (the Windows baseline is updated, others are recorded on their machines).
+- spatcore pinned to main b5172c6 (PR #43). Offline renders: every CPU speaker and reverb path and every effects module unchanged; `effects/engine` changed as intended, because sends glide to a new level (the Windows baseline is updated, others are recorded on their machines).
 - CI builds the head-tracker plugin as the release does, and a failure there stops a release.
 
 ## v1.0.0beta74 — 2026-12-25 (also tagged plugins-v0.0.11)
