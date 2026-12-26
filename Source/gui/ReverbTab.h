@@ -766,6 +766,7 @@ private:
         applyToAllNodesButton.onClick = [this]
         {
             applyToAllNodes = ! applyToAllNodes;
+            parameters.getValueTreeState().setReverbNodesLinked (applyToAllNodes);   // the Stream Deck follows
             applyToAllNodesButton.setToggleState (applyToAllNodes, juce::dontSendNotification);
             applyToAllNodesButton.setButtonText (applyToAllNodes ? LOC("reverbs.toggles.applyToAllOn")
                                                                  : LOC("reverbs.toggles.applyToAllOff"));
@@ -1096,7 +1097,8 @@ private:
             eqBandToggle[i].setToggleState (false, juce::dontSendNotification);
             eqBandToggle[i].onClick = [this, i]() {
                 bool on = eqBandToggle[i].getToggleState();
-                int shape = on ? eqBandShapeSelector[i].getSelectedId() : 0;
+                const int shape = shapeForToggle (on, parameters.getValueTreeState().getReverbEQBand (currentChannel - 1, i),
+                                                  WFSParameterIDs::reverbPreEQshape, eqBandShapeSelector[i]);
                 saveEQBandParam (i, WFSParameterIDs::reverbPreEQshape, shape);
                 updateEQBandAppearance (i);
             };
@@ -1795,7 +1797,8 @@ private:
             postEqBandToggle[i].setToggleState (false, juce::dontSendNotification);
             postEqBandToggle[i].onClick = [this, i]() {
                 bool on = postEqBandToggle[i].getToggleState();
-                int shape = on ? postEqBandShapeSelector[i].getSelectedId() : 0;
+                const int shape = shapeForToggle (on, parameters.getValueTreeState().getReverbPostEQBand (i),
+                                                  WFSParameterIDs::reverbPostEQshape, postEqBandShapeSelector[i]);
                 savePostEQBandParam (i, WFSParameterIDs::reverbPostEQshape, shape);
                 updatePostEQBandAppearance (i);
             };
@@ -3692,16 +3695,22 @@ private:
     // pitch are directional and stay per-node).
     static bool isPerNodeOnlyParam (const juce::Identifier& paramId)
     {
-        return paramId == WFSParameterIDs::reverbName ||
-               paramId == WFSParameterIDs::reverbPositionX ||
-               paramId == WFSParameterIDs::reverbPositionY ||
-               paramId == WFSParameterIDs::reverbPositionZ ||
-               paramId == WFSParameterIDs::reverbReturnOffsetX ||
-               paramId == WFSParameterIDs::reverbReturnOffsetY ||
-               paramId == WFSParameterIDs::reverbReturnOffsetZ ||
-               paramId == WFSParameterIDs::reverbCoordinateMode ||
-               paramId == WFSParameterIDs::reverbOrientation ||
-               paramId == WFSParameterIDs::reverbPitch;
+        return WFSValueTreeState::isReverbPerNodeParam (paramId);
+    }
+
+    /** What a band's on/off switch stores: 0, or the shape that band had. */
+    template <typename Selector>
+    int shapeForToggle (bool on, const juce::ValueTree& band, const juce::Identifier& shapeId, Selector& selector)
+    {
+        auto& vts = parameters.getValueTreeState();
+        if (! on)
+        {
+            vts.noteEqShape (band, shapeId);
+            return 0;
+        }
+        const int shape = vts.getEqShapeBeforeOff (band, shapeId, selector.getSelectedId());
+        selector.setSelectedId (shape, juce::dontSendNotification);
+        return shape;
     }
 
     void saveReverbParam (const juce::Identifier& paramId, const juce::var& value)
@@ -4324,13 +4333,7 @@ private:
         algoIRTrimValueLabel.setText (juce::String (irTrim, 1) + " ms", juce::dontSendNotification);
 
         // IR Length (mapped using dynamic duration)
-        float irLength = getFloat (WFSParameterIDs::reverbIRlength, WFSParameterDefaults::reverbIRlengthDefault);
-        float irLenRange = currentIRDurationSec - WFSParameterDefaults::reverbIRlengthMin;
-        float irLengthSlider = (irLenRange > 0.0f)
-            ? (irLength - WFSParameterDefaults::reverbIRlengthMin) / irLenRange
-            : 1.0f;
-        algoIRLengthSlider.setValue (juce::jlimit (0.0f, 1.0f, irLengthSlider));
-        algoIRLengthValueLabel.setText (juce::String (irLength, 2) + " s", juce::dontSendNotification);
+        showIRLength();
 
         // Per-node IR
         int perNode = getInt (WFSParameterIDs::reverbPerNodeIR, WFSParameterDefaults::reverbPerNodeIRDefault);
@@ -4366,10 +4369,7 @@ private:
             if (sharedIRDuration)
                 *sharedIRDuration = currentIRDurationSec;
 
-            float v = algoIRLengthSlider.getValue();
-            float length = WFSParameterDefaults::reverbIRlengthMin
-                         + v * (currentIRDurationSec - WFSParameterDefaults::reverbIRlengthMin);
-            algoIRLengthValueLabel.setText (juce::String (length, 2) + " s", juce::dontSendNotification);
+            showIRLength();
             return;
         }
 
@@ -4393,11 +4393,20 @@ private:
         if (sharedIRDuration)
             *sharedIRDuration = currentIRDurationSec;
 
-        // Refresh IR length label to reflect new duration range
-        float v = algoIRLengthSlider.getValue();
-        float length = WFSParameterDefaults::reverbIRlengthMin
-                     + v * (currentIRDurationSec - WFSParameterDefaults::reverbIRlengthMin);
-        algoIRLengthValueLabel.setText (juce::String (length, 2) + " s", juce::dontSendNotification);
+        showIRLength();
+    }
+
+    /** The stored tail length, which the reverb plays, on the range of the file:
+        another file does not change it. */
+    void showIRLength()
+    {
+        const juce::ScopedValueSetter<bool> noWrite (isLoadingParameters, true);
+        const auto section = parameters.getValueTreeState().ensureReverbAlgorithmSection();
+        const float irLength = WFSVar::toFloat (section.getProperty (WFSParameterIDs::reverbIRlength), WFSParameterDefaults::reverbIRlengthDefault);
+        const float irLenRange = currentIRDurationSec - WFSParameterDefaults::reverbIRlengthMin;
+        const float position = irLenRange > 0.0f ? (irLength - WFSParameterDefaults::reverbIRlengthMin) / irLenRange : 1.0f;
+        algoIRLengthSlider.setValue (juce::jlimit (0.0f, 1.0f, position));
+        algoIRLengthValueLabel.setText (juce::String (irLength, 2) + " s", juce::dontSendNotification);
     }
 
     void refreshIRFileList()

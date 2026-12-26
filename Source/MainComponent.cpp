@@ -5595,6 +5595,158 @@ void MainComponent::runValueGatesSelfTest()
         handleConfigReloaded();
     }
 
+    // G23: audit 2026-12-26, gui-R9, R21, R23, R27, R28, R31.
+    {
+        const auto savedInputs = vts.getInputsState().createCopy();
+        const auto savedOutputs = vts.getOutputsState().createCopy();
+        const auto savedReverbs = vts.getReverbsState().createCopy();
+
+        // gui-R9: edits that are not drags are steps of their own
+        {
+            WFSValueTreeState::ScopedUndoDomain domain (vts, UndoDomain::Input);
+            const auto x = [&vts] { return WFSVar::toFloat (vts.getInputParameter (0, inputPositionX), 99.0f); };
+            for (const auto& id : { inputConstraintX, inputTrackingActive, inputFlipX })
+                vts.setInputParameter (0, id, 0);
+            vts.setInputParameter (0, inputPositionX, 0.0f);
+            vts.clearAllUndoHistories();
+            nudgeInputPosition (0, 0.25f, 0);
+            juce::Thread::sleep (120);
+            nudgeInputPosition (0, 0.5f, 0);
+            const float moved = x();
+            vts.undo();
+            const float once = x();
+            vts.undo();
+            const float twice = x();
+            check (moved == 0.75f && once == 0.25f && twice == 0.0f, "G23 gui-R9: each arrow-key nudge is an undo step ("
+                       + juce::String (moved) + ", " + juce::String (once) + ", " + juce::String (twice) + ")");
+            juce::Thread::sleep (120);
+            vts.beginEditStep ("G23");
+            vts.setInputParameter (0, inputPositionX, 3.0f);
+            vts.beginEditStep ("G23");
+            vts.setInputParameter (0, inputPositionY, 4.0f);
+            vts.undo();
+            check (x() == 0.0f && WFSVar::toFloat (vts.getInputParameter (0, inputPositionY), 99.0f) != 4.0f,
+                   "G23 gui-R9: ...and the writes of one edit stay together");
+        }
+
+        // gui-R27: a band switched off and on is the filter it was
+        {
+            const auto page = OutputsTabPages::createPage (1, vts, parameters.getArrayEdit(), 0, std::make_shared<int> (0));
+            auto band = vts.getOutputEQBand (0, 0);
+            band.setProperty (eqShape, 3, nullptr);
+            const auto& onOff = page.sections[0].buttons[0];
+            onOff.onPress();
+            const int off = WFSVar::toInt (band.getProperty (eqShape));
+            onOff.onPress();
+            const int on = WFSVar::toInt (band.getProperty (eqShape));
+            check (off == 0 && on == 3, "G23 gui-R27: a speaker's EQ band comes back with its shape (got " + juce::String (on) + ")");
+        }
+
+        const int nodesBefore = vts.getNumReverbChannels();
+        vts.setNumReverbChannels (3);
+        {
+            WFSValueTreeState::ScopedUndoDomain domain (vts, UndoDomain::Reverb);
+            const auto page = ReverbTabPages::createPreProcessingPage (vts, 0, std::make_shared<int> (0), std::make_shared<bool> (false));
+            const auto shapeOf = [&vts] (int node) { return WFSVar::toInt (vts.getReverbEQBand (node, 0).getProperty (reverbPreEQshape)); };
+            for (int node = 0; node < vts.getNumReverbChannels(); ++node)
+            {
+                vts.getReverbEQBand (node, 0).setProperty (reverbPreEQshape, 1, nullptr);
+                vts.ensureReverbEQSection (node).setProperty (reverbPreEQenable, 1, nullptr);
+            }
+            vts.clearAllUndoHistories();
+            vts.beginUndoTransaction ("G23");
+            page.sections[0].buttons[0].onPress();
+            const int off = shapeOf (0);
+            page.sections[0].buttons[0].onPress();
+            check (off == 0 && shapeOf (0) == 1, "G23 gui-R27: ...and a reverb's (got " + juce::String (shapeOf (0)) + ")");
+
+            // gui-R31, R28
+            const auto enabledOf = [&vts] (int node) { return WFSVar::toInt (vts.ensureReverbEQSection (node).getProperty (reverbPreEQenable), 9); };
+            vts.beginUndoTransaction ("G23");
+            page.topRowButtons[0].onPress();
+            check (enabledOf (0) == 0 && enabledOf (1) == 0, "G23 gui-R28: the deck's EQ switch is every node's");
+            vts.undo();
+            check (enabledOf (0) == 1 && enabledOf (1) == 1, "G23 gui-R31: ...and an undo brings it back");
+
+            const bool linked = vts.areReverbNodesLinked();
+            const auto atten = [&vts] (int node) { return WFSVar::toFloat (vts.getReverbParameter (node, reverbAttenuation), 99.0f); };
+            const auto dial = ReverbTabPages::makeReverbFloatDial ("", "", -92.0f, 0.0f, 1.0f, 0.1f, 1, false, vts, 0, reverbAttenuation);
+            vts.setReverbNodesLinked (true);
+            dial.setValue (-7.0f);
+            const float other = atten (1);
+            vts.setReverbNodesLinked (false);
+            dial.setValue (-9.0f);
+            check (other == -7.0f && atten (0) == -9.0f && atten (1) == -7.0f,
+                   "G23 gui-R28: the deck's dials follow 'Apply to all nodes'");
+            vts.setReverbNodesLinked (linked);
+        }
+        vts.setNumReverbChannels (nodesBefore);
+
+        // gui-R23: a press on an EQ marker selects it, a drag moves it from there
+        {
+            auto eq = vts.getOutputEQSection (0);
+            auto band = vts.getOutputEQBand (0, 0);
+            for (int other = 1; other < eq.getNumChildren(); ++other)      // out of the way, to the left
+                vts.getOutputEQBand (0, other).setProperty (eqFrequency, 20, nullptr);
+            band.setProperty (eqShape, 3, nullptr);
+            band.setProperty (eqFrequency, 1000, nullptr);
+            band.setProperty (eqGain, 0.0f, nullptr);
+            EQDisplayComponent graph (eq, eq.getNumChildren(), EQDisplayConfig::forOutputEQ());
+            graph.setSize (800, 400);
+            const auto event = [&graph] (juce::Point<float> at, juce::Point<float> down, bool dragged)
+            {
+                const auto now = juce::Time::getCurrentTime();
+                return juce::MouseEvent (juce::Desktop::getInstance().getMainMouseSource(), at, juce::ModifierKeys::leftButtonModifier,
+                                         juce::MouseInputSource::defaultPressure, juce::MouseInputSource::defaultOrientation,
+                                         juce::MouseInputSource::defaultRotation, juce::MouseInputSource::defaultTiltX,
+                                         juce::MouseInputSource::defaultTiltY, &graph, &graph, now, down, now, 1, dragged);
+            };
+            // The marker, from where the pointer turns into a hand
+            juce::Range<float> hand;
+            float y = 0.0f;
+            for (; y < 400.0f && hand.isEmpty(); y += 2.0f)
+                for (float x = 0.0f; x < 800.0f; x += 1.0f)
+                {
+                    graph.mouseMove (event ({ x, y }, { x, y }, false));
+                    if (graph.getMouseCursor() == juce::MouseCursor (juce::MouseCursor::PointingHandCursor))
+                        hand = hand.isEmpty() || hand.getEnd() < x ? juce::Range<float> (x, x + 1.0f) : hand.getUnionWith (x + 1.0f);
+                }
+            const juce::Point<float> press { hand.getStart() + hand.getLength() * 0.5f, y };
+            const auto freq = [&band] { return WFSVar::toInt (band.getProperty (eqFrequency)); };
+            const auto gain = [&band] { return WFSVar::toFloat (band.getProperty (eqGain), 99.0f); };
+            graph.mouseDown (event (press, press, false));
+            graph.mouseDrag (event (press, press, false));      // the auto-repeat of a still press
+            graph.mouseDrag (event (press.translated (1.0f, 1.0f), press, false));
+            const int stillFreq = freq();
+            const float stillGain = gain();
+            graph.mouseDrag (event (press.translated (0.0f, 40.0f), press, true));
+            graph.mouseUp (event (press.translated (0.0f, 40.0f), press, true));
+            const float lowered = gain();
+            check (! hand.isEmpty() && stillFreq == 1000 && stillGain == 0.0f,
+                   "G23 gui-R23: a click on an EQ marker changes nothing (" + juce::String (stillFreq) + " Hz, " + juce::String (stillGain, 2) + " dB)");
+            check (std::abs (freq() - 1000) <= 2 && lowered < -2.0f && lowered > -9.0f,
+                   "G23 gui-R23: ...and a drag moves it by as much (" + juce::String (freq()) + " Hz, " + juce::String (lowered, 2) + " dB)");
+        }
+
+        // gui-R21: the scope grid is as large as what it draws
+        {
+            WFSFileManager::ExtendedSnapshotScope scope;
+            ScopeGridComponent grid (scope.inputs, 32);
+            const float scale = WfsLookAndFeel::uiScale;
+            WfsLookAndFeel::uiScale = 1.3f;
+            grid.updateScaledSizes();
+            const int needed = grid.paramLabelWidth + 32 * grid.cellSize, got = grid.getWidth();
+            WfsLookAndFeel::uiScale = scale;
+            check (got == needed, "G23 gui-R21: the snapshot scope grid grows with the screen (" + juce::String (got) + " of " + juce::String (needed) + ")");
+        }
+
+        vts.getInputsState().copyPropertiesAndChildrenFrom (savedInputs, nullptr);
+        vts.getOutputsState().copyPropertiesAndChildrenFrom (savedOutputs, nullptr);
+        vts.getReverbsState().copyPropertiesAndChildrenFrom (savedReverbs, nullptr);
+        vts.clearAllUndoHistories();
+        handleConfigReloaded();
+    }
+
     // G19: audit 2026-12-26, gui-R16. Outputs added to a show whose patch window
     // is not open were put on the output of their own number, taken or not.
     {
@@ -16015,7 +16167,8 @@ void MainComponent::handleProcessingChange(bool enabled)
 
     // Patching is only editable while stopped, so this is the moment the audio
     // thread needs the edits. Load them BEFORE the flag flips: the callback
-    // gates patching on processingEnabled, so nothing is reading the maps yet.
+    // gates output patching on processingEnabled; the input patch, which the
+    // binaural monitor reads, was loaded as it was edited.
     if (enabled)
         loadAudioPatches();
 
@@ -17845,7 +17998,16 @@ void MainComponent::openAudioInterfaceWindow()
             auto wirePatchAutoSave = [this](PatchMatrixComponent* matrix)
             {
                 if (matrix)
-                    matrix->onPatchChanged = [this]() { patchSaveCountdown = 600; };
+                    matrix->onPatchChanged = [this]()
+                    {
+                        patchSaveCountdown = 600;
+
+                        // The headphones play through the input patch while
+                        // processing is stopped, which is when it is edited. Not
+                        // for a show that is loading: its own reload follows.
+                        if (WFSNetwork::getCurrentOriginTag() != WFSNetwork::OriginTag::Snapshot)
+                            loadAudioPatches();
+                    };
             };
             if (auto* inTab = content->getInputPatchTab())
                 wirePatchAutoSave (inTab->getPatchMatrix());
@@ -21128,6 +21290,8 @@ void MainComponent::nudgeInputPosition(int axis, float delta, int inputOverride)
     if (channel < 0)
         return;
 
+    state.beginEditStep ("Nudge Input");
+
     // Check if constraint is enabled for this axis
     juce::Identifier constraintId;
     switch (axis)
@@ -21338,6 +21502,7 @@ void MainComponent::nudgeOutputPosition(int axis, float delta)
     }
 
     float current = state.getFloatParameter(paramId, channel);
+    state.beginEditStep ("Nudge Output");
     state.setOutputParameter(channel, paramId, current + delta);
 }
 
@@ -21369,6 +21534,7 @@ void MainComponent::nudgeReverbPosition(int axis, float delta)
     }
 
     float current = state.getFloatParameter(paramId, channel);
+    state.beginEditStep ("Nudge Reverb");
     state.setReverbParameter(channel, paramId, current + delta);
 }
 

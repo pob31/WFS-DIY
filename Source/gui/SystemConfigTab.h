@@ -688,14 +688,16 @@ public:
         stageScaleButton.onLongPress = [this]() {
             parameters.getValueTreeState().scaleAllInputPositions(
                 prevStageWidth, prevStageDepth, prevStageHeight,
-                prevOriginW, prevOriginD, prevOriginH);
+                stageOrigin.w, stageOrigin.d, stageOrigin.h);
             hideStageRepositionButtons();
+            hideOriginShiftButtons (0);     // the scale took the inputs to the new origin too
         };
 
         addChildComponent(stageFitButton);
         stageFitButton.onLongPress = [this]() {
             parameters.getValueTreeState().fitAllInputPositionsToStage();
             hideStageRepositionButtons();
+            hideOriginShiftButtons (0);
         };
 
         addChildComponent(stageDismissButton);
@@ -706,10 +708,8 @@ public:
         // Origin shift buttons (next to I/O channel counts)
         addChildComponent(inputShiftButton);
         inputShiftButton.onLongPress = [this]() {
-            float dw = (float) parameters.getConfigParam ("StageOriginWidth")  - prevOriginW;
-            float dd = (float) parameters.getConfigParam ("StageOriginDepth")  - prevOriginD;
-            float dh = (float) parameters.getConfigParam ("StageOriginHeight") - prevOriginH;
-            parameters.getValueTreeState().shiftAllInputPositions (-dw, -dd, -dh);
+            const auto moved = originMovedSince (shiftOrigin[0]);
+            parameters.getValueTreeState().shiftAllInputPositions (-moved.w, -moved.d, -moved.h);
             hideOriginShiftButtons (0);
         };
         addChildComponent(inputShiftDismissButton);
@@ -717,10 +717,8 @@ public:
 
         addChildComponent(outputShiftButton);
         outputShiftButton.onLongPress = [this]() {
-            float dw = (float) parameters.getConfigParam ("StageOriginWidth")  - prevOriginW;
-            float dd = (float) parameters.getConfigParam ("StageOriginDepth")  - prevOriginD;
-            float dh = (float) parameters.getConfigParam ("StageOriginHeight") - prevOriginH;
-            parameters.getValueTreeState().shiftAllOutputPositions (-dw, -dd, -dh);
+            const auto moved = originMovedSince (shiftOrigin[1]);
+            parameters.getValueTreeState().shiftAllOutputPositions (-moved.w, -moved.d, -moved.h);
             hideOriginShiftButtons (1);
         };
         addChildComponent(outputShiftDismissButton);
@@ -728,17 +726,15 @@ public:
 
         addChildComponent(reverbShiftButton);
         reverbShiftButton.onLongPress = [this]() {
-            float dw = (float) parameters.getConfigParam ("StageOriginWidth")  - prevOriginW;
-            float dd = (float) parameters.getConfigParam ("StageOriginDepth")  - prevOriginD;
-            float dh = (float) parameters.getConfigParam ("StageOriginHeight") - prevOriginH;
-            parameters.getValueTreeState().shiftAllReverbPositions (-dw, -dd, -dh);
+            const auto moved = originMovedSince (shiftOrigin[2]);
+            parameters.getValueTreeState().shiftAllReverbPositions (-moved.w, -moved.d, -moved.h);
             hideOriginShiftButtons (2);
         };
         addChildComponent(reverbShiftDismissButton);
         reverbShiftDismissButton.onLongPress = [this]() { hideOriginShiftButtons (2); };
 
         // Snapshot initial stage dimensions
-        snapshotStageDimensions();
+        snapshotStageAndOrigins();
 
         addAndMakeVisible(speedOfSoundLabel);
         speedOfSoundLabel.setText(LOC("systemConfig.labels.speedOfSound"), juce::dontSendNotification);
@@ -4408,9 +4404,31 @@ public:
         prevStageWidth  = (float) parameters.getConfigParam ("StageWidth");
         prevStageDepth  = (float) parameters.getConfigParam ("StageDepth");
         prevStageHeight = (float) parameters.getConfigParam ("StageHeight");
-        prevOriginW     = (float) parameters.getConfigParam ("StageOriginWidth");
-        prevOriginD     = (float) parameters.getConfigParam ("StageOriginDepth");
-        prevOriginH     = (float) parameters.getConfigParam ("StageOriginHeight");
+        stageOrigin     = currentOrigin();
+    }
+
+    /** Everything is where the stage and origin say: a load, or a change that was
+        applied to all of it. */
+    void snapshotStageAndOrigins()
+    {
+        snapshotStageDimensions();
+        for (auto& origin : shiftOrigin)
+            origin = currentOrigin();
+    }
+
+    struct Origin { float w = 0.0f, d = 0.0f, h = 0.0f; };
+
+    Origin currentOrigin() const
+    {
+        return { (float) parameters.getConfigParam ("StageOriginWidth"),
+                 (float) parameters.getConfigParam ("StageOriginDepth"),
+                 (float) parameters.getConfigParam ("StageOriginHeight") };
+    }
+
+    Origin originMovedSince (const Origin& before) const
+    {
+        const auto now = currentOrigin();
+        return { now.w - before.w, now.d - before.d, now.h - before.h };
     }
 
     void showStageRepositionButtons()
@@ -4450,16 +4468,19 @@ public:
         flag = false;
         shiftBtn.setVisible (false);
         dismissBtn.setVisible (false);
-        // If all hidden, update snapshot for next origin change
-        if (! inputShiftVisible && ! outputShiftVisible && ! reverbShiftVisible)
-            snapshotStageDimensions();
+
+        // This family is done with the origin as it is now, whatever the others
+        // still have to do. A later stage scale moves the inputs from here.
+        shiftOrigin[type] = currentOrigin();
+        if (type == 0)
+            stageOrigin = currentOrigin();
     }
 
     void hideAllOriginShiftButtons()
     {
         for (int i = 0; i < 3; ++i)
             hideOriginShiftButtons (i);
-        snapshotStageDimensions();
+        snapshotStageAndOrigins();
     }
 
     void onStageDimensionsChanged()
@@ -4473,7 +4494,7 @@ public:
         {
             parameters.getValueTreeState().redistributeAllInputPositions();
             parameters.getValueTreeState().redistributeAllReverbPositions();
-            snapshotStageDimensions();
+            snapshotStageAndOrigins();
         }
         else if (! stageRepositionButtonsVisible)
         {
@@ -4483,12 +4504,11 @@ public:
 
     void onOriginChanged()
     {
-        float dw = (float) parameters.getConfigParam ("StageOriginWidth")  - prevOriginW;
-        float dd = (float) parameters.getConfigParam ("StageOriginDepth")  - prevOriginD;
-        float dh = (float) parameters.getConfigParam ("StageOriginHeight") - prevOriginH;
-
-        if (std::abs (dw) < 0.0001f && std::abs (dd) < 0.0001f && std::abs (dh) < 0.0001f)
-            return;  // No meaningful change
+        const auto needsShift = [this] (int type)
+        {
+            const auto moved = originMovedSince (shiftOrigin[type]);
+            return std::abs (moved.w) >= 0.0001f || std::abs (moved.d) >= 0.0001f || std::abs (moved.h) >= 0.0001f;
+        };
 
         if (! parameters.getValueTreeState().arePositionsUserOwned())
         {
@@ -4497,18 +4517,26 @@ public:
             // new coordinates (both the input grid and the reverb arc are
             // stage-anchored), and outputs are physical so world-position must
             // be preserved — shifting covers all three uniformly.
-            parameters.getValueTreeState().shiftAllInputPositions (-dw, -dd, -dh);
-            parameters.getValueTreeState().shiftAllOutputPositions (-dw, -dd, -dh);
-            parameters.getValueTreeState().shiftAllReverbPositions (-dw, -dd, -dh);
-            snapshotStageDimensions();
+            auto& vts = parameters.getValueTreeState();
+            const auto in = originMovedSince (shiftOrigin[0]), out = originMovedSince (shiftOrigin[1]), rev = originMovedSince (shiftOrigin[2]);
+            if (needsShift (0)) vts.shiftAllInputPositions  (-in.w,  -in.d,  -in.h);
+            if (needsShift (1)) vts.shiftAllOutputPositions (-out.w, -out.d, -out.h);
+            if (needsShift (2)) vts.shiftAllReverbPositions (-rev.w, -rev.d, -rev.h);
+            snapshotStageAndOrigins();
         }
         else
         {
-            // Show shift+dismiss buttons for each type
-            if (! inputShiftVisible)  showOriginShiftButtons (0);
-            if (! outputShiftVisible) showOriginShiftButtons (1);
-            if (! reverbShiftVisible && parameters.getNumReverbChannels() > 0)
-                showOriginShiftButtons (2);
+            // Shift + dismiss buttons for each family the origin has moved for,
+            // and none for one it has moved back to
+            const bool visible[] = { inputShiftVisible, outputShiftVisible, reverbShiftVisible };
+            for (int type = 0; type < 3; ++type)
+            {
+                const bool wanted = needsShift (type) && (type != 2 || parameters.getNumReverbChannels() > 0);
+                if (wanted && ! visible[type])
+                    showOriginShiftButtons (type);
+                else if (! wanted && visible[type])
+                    hideOriginShiftButtons (type);
+            }
         }
     }
 
@@ -5250,7 +5278,8 @@ public:
     StageDismissButton stageDismissButton;
     bool stageRepositionButtonsVisible = false;
     float prevStageWidth = 0.0f, prevStageDepth = 0.0f, prevStageHeight = 0.0f;
-    float prevOriginW = 0.0f, prevOriginD = 0.0f, prevOriginH = 0.0f;
+    Origin stageOrigin;          // the inputs' origin for a stage scale
+    Origin shiftOrigin[3];       // the origin inputs, outputs and reverbs were last settled for
     // Origin shift buttons (next to I/O channel counts)
     OriginShiftButton inputShiftButton, outputShiftButton, reverbShiftButton;
     StageDismissButton inputShiftDismissButton, outputShiftDismissButton, reverbShiftDismissButton;

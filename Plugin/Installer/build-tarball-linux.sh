@@ -182,7 +182,8 @@ for d in "$VST3_DIR"/WFS-DIY*.vst3 "$LV2_DIR"/WFS-DIY*.lv2; do
     [[ -e "$d" ]] && $SUDO rm -rf "$d"
 done
 $SUDO rm -f "$VST3_DIR/libWFS-DIY-PluginBridge.so" "$LV2_DIR/libWFS-DIY-PluginBridge.so"
-for f in "$SA_DIR"/WFS-DIY*; do
+# The six standalones by name: the WFS-DIY app has its launcher here too
+for f in "$SA_DIR/WFS-DIY Master" "$SA_DIR/WFS-DIY Track - "*; do
     [[ -e "$f" ]] && $SUDO rm -f "$f"
 done
 

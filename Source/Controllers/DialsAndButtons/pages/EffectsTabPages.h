@@ -567,7 +567,8 @@ inline StreamDeckPage createSendsPage (const EffectsCallbacks& cb)
         level.type = DialBinding::Float;
         level.getValue = [cb]() { return cb.sendsLevelDb ? cb.sendsLevelDb() : 0.0f; };
         level.setValue = [cb] (float v) { if (cb.sendsSetLevelDb) cb.sendsSetLevelDb (v); };
-        level.onPress = [cb]() { if (cb.sendsToggle) cb.sendsToggle(); };
+        // No dial press: press + turn is the fine step. The switch is a button
+        // of the next section.
         level.barColour = juce::Colour (0xFF26A69A);
         sec.dials[0] = std::move (level);
     }

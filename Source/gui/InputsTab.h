@@ -7828,6 +7828,7 @@ private:
         // synchronously inside it): the editing control has already updated
         // itself, and one reload per drag event floods the message queue.
         const juce::ScopedValueSetter<bool> selfWriteScope(isSelfWriting, true);
+        parameters.getValueTreeState().beginEditStep("Input " + juce::String(currentChannel) + " " + paramId.toString());
         parameters.getClusterEdit().write(channelSlot(), paramId, value);
     }
 

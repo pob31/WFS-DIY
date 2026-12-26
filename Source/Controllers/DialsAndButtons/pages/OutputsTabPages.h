@@ -402,9 +402,14 @@ inline StreamDeckPage createOutputEQPage (WFSValueTreeState& state,
                 auto bt = state.getOutputEQBand (ch, band);
                 int shape = static_cast<int> (bt.getProperty (eqShape, 0));
                 if (shape != 0)
+                {
+                    state.noteEqShape (bt, eqShape);
                     arrayEdit.writeEQ (ch, band, eqShape, 0);
+                }
                 else
-                    arrayEdit.writeEQ (ch, band, eqShape, eqBandComboDefaults[band]);
+                {
+                    arrayEdit.writeEQ (ch, band, eqShape, state.getEqShapeBeforeOff (bt, eqShape, eqBandComboDefaults[band]));
+                }
             };
 
             btn.getDynamicLabel = [&state, ch, band]()

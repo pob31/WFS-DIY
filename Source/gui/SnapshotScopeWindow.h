@@ -116,6 +116,18 @@ public:
             }
         }
 
+        // The names stay in sight when the channels scroll
+        for (int row = 0; row < static_cast<int> (visibleRows.size()); ++row)
+        {
+            const auto& rowInfo = visibleRows[static_cast<size_t> (row)];
+            const juce::Graphics::ScopedSaveState state (g);
+            g.addTransform (juce::AffineTransform::translation (static_cast<float> (scrolledX), 0.0f));
+            if (rowInfo.isSection)
+                drawSectionLabel (g, row * cellSize, rowInfo.id);
+            else
+                drawItemLabel (g, row * cellSize, rowInfo.id);
+        }
+
         // Draw grid lines
         g.setColour (colors.chromeDivider.withAlpha (0.3f));
         for (int row = 0; row <= static_cast<int> (visibleRows.size()); ++row)
@@ -126,11 +138,19 @@ public:
         for (int col = 0; col <= numChannels; ++col)
         {
             int x = paramLabelWidth + col * cellSize;
-            g.drawVerticalLine (x, 0.0f, static_cast<float> (getHeight()));
+            if (x >= paramLabelWidth + scrolledX)
+                g.drawVerticalLine (x, 0.0f, static_cast<float> (getHeight()));
         }
     }
 
-    void drawSectionHeader (juce::Graphics& g, int /*row*/, int y, const juce::String& sectionId)
+    /** How far the grid is scrolled to the right. */
+    void setScrolledX (int x)
+    {
+        if (std::exchange (scrolledX, x) != x)
+            repaint();
+    }
+
+    void drawSectionLabel (juce::Graphics& g, int y, const juce::String& sectionId)
     {
         const auto& colors = ColorScheme::get();
         bool expanded = expandedSections[sectionId];
@@ -167,7 +187,10 @@ public:
         juce::String displayName = getSectionDisplayName (sectionId);
         g.setFont (juce::Font (juce::FontOptions (juce::jmax(10.0f, 14.0f * WfsLookAndFeel::uiScale)).withStyle ("Bold")));
         g.drawText (displayName, 22, y, paramLabelWidth - 26, cellSize, juce::Justification::centredLeft);
+    }
 
+    void drawSectionHeader (juce::Graphics& g, int /*row*/, int y, const juce::String& sectionId)
+    {
         // Draw section state cells for each channel
         for (int ch = 0; ch < numChannels; ++ch)
         {
@@ -190,7 +213,7 @@ public:
         }
     }
 
-    void drawItemRow (juce::Graphics& g, int /*row*/, int y, const juce::String& itemId)
+    void drawItemLabel (juce::Graphics& g, int y, const juce::String& itemId)
     {
         const auto& colors = ColorScheme::get();
 
@@ -202,7 +225,10 @@ public:
         g.setColour (colors.textPrimary);
         g.setFont (juce::Font (juce::FontOptions (juce::jmax(8.0f, 12.0f * WfsLookAndFeel::uiScale))));
         g.drawText (displayName, 22, y, paramLabelWidth - 26, cellSize, juce::Justification::centredLeft);
+    }
 
+    void drawItemRow (juce::Graphics& g, int /*row*/, int y, const juce::String& itemId)
+    {
         // Draw cells for each channel
         for (int ch = 0; ch < numChannels; ++ch)
         {
@@ -296,13 +322,15 @@ public:
 
         const auto& rowInfo = visibleRows[static_cast<size_t> (row)];
 
-        if (e.x < paramLabelWidth)
+        const int labelX = e.x - scrolledX;   // the names do not scroll
+
+        if (labelX < paramLabelWidth)
         {
             // Clicked on label area
             if (rowInfo.isSection)
             {
                 // Check if clicked on triangle area (expand/collapse)
-                if (e.x < 20)
+                if (labelX < 20)
                 {
                     expandedSections[rowInfo.id] = !expandedSections[rowInfo.id];
                     buildLayout();
@@ -387,6 +415,7 @@ public:
         const float us = WfsLookAndFeel::uiScale;
         cellSize = juce::jmax(15, static_cast<int>(22.0f * us));
         paramLabelWidth = juce::jmax(90, static_cast<int>(140.0f * us));
+        updateSize();
     }
 
 private:
@@ -399,6 +428,7 @@ private:
 
     ScopeMatrix& scope;
     int numChannels;
+    int scrolledX = 0;
     const ParameterDirtyTracker* dirtyTracker = nullptr;
     std::vector<RowInfo> visibleRows;
     std::map<juce::String, bool> expandedSections;
@@ -448,7 +478,9 @@ public:
         g.setFont (juce::Font (juce::FontOptions (juce::jmax(8.0f, 11.0f * WfsLookAndFeel::uiScale)).withStyle ("Bold")));
         g.drawText (LOC("snapshotScope.all"), allBounds.toNearestInt(), juce::Justification::centred);
 
-        // Draw channel numbers
+        // Draw channel numbers, over the columns as they are scrolled
+        g.reduceClipRegion (paramLabelWidth, 0, juce::jmax (0, getWidth() - paramLabelWidth), getHeight());
+        g.setOrigin (-scrolledX, 0);
         for (int ch = 0; ch < numChannels; ++ch)
         {
             int x = paramLabelWidth + ch * cellSize;
@@ -489,7 +521,7 @@ public:
         else
         {
             // Clicked on channel header - toggle entire channel
-            int ch = (e.x - paramLabelWidth) / cellSize;
+            int ch = (e.x + scrolledX - paramLabelWidth) / cellSize;
             if (ch >= 0 && ch < numChannels)
             {
                 auto state = scope.getChannelState (ch);
@@ -505,9 +537,16 @@ public:
 
     std::function<void()> onScopeChanged;
 
+    void setScrolledX (int x)
+    {
+        if (std::exchange (scrolledX, x) != x)
+            repaint();
+    }
+
     int cellSize = 22;
     int paramLabelWidth = 140;
     int headerHeight = 24;
+    int scrolledX = 0;
 
     void updateScaledSizes()
     {
@@ -678,6 +717,9 @@ public:
         addChildComponent (effectsViewport);
         effectsViewport.setViewedComponent (effectsGrid.get(), false);
         effectsViewport.setScrollBarsShown (true, true);
+
+        viewport.onScrolled = [this] (int x) { channelHeader->setScrolledX (x); gridComponent->setScrolledX (x); };
+        effectsViewport.onScrolled = [this] (int x) { effectsHeader->setScrolledX (x); effectsGrid->setScrolledX (x); };
 
         addChildComponent (noEffectsLabel);
         noEffectsLabel.setText (LOC("snapshotScope.noEffectChannels"), juce::dontSendNotification);
@@ -1114,7 +1156,7 @@ public:
         {
             auto area = bounds;
             int gridWidth = grid.paramLabelWidth + channels * grid.cellSize;
-            header.setBounds (area.getX(), area.getY(), gridWidth, header.headerHeight);
+            header.setBounds (area.getX(), area.getY(), juce::jmin (gridWidth, area.getWidth()), header.headerHeight);
             area.removeFromTop (header.headerHeight);
             port.setBounds (area);
         };
@@ -1204,15 +1246,26 @@ private:
     juce::ToggleButton applySavingButton;
     juce::ToggleButton applyRecallingButton;
 
+    /** Tells the header above it, and the names in it, how far it is scrolled. */
+    struct GridViewport final : juce::Viewport
+    {
+        std::function<void (int)> onScrolled;
+        void visibleAreaChanged (const juce::Rectangle<int>& area) override
+        {
+            if (onScrolled)
+                onScrolled (area.getX());
+        }
+    };
+
     // The input grid, and the effects grid behind the family tab bar
     std::unique_ptr<ScopeChannelHeader> channelHeader;
     std::unique_ptr<ScopeGridComponent> gridComponent;
-    juce::Viewport viewport;
+    GridViewport viewport;
 
     juce::TabbedButtonBar familyTabBar { juce::TabbedButtonBar::TabsAtTop };
     std::unique_ptr<ScopeChannelHeader> effectsHeader;
     std::unique_ptr<ScopeGridComponent> effectsGrid;
-    juce::Viewport effectsViewport;
+    GridViewport effectsViewport;
     juce::Label noEffectsLabel;
 
     juce::ToggleButton writeToQLabToggle;

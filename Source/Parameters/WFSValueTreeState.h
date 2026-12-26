@@ -56,6 +56,42 @@ public:
     ~WFSValueTreeState() override;
 
     //==========================================================================
+    // Undo steps of the windows' controls
+    //==========================================================================
+
+    /** Open an undo step for an edit made with a button, a menu, a typed value or
+        a key, unless it belongs to the one that is open: a drag's further moves,
+        or the other writes of the same edit. Without it an edit joins whatever
+        step came last, and one Ctrl+Z takes both back. */
+    void beginEditStep (const juce::String& name);
+
+    /** The edit is still going on: a loop over many channels takes its time. */
+    void extendEditStep() { lastEditMs = juce::Time::currentTimeMillis(); }
+
+    //==========================================================================
+    // EQ bands switched off and on
+    //==========================================================================
+
+    /** Off is stored as shape 0. The shape a band had before that, for the
+        switch that turns it on again, or `fallback` when none was seen since the
+        channels were loaded. */
+    int getEqShapeBeforeOff (const juce::ValueTree& band, const juce::Identifier& shapeId, int fallback) const;
+    void noteEqShape (const juce::ValueTree& band, const juce::Identifier& shapeId);
+    void forgetEqShapes (const juce::ValueTree& family);
+
+    //==========================================================================
+    // Reverb nodes edited together
+    //==========================================================================
+
+    /** The Reverb tab's "Apply to all nodes", which the Stream Deck follows. For
+        the session only: on at every launch. */
+    bool areReverbNodesLinked() const noexcept { return reverbNodesLinked; }
+    void setReverbNodesLinked (bool linked) noexcept { reverbNodesLinked = linked; }
+
+    /** What stays each node's own however they are linked. */
+    static bool isReverbPerNodeParam (const juce::Identifier& id);
+
+    //==========================================================================
     // State Access
     //==========================================================================
 
@@ -1765,6 +1801,15 @@ private:
     void setOutputEQBandParameterDirect (int channelIndex, int bandIndex, const juce::Identifier& id, const juce::var& value);
 
     ArrayMuteState arrayMutes;
+    bool reverbNodesLinked = true;
+    juce::int64 lastEditMs = 0;
+
+    struct EqShapeWatcher final : juce::ValueTree::Listener
+    {
+        void valueTreePropertyChanged (juce::ValueTree& node, const juce::Identifier& property) override;
+        std::map<juce::String, int> lastShape;     // where the band is in the tree -> shape
+    };
+    EqShapeWatcher eqShapes;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (WFSValueTreeState)
 };

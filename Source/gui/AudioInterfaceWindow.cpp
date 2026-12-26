@@ -1,4 +1,5 @@
 #include "AudioInterfaceWindow.h"
+#include "../WFSLogger.h"
 #include "ColorScheme.h"
 #include "WfsLookAndFeel.h"
 #include "WindowUtils.h"
@@ -611,7 +612,9 @@ void DeviceSettingsPanel::deviceChanged()
 
         if (error.isNotEmpty())
         {
-            DBG("Device setup error: " + error);
+            WFSLogger::getInstance().logWarning ("Audio device " + deviceNames[index].quoted() + " did not open: " + error);
+            juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon, deviceNames[index], error);
+            updateAllControls();
         }
     }
 }

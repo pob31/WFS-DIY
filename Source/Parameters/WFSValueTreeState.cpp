@@ -377,10 +377,12 @@ WFSValueTreeState::WFSValueTreeState()
 
     initializeDefaultState();
     state.addListener (this);
+    state.addListener (&eqShapes);
 }
 
 WFSValueTreeState::~WFSValueTreeState()
 {
+    state.removeListener (&eqShapes);
     state.removeListener (this);
 }
 
@@ -1015,6 +1017,76 @@ bool WFSValueTreeState::setInputOutputMute (int channelIndex, int outputIndex, b
     tokens.set (outputIndex, muted ? "1" : "0");
     setInputParameter (channelIndex, inputMutes, tokens.joinIntoString (","));
     return true;
+}
+
+void WFSValueTreeState::beginEditStep (const juce::String& name)
+{
+    // The writes of one edit come within a few milliseconds, and so do the
+    // repeats of a held key.
+    constexpr juce::int64 sameEditMs = 60;
+    const auto now = juce::Time::currentTimeMillis();
+    const auto last = std::exchange (lastEditMs, now);
+
+    // Under a finger or a mouse button: one step since it went down. A slider
+    // opens it itself; its time and the press's come from two clocks.
+    juce::int64 pressedMs = 0;
+    auto& desktop = juce::Desktop::getInstance();
+    for (int i = 0; i < desktop.getNumDraggingMouseSources(); ++i)
+        if (const auto* source = desktop.getDraggingMouseSource (i))
+            pressedMs = juce::jmax (pressedMs, source->getLastMouseDownTime().toMilliseconds());
+
+    if (pressedMs > 0 ? getUndoStepOpenedMs() < pressedMs - 50 : now - last > sameEditMs)
+        beginUndoTransaction (name);
+}
+
+namespace
+{
+    /** Where a node is: its place under each parent, up to the root. */
+    juce::String treePathOf (juce::ValueTree node)
+    {
+        juce::String path;
+        for (auto parent = node.getParent(); parent.isValid(); node = parent, parent = node.getParent())
+            path = node.getType().toString() + juce::String (parent.indexOf (node)) + "/" + path;
+        return path;
+    }
+}
+
+void WFSValueTreeState::EqShapeWatcher::valueTreePropertyChanged (juce::ValueTree& node, const juce::Identifier& property)
+{
+    if (property == eqShape || property == reverbPreEQshape || property == reverbPostEQshape)
+        if (const int shape = WFSVar::toInt (node.getProperty (property)); shape != 0)
+            lastShape[treePathOf (node)] = shape;
+}
+
+void WFSValueTreeState::noteEqShape (const juce::ValueTree& band, const juce::Identifier& shapeId)
+{
+    auto node = band;
+    if (node.isValid())
+        eqShapes.valueTreePropertyChanged (node, shapeId);
+}
+
+int WFSValueTreeState::getEqShapeBeforeOff (const juce::ValueTree& band, const juce::Identifier& shapeId, int fallback) const
+{
+    juce::ignoreUnused (shapeId);
+    const auto found = eqShapes.lastShape.find (treePathOf (band));
+    return found != eqShapes.lastShape.end() ? found->second : fallback;
+}
+
+void WFSValueTreeState::forgetEqShapes (const juce::ValueTree& family)
+{
+    const auto prefix = treePathOf (family);
+    for (auto it = eqShapes.lastShape.begin(); it != eqShapes.lastShape.end();)
+        it = it->first.startsWith (prefix) ? eqShapes.lastShape.erase (it) : std::next (it);
+}
+
+bool WFSValueTreeState::isReverbPerNodeParam (const juce::Identifier& id)
+{
+    for (const auto* own : { &reverbName, &reverbPositionX, &reverbPositionY, &reverbPositionZ,
+                             &reverbReturnOffsetX, &reverbReturnOffsetY, &reverbReturnOffsetZ,
+                             &reverbCoordinateMode, &reverbOrientation, &reverbPitch })
+        if (id == *own)
+            return true;
+    return false;
 }
 
 void WFSValueTreeState::applyMuteMacro (const juce::Identifier& macroId, int channelIndex, int macro)

@@ -4127,6 +4127,7 @@ bool WFSFileManager::applyOutputsSection (const juce::ValueTree& outputsTree)
         // count before it: the resize decides from this which mute-list
         // entries belong to outputs that are new.
         const int countBeforeMerge = existingOutputs.getNumChildren();
+        valueTreeState.forgetEqShapes (existingOutputs);
         mergeTreeRecursive (existingOutputs, outputsTree, valueTreeState.getUndoManager());
         valueTreeState.backfillChannelsFromTemplate (Output);
 
@@ -4144,6 +4145,7 @@ bool WFSFileManager::applyReverbsSection (const juce::ValueTree& reverbsTree)
     auto existingReverbs = valueTreeState.getReverbsState();
     if (existingReverbs.isValid())
     {
+        valueTreeState.forgetEqShapes (existingReverbs);
         mergeTreeRecursive (existingReverbs, reverbsTree, valueTreeState.getUndoManager());
         valueTreeState.backfillChannelsFromTemplate (Reverb);
         // The merge carries every attribute the file has, including ones the

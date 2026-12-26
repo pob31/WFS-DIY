@@ -47,6 +47,16 @@ static constexpr int reverbShapeToCombo[] = { 0, 0, 1, 2, 5, 4, 3 };  // index=s
 // Helpers for reverb channel parameter dials/buttons
 //==============================================================================
 
+/** One node, or all of them while the tab's "Apply to all nodes" is on. */
+inline void writeReverbNodes (WFSValueTreeState& state, int ch, const juce::Identifier& paramId, const juce::var& value)
+{
+    if (! state.areReverbNodesLinked() || WFSValueTreeState::isReverbPerNodeParam (paramId))
+        return state.setReverbParameter (ch, paramId, value);
+
+    for (int node = 0; node < state.getNumReverbChannels(); ++node)
+        state.setReverbParameter (node, paramId, value);
+}
+
 inline ButtonBinding makeReverbToggleButton (const juce::String& label,
                                               juce::Colour offColour,
                                               juce::Colour onColour,
@@ -68,7 +78,7 @@ inline ButtonBinding makeReverbToggleButton (const juce::String& label,
     btn.onPress = [&state, ch, paramId]()
     {
         int current = static_cast<int> (state.getReverbParameter (ch, paramId));
-        state.setReverbParameter (ch, paramId, current != 0 ? 0 : 1);
+        writeReverbNodes (state, ch, paramId, current != 0 ? 0 : 1);
     };
 
     return btn;
@@ -102,7 +112,7 @@ inline DialBinding makeReverbFloatDial (const juce::String& name,
 
     dial.setValue = [&state, ch, paramId] (float v)
     {
-        state.setReverbParameter (ch, paramId, v);
+        writeReverbNodes (state, ch, paramId, v);
     };
 
     return dial;
@@ -134,7 +144,7 @@ inline DialBinding makeReverbIntDial (const juce::String& name,
 
     dial.setValue = [&state, ch, paramId] (float v)
     {
-        state.setReverbParameter (ch, paramId, juce::roundToInt (v));
+        writeReverbNodes (state, ch, paramId, juce::roundToInt (v));
     };
 
     return dial;
@@ -483,7 +493,9 @@ inline StreamDeckPage createPreProcessingPage (WFSValueTreeState& state,
         {
             auto eqSection = state.ensureReverbEQSection (ch);
             int current = static_cast<int> (eqSection.getProperty (reverbPreEQenable, reverbPreEQenableDefault));
-            eqSection.setProperty (reverbPreEQenable, current != 0 ? 0 : 1, nullptr);
+            // Of every node, as on the tab: the bands are common to them all
+            for (int node = 0; node < state.getNumReverbChannels(); ++node)
+                state.ensureReverbEQSection (node).setProperty (reverbPreEQenable, current != 0 ? 0 : 1, state.getUndoManager());
         };
 
         btn.getDynamicLabel = [&state, ch]()
@@ -553,12 +565,13 @@ inline StreamDeckPage createPreProcessingPage (WFSValueTreeState& state,
                     int numCh = state.getNumReverbChannels();
                     auto bt = state.getReverbEQBand (ch, band);
                     int shape = static_cast<int> (bt.getProperty (reverbPreEQshape, 0));
-                    int newShape = (shape != 0) ? 0 : reverbPreEQBandComboDefaults[band];
+                    state.noteEqShape (bt, reverbPreEQshape);
+                    int newShape = (shape != 0) ? 0 : state.getEqShapeBeforeOff (bt, reverbPreEQshape, reverbPreEQBandComboDefaults[band]);
                     for (int c = 0; c < numCh; ++c)
                     {
                         auto b = state.getReverbEQBand (c, band);
                         if (b.isValid())
-                            b.setProperty (reverbPreEQshape, newShape, nullptr);
+                            b.setProperty (reverbPreEQshape, newShape, state.getUndoManager());
                     }
                 };
 
@@ -594,7 +607,7 @@ inline StreamDeckPage createPreProcessingPage (WFSValueTreeState& state,
             {
                 auto preComp = state.ensureReverbPreCompSection();
                 int current = static_cast<int> (preComp.getProperty (reverbPreCompBypass, reverbPreCompBypassDefault));
-                preComp.setProperty (reverbPreCompBypass, current != 0 ? 0 : 1, nullptr);
+                preComp.setProperty (reverbPreCompBypass, current != 0 ? 0 : 1, state.getUndoManager());
             };
 
             btn.getDynamicLabel = [&state]()
@@ -647,7 +660,7 @@ inline StreamDeckPage createPreProcessingPage (WFSValueTreeState& state,
                     {
                         auto b = state.getReverbEQBand (c, band);
                         if (b.isValid())
-                            b.setProperty (reverbPreEQshape, newShape, nullptr);
+                            b.setProperty (reverbPreEQshape, newShape, state.getUndoManager());
                     }
                 };
             }
@@ -679,7 +692,7 @@ inline StreamDeckPage createPreProcessingPage (WFSValueTreeState& state,
                     {
                         auto b = state.getReverbEQBand (c, band);
                         if (b.isValid())
-                            b.setProperty (reverbPreEQfreq, freq, nullptr);
+                            b.setProperty (reverbPreEQfreq, freq, state.getUndoManager());
                     }
                 };
 
@@ -712,7 +725,7 @@ inline StreamDeckPage createPreProcessingPage (WFSValueTreeState& state,
                     {
                         auto b = state.getReverbEQBand (c, band);
                         if (b.isValid())
-                            b.setProperty (reverbPreEQgain, v, nullptr);
+                            b.setProperty (reverbPreEQgain, v, state.getUndoManager());
                     }
                 };
 
@@ -754,7 +767,7 @@ inline StreamDeckPage createPreProcessingPage (WFSValueTreeState& state,
                     {
                         auto b = state.getReverbEQBand (c, band);
                         if (b.isValid())
-                            b.setProperty (reverbPreEQq, v, nullptr);
+                            b.setProperty (reverbPreEQq, v, state.getUndoManager());
                     }
                 };
 
@@ -787,7 +800,7 @@ inline StreamDeckPage createPreProcessingPage (WFSValueTreeState& state,
                 dial.setValue = [&state] (float v)
                 {
                     auto preComp = state.ensureReverbPreCompSection();
-                    preComp.setProperty (reverbPreCompThreshold, v, nullptr);
+                    preComp.setProperty (reverbPreCompThreshold, v, state.getUndoManager());
                 };
 
                 dial.barColour = juce::Colour (0xFF4A90D9);  // Blue (level)
@@ -815,7 +828,7 @@ inline StreamDeckPage createPreProcessingPage (WFSValueTreeState& state,
                 dial.setValue = [&state] (float v)
                 {
                     auto preComp = state.ensureReverbPreCompSection();
-                    preComp.setProperty (reverbPreCompRatio, v, nullptr);
+                    preComp.setProperty (reverbPreCompRatio, v, state.getUndoManager());
                 };
 
                 dial.barColour = juce::Colour (0xFF4A90D9);  // Blue (level)
@@ -843,7 +856,7 @@ inline StreamDeckPage createPreProcessingPage (WFSValueTreeState& state,
                 dial.setValue = [&state] (float v)
                 {
                     auto preComp = state.ensureReverbPreCompSection();
-                    preComp.setProperty (reverbPreCompAttack, v, nullptr);
+                    preComp.setProperty (reverbPreCompAttack, v, state.getUndoManager());
                 };
 
                 dial.barColour = juce::Colour (0xFFD4A017);  // Gold (time)
@@ -871,7 +884,7 @@ inline StreamDeckPage createPreProcessingPage (WFSValueTreeState& state,
                 dial.setValue = [&state] (float v)
                 {
                     auto preComp = state.ensureReverbPreCompSection();
-                    preComp.setProperty (reverbPreCompRelease, v, nullptr);
+                    preComp.setProperty (reverbPreCompRelease, v, state.getUndoManager());
                 };
 
                 dial.barColour = juce::Colour (0xFFD4A017);  // Gold (time)
@@ -957,7 +970,7 @@ inline StreamDeckPage createPostProcessingPage (WFSValueTreeState& state,
         {
             auto eqSection = state.ensureReverbPostEQSection();
             int current = static_cast<int> (eqSection.getProperty (reverbPostEQenable, reverbPostEQenableDefault));
-            eqSection.setProperty (reverbPostEQenable, current != 0 ? 0 : 1, nullptr);
+            eqSection.setProperty (reverbPostEQenable, current != 0 ? 0 : 1, state.getUndoManager());
         };
 
         btn.getDynamicLabel = [&state]()
@@ -1026,8 +1039,9 @@ inline StreamDeckPage createPostProcessingPage (WFSValueTreeState& state,
                 {
                     auto bt = state.getReverbPostEQBand (band);
                     int shape = static_cast<int> (bt.getProperty (reverbPostEQshape, 0));
-                    int newShape = (shape != 0) ? 0 : reverbPostEQBandComboDefaults[band];
-                    bt.setProperty (reverbPostEQshape, newShape, nullptr);
+                    state.noteEqShape (bt, reverbPostEQshape);
+                    int newShape = (shape != 0) ? 0 : state.getEqShapeBeforeOff (bt, reverbPostEQshape, reverbPostEQBandComboDefaults[band]);
+                    bt.setProperty (reverbPostEQshape, newShape, state.getUndoManager());
                 };
 
                 btn.getDynamicLabel = [&state, band]()
@@ -1062,7 +1076,7 @@ inline StreamDeckPage createPostProcessingPage (WFSValueTreeState& state,
             {
                 auto postExp = state.ensureReverbPostExpSection();
                 int current = static_cast<int> (postExp.getProperty (reverbPostExpBypass, reverbPostExpBypassDefault));
-                postExp.setProperty (reverbPostExpBypass, current != 0 ? 0 : 1, nullptr);
+                postExp.setProperty (reverbPostExpBypass, current != 0 ? 0 : 1, state.getUndoManager());
             };
 
             btn.getDynamicLabel = [&state]()
@@ -1112,7 +1126,7 @@ inline StreamDeckPage createPostProcessingPage (WFSValueTreeState& state,
                     int newShape = reverbComboToShape[comboIndex];
                     auto bt = state.getReverbPostEQBand (band);
                     if (bt.isValid())
-                        bt.setProperty (reverbPostEQshape, newShape, nullptr);
+                        bt.setProperty (reverbPostEQshape, newShape, state.getUndoManager());
                 };
             }
 
@@ -1140,7 +1154,7 @@ inline StreamDeckPage createPostProcessingPage (WFSValueTreeState& state,
                     int freq = juce::roundToInt (v);
                     auto bt = state.getReverbPostEQBand (band);
                     if (bt.isValid())
-                        bt.setProperty (reverbPostEQfreq, freq, nullptr);
+                        bt.setProperty (reverbPostEQfreq, freq, state.getUndoManager());
                 };
 
                 dial.barColour = bandColour;
@@ -1169,7 +1183,7 @@ inline StreamDeckPage createPostProcessingPage (WFSValueTreeState& state,
                 {
                     auto bt = state.getReverbPostEQBand (band);
                     if (bt.isValid())
-                        bt.setProperty (reverbPostEQgain, v, nullptr);
+                        bt.setProperty (reverbPostEQgain, v, state.getUndoManager());
                 };
 
                 dial.getDynamicName = [&state, band]()
@@ -1207,7 +1221,7 @@ inline StreamDeckPage createPostProcessingPage (WFSValueTreeState& state,
                 {
                     auto bt = state.getReverbPostEQBand (band);
                     if (bt.isValid())
-                        bt.setProperty (reverbPostEQq, v, nullptr);
+                        bt.setProperty (reverbPostEQq, v, state.getUndoManager());
                 };
 
                 dial.barColour = bandColour;
@@ -1239,7 +1253,7 @@ inline StreamDeckPage createPostProcessingPage (WFSValueTreeState& state,
                 dial.setValue = [&state] (float v)
                 {
                     auto postExp = state.ensureReverbPostExpSection();
-                    postExp.setProperty (reverbPostExpThreshold, v, nullptr);
+                    postExp.setProperty (reverbPostExpThreshold, v, state.getUndoManager());
                 };
 
                 dial.barColour = juce::Colour (0xFF4A90D9);  // Blue (level)
@@ -1267,7 +1281,7 @@ inline StreamDeckPage createPostProcessingPage (WFSValueTreeState& state,
                 dial.setValue = [&state] (float v)
                 {
                     auto postExp = state.ensureReverbPostExpSection();
-                    postExp.setProperty (reverbPostExpRatio, v, nullptr);
+                    postExp.setProperty (reverbPostExpRatio, v, state.getUndoManager());
                 };
 
                 dial.barColour = juce::Colour (0xFF4A90D9);  // Blue (level)
@@ -1295,7 +1309,7 @@ inline StreamDeckPage createPostProcessingPage (WFSValueTreeState& state,
                 dial.setValue = [&state] (float v)
                 {
                     auto postExp = state.ensureReverbPostExpSection();
-                    postExp.setProperty (reverbPostExpAttack, v, nullptr);
+                    postExp.setProperty (reverbPostExpAttack, v, state.getUndoManager());
                 };
 
                 dial.barColour = juce::Colour (0xFFD4A017);  // Gold (time)
@@ -1323,7 +1337,7 @@ inline StreamDeckPage createPostProcessingPage (WFSValueTreeState& state,
                 dial.setValue = [&state] (float v)
                 {
                     auto postExp = state.ensureReverbPostExpSection();
-                    postExp.setProperty (reverbPostExpRelease, v, nullptr);
+                    postExp.setProperty (reverbPostExpRelease, v, state.getUndoManager());
                 };
 
                 dial.barColour = juce::Colour (0xFFD4A017);  // Gold (time)

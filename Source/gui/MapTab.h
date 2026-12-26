@@ -737,6 +737,7 @@ public:
             {
                 touch.type = TouchInfo::Type::Input;
                 touch.targetIndex = hitInput;
+                beginTouchDragStep ("Touch Drag Input " + juce::String (hitInput + 1));
 
                 // Get flip-applied position to match visual coordinate system
                 auto rawPos = getInputPosition(hitInput);
@@ -767,6 +768,7 @@ public:
             {
                 touch.type = TouchInfo::Type::Input;
                 touch.targetIndex = hitRefInput;
+                beginTouchDragStep ("Touch Drag Cluster " + juce::String (hitCluster));
 
                 auto rawPos = getInputPosition(hitRefInput);
                 bool flipX = static_cast<int>(parameters.getInputParam(hitRefInput, "inputFlipX")) != 0;
@@ -795,6 +797,7 @@ public:
             {
                 touch.type = TouchInfo::Type::Barycenter;
                 touch.targetIndex = hitBarycenter;
+                beginTouchDragStep ("Touch Drag Cluster " + juce::String (hitBarycenter));
                 activeTouches[sourceIndex] = touch;
 
                 // Set up long-press state for navigation
@@ -3272,6 +3275,17 @@ private:
     bool isMultiSelected() const { return selectedInputs.size() > 1; }
 
     /** Auto-orient a reverb node's feed direction toward the origin */
+    /** A finger lands on a marker. Fingers that move markers at the same time
+        share a step: their writes are mixed, and each step takes back whole ones. */
+    void beginTouchDragStep (const juce::String& name)
+    {
+        for (const auto& [source, touch] : activeTouches)
+            if (touch.type == TouchInfo::Type::Input || touch.type == TouchInfo::Type::Barycenter
+                || touch.type == TouchInfo::Type::Reverb)
+                return;
+        parameters.getValueTreeState().beginUndoTransaction (name);
+    }
+
     /** After a drag: the node that moved, and its pair when that moved with it.
         A press that only selects a node leaves the orientations as they are. */
     void orientDraggedReverb (int reverbIdx)
