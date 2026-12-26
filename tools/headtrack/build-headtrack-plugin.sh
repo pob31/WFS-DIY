@@ -84,8 +84,16 @@ fi
 
 if [[ -d "$STAGE" ]]; then
     cp "$OUT/$LIB" "$STAGE/"
-    cp "$OUT/face_detection_yunet_2023mar.onnx" "$STAGE/"
-    echo "Staged $LIB + model into $STAGE"
+    # In a macOS app the model goes to Contents/Resources: codesign takes every
+    # file in Contents/MacOS for code, and refuses the app over a data file.
+    MODEL_STAGE="$STAGE"
+    if [[ "$STAGE" == *.app/Contents/MacOS ]]; then
+        MODEL_STAGE="${STAGE%/MacOS}/Resources"
+        mkdir -p "$MODEL_STAGE"
+        rm -f "$STAGE/face_detection_yunet_2023mar.onnx"   # staged there up to beta75
+    fi
+    cp "$OUT/face_detection_yunet_2023mar.onnx" "$MODEL_STAGE/"
+    echo "Staged $LIB into $STAGE, model into $MODEL_STAGE"
 else
     echo "App output dir not found ($STAGE) - plugin left in $OUT"
 fi

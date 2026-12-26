@@ -71,9 +71,9 @@ fi
 # self-contained dylib — no OpenCV dylib closure to relocate with
 # install_name_tool or to codesign piecewise. It goes into Contents/MacOS:
 # the app's loader looks for libwfs_headtrack.dylib beside the executable
-# (spatcore PlatformDynLib exeDir()), and the plugin loads its model from
-# beside itself. Both are signed below BEFORE the bundle re-sign, which then
-# seals them into the bundle signature. SKIP_HEADTRACK=1 skips (the app then
+# (spatcore PlatformDynLib exeDir()). Its model goes into Contents/Resources,
+# because codesign refuses a data file in Contents/MacOS. The dylib is signed
+# below BEFORE the bundle re-sign, which then seals both. SKIP_HEADTRACK=1 skips (the app then
 # logs the plugin's absence and head tracking stays on manual orientation).
 # Without it a failure stops the release: as a warning it went unseen in a green
 # job, and no DMG up to beta74 had the plugin.
@@ -82,7 +82,7 @@ if [ "${SKIP_HEADTRACK:-0}" != "1" ]; then
     BUNDLED_OPENCV=1 tools/headtrack/build-headtrack-plugin.sh Release "$APP/Contents/MacOS" \
         || { echo "error: head-tracker plugin build failed (SKIP_HEADTRACK=1 releases without webcam tracking)" >&2; exit 1; }
     HT_LIB="$APP/Contents/MacOS/libwfs_headtrack.dylib"
-    HT_MODEL="$APP/Contents/MacOS/face_detection_yunet_2023mar.onnx"
+    HT_MODEL="$APP/Contents/Resources/face_detection_yunet_2023mar.onnx"
     for f in "$HT_LIB" "$HT_MODEL"; do
         [ -f "$f" ] || { echo "error: $f is missing from the app" >&2; exit 1; }
     done

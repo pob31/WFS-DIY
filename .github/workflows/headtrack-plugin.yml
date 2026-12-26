@@ -79,6 +79,31 @@ jobs:
         run: |
           BUNDLED_OPENCV=1 bash tools/headtrack/build-headtrack-plugin.sh Release
           lipo tools/headtrack/build-bundled/libwfs_headtrack.dylib -verify_arch arm64 x86_64
+      # The release signs the app with the plugin inside. Do the same here to a
+      # small app, without a certificate, then load the plugin from it. The
+      # runner has no camera, so a camera error is a pass: the model loads first.
+      - name: Sign an app with the plugin inside, and load it from there
+        run: |
+          APP="$RUNNER_TEMP/HeadtrackTest.app"
+          mkdir -p "$APP/Contents/MacOS"
+          clang++ -std=c++17 -Ispatcore/binaural/plugin tools/headtrack/test-headtrack-plugin.cpp \
+                  -o "$APP/Contents/MacOS/HeadtrackTest"
+          plutil -create xml1 "$APP/Contents/Info.plist"
+          plutil -insert CFBundleExecutable -string HeadtrackTest "$APP/Contents/Info.plist"
+          plutil -insert CFBundleIdentifier -string com.wfsdiy.headtracktest "$APP/Contents/Info.plist"
+          plutil -insert CFBundlePackageType -string APPL "$APP/Contents/Info.plist"
+          plutil -insert NSCameraUsageDescription -string test "$APP/Contents/Info.plist"
+          BUNDLED_OPENCV=1 bash tools/headtrack/build-headtrack-plugin.sh Release "$APP/Contents/MacOS"
+          codesign --force --sign - "$APP/Contents/MacOS/libwfs_headtrack.dylib"
+          codesign --force --sign - "$APP"
+          codesign --verify --strict --verbose=2 "$APP"
+          # Not the copy in the build folder: only the app's own one may be found.
+          cd "$RUNNER_TEMP"
+          OPENCV_AVFOUNDATION_SKIP_AUTH=1 DYLD_LIBRARY_PATH="$APP/Contents/MacOS" \
+              perl -e 'alarm 60; exec @ARGV' "$APP/Contents/MacOS/HeadtrackTest" 2 > headtrack.log 2>&1 || true
+          cat headtrack.log
+          grep -q "plugin: Webcam" headtrack.log
+          grep -qE "Could not open camera|Camera opened|^running " headtrack.log
 
   linux:
     name: plugin (Linux)
