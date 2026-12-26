@@ -237,6 +237,16 @@ public:
         if (onMapSelectionChanged) onMapSelectionChanged();
     }
 
+    /** Select several inputs, as a marquee does (self-tests). */
+    void selectInputsProgrammatically (const std::set<int>& inputs)
+    {
+        clearSelection();
+        selectedInputs = inputs;
+        syncSelectedInputFromSet();
+        repaint();
+        if (onMapSelectionChanged) onMapSelectionChanged();
+    }
+
     /** Programmatically deselect everything on the map (for Stream Deck). */
     void deselectAllProgrammatically()
     {
@@ -312,6 +322,13 @@ public:
     /** Move all members of a cluster by a delta in meters (for SpaceMouse). */
     void moveClusterDelta (int clusterNum, float dx, float dy, float dz)
     {
+        if (isSharedPositionCluster (clusterNum))
+        {
+            moveSharedCluster (clusterNum, dx, dy, dz);
+            repaint();
+            return;
+        }
+
         int numInputs = parameters.getNumInputChannels();
         for (int i = 0; i < numInputs; ++i)
         {
@@ -443,14 +460,7 @@ public:
         }
         else
         {
-            float px = static_cast<float> (parameters.getInputParam (inputIndex, "inputPositionX")) + dx;
-            float py = static_cast<float> (parameters.getInputParam (inputIndex, "inputPositionY")) + dy;
-            float pz = static_cast<float> (parameters.getInputParam (inputIndex, "inputPositionZ")) + dz;
-            WFSConstraints::constrainPosition (parameters.getValueTreeState(), inputIndex, px, py, pz);
-            parameters.setInputParam (inputIndex, "inputPositionX", px);
-            parameters.setInputParam (inputIndex, "inputPositionY", py);
-            if (std::abs (dz) > 0.001f)
-                parameters.setInputParam (inputIndex, "inputPositionZ", pz);
+            movePositionByDelta (inputIndex, dx, dy, dz);
         }
 
         repaint();
@@ -3321,6 +3331,20 @@ private:
             int cluster = static_cast<int>(parameters.getInputParam(idx, "inputCluster"));
             bool isReference = isClusterDragReference(idx, cluster);
 
+            // A Shared Position cluster moves as one, once, however many of its
+            // members are selected. A tracked member selected without the others
+            // moves alone, through its offset, as when it is dragged.
+            if (isSharedPositionCluster(cluster) && (!isTracked || std::any_of(selectedInputs.begin(), selectedInputs.end(),
+                    [this, cluster](int i)
+                    {
+                        return static_cast<int>(parameters.getInputParam(i, "inputCluster")) == cluster && !isInputFullyTracked(i);
+                    })))
+            {
+                if (movedClusters.insert(cluster).second)
+                    moveSharedCluster(cluster, dx, dy, dz);
+                continue;
+            }
+
             if (isTracked)
             {
                 // Tracked input: move offset with constraint check
@@ -3378,15 +3402,7 @@ private:
             }
             else
             {
-                // Normal input: move position with constraint check
-                float px = static_cast<float>(parameters.getInputParam(idx, "inputPositionX")) + dx;
-                float py = static_cast<float>(parameters.getInputParam(idx, "inputPositionY")) + dy;
-                float pz = static_cast<float>(parameters.getInputParam(idx, "inputPositionZ")) + dz;
-                WFSConstraints::constrainPosition(parameters.getValueTreeState(), idx, px, py, pz);
-                parameters.setInputParam(idx, "inputPositionX", px);
-                parameters.setInputParam(idx, "inputPositionY", py);
-                if (std::abs(dz) > 0.001f)
-                    parameters.setInputParam(idx, "inputPositionZ", pz);
+                movePositionByDelta(idx, dx, dy, dz);
             }
         }
 
@@ -3471,6 +3487,35 @@ private:
         return -1;  // Barycenter mode
     }
 
+    bool isSharedPositionCluster (int clusterNum) const
+    {
+        return clusterNum > 0
+            && static_cast<int> (parameters.getValueTreeState().getClusterParameter (
+                   clusterNum, WFSParameterIDs::clusterReferenceMode)) == 2;
+    }
+
+    /** Move a Shared Position cluster. One write: the store copies a member's
+        position to the others, so a loop over them would add the delta once per
+        member. A tracked member moves with them and keeps its offset. */
+    void moveSharedCluster (int clusterNum, float dx, float dy, float dz)
+    {
+        if (const int member = getClusterReferenceInput (clusterNum); member >= 0)
+            movePositionByDelta (member, dx, dy, dz);
+    }
+
+    /** Move an input's position, within its constraints. */
+    void movePositionByDelta (int inputIndex, float dx, float dy, float dz)
+    {
+        float px = static_cast<float> (parameters.getInputParam (inputIndex, "inputPositionX")) + dx;
+        float py = static_cast<float> (parameters.getInputParam (inputIndex, "inputPositionY")) + dy;
+        float pz = static_cast<float> (parameters.getInputParam (inputIndex, "inputPositionZ")) + dz;
+        WFSConstraints::constrainPosition (parameters.getValueTreeState(), inputIndex, px, py, pz);
+        parameters.setInputParam (inputIndex, "inputPositionX", px);
+        parameters.setInputParam (inputIndex, "inputPositionY", py);
+        if (std::abs (dz) > 0.001f)
+            parameters.setInputParam (inputIndex, "inputPositionZ", pz);
+    }
+
     // True when an input should be treated as a cluster for SCALE/ROTATION
     // gestures. In Shared Position mode (referenceMode == 2) every member
     // counts, because a two-finger gesture on any member should scale/rotate
@@ -3520,6 +3565,12 @@ private:
         float deltaX = newRefPos.x - effectiveOldX;
         float deltaY = newRefPos.y - effectiveOldY;
 
+        if (isSharedPositionCluster(clusterNum))
+        {
+            moveSharedCluster(clusterNum, deltaX, deltaY, 0.0f);
+            return;
+        }
+
         // Move all other cluster members by updating their positions
         int numInputs = parameters.getNumInputChannels();
         for (int i = 0; i < numInputs; ++i)
@@ -3547,6 +3598,12 @@ private:
         // Calculate delta from raw positions (no flip transformation)
         float deltaX = newRefPos.x - oldPosX;
         float deltaY = newRefPos.y - oldPosY;
+
+        if (isSharedPositionCluster(clusterNum))
+        {
+            moveSharedCluster(clusterNum, deltaX, deltaY, 0.0f);
+            return;
+        }
 
         // Move ALL cluster members including reference by the same delta
         int numInputs = parameters.getNumInputChannels();

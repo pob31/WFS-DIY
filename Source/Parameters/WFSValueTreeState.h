@@ -838,8 +838,9 @@ public:
     /** If sourceInputIndex belongs to a cluster whose referenceMode == 2 (Shared
         Position), copy the source input's inputPositionX/Y/Z to every other
         member so the shared-position invariant is maintained. No-op for inputs
-        not in a Shared-mode cluster. */
-    void propagateSharedClusterPosition (int sourceInputIndex);
+        not in a Shared-mode cluster. Pass the undo manager of the write that
+        moved the source, so that one undo brings every member back. */
+    void propagateSharedClusterPosition (int sourceInputIndex, juce::UndoManager* undoManager);
 
     /** Enforce the shared-position invariant on a cluster (1-based clusterIndex):
         if referenceMode == 2 and the cluster has at least one member, snap every
@@ -1335,6 +1336,10 @@ public:
     /** Latches position ownership to the user. Idempotent; not undoable on
         purpose (Ctrl+Z must not re-arm auto-placement). */
     void markPositionsUserOwned();
+
+    /** What a write to a position implies: a Shared Position cluster follows,
+        and the positions become the user's. Does nothing for other parameters. */
+    void positionWritten (const juce::Identifier& paramId, int channelIndex, juce::UndoManager* undoManager);
 
     //==========================================================================
     // Effect position ownership - ITS OWN LATCH, stored on <Effects> as

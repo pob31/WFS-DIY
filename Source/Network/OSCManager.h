@@ -1400,7 +1400,14 @@ private:
     ClusterMemberFlushTimer clusterMemberFlushTimer { *this };
 
     // Cumulative scale+rotation gesture: snapshot + coalesced pending state
-    std::map<int, std::vector<std::tuple<int, float, float>>> clusterGestureSnapshots;
+    // Each member's place as the gesture started: relative to the pivot, or, in
+    // a Shared Position cluster, its offset
+    struct ClusterGestureSnapshot
+    {
+        bool onOffsets = false;
+        std::vector<std::tuple<int, float, float>> members;
+    };
+    std::map<int, ClusterGestureSnapshot> clusterGestureSnapshots;
     std::atomic<bool> clusterGestureActive { false };
     std::atomic<bool> clusterGestureAsyncPending { false };
     std::atomic<int>  clusterGestureClusterId { 0 };

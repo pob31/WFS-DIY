@@ -4385,23 +4385,38 @@ void OSCManager::applyPendingClusterGesture()
         pivotY /= static_cast<float>(members.size());
     }
 
-    // Snapshot initial OFFSETS from pivot on first message for this cluster
+    // Shared Position: the members are at one point and the formation is in their
+    // offsets, so the gesture turns and scales those, as the Map does
+    const bool onOffsets = refMode == 2;
+
+    // Snapshot the members' places on the first message for this cluster
     auto it = clusterGestureSnapshots.find(clusterId);
+    if (it != clusterGestureSnapshots.end() && it->second.onOffsets != onOffsets)
+    {
+        clusterGestureSnapshots.erase(it);   // the mode changed during the gesture
+        it = clusterGestureSnapshots.end();
+    }
     if (it == clusterGestureSnapshots.end())
     {
         std::vector<std::tuple<int, float, float>> snap;
         for (int m : members)
         {
+            if (onOffsets)
+            {
+                snap.emplace_back(m, varToFloat(state.getInputParameter(m, inputOffsetX)),
+                                     varToFloat(state.getInputParameter(m, inputOffsetY)));
+                continue;
+            }
             if (m == refInput) continue;  // Skip reference — matches local behavior
             float x = varToFloat(state.getInputParameter(m, inputPositionX));
             float y = varToFloat(state.getInputParameter(m, inputPositionY));
             snap.emplace_back(m, x - pivotX, y - pivotY);
         }
         if (snap.empty()) { clusterGestureAsyncPending.store(false); return; }
-        it = clusterGestureSnapshots.emplace(clusterId, std::move(snap)).first;
+        it = clusterGestureSnapshots.emplace(clusterId, ClusterGestureSnapshot { onOffsets, std::move(snap) }).first;
     }
 
-    const auto& snap = it->second;
+    const auto& snap = it->second.members;
     auto bounds = WFSConstraints::getStageBounds(state);
 
     // Apply cumulative rotation + scale from initial offsets around pivot
@@ -4412,6 +4427,13 @@ void OSCManager::applyPendingClusterGesture()
 
     for (const auto& [inputIndex, initDx, initDy] : snap)
     {
+        if (onOffsets)
+        {
+            state.setInputParameter(inputIndex, inputOffsetX, (initDx * cosA - initDy * sinA) * s);
+            state.setInputParameter(inputIndex, inputOffsetY, (initDx * sinA + initDy * cosA) * s);
+            continue;
+        }
+
         float newX = pivotX + (initDx * cosA - initDy * sinA) * s;
         float newY = pivotY + (initDx * sinA + initDy * cosA) * s;
         newX = juce::jlimit(bounds.minX, bounds.maxX, newX);

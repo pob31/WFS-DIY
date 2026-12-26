@@ -764,6 +764,37 @@ void WFSValueTreeState::setParameter (const juce::Identifier& paramId, const juc
     }
 
     TreeParameterStore::setParameter (paramId, value, channelIndex);
+    positionWritten (paramId, channelIndex, getActiveUndoManager());
+}
+
+void WFSValueTreeState::positionWritten (const juce::Identifier& paramId, int channelIndex, juce::UndoManager* undoManager)
+{
+    // Every way of writing one parameter ends here: the typed setters (tabs, Map,
+    // most of OSC) and the generic ones (MCP tools and their undo, reverb and
+    // output OSC). The engine's own layout helpers write with setProperty and
+    // stay out, as do file loads.
+    //
+    // A return offset counts as a position: it is where the reverb or the effect
+    // is heard. Effects have a latch of their own (markEffectPositionsUserOwned).
+    const bool input  = paramId == inputPositionX || paramId == inputPositionY || paramId == inputPositionZ;
+    const bool effect = paramId == effectPositionX     || paramId == effectPositionY     || paramId == effectPositionZ
+                     || paramId == effectReturnOffsetX || paramId == effectReturnOffsetY || paramId == effectReturnOffsetZ;
+    const bool other  = paramId == outputPositionX     || paramId == outputPositionY     || paramId == outputPositionZ
+                     || paramId == reverbPositionX     || paramId == reverbPositionY     || paramId == reverbPositionZ
+                     || paramId == reverbReturnOffsetX || paramId == reverbReturnOffsetY || paramId == reverbReturnOffsetZ;
+
+    if (! (input || effect || other) || ! getTreeForParameter (paramId, channelIndex).isValid())
+        return;   // not a position, or a channel that is not there: nothing was written
+
+    // The members of a Shared Position cluster stay together
+    if (input)
+        propagateSharedClusterPosition (channelIndex, undoManager);
+
+    // Somebody is positioning things: automatic placement must never fight them
+    if (effect)
+        markEffectPositionsUserOwned();
+    else
+        markPositionsUserOwned();
 }
 
 bool WFSValueTreeState::isProcessingEnabled() const
@@ -802,6 +833,7 @@ void WFSValueTreeState::setParameterWithoutUndo (const juce::Identifier& paramId
     if (paramId == stereoInputChannels) { return; }  // obsolete — see setParameter
 
     TreeParameterStore::setParameterWithoutUndo (paramId, value, channelIndex);
+    positionWritten (paramId, channelIndex, nullptr);
 }
 
 //==============================================================================
@@ -838,20 +870,7 @@ void WFSValueTreeState::setInputParameter (int channelIndex, const juce::Identif
         {
             writeProperty (child, paramId, value, getActiveUndoManager());
 
-            // Maintain the Shared-Position cluster invariant: any write to
-            // inputPositionX/Y/Z on a shared-mode cluster member propagates
-            // to every other member. No-op for inputs not in Shared mode.
-            if (paramId == inputPositionX || paramId == inputPositionY || paramId == inputPositionZ)
-            {
-                propagateSharedClusterPosition (channelIndex);
-
-                // A position write through the user-facing API (UI tabs, Map
-                // tab, OSC, MCP) means the user is positioning things: latch
-                // ownership so auto-placement never fights them. The engine's
-                // own layout helpers write via setProperty and bypass this.
-                markPositionsUserOwned();
-            }
-
+            positionWritten (paramId, channelIndex, getActiveUndoManager());
             return;
         }
     }
@@ -1209,12 +1228,7 @@ void WFSValueTreeState::setOutputParameter (int channelIndex, const juce::Identi
         if (child.hasProperty (paramId))
         {
             writeProperty (child, paramId, value, getActiveUndoManager());
-
-            // Speaker positions are never auto-placed, but editing one still
-            // signals the user is positioning things (see the input twin).
-            if (paramId == outputPositionX || paramId == outputPositionY || paramId == outputPositionZ)
-                markPositionsUserOwned();
-
+            positionWritten (paramId, channelIndex, getActiveUndoManager());
             return;
         }
     }
@@ -1588,14 +1602,7 @@ void WFSValueTreeState::setReverbParameter (int channelIndex, const juce::Identi
         if (child.hasProperty (paramId))
         {
             writeProperty (child, paramId, value, getActiveUndoManager());
-
-            // Node or return position edits latch user ownership of positions
-            // (see the input twin). Return offsets count: they are where the
-            // reverb is perceived, edited from the same tab.
-            if (paramId == reverbPositionX     || paramId == reverbPositionY     || paramId == reverbPositionZ
-             || paramId == reverbReturnOffsetX || paramId == reverbReturnOffsetY || paramId == reverbReturnOffsetZ)
-                markPositionsUserOwned();
-
+            positionWritten (paramId, channelIndex, getActiveUndoManager());
             return;
         }
 
@@ -1903,14 +1910,7 @@ void WFSValueTreeState::setEffectParameter (int channelIndex, const juce::Identi
         if (child.hasProperty (paramId))
         {
             writeProperty (child, paramId, value, getActiveUndoManager());
-
-            // Placing a return by hand ends automatic layout, exactly as it does
-            // for inputs and reverbs - but through the effects-only latch. The
-            // return offsets count: that is where the effect is perceived.
-            if (paramId == effectPositionX     || paramId == effectPositionY     || paramId == effectPositionZ
-             || paramId == effectReturnOffsetX || paramId == effectReturnOffsetY || paramId == effectReturnOffsetZ)
-                markEffectPositionsUserOwned();
-
+            positionWritten (paramId, channelIndex, getActiveUndoManager());
             return;
         }
     }
@@ -7889,7 +7889,7 @@ static int findFirstOrderedClusterMember (juce::ValueTree inputs,
     return -1;
 }
 
-void WFSValueTreeState::propagateSharedClusterPosition (int sourceInputIndex)
+void WFSValueTreeState::propagateSharedClusterPosition (int sourceInputIndex, juce::UndoManager* undoManager)
 {
     auto sourceInput = getInputState (sourceInputIndex);
     if (! sourceInput.isValid())
@@ -7928,11 +7928,11 @@ void WFSValueTreeState::propagateSharedClusterPosition (int sourceInputIndex)
         // Skip the write when it's already correct — avoids reentry loops if
         // any listener calls back into propagation.
         if (static_cast<float> (pos.getProperty (inputPositionX)) != x)
-            pos.setProperty (inputPositionX, x, nullptr);
+            pos.setProperty (inputPositionX, x, undoManager);
         if (static_cast<float> (pos.getProperty (inputPositionY)) != y)
-            pos.setProperty (inputPositionY, y, nullptr);
+            pos.setProperty (inputPositionY, y, undoManager);
         if (static_cast<float> (pos.getProperty (inputPositionZ)) != z)
-            pos.setProperty (inputPositionZ, z, nullptr);
+            pos.setProperty (inputPositionZ, z, undoManager);
     }
 }
 

@@ -5233,6 +5233,97 @@ void MainComponent::runValueGatesSelfTest()
         scratch.deleteRecursively();
     }
 
+    // G18: audit 2026-12-26, gui-R2, gui-R12, mcp-R1. A Shared Position cluster
+    // moves once whatever moves it, turns and scales by its offsets, and comes
+    // back whole from an undo. The last cluster, on the session's first three
+    // inputs, with a barycentre cluster as the control.
+    if (vts.getNumInputChannels() < 3 || mapTab == nullptr || clustersTab == nullptr)
+    {
+        logLine ("SELF-TEST SKIP G18: needs three inputs and the Map and Clusters tabs");
+    }
+    else
+    {
+        constexpr int cluster = 10;
+        const juce::Array<int> members { 0, 1, 2 };
+        const auto savedInputs = vts.getInputsState().createCopy();
+        const auto savedClusters = vts.getClustersState().createCopy();
+        const auto x = [&vts] (int slot) { return WFSVar::toFloat (vts.getInputParameter (slot, inputPositionX), 99.0f); };
+        const auto offset = [&vts] (int slot, const juce::Identifier& axis) { return WFSVar::toFloat (vts.getInputParameter (slot, axis), 99.0f); };
+        const auto together = [&] (float wanted)
+        {
+            return std::all_of (members.begin(), members.end(), [&] (int slot) { return std::abs (x (slot) - wanted) < 1.0e-3f; });
+        };
+        const auto where = [&] { return " (at " + juce::String (x (0)) + ", " + juce::String (x (1)) + ", " + juce::String (x (2)) + ")"; };
+        const auto start = [&] (int mode)
+        {
+            vts.setClusterParameter (cluster, clusterReferenceMode, 0);
+            for (int slot : members)
+            {
+                vts.setInputParameter (slot, inputTrackingActive, 0);
+                vts.setInputParameter (slot, inputCoordinateMode, 0);
+                vts.setInputParameter (slot, inputCluster, cluster);
+                vts.setInputParameter (slot, inputOffsetX, slot == 0 ? 1.0f : 0.0f);
+                vts.setInputParameter (slot, inputOffsetY, slot == 1 ? 1.0f : 0.0f);
+                vts.setInputParameter (slot, inputOffsetZ, 0.0f);
+                for (const auto& axis : { inputPositionX, inputPositionY, inputPositionZ })
+                    vts.setInputParameter (slot, axis, 0.0f);
+            }
+            vts.setClusterParameter (cluster, clusterReferenceMode, mode);
+        };
+
+        for (const int mode : { 2, 1 })
+        {
+            const juce::String kind = mode == 2 ? "Shared Position" : "barycentre (control)";
+
+            start (mode);
+            mapTab->moveClusterDelta (cluster, 0.25f, 0.0f, 0.0f);
+            check (together (0.25f), "G18: " + kind + ": the Space Mouse and arrow keys move it once" + where());
+
+            start (mode);
+            mapTab->moveClusterRefFromStreamDeck (cluster, 0.25f, 0.0f);
+            check (together (0.25f), "G18: " + kind + ": so does the Stream Deck" + where());
+
+            start (mode);
+            clustersTab->applyTransformForMcp (cluster, 0.25f, 0.0f, 0.0f, 0.0f, 1.0f, 1.0f, 0.0f, 0);
+            check (together (0.25f), "G18: " + kind + ": so do the Clusters tab's joystick and cluster_transform" + where());
+
+            start (mode);
+            mapTab->selectInputsProgrammatically ({ 0, 1, 2 });
+            mapTab->moveSelectedInputsDelta (0.25f, 0.0f, 0.0f);
+            check (together (0.25f), "G18: " + kind + ": so does a selection of several members" + where());
+            mapTab->deselectAllProgrammatically();
+        }
+
+        start (2);
+        clustersTab->applyTransformForMcp (cluster, 0.0f, 0.0f, 0.0f, 90.0f, 1.0f, 1.0f, 0.0f, 0);
+        check (std::abs (offset (0, inputOffsetX)) < 1.0e-3f && std::abs (offset (0, inputOffsetY) - 1.0f) < 1.0e-3f
+                   && std::abs (offset (1, inputOffsetX) + 1.0f) < 1.0e-3f && together (0.0f),
+               "G18: a rotation on the Clusters tab turns the offsets, not the shared point");
+        clustersTab->applyTransformForMcp (cluster, 0.0f, 0.0f, 0.0f, 0.0f, 2.0f, 2.0f, 0.0f, 0);
+        check (std::abs (offset (0, inputOffsetY) - 2.0f) < 1.0e-3f && together (0.0f), "G18: ...a scale does the same");
+        clustersTab->applyTransformForMcp (cluster, 0.0f, 0.0f, 0.0f, 90.0f, 1.0f, 1.0f, 0.0f, 2);
+        check (std::abs (offset (0, inputOffsetZ) - 2.0f) < 1.0e-3f && std::abs (offset (0, inputOffsetY)) < 1.0e-3f,
+               "G18: ...and in the YZ plane, on Z");
+
+        {
+            WFSValueTreeState::ScopedUndoDomain domain (vts, UndoDomain::Input);
+            start (2);
+            vts.clearAllUndoHistories();
+            vts.beginUndoTransaction ("G18");
+            vts.setParameter (inputPositionX, 1.5f, 1);
+            check (together (1.5f), "G18: a write to one member moves the others, on the route the AI's tools take" + where());
+            vts.undo();
+            check (together (0.0f), "G18: one undo brings every member back" + where());
+            vts.redo();
+            check (together (1.5f), "G18: ...and one redo" + where());
+        }
+
+        // The session as it was
+        vts.getInputsState().copyPropertiesAndChildrenFrom (savedInputs, nullptr);
+        vts.getClustersState().copyPropertiesAndChildrenFrom (savedClusters, nullptr);
+        vts.clearAllUndoHistories();
+    }
+
     // G14: re-audit A1. A sampler switched on or a set chosen by OSC, MCP, a
     // QLab or Go.dot cue or a recall changed the tree alone: nothing told the
     // engine, so the cue was not heard. Needs the sampler engines, which an

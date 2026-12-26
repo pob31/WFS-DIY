@@ -2546,6 +2546,17 @@ private:
     // Reference Point Calculation
     //==========================================================================
 
+    int getReferenceMode() const
+    {
+        return static_cast<int>(parameters.getValueTreeState().getClusterParameter(
+            selectedCluster, WFSParameterIDs::clusterReferenceMode));
+    }
+
+    /** In Shared Position mode the members are at one point and the formation is
+        in their offsets: a write to one position moves them all, and rotation
+        and scale act on the offsets. */
+    bool isSharedPosition() const { return getReferenceMode() == 2; }
+
     std::tuple<float, float, float> calculateReferencePoint()
     {
         if (assignedInputs.empty())
@@ -2557,9 +2568,9 @@ private:
                 return getInputPosition(inputIdx);
         }
 
-        int mode = referenceModeSelector.getSelectedId() - 1;
-
-        if (mode == 0)
+        // From the show, not the selector: cluster_transform runs this on a
+        // cluster that need not be the one on screen
+        if (getReferenceMode() == 0)
         {
             return getInputPosition(assignedInputs[0]);
         }
@@ -2813,6 +2824,9 @@ private:
                 }
 
                 setInputPosition(inputIdx, newX, newY, newZ);
+
+                if (isSharedPosition())
+                    break;   // the others followed; moving them too would add the delta again
             }
         }
     }
@@ -2832,7 +2846,8 @@ private:
         if (assignedInputs.empty())
             return;
 
-        auto [refX, refY, refZ] = calculateReferencePoint();
+        const bool onOffsets = isSharedPosition();
+        auto [refX, refY, refZ] = onOffsets ? std::make_tuple(0.0f, 0.0f, 0.0f) : calculateReferencePoint();
 
         float rad = juce::degreesToRadians(angleDeg);
         float cosA = std::cos(rad);
@@ -2840,7 +2855,7 @@ private:
 
         for (int inputIdx : assignedInputs)
         {
-            auto [px, py, pz] = getInputPosition(inputIdx);
+            auto [px, py, pz] = onOffsets ? getInputOffset(inputIdx) : getInputPosition(inputIdx);
             float newX = px, newY = py, newZ = pz;
 
             switch (currentPlane)
@@ -2859,7 +2874,10 @@ private:
                     break;
             }
 
-            setInputPosition(inputIdx, newX, newY, newZ);
+            if (onOffsets)
+                setInputOffset(inputIdx, newX, newY, newZ);
+            else
+                setInputPosition(inputIdx, newX, newY, newZ);
         }
     }
 
@@ -2868,11 +2886,12 @@ private:
         if (assignedInputs.empty())
             return;
 
-        auto [refX, refY, refZ] = calculateReferencePoint();
+        const bool onOffsets = isSharedPosition();
+        auto [refX, refY, refZ] = onOffsets ? std::make_tuple(0.0f, 0.0f, 0.0f) : calculateReferencePoint();
 
         for (int inputIdx : assignedInputs)
         {
-            auto [px, py, pz] = getInputPosition(inputIdx);
+            auto [px, py, pz] = onOffsets ? getInputOffset(inputIdx) : getInputPosition(inputIdx);
             float newX = px, newY = py, newZ = pz;
 
             switch (currentPlane)
@@ -2891,7 +2910,10 @@ private:
                     break;
             }
 
-            setInputPosition(inputIdx, newX, newY, newZ);
+            if (onOffsets)
+                setInputOffset(inputIdx, newX, newY, newZ);
+            else
+                setInputPosition(inputIdx, newX, newY, newZ);
         }
     }
 
