@@ -22,6 +22,7 @@
 #include <atomic>
 #include <chrono>
 #include <cstring>
+#include <fstream>
 #include <new>
 #include <string>
 #include <thread>
@@ -36,7 +37,9 @@ namespace
 {
 
 /** Resolve the model next to this shared library, so the plugin stays
-    relocatable and needs no configuration. */
+    relocatable and needs no configuration. In a macOS app the model is in
+    Contents/Resources: codesign takes every file in Contents/MacOS for code
+    and refuses to sign the app with a data file there. */
 std::string modelPathBesideThisLibrary()
 {
     const char* kModelName = "face_detection_yunet_2023mar.onnx";
@@ -64,7 +67,15 @@ std::string modelPathBesideThisLibrary()
         std::string dir (info.dli_fname);
         const auto slash = dir.find_last_of ('/');
         if (slash != std::string::npos)
-            return dir.substr (0, slash + 1) + kModelName;
+        {
+            dir.resize (slash + 1);
+  #if defined(__APPLE__)
+            const std::string inResources = dir + "../Resources/" + kModelName;
+            if (std::ifstream (inResources).good())
+                return inResources;
+  #endif
+            return dir + kModelName;
+        }
     }
 #endif
 
