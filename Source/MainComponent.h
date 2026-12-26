@@ -893,6 +893,9 @@ private:
     // Handlers for callbacks from System Config tab
     void handleProcessingChange(bool enabled);
 
+    /** Silence what the reverb path still holds, once processing has stopped. */
+    void clearReverbTails();
+
     /** The one funnel every structural channel edit reaches - add, remove,
         move, type flip, count edit, config load. It reads all four channel
         counts (inputs, outputs, reverbs, effects) from the parameter tree

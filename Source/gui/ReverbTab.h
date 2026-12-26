@@ -5227,10 +5227,15 @@ private:
         // Check if this is a ReverbAlgorithm parameter change (global)
         if (!isLoadingParameters && !isSelfWriting && tree.getType() == WFSParameterIDs::ReverbAlgorithm)
         {
-            juce::MessageManager::callAsync ([this]()
+            // Another algorithm, or another IR, has other dials on the Stream Deck.
+            // Any other value has not: rebuilding the page for each one put it back
+            // on its first group under the hand that was turning a dial.
+            const bool dialsChange = property == WFSParameterIDs::reverbAlgoType
+                                  || property == WFSParameterIDs::reverbIRfile;
+            juce::MessageManager::callAsync ([this, dialsChange]()
             {
                 loadAlgorithmParameters();
-                if (onAlgorithmChanged)
+                if (dialsChange && onAlgorithmChanged)
                     onAlgorithmChanged();
             });
             return;

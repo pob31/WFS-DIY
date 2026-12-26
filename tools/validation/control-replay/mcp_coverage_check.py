@@ -178,6 +178,24 @@ def check_generated_effect_tools(c: Checker) -> None:
               confirm=True)
 
 
+def check_menus_store_their_values(c: Checker) -> None:
+    """Menus whose values do not run 0, 1, 2... (audit 2026-12-26, mcp-R3, R4)."""
+    for label, stored in (("OFF", 0), ("AntiClockwise", -1), ("Clockwise", 1), ("OFF", 0)):
+        c.ok("input_lfo_set_gyrophone", {"input_id": 1, "value": label})
+        c.expect(f"gyrophone {label}", c.get("inputLFOgyrophone", 1) == stored, c.get("inputLFOgyrophone", 1))
+    for tool, variable in (("reverb_pre_processing_compressor_set_pre_comp_bypass", "reverbPreCompBypass"),
+                           ("reverb_post_processing_expander_set_post_exp_bypass", "reverbPostExpBypass")):
+        for label, stored in (("Active", 0), ("Bypassed", 1)):
+            c.ok(tool, {"reverb_id": 1, "value": label})
+            c.expect(f"{variable} {label}", c.get(variable, 1) == stored, c.get(variable, 1))
+    for channel in (2, -1):
+        c.ok("system_binaural_renderer_set_binaural_output_channel", {"value": channel}, confirm=True)
+        c.expect(f"binaural output {channel}", c.get("binauralOutputChannel") == channel, c.get("binauralOutputChannel"))
+    for label, stored in (("QLab", 7), ("Godot", 10), ("OSC", 1)):
+        reply = c.ok("network_set_ts_protocol", {"target_id": 1, "protocol": label})
+        c.expect(f"target protocol {label}", str(stored) in str(reply.get("after", reply)), reply)
+
+
 def check_hand_written_effect_tools(c: Checker) -> None:
     order = ["delay", "reverb", "eq1", "eq2", "dyn1", "dyn2", "dist", "mod", "phaser", "trem", "crush"]
     c.ok("effect_set_chain_order", {"effect_id": 1, "order": order})
@@ -486,6 +504,7 @@ def main() -> int:
         app.wait_for_oscquery()
         for name, fn in [("session", check_session),
                          ("generated effect tools", check_generated_effect_tools),
+                         ("menus store their values", check_menus_store_their_values),
                          ("hand-written effect tools", check_hand_written_effect_tools),
                          ("effect lifecycle", check_effect_lifecycle),
                          ("input order", check_input_order),

@@ -833,7 +833,7 @@ AudioInterfaceWindow::AudioInterfaceWindow(juce::AudioDeviceManager& deviceManag
     WindowUtils::enableRawMultiTouch(this);
 }
 
-void AudioInterfaceWindow::closeButtonPressed()
+void AudioInterfaceWindow::hide()
 {
     // Reset all modes to scrolling (safety measure)
     if (content != nullptr)
@@ -848,6 +848,11 @@ void AudioInterfaceWindow::closeButtonPressed()
     }
 
     setVisible(false);
+}
+
+void AudioInterfaceWindow::closeButtonPressed()
+{
+    hide();
 
     if (onWindowClosed)
         onWindowClosed();

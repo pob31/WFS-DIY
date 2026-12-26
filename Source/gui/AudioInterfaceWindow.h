@@ -239,6 +239,10 @@ public:
 
     void closeButtonPressed() override;
 
+    /** Hide the window and stop what it had going, a held test signal included.
+        Use this, not setVisible(false), wherever the window is put away. */
+    void hide();
+
     /** Notify that processing state changed */
     void setProcessingStateChanged(bool isProcessing);
 

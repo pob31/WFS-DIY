@@ -17,6 +17,7 @@
 #include "Network/QLabCueBuilder.h"
 #include "Network/GoDotCueBuilder.h"
 #include "Network/OSCMessageRouter.h"
+#include "Helpers/OutputAutoPatch.h"
 #include "Helpers/CoordinateConverter.h"
 #include "Helpers/ArrayGeometryCalculator.h"
 #include "MapShapes/MapShapeData.h"
@@ -1550,7 +1551,8 @@ MainComponent::MainComponent()
         {
             if (streamDeckManager && streamDeckManager->getCurrentMainTab() == ReverbTabPages::REVERB_MAIN_TAB_INDEX)
             {
-                *reverbAlgoSubMode = 0;
+                if (*reverbAlgoSubMode != 2)   // Solo/Mute is there for every algorithm
+                    *reverbAlgoSubMode = 0;
                 streamDeckManager->refreshCurrentPage();
             }
         };
@@ -5322,6 +5324,50 @@ void MainComponent::runValueGatesSelfTest()
         vts.getInputsState().copyPropertiesAndChildrenFrom (savedInputs, nullptr);
         vts.getClustersState().copyPropertiesAndChildrenFrom (savedClusters, nullptr);
         vts.clearAllUndoHistories();
+    }
+
+    // G19: audit 2026-12-26, gui-R16. Outputs added to a show whose patch window
+    // is not open were put on the output of their own number, taken or not.
+    {
+        const int hardware = 64;
+        const auto patchTo = [hardware] (int first, int count)
+        {
+            juce::StringArray rows;
+            for (int r = 0; r < count; ++r)
+            {
+                juce::StringArray cells;
+                for (int c = 0; c < hardware; ++c)
+                    cells.add (c == first + r ? "1" : "0");
+                rows.add (cells.joinIntoString (","));
+            }
+            return rows;
+        };
+        const auto columns = [] (const juce::StringArray& rows, int from)
+        {
+            juce::StringArray used;
+            for (int r = from; r < rows.size(); ++r)
+                used.add (juce::String (juce::StringArray::fromTokens (rows[r], ",", "").indexOf ("1") + 1));   // 0: unpatched
+            return used.joinIntoString (" ");
+        };
+        const auto grow = [&] (juce::StringArray rows, int count, int binaural)
+        {
+            const int before = rows.size();
+            OutputAutoPatch::growRows (rows, count, hardware, binaural);
+            return columns (rows, before);
+        };
+
+        auto got = grow (patchTo (0, 4), 8, -1);
+        check (got == "5 6 7 8", "G19: a straight patch goes on straight (got " + got + ")");
+        got = grow (patchTo (16, 16), 20, -1);
+        check (got == "33 34 35 36", "G19: 1-16 on 17-32 goes on at 33, not on 17 (got " + got + ")");
+        auto crossed = patchTo (0, 4);
+        crossed.move (0, 3);
+        got = grow (crossed, 6, -1);
+        check (got == "5 6", "G19: with no common offset, the next free ones (got " + got + ")");
+        got = grow (patchTo (0, 4), 7, 4);
+        check (got == "7 8 9", "G19: the headphones on 5-6 are left alone (got " + got + ")");
+        got = grow (patchTo (0, 63), 66, -1);
+        check (got == "64 0 0", "G19: with none left, unpatched (got " + got + ")");
     }
 
     // G14: re-audit A1. A sampler switched on or a set chosen by OSC, MCP, a
@@ -14681,6 +14727,7 @@ void MainComponent::stopProcessingForConfigurationChange()
 
     if (reverbEngine)
         reverbEngine->stopProcessing();
+    clearReverbTails();
 
     if (binauralWorkerWasRunning)
         binauralProcessor->startProcessing();
@@ -14934,16 +14981,10 @@ void MainComponent::growPatchData(juce::ValueTree& patchTree, int newChannelCoun
         return;
     }
 
-    // Grow: append new rows with 1:1 diagonal mapping (output patch only —
-    // input rows are mirrored per-op by the WFSValueTreeState structural
-    // channel ops and normalizeInputPatchRows).
-    for (int ch = existingRows; ch < newChannelCount; ++ch)
-    {
-        juce::StringArray cols;
-        for (int c = 0; c < numHardwareCols; ++c)
-            cols.add(c == ch ? "1" : "0");
-        rows.add(cols.joinIntoString(","));
-    }
+    // Grow (output patch only — input rows are mirrored per-op by the
+    // WFSValueTreeState structural channel ops and normalizeInputPatchRows)
+    OutputAutoPatch::growRows(rows, newChannelCount, numHardwareCols,
+                              parameters.getValueTreeState().getBinauralOutputChannel());
 
     patchTree.setProperty(WFSParameterIDs::patchData, rows.joinIntoString(";"), nullptr);
     patchTree.setProperty(WFSParameterIDs::rows, newChannelCount, nullptr);
@@ -15568,6 +15609,20 @@ void MainComponent::applyOutputPatch(const juce::AudioSourceChannelInfo& bufferT
     }
 }
 
+void MainComponent::clearReverbTails()
+{
+    // What was playing when processing stopped, however long ago, came out of the
+    // speakers at nearly its old level at the next start: the reverb's own state,
+    // and up to a second in the delay lines before and after it.
+    const ScopedAudioStructureChange structureChange (*this);   // the callback reads these
+
+    if (reverbEngine)
+        reverbEngine->reset();
+    reverbReturnProcessor.reset();
+    if (reverbFeedThread)
+        reverbFeedThread->requestClear();
+}
+
 void MainComponent::handleProcessingChange(bool enabled)
 {
     WFSLogger::getInstance().logInfo (juce::String ("Processing ") + (enabled ? "enabled" : "disabled"));
@@ -15584,7 +15639,7 @@ void MainComponent::handleProcessingChange(bool enabled)
     if (processingEnabled)
     {
         if (audioInterfaceWindow != nullptr && audioInterfaceWindow->isVisible())
-            audioInterfaceWindow->setVisible(false);
+            audioInterfaceWindow->hide();
 
         if (testSignalGenerator != nullptr)
             testSignalGenerator->reset();
@@ -15651,6 +15706,7 @@ void MainComponent::handleProcessingChange(bool enabled)
         // Stop reverb engine thread to save CPU
         if (reverbEngine)
             reverbEngine->stopProcessing();
+        clearReverbTails();
 
         // The effects engine stays prepared (the rings persist) but stops being
         // notified; clear it so a tail frozen at the stop does not resume stale
@@ -17544,7 +17600,7 @@ void MainComponent::openGettingStartedWizard()
         };
         step.onExit = [this]() {
             if (audioInterfaceWindow && audioInterfaceWindow->isVisible())
-                audioInterfaceWindow->setVisible(false);
+                audioInterfaceWindow->hide();   // stops a held test signal too
         };
         gettingStartedWizard->addStep(std::move(step));
     }
