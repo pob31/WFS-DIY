@@ -9405,7 +9405,7 @@ void MainComponent::runChannelListSelfTest()
                 {
                     const auto prop = node.getPropertyName(p);
                     if (prop == P::id || prop == P::effectName
-                        || WFSNetwork::QLabCueBuilder::isUnusedTapTime(node, prop))
+                        || WFSNetwork::QLabCueBuilder::hasNoCueValue(node, prop))
                         continue;
                     ++stored;
                     if (mappings.find(prop) == mappings.end())

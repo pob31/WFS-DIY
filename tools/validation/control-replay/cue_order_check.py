@@ -8,7 +8,9 @@ one OSC bundle: what a QLab or Go.dot group does.
     after a store is not stored, while the one sent before it is;
   - "level -60, then to 0 in 1 s" starts at -60 and arrives at 0;
   - X and Y under a distance limit land where they say;
-  - flanger then its delay time keeps the delay; pattern mode survives tap times.
+  - flanger then its delay time keeps the delay; pattern mode survives tap times;
+  - four "dec 1" of the tablet take off 4 (network-R10), and a mute macro edits
+    the mute row, twice when sent twice (network-R19).
 
 Usage:
   python cue_order_check.py [--exe path] [--keep-temp]
@@ -55,6 +57,18 @@ def main() -> int:
     def effect_value(app: common.App, variable: str) -> float:
         reply = app.tool("wfs_get_parameter", {"variable": variable, "channel_id": 1})
         return float(common.tool_payload(reply)["value"])
+
+    outputs = 16   # the fixture's
+
+    def muted(app: common.App, family: str, last: bool) -> int:
+        """How many outputs the row mutes. The tool that sets one mute is the one
+        that shows a row for all three families; it sets the last output to what
+        it should be already."""
+        reply = app.tool(f"{family}_set_output_mute", {f"{family}_id": 1, "output_id": outputs, "muted": last})
+        payload = common.tool_payload(reply)
+        if "mutes" in payload:       # the input tool answers with the row itself
+            return payload["mutes"].split(",").count("1")
+        return len(payload["muted_outputs"])
 
     osc = common.OSCSender(delay=0.0)
 
@@ -133,6 +147,23 @@ def main() -> int:
                 fire(as_bundle, effect("delayTapMode", ("i", 1)), effect("delayTapTime", ("i", 2), ("f", 480.0)))
                 time.sleep(0.3)
                 check(f"{how}: a delay sent its pattern and a tap time plays the pattern", effect_value(app, "effectDelayTapMode"), 1.0)
+
+                put(level(1, -10.0))
+                step = ("/remoteInput/attenuation", [("i", 1), ("s", "dec"), ("f", 1.0)])
+                fire(as_bundle, step, step, step, step)
+                time.sleep(0.3)
+                check(f"{how}: four steps of -1 dB add up", read("/wfs/input/1/attenuation"), -14.0)
+
+                for family in ("input", "reverb", "effect"):
+                    macro = f"/wfs/{family}/muteMacro"
+                    put((macro, [("i", 1), ("i", 2)]))
+                    fire(as_bundle, (macro, [("i", 1), ("i", 1)]), (macro, [("i", 1), ("i", 3)]), (macro, [("i", 1), ("i", 3)]))
+                    time.sleep(0.3)
+                    check(f"{how}: {family}: mute all, inverted twice, is all muted", muted(app, family, True), outputs)
+                    put((macro, [("i", 1), ("i", 4)]))
+                    check(f"{how}: {family}: mute odd", muted(app, family, False), (outputs + 1) // 2)
+                    put((macro, [("i", 1), ("i", 2)]))
+                    check(f"{how}: {family}: unmute all", muted(app, family, False), 0)
             if not app.alive():
                 failures.append("the app died")
         finally:

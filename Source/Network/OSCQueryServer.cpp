@@ -615,6 +615,7 @@ juce::String OSCQueryServer::structurePathForContainer(const juce::ValueTree& pa
     if (parentType == "Inputs")  return "/wfs/input";
     if (parentType == "Outputs") return "/wfs/output";
     if (parentType == "Reverbs") return "/wfs/reverb";
+    if (parentType == "Effects") return "/wfs/effect";
     return {};
 }
 
@@ -834,7 +835,7 @@ OSCQueryServer::ParamRange OSCQueryServer::getParamRange(const juce::Identifier&
     if (paramId == inputOtomoRsph)           return { inputOtomoRsphMin, inputOtomoRsphMax, true };
     if (paramId == inputOtomoPhi)            return { inputOtomoPhiMin, inputOtomoPhiMax, true };
 
-    if (paramId == inputMuteMacro)           return { 0, 4, true };
+    if (paramId == inputMuteMacro)           return { inputMuteMacroMin, inputMuteMacroMax, true };
     if (paramId == inputArrayAtten1 || paramId == inputArrayAtten2 || paramId == inputArrayAtten3
         || paramId == inputArrayAtten4 || paramId == inputArrayAtten5 || paramId == inputArrayAtten6
         || paramId == inputArrayAtten7 || paramId == inputArrayAtten8 || paramId == inputArrayAtten9
@@ -896,7 +897,7 @@ OSCQueryServer::ParamRange OSCQueryServer::getParamRange(const juce::Identifier&
     if (paramId == reverbPreEQslope)         return { reverbPreEQslopeMin, reverbPreEQslopeMax, true };
     if (paramId == reverbDistanceAttenuation) return { reverbDistanceAttenuationMin, reverbDistanceAttenuationMax, true };
     if (paramId == reverbCommonAtten)        return { (float)reverbCommonAttenMin, (float)reverbCommonAttenMax, true };
-    if (paramId == reverbMuteMacro)          return { 0, 4, true };
+    if (paramId == reverbMuteMacro)          return { reverbMuteMacroMin, reverbMuteMacroMax, true };
 
     // --- Config: Stage ---
     if (paramId == stageShape)               return { (float)stageShapeMin, (float)stageShapeMax, true };

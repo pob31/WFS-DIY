@@ -30,7 +30,7 @@ All six plugins share one code base. The five Track variants differ only in a co
 
 | paramID | Label | Type | Range | Default | Notes |
 |---|---|---|---|---|---|
-| `enabled` | Enabled | Bool | 0 / 1 | 1 | Master enable. When off, no OSC traffic is sent regardless of Connect state. |
+| `enabled` | Enabled | Bool | 0 / 1 | 1 | Master enable. When off, no OSC traffic is sent regardless of Connect state; the Tracks go on following the app. Switched on again, the rig stays where it is until a Track moves. |
 
 That's the only DAW-automatable parameter. All other Master state is persisted via `getStateInformation()` / `setStateInformation()`, not exposed as automatable parameters.
 

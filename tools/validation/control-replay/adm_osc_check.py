@@ -98,6 +98,26 @@ def main() -> int:
             time.sleep(0.4)
             check("ADM on the main port uses the input's 40 m mapping", position(2), near(position(2), [-5.0, 0.0, 0.0]))
 
+            # Azimuth, elevation and distance one message at a time land where all
+            # three together do, also from the centre, which has no direction,
+            # and from the edge of the stage, which holds what lies past it.
+            move = common.OSCSender(delay=0.05)
+            for target in ((20.0, 0.0, 0.1), (-150.0, 10.0, 0.2)):
+                move.send("/adm/obj/2/aed", [("f", v) for v in target])
+                time.sleep(0.3)
+                want = position(2)
+                for start in ((0.0, 0.0, 0.0), (10.0, 0.0, 0.0)):
+                    for axis, metres in zip("XYZ", start):
+                        move.send(f"/wfs/input/position{axis}", [("i", 2), ("f", metres)])
+                    time.sleep(0.3)
+                    for name, v in zip(("azim", "elev", "dist"), target):
+                        move.send(f"/adm/obj/2/{name}", [("f", v)])
+                    time.sleep(0.3)
+                    check(f"{target} axis by axis from {start} lands on {want}", position(2), near(position(2), want))
+            move.send("/adm/obj/2/aed", [("f", -90.0), ("f", 0.0), ("f", 0.125)])
+            move.close()
+            time.sleep(0.3)
+
             value = adm(1) or [None]
             check("OSCQuery has input 1 as xyz", value, value[0] == "xyz" and near(value[1:], [0.5, -0.3, 0.2]))
             value = adm(2) or [None]

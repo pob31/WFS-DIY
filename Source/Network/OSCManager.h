@@ -664,6 +664,7 @@ public:
         description and offers it as menus, so this is sent on connect, when
         OSCQuery starts, and whenever the list of snapshots changes. */
     void declareToGoDot();
+    juce::int64 goDotChannelsChangedMs = 0;   // 0 = nothing to tell
 
     /** Write one cue into every Go.dot target (one datagram, or chunks under
         1200 bytes): after the standby, or, when its id names a cue Go.dot
@@ -852,6 +853,16 @@ private:
     void handleADMOSCMessage(const juce::OSCMessage& message);
     /** The position half of the above; message thread only. */
     void applyADMOSCPosition (int channelIndex, const OSCMessageRouter::ParsedADMOSCMessage& parsed);
+
+    /** What ADM last sent to an object on a polar mapping, and the position it
+        put the input at, for the axis that comes alone. Message thread. */
+    struct AdmPolarHeld
+    {
+        int mapping = -1;
+        float azimuth = 0.0f, elevation = 0.0f, distance = 0.0f;
+        float x = 0.0f, y = 0.0f, z = 0.0f;
+    };
+    std::map<int, AdmPolarHeld> admPolarHeld;   // object id -> held
 
     /** Resolve an input channel NUMBER that arrived from outside the app to its slot.
      *  Inbound resolution only: the transmit side must keep calling
@@ -1089,6 +1100,9 @@ private:
         fade) in the order it was received: after what came before it, and before
         what comes after. */
     void runInArrivalOrder (std::function<void()> command);
+
+    /** /wfs/input|reverb|effect/muteMacro: applied to the mute row, not stored. */
+    void queueMuteMacro (const juce::Identifier& macroId, int channelIndex, const juce::var& value, const juce::String& senderIP);
 
     // Smooth ramps for input parameters that accept an optional 3rd OSC float
     // argument ("transition time in seconds"). Stepped at 50 Hz by MainComponent.

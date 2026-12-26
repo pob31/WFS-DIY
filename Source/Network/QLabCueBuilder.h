@@ -311,6 +311,14 @@ public:
                                              WFSParameterDefaults::effectDelayTapModeDefault).toString().getIntValue() != 0;
     }
 
+    /** What a snapshot stores for an effect and a cue must not send: such a tap
+        time, and the mute macro - a command, which would be run again over the
+        mutes the same cue sends. */
+    static bool hasNoCueValue (const juce::ValueTree& node, const juce::Identifier& paramId)
+    {
+        return paramId == WFSParameterIDs::effectMuteMacro || isUnusedTapTime (node, paramId);
+    }
+
     /** Snapshot entries are keyed by the permanent channel NUMBER, the scope
         mask by live SLOT: the slot of a number, or a negative value for the
         ghost entry of a deleted channel. See the private note below. */
@@ -495,7 +503,7 @@ private:
                 continue;
 
             const auto path = paths.find (paramId);
-            if (path == paths.end() || isUnusedTapTime (node, paramId))
+            if (path == paths.end() || hasNoCueValue (node, paramId))
                 continue;
 
             // The address with the effect in it: the app keeps every one of
@@ -692,7 +700,6 @@ private:
             { effectDistanceRatio,         { "Distance Ratio",          ""     } },
             { effectCommonAtten,           { "Common Atten",            "%"    } },
             { effectHFshelf,               { "HF Shelf",                "dB"   } },
-            { effectMuteMacro,             { "Mute Macro",              ""     } },
             { effectMuteReverbSends,       { "Mute Reverb Sends",       ""     } },
             { effectArrayAtten1,           { "Array 1 Atten",           "dB"   } },
             { effectArrayAtten2,           { "Array 2 Atten",           "dB"   } },
@@ -967,7 +974,6 @@ private:
 
             // Mutes
             { WFSParameterIDs::inputMutes,                { "Mutes",                "",    false } },
-            { WFSParameterIDs::inputMuteMacro,            { "Mute Macro",           "",    false } },
 
             // Sidelines
             { WFSParameterIDs::inputSidelinesActive,      { "Sidelines Active",     "",    false } },

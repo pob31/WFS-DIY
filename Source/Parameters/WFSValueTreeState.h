@@ -272,6 +272,12 @@ public:
         and listeners see it. False when the slot or the output does not exist. */
     bool setInputOutputMute (int channelIndex, int outputIndex, bool muted);
 
+    /** Apply a mute macro to a channel's per-output mutes, as the tabs' selector
+        does: 1 mute all, 2 unmute all, 3 invert, 4 mute odd, 5 mute even, then
+        6 / 7 mute / unmute output array 1, up to 25 for array 10. `macroId` is
+        one of the three *MuteMacro parameters and says which family. */
+    void applyMuteMacro (const juce::Identifier& macroId, int channelIndex, int macro);
+
     juce::ValueTree getInputGradientMapsSection (int channelIndex);
     juce::ValueTree getInputGradientLayer (int channelIndex, int layerIndex);
 

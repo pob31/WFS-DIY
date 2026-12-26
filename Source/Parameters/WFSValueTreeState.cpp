@@ -1017,6 +1017,41 @@ bool WFSValueTreeState::setInputOutputMute (int channelIndex, int outputIndex, b
     return true;
 }
 
+void WFSValueTreeState::applyMuteMacro (const juce::Identifier& macroId, int channelIndex, int macro)
+{
+    const bool input = macroId == inputMuteMacro, effect = macroId == effectMuteMacro;
+    const auto& rowId = input ? inputMutes : effect ? effectMutes : reverbMutes;
+    const auto raw = input ? getInputParameter (channelIndex, rowId)
+                   : effect ? getEffectParameter (channelIndex, rowId) : getReverbParameter (channelIndex, rowId);
+    if (raw.isVoid() || macro < 1 || macro > 25)
+        return;
+
+    const int numOutputs = getNumOutputChannels();
+    auto row = juce::StringArray::fromTokens (normaliseMuteList (raw, perOutputRowWidth (raw, numOutputs)), ",", "");
+    for (int i = 0; i < juce::jmin (numOutputs, row.size()); ++i)
+    {
+        bool muted = row[i] == "1";
+        switch (macro)
+        {
+            case 1: muted = true;          break;
+            case 2: muted = false;         break;
+            case 3: muted = ! muted;       break;
+            case 4: muted = i % 2 == 0;    break;   // outputs 1, 3, 5...
+            case 5: muted = i % 2 == 1;    break;
+            default:
+                if (WFSVar::toInt (getOutputParameter (i, outputArray)) == (macro - 6) / 2 + 1)
+                    muted = macro % 2 == 0;
+                break;
+        }
+        row.set (i, muted ? "1" : "0");
+    }
+
+    const auto text = row.joinIntoString (",");
+    if (input)       setInputParameter (channelIndex, rowId, text);
+    else if (effect) setEffectParameter (channelIndex, rowId, text);
+    else             setReverbParameter (channelIndex, rowId, text);
+}
+
 juce::ValueTree WFSValueTreeState::getInputGradientMapsSection (int channelIndex)
 {
     return getInputState (channelIndex).getChildWithName (GradientMaps);
