@@ -109,6 +109,11 @@ const std::map<juce::Identifier, OSCMessageBuilder::ParamMapping>& OSCMessageBui
         { WFSParameterIDs::inputOtomoX,                  { "/wfs/input/otomoX",                  "" } },
         { WFSParameterIDs::inputOtomoY,                  { "/wfs/input/otomoY",                  "" } },
         { WFSParameterIDs::inputOtomoZ,                  { "/wfs/input/otomoZ",                  "" } },
+        { WFSParameterIDs::inputOtomoCoordinateMode,     { "/wfs/input/otomoCoordinateMode",     "" } },
+        { WFSParameterIDs::inputOtomoR,                  { "/wfs/input/otomoR",                  "" } },
+        { WFSParameterIDs::inputOtomoTheta,              { "/wfs/input/otomoTheta",              "" } },
+        { WFSParameterIDs::inputOtomoRsph,               { "/wfs/input/otomoRsph",               "" } },
+        { WFSParameterIDs::inputOtomoPhi,                { "/wfs/input/otomoPhi",                "" } },
         { WFSParameterIDs::inputOtomoAbsoluteRelative,   { "/wfs/input/otomoAbsoluteRelative",   "" } },
         { WFSParameterIDs::inputOtomoStayReturn,         { "/wfs/input/otomoStayReturn",         "" } },
         { WFSParameterIDs::inputOtomoDuration,           { "/wfs/input/otomoDuration",           "" } },
@@ -140,6 +145,7 @@ const std::map<juce::Identifier, OSCMessageBuilder::ParamMapping>& OSCMessageBui
         { WFSParameterIDs::inputSidelinesFringe, { "/wfs/input/sidelinesFringe",  "/remoteInput/sidelinesFringe" } },
 
         // Reverb Sends
+        { WFSParameterIDs::inputMuteReverbSends, { "/wfs/input/muteReverbSends",  "" } },
 
         // Sampler
         { WFSParameterIDs::inputSamplerActive,    { "/wfs/input/samplerActive",   "" } },

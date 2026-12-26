@@ -131,7 +131,6 @@ public:
         int numOutputs = 0)
     {
         int count = 0;
-        const auto& inputMappings = OSCMessageBuilder::getInputMappings();
 
         for (int i = 0; i < snapshotData.getNumChildren(); ++i)
         {
@@ -146,22 +145,8 @@ public:
             if (channelIndex < 0)
                 continue;
 
-            for (int s = 0; s < inputData.getNumChildren(); ++s)
-            {
-                auto section = inputData.getChild (s);
-                for (int p = 0; p < section.getNumProperties(); ++p)
-                {
-                    auto paramId = section.getPropertyName (p);
-                    if (paramId == WFSParameterIDs::inputName)
-                        continue;
-
-                    if (inputMappings.find (paramId) != inputMappings.end()
-                        && scope.isParameterIncluded (paramId, channelIndex))
-                    {
-                        ++count;
-                    }
-                }
-            }
+            forEachInScopeInputParameter (inputData, channelIndex, scope, numOutputs,
+                [&count] (const juce::Identifier&, const juce::String&, const juce::var&, bool) { ++count; });
         }
         return count + static_cast<int> (collectEffectCues (effectsData, scope.effects, numEffects, numOutputs).size());
     }
@@ -177,11 +162,11 @@ public:
 
         Each value goes out in the shape the /wfs/effect/ parser expects for it -
         OSCMessageRouter::getEffectParamKind is the one table:
-          Scalar     /wfs/effect/<name> <ID> <value>
-          Instanced  /wfs/effect/<name> <ID> <instance 1|2> <value>        (FxEq1/2, FxDyn1/2)
-          Band       /wfs/effect/<name> <ID> <instance> <band 1..6> <value>
-          Tap        /wfs/effect/<name> <ID> <tap 1..8> <value>
-          Row        /wfs/effect/<name> <ID> "<whole row>"                  (quoted: one string)
+          Scalar     /wfs/effect/<ID>/<name> <value>
+          Instanced  /wfs/effect/<ID>/<name> <instance 1|2> <value>        (FxEq1/2, FxDyn1/2)
+          Band       /wfs/effect/<ID>/<name> <instance> <band 1..6> <value>
+          Tap        /wfs/effect/<ID>/<name> <tap 1..8> <value>
+          Row        /wfs/effect/<ID>/<name> "<whole row>"                  (quoted: one string)
         The effects grid decides what is exported, per item and per channel,
         through the same EffectsSnapshotScope::itemIdFor the store and the recall
         use; effectName is never exported (as inputName is not), and a ghost
@@ -260,23 +245,19 @@ public:
                                               Visit&& visit)
     {
         const auto& inputMappings = OSCMessageBuilder::getInputMappings();
+        std::vector<std::pair<juce::Identifier, juce::var>> settings, position;
 
         for (int s = 0; s < inputData.getNumChildren(); ++s)
         {
-            auto section = inputData.getChild (s);
+            const auto section = inputData.getChild (s);
 
             for (int p = 0; p < section.getNumProperties(); ++p)
             {
-                auto paramId = section.getPropertyName (p);
+                const auto paramId = section.getPropertyName (p);
 
-                if (paramId == WFSParameterIDs::inputName)
-                    continue;
-
-                auto it = inputMappings.find (paramId);
-                if (it == inputMappings.end())
-                    continue;
-
-                if (!scope.isParameterIncluded (paramId, channelIndex))
+                if (paramId == WFSParameterIDs::inputName
+                    || inputMappings.find (paramId) == inputMappings.end()
+                    || ! scope.isParameterIncluded (paramId, channelIndex))
                     continue;
 
                 auto value = section.getProperty (paramId);
@@ -284,14 +265,50 @@ public:
                 // Stored zero-based; /wfs/input/samplerSet counts sets from 1.
                 if (paramId == WFSParameterIDs::inputSamplerActiveSet)
                     value = juce::var (value.toString().getIntValue() + 1);
-
-                const bool isMuteList = (paramId == WFSParameterIDs::inputMutes);
-                if (isMuteList)
+                else if (paramId == WFSParameterIDs::inputMutes)
                     value = juce::var (WFSValueTreeState::normaliseMuteList (value, numOutputs));
 
-                visit (paramId, it->second.oscPath, value, isMuteList);
+                const bool isPosition = paramId == WFSParameterIDs::inputPositionX
+                                     || paramId == WFSParameterIDs::inputPositionY
+                                     || paramId == WFSParameterIDs::inputPositionZ;
+                (isPosition ? position : settings).emplace_back (paramId, value);
             }
         }
+
+        // The position goes last, once the scene's own limits and coordinate mode
+        // are in force, not the previous scene's. Its three cues can arrive apart,
+        // and a distance limit would pull each one in with the axes still to come:
+        // so a limit that is on goes on after them, and off before.
+        if (! position.empty())
+            for (auto& [paramId, value] : settings)
+                if (paramId == WFSParameterIDs::inputConstraintDistance && value.toString().getIntValue() != 0)
+                {
+                    position.emplace_back (paramId, value);
+                    value = juce::var (0);
+                    break;
+                }
+
+        settings.insert (settings.end(), position.begin(), position.end());
+        for (const auto& [paramId, value] : settings)
+            visit (paramId, inputMappings.at (paramId).oscPath, value, paramId == WFSParameterIDs::inputMutes);
+    }
+
+    /** What a snapshot stores for an input and no cue carries: it has no OSC
+        address. A snapshot load cue recalls these too. */
+    static const std::vector<juce::Identifier>& inputParametersWithoutCue()
+    {
+        static const std::vector<juce::Identifier> ids { WFSParameterIDs::inputMapLocked, WFSParameterIDs::inputMapVisible,
+                                                         WFSParameterIDs::inputAdmMapping, WFSParameterIDs::lightpadZoneId };
+        return ids;
+    }
+
+    /** True for a tap time of a delay that plays a pattern: stored, not used, and
+        sent to the app it would be an edit that switches the delay to Manual. */
+    static bool isUnusedTapTime (const juce::ValueTree& node, const juce::Identifier& paramId)
+    {
+        return paramId == WFSParameterIDs::effectDelayTapTime
+            && node.getParent().getProperty (WFSParameterIDs::effectDelayTapMode,
+                                             WFSParameterDefaults::effectDelayTapModeDefault).toString().getIntValue() != 0;
     }
 
     /** Snapshot entries are keyed by the permanent channel NUMBER, the scope
@@ -478,11 +495,16 @@ private:
                 continue;
 
             const auto path = paths.find (paramId);
-            if (path == paths.end())
+            if (path == paths.end() || isUnusedTapTime (node, paramId))
                 continue;
 
+            // The address with the effect in it: the app keeps every one of
+            // these, where of a burst of "/wfs/effect/EQgain 1 ..." it takes the
+            // newest per effect, one band of twelve
+            const auto address = "/wfs/effect/" + juce::String (effectId) + "/"
+                                 + path->second.oscPath.fromFirstOccurrenceOf ("/wfs/effect/", false, false);
             const auto value = node.getProperty (paramId);
-            juce::String args (effectId);
+            juce::String args;
 
             switch (OSCMessageRouter::getEffectParamKind (paramId))
             {
@@ -491,17 +513,17 @@ private:
 
                 case Kind::Instanced:
                     if (instance < 1) continue;
-                    args << " " << instance;
+                    args << instance << " ";
                     break;
 
                 case Kind::Band:
                     if (instance < 1 || band < 1) continue;
-                    args << " " << instance << " " << band;
+                    args << instance << " " << band << " ";
                     break;
 
                 case Kind::Tap:
                     if (tap < 1) continue;
-                    args << " " << tap;
+                    args << tap << " ";
                     break;
 
                 case Kind::Row:
@@ -519,7 +541,7 @@ private:
                         continue;
                     }
 
-                    cues.push_back ({ path->second.oscPath + " " + args + " " + text.quoted(),
+                    cues.push_back ({ address + " " + text.quoted(),
                                       effectCueName (paramId, nodeType, band, tap, effectId, text, true) });
                     continue;
                 }
@@ -528,7 +550,7 @@ private:
                     continue;
             }
 
-            cues.push_back ({ path->second.oscPath + " " + args + " " + formatEffectValue (value),
+            cues.push_back ({ address + " " + args + formatEffectValue (value),
                               effectCueName (paramId, nodeType, band, tap, effectId, value, false) });
         }
     }

@@ -194,10 +194,13 @@ OSCManager::OSCManager(WFSValueTreeState& valueTreeState)
     };
 
     // A start reads its destination from the tree: the next cue's, sent right
-    // behind it, must not take the place of the one sent ahead of it.
+    // behind it, must not take the place of the one sent ahead of it. A snapshot
+    // is read from the tree, or replaces it, the same way.
     ingestClassifier.barrierAddresses = {
         "/wfs/input/otomoStart",
-        "/wfs/effect/otomoStart"
+        "/wfs/effect/otomoStart",
+        "/wfs/input/snapshot/load",
+        "/wfs/input/snapshot/store"
     };
     ingestQueue = std::make_unique<OSCIngestQueue>(std::move(ingestClassifier));
 
@@ -2413,15 +2416,8 @@ bool OSCManager::handleOtomoTransport (const juce::OSCMessage& message, const ju
     // The start reads its destination, duration and mode from the tree, so the
     // ones sent just ahead of it have to be there - and those of the next cue,
     // sent just behind it, must not be. The other verbs read nothing.
-    std::shared_ptr<ParamBatch> sentBefore;
-    if (action == OtomoTransport::Start)
-        sentBefore = closeParamBatch();
-
-    juce::MessageManager::callAsync ([this, effects, action, slot, value, senderIP, sentBefore]
+    runInArrivalOrder ([this, effects, action, slot, value, senderIP]
     {
-        if (sentBefore != nullptr)
-            applyParamBatch (*sentBefore);
-
         // The callback re-syncs the pause latches; like any OSC write they are
         // not echoed back to the client that caused them.
         ScopedIncomingProtocol incomingGuard (*this, Protocol::OSC);
@@ -2641,6 +2637,50 @@ std::shared_ptr<OSCManager::ParamBatch> OSCManager::closeParamBatch()
     return std::exchange (openParamBatch, std::make_shared<ParamBatch>());
 }
 
+void OSCManager::queuePosition (int channelIndex, int axis, float value, const juce::String& senderIP)
+{
+    const juce::ScopedLock sl (pendingParamLock);
+    auto& position = openParamBatch->positions[channelIndex];
+    position.axes[static_cast<size_t> (axis)] = value;
+    position.senderIP = senderIP;
+
+    if (! openParamBatch->scheduled)
+    {
+        openParamBatch->scheduled = true;
+        juce::MessageManager::callAsync ([this, batch = openParamBatch] { applyParamBatch (*batch); });
+    }
+}
+
+void OSCManager::runInArrivalOrder (std::function<void()> command)
+{
+    juce::MessageManager::callAsync ([this, before = closeParamBatch(), command = std::move (command)]
+    {
+        applyParamBatch (*before);
+        command();
+    });
+}
+
+void OSCManager::applyPosition (int channelIndex, const ParamBatch::Position& position)
+{
+    const juce::Identifier ids[] { WFSParameterIDs::inputPositionX, WFSParameterIDs::inputPositionY, WFSParameterIDs::inputPositionZ };
+    float v[3];
+    for (size_t a = 0; a < 3; ++a)
+        v[a] = position.axes[a].value_or (varToFloat (state.getInputParameter (channelIndex, ids[a])));
+
+    if (position.axes[0]) v[0] = applyConstraintX (channelIndex, v[0]);
+    if (position.axes[1]) v[1] = applyConstraintY (channelIndex, v[1]);
+    if (position.axes[2]) v[2] = applyConstraintZ (channelIndex, v[2]);
+    applyConstraintDistance (channelIndex, v[0], v[1], v[2]);
+
+    if (oscQueryServer) oscQueryServer->beginIncomingOSC (position.senderIP);
+    for (size_t a = 0; a < 3; ++a)
+        state.setInputParameter (channelIndex, ids[a], v[a]);
+
+    if (onRemoteWaypointCapture)
+        onRemoteWaypointCapture (channelIndex, v[0], v[1], v[2]);
+    if (oscQueryServer) oscQueryServer->endIncomingOSC();
+}
+
 void OSCManager::drainPendingParamUpdates()
 {
     applyParamBatch (*closeParamBatch());
@@ -2649,13 +2689,15 @@ void OSCManager::drainPendingParamUpdates()
 void OSCManager::applyParamBatch (ParamBatch& batch)
 {
     std::map<juce::String, PendingParamUpdate> updates;
+    std::map<int, ParamBatch::Position> positions;
     {
         const juce::ScopedLock sl(pendingParamLock);
         updates.swap(batch.updates);
+        positions.swap(batch.positions);
         batch.scheduled = false;
     }
 
-    if (updates.empty())
+    if (updates.empty() && positions.empty())
         return;
 
     ScopedIncomingProtocol incomingGuard (*this, Protocol::OSC);
@@ -2665,7 +2707,7 @@ void OSCManager::applyParamBatch (ParamBatch& batch)
     // senders, and each write must record its own origin so the OSCQuery push
     // skips exactly the client that sent it.
     //
-    // TWO PASSES, reverb presets first. A reverb type is an ACTION that
+    // THE ACTIONS IN THEIR PLACE. A reverb type is an ACTION that
     // rewrites fifteen values (applyExternalEffectEdit), and the map is
     // ordered by key, not by arrival - so a burst holding a preset and a tweak
     // (a QLab cue replaying a state, a controller sending both at once) would
@@ -2673,6 +2715,9 @@ void OSCManager::applyParamBatch (ParamBatch& batch)
     // erased by the preset it was meant to follow. Preset, then tweaks: the
     // result reads as the operator meant it in either arrival order. (Within
     // one batch: a start between the two keeps them in the order they came.)
+    // Chorus / flanger rewrites the modulation delay, so it goes first as well.
+    // The delay's pattern goes LAST: a tap time written while the pattern rules
+    // is an edit that switches the delay to its manual taps.
     auto apply = [this] (const PendingParamUpdate& upd)
     {
         if (oscQueryServer) oscQueryServer->beginIncomingOSC(upd.senderIP);
@@ -2689,13 +2734,26 @@ void OSCManager::applyParamBatch (ParamBatch& batch)
         if (oscQueryServer) oscQueryServer->endIncomingOSC();
     };
 
-    for (const auto& [key, upd] : updates)
-        if (upd.paramId == WFSParameterIDs::effectReverbType)
-            apply (upd);
+    const auto passOf = [] (const PendingParamUpdate& upd)
+    {
+        if (upd.paramId == WFSParameterIDs::effectReverbType || upd.paramId == WFSParameterIDs::effectModMode)
+            return 0;
+        if (upd.paramId == WFSParameterIDs::effectDelayTapMode)
+            return varToInt (upd.value) == 0 ? 0 : 2;
+        return 1;
+    };
+    for (const int pass : { 0, 1, 2 })
+        for (const auto& [key, upd] : updates)
+            if (passOf (upd) == pass)
+                apply (upd);
 
-    for (const auto& [key, upd] : updates)
-        if (upd.paramId != WFSParameterIDs::effectReverbType)
-            apply (upd);
+    if (! positions.empty())
+    {
+        WFSValueTreeState::ScopedUndoDomain scope (state, UndoDomain::Input);
+        state.beginUndoTransaction ("OSC Input");
+        for (const auto& [channelIndex, position] : positions)
+            applyPosition (channelIndex, position);
+    }
 
     incomingGuard.release();
 }
@@ -2751,12 +2809,12 @@ void OSCManager::handleStandardOSCMessage(const juce::OSCMessage& message,
         if (snapshotName.isNotEmpty())
         {
             if (address == "/wfs/input/snapshot/load")
-                juce::MessageManager::callAsync ([this, snapshotName]() {
+                runInArrivalOrder ([this, snapshotName]() {
                     if (onSnapshotLoadRequested)
                         onSnapshotLoadRequested (snapshotName);
                 });
             else if (address == "/wfs/input/snapshot/store")
-                juce::MessageManager::callAsync ([this, snapshotName]() {
+                runInArrivalOrder ([this, snapshotName]() {
                     if (onSnapshotStoreRequested)
                         onSnapshotStoreRequested (snapshotName);
                 });
@@ -2791,7 +2849,7 @@ void OSCManager::handleStandardOSCMessage(const juce::OSCMessage& message,
 
             if (channelIndex >= 0)
             {
-                juce::MessageManager::callAsync([this, paramName, channelIndex, newValue, senderIP]()
+                runInArrivalOrder([this, paramName, channelIndex, newValue, senderIP]()
                 {
                     ScopedIncomingProtocol incomingGuard (*this, Protocol::OSC);
                     if (oscQueryServer) oscQueryServer->beginIncomingOSC(senderIP);
@@ -2902,52 +2960,57 @@ void OSCManager::handleStandardOSCMessage(const juce::OSCMessage& message,
                 && channelIndex >= 0
                 && parsed.value.isDouble())
             {
-                double targetValue = static_cast<double> (parsed.value);
-
-                // Positions: clamp the ramp target through the same constraints the
-                // instant-set path applies, so the ramp ends where an instant set
-                // would have landed.
-                if (parsed.paramId == WFSParameterIDs::inputPositionX ||
-                    parsed.paramId == WFSParameterIDs::inputPositionY ||
-                    parsed.paramId == WFSParameterIDs::inputPositionZ)
+                // In its place among the rest: it starts from the value the
+                // message before it set, and holds to the limits set there
+                runInArrivalOrder ([this, parsed, channelIndex, senderIP]
                 {
-                    float v = static_cast<float> (targetValue);
-                    if (parsed.paramId == WFSParameterIDs::inputPositionX)
-                        v = applyConstraintX (channelIndex, v);
-                    else if (parsed.paramId == WFSParameterIDs::inputPositionY)
-                        v = applyConstraintY (channelIndex, v);
-                    else
-                        v = applyConstraintZ (channelIndex, v);
+                    double targetValue = static_cast<double> (parsed.value);
 
-                    float x = varToFloat (state.getInputParameter (channelIndex, WFSParameterIDs::inputPositionX));
-                    float y = varToFloat (state.getInputParameter (channelIndex, WFSParameterIDs::inputPositionY));
-                    float z = varToFloat (state.getInputParameter (channelIndex, WFSParameterIDs::inputPositionZ));
-                    if (parsed.paramId == WFSParameterIDs::inputPositionX)      x = v;
-                    else if (parsed.paramId == WFSParameterIDs::inputPositionY) y = v;
-                    else                                                        z = v;
-                    applyConstraintDistance (channelIndex, x, y, z);
+                    // Positions: clamp the ramp target through the same constraints the
+                    // instant-set path applies, so the ramp ends where an instant set
+                    // would have landed.
+                    if (parsed.paramId == WFSParameterIDs::inputPositionX ||
+                        parsed.paramId == WFSParameterIDs::inputPositionY ||
+                        parsed.paramId == WFSParameterIDs::inputPositionZ)
+                    {
+                        float v = static_cast<float> (targetValue);
+                        if (parsed.paramId == WFSParameterIDs::inputPositionX)
+                            v = applyConstraintX (channelIndex, v);
+                        else if (parsed.paramId == WFSParameterIDs::inputPositionY)
+                            v = applyConstraintY (channelIndex, v);
+                        else
+                            v = applyConstraintZ (channelIndex, v);
 
-                    targetValue = (parsed.paramId == WFSParameterIDs::inputPositionX) ? x
-                                : (parsed.paramId == WFSParameterIDs::inputPositionY) ? y : z;
-                }
+                        float x = varToFloat (state.getInputParameter (channelIndex, WFSParameterIDs::inputPositionX));
+                        float y = varToFloat (state.getInputParameter (channelIndex, WFSParameterIDs::inputPositionY));
+                        float z = varToFloat (state.getInputParameter (channelIndex, WFSParameterIDs::inputPositionZ));
+                        if (parsed.paramId == WFSParameterIDs::inputPositionX)      x = v;
+                        else if (parsed.paramId == WFSParameterIDs::inputPositionY) y = v;
+                        else                                                        z = v;
+                        applyConstraintDistance (channelIndex, x, y, z);
 
-                const juce::var currentVar = state.getInputParameter (channelIndex, parsed.paramId);
-                const double startValue = currentVar.isVoid() ? targetValue
-                                                              : static_cast<double> (currentVar);
-                juce::String clampNote;
-                if (parsed.rampTimeSecRequested > parsed.rampTimeSec)
-                    clampNote = " (requested " + juce::String (parsed.rampTimeSecRequested, 1)
-                              + " s, clamped to 600 s max)";
-                logger.logText ("Ramp started: " + parsed.paramId.toString()
-                                + " ch " + juce::String (parsed.channelId)
-                                + ": " + juce::String (startValue, 3)
-                                + " -> " + juce::String (targetValue, 3)
-                                + " over " + juce::String (parsed.rampTimeSec, 2) + " s" + clampNote);
+                        targetValue = (parsed.paramId == WFSParameterIDs::inputPositionX) ? x
+                                    : (parsed.paramId == WFSParameterIDs::inputPositionY) ? y : z;
+                    }
 
-                parameterRamper.startRamp (channelIndex, parsed.paramId,
-                                           targetValue,
-                                           parsed.rampTimeSec,
-                                           senderIP);
+                    const juce::var currentVar = state.getInputParameter (channelIndex, parsed.paramId);
+                    const double startValue = currentVar.isVoid() ? targetValue
+                                                                  : static_cast<double> (currentVar);
+                    juce::String clampNote;
+                    if (parsed.rampTimeSecRequested > parsed.rampTimeSec)
+                        clampNote = " (requested " + juce::String (parsed.rampTimeSecRequested, 1)
+                                  + " s, clamped to 600 s max)";
+                    logger.logText ("Ramp started: " + parsed.paramId.toString()
+                                    + " ch " + juce::String (parsed.channelId)
+                                    + ": " + juce::String (startValue, 3)
+                                    + " -> " + juce::String (targetValue, 3)
+                                    + " over " + juce::String (parsed.rampTimeSec, 2) + " s" + clampNote);
+
+                    parameterRamper.startRamp (channelIndex, parsed.paramId,
+                                               targetValue,
+                                               parsed.rampTimeSec,
+                                               senderIP);
+                });
                 return;
             }
 
@@ -2994,12 +3057,19 @@ void OSCManager::handleStandardOSCMessage(const juce::OSCMessage& message,
                 return;
             }
 
-            // Special cases that need immediate processing (position constraints, etc.)
+            const int positionAxis = parsed.paramId == WFSParameterIDs::inputPositionX ? 0
+                                   : parsed.paramId == WFSParameterIDs::inputPositionY ? 1
+                                   : parsed.paramId == WFSParameterIDs::inputPositionZ ? 2 : -1;
+            if (positionAxis >= 0)
+            {
+                if (channelIndex >= 0)
+                    queuePosition (channelIndex, positionAxis, varToFloat (parsed.value), senderIP);
+                return;
+            }
+
+            // Special cases that need immediate processing
             bool needsSpecialHandling =
-                (parsed.paramId == WFSParameterIDs::inputPositionX ||
-                 parsed.paramId == WFSParameterIDs::inputPositionY ||
-                 parsed.paramId == WFSParameterIDs::inputPositionZ ||
-                 parsed.paramId == WFSParameterIDs::gmLayer0Enabled ||
+                (parsed.paramId == WFSParameterIDs::gmLayer0Enabled ||
                  parsed.paramId == WFSParameterIDs::gmLayer1Enabled ||
                  parsed.paramId == WFSParameterIDs::gmLayer2Enabled ||
                  parsed.paramId == WFSParameterIDs::inputSamplerActiveSet);
@@ -3015,37 +3085,7 @@ void OSCManager::handleStandardOSCMessage(const juce::OSCMessage& message,
 
                     if (channelIndex >= 0)
                     {
-                        if (parsed.paramId == WFSParameterIDs::inputPositionX ||
-                            parsed.paramId == WFSParameterIDs::inputPositionY ||
-                            parsed.paramId == WFSParameterIDs::inputPositionZ)
-                        {
-                            float floatValue = static_cast<float>(static_cast<double>(parsed.value));
-
-                            if (parsed.paramId == WFSParameterIDs::inputPositionX)
-                                floatValue = applyConstraintX(channelIndex, floatValue);
-                            else if (parsed.paramId == WFSParameterIDs::inputPositionY)
-                                floatValue = applyConstraintY(channelIndex, floatValue);
-                            else if (parsed.paramId == WFSParameterIDs::inputPositionZ)
-                                floatValue = applyConstraintZ(channelIndex, floatValue);
-
-                            juce::var xVar = state.getInputParameter(channelIndex, WFSParameterIDs::inputPositionX);
-                            juce::var yVar = state.getInputParameter(channelIndex, WFSParameterIDs::inputPositionY);
-                            juce::var zVar = state.getInputParameter(channelIndex, WFSParameterIDs::inputPositionZ);
-                            float x = varToFloat(xVar), y = varToFloat(yVar), z = varToFloat(zVar);
-
-                            if (parsed.paramId == WFSParameterIDs::inputPositionX) x = floatValue;
-                            else if (parsed.paramId == WFSParameterIDs::inputPositionY) y = floatValue;
-                            else if (parsed.paramId == WFSParameterIDs::inputPositionZ) z = floatValue;
-
-                            applyConstraintDistance(channelIndex, x, y, z);
-                            state.setInputParameter(channelIndex, WFSParameterIDs::inputPositionX, x);
-                            state.setInputParameter(channelIndex, WFSParameterIDs::inputPositionY, y);
-                            state.setInputParameter(channelIndex, WFSParameterIDs::inputPositionZ, z);
-
-                            if (onRemoteWaypointCapture)
-                                onRemoteWaypointCapture(channelIndex, x, y, z);
-                        }
-                        else if (parsed.paramId == WFSParameterIDs::gmLayer0Enabled ||
+                        if (parsed.paramId == WFSParameterIDs::gmLayer0Enabled ||
                                  parsed.paramId == WFSParameterIDs::gmLayer1Enabled ||
                                  parsed.paramId == WFSParameterIDs::gmLayer2Enabled)
                         {

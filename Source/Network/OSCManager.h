@@ -2,6 +2,9 @@
 
 #include <atomic>
 #include <JuceHeader.h>
+#include <functional>
+#include <optional>
+#include <array>
 #include "OSCProtocolTypes.h"
 #include "RemoteProtocol.h"
 #include "RemoteMapGeometry.h"
@@ -1060,6 +1063,17 @@ private:
     struct ParamBatch
     {
         std::map<juce::String, PendingParamUpdate> updates;
+
+        /** The axes received for each input. Applied together, after the
+            parameters: the distance limit takes all three, and axis by axis it
+            moved the one that was already right. */
+        struct Position
+        {
+            std::array<std::optional<float>, 3> axes;
+            juce::String senderIP;
+        };
+        std::map<int, Position> positions;
+
         bool scheduled = false;
     };
     std::shared_ptr<ParamBatch> openParamBatch { std::make_shared<ParamBatch>() };
@@ -1068,6 +1082,13 @@ private:
     void queueParamUpdate (const juce::String& key, PendingParamUpdate update);
     std::shared_ptr<ParamBatch> closeParamBatch();
     void applyParamBatch (ParamBatch& batch);
+    void queuePosition (int channelIndex, int axis, float value, const juce::String& senderIP);
+    void applyPosition (int channelIndex, const ParamBatch::Position& position);
+
+    /** Run a command that reads or replaces parameters (a start, a snapshot, a
+        fade) in the order it was received: after what came before it, and before
+        what comes after. */
+    void runInArrivalOrder (std::function<void()> command);
 
     // Smooth ramps for input parameters that accept an optional 3rd OSC float
     // argument ("transition time in seconds"). Stepped at 50 Hz by MainComponent.

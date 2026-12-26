@@ -9054,7 +9054,13 @@ void MainComponent::runChannelListSelfTest()
         vts.getEffectEQBand(1, 1, 2).setProperty(P::effectEQgain, 5.5, nullptr);
         vts.getEffectDynSection(1, 1).setProperty(P::effectDynCompThreshold, -31.0, nullptr);
         vts.getEffectDelayTap(1, 4).setProperty(P::effectDelayTapTime, 123.0, nullptr);
+        vts.getEffectDelayTap(1, 4).getParent().setProperty(P::effectDelayTapMode, 0, nullptr);   // Manual: effect 1 plays its pattern
         vts.setEffectSendLevelFromInput(1, 3, -9.5f);
+
+        // An input with a distance limit in force: see N14
+        auto positionOf0 = vts.getInputPositionSection(0);
+        const auto positionBefore = positionOf0.createCopy();
+        positionOf0.setProperty(P::inputConstraintDistance, 1, nullptr);
 
         check(fm.saveInputSnapshotWithExtendedScope("nq-cues", Scope()), "N12: a snapshot to export");
 
@@ -9131,13 +9137,13 @@ void MainComponent::runChannelListSelfTest()
                                                                             numberToSlot, numOutputs, effectsData, 2);
         const auto strings = effectCueStrings(sequence);
 
-        check(hasPrefix(strings, "/wfs/effect/EQgain 2 2 3 5.5"),
-              "N12: an EQ band cue is <ID> <instance> <band> <value> (effect 2, EQ 2, band 3)");
-        check(hasPrefix(strings, "/wfs/effect/dynCompThreshold 2 2 -31"),
-              "N12: a dynamics cue is <ID> <instance> <value>");
-        check(hasPrefix(strings, "/wfs/effect/delayTapTime 2 5 123"),
-              "N12: a delay tap cue is <ID> <tap> <value>");
-        check(hasPrefix(strings, "/wfs/effect/sendLevels 2 \"") && hasPrefix(strings, "/wfs/effect/chainOrder 1 \""),
+        check(hasPrefix(strings, "/wfs/effect/2/EQgain 2 3 5.5"),
+              "N12: an EQ band cue is /<ID>/<name> <instance> <band> <value> (effect 2, EQ 2, band 3)");
+        check(hasPrefix(strings, "/wfs/effect/2/dynCompThreshold 2 -31"),
+              "N12: a dynamics cue is /<ID>/<name> <instance> <value>");
+        check(hasPrefix(strings, "/wfs/effect/2/delayTapTime 5 123") && ! hasPrefix(strings, "/wfs/effect/1/delayTapTime"),
+              "N12: a delay tap cue is /<ID>/<name> <tap> <value>, and a delay playing its pattern exports no tap times");
+        check(hasPrefix(strings, "/wfs/effect/2/sendLevels \"") && hasPrefix(strings, "/wfs/effect/1/chainOrder \""),
               "N12: a row goes out whole, as one quoted string");
         check(WFSNetwork::QLabCueBuilder::countCues(inputsData, all, numInputs, numberToSlot, effectsData, 2, numOutputs)
                   == static_cast<int>(sequence.networkCues.size()),
@@ -9151,7 +9157,9 @@ void MainComponent::runChannelListSelfTest()
             const auto msg = sendLikeQLab(s);
             const auto parsed = WFSNetwork::OSCMessageRouter::parseEffectMessage(msg);
             const auto it = mappings.find(parsed.paramId);
-            if (parsed.valid && it != mappings.end() && it->second.oscPath == msg.getAddressPattern().toString())
+            if (parsed.valid && it != mappings.end()
+                && msg.getAddressPattern().toString() == "/wfs/effect/" + juce::String(parsed.channelId) + "/"
+                                                             + it->second.oscPath.fromLastOccurrenceOf("/", false, false))
                 ++parsedBack;
             else if (refused.size() < 8)
                 refused.add(s + (parsed.invalidReason.isNotEmpty() ? " (" + parsed.invalidReason + ")" : ""));
@@ -9172,7 +9180,8 @@ void MainComponent::runChannelListSelfTest()
                 for (int p = 0; p < node.getNumProperties(); ++p)
                 {
                     const auto prop = node.getPropertyName(p);
-                    if (prop == P::id || prop == P::effectName)
+                    if (prop == P::id || prop == P::effectName
+                        || WFSNetwork::QLabCueBuilder::isUnusedTapTime(node, prop))
                         continue;
                     ++stored;
                     if (mappings.find(prop) == mappings.end())
@@ -9195,9 +9204,51 @@ void MainComponent::runChannelListSelfTest()
         partial.effects.setIncluded("fxEq2", 1, false);
         const auto partialStrings = effectCueStrings(WFSNetwork::QLabCueBuilder::buildSnapshotCues(
             "nq-cues", inputsData, partial, numInputs, 1, numberToSlot, numOutputs, effectsData, 2));
-        check(! hasPrefix(partialStrings, "/wfs/effect/EQgain 2 2 ") && ! hasPrefix(partialStrings, "/wfs/effect/EQBypass 2 2 ")
-                  && hasPrefix(partialStrings, "/wfs/effect/EQgain 2 1 ") && hasPrefix(partialStrings, "/wfs/effect/EQgain 1 2 "),
+        check(! hasPrefix(partialStrings, "/wfs/effect/2/EQgain 2 ") && ! hasPrefix(partialStrings, "/wfs/effect/2/EQBypass 2 ")
+                  && hasPrefix(partialStrings, "/wfs/effect/2/EQgain 1 ") && hasPrefix(partialStrings, "/wfs/effect/1/EQgain 2 "),
               "N12: an excluded module (EQ 2 of effect 2) exports nothing, its neighbours still do");
+
+        // N15: the inputs' half (audit 2026-12-26, R6 and R18). Every stored value
+        // has a cue or is on the list of those that cannot, in both exports; and
+        // the position goes last, a distance limit that is on after it.
+        {
+            const auto& inputPaths = WFSNetwork::OSCMessageBuilder::getInputMappings();
+            const auto& without = WFSNetwork::QLabCueBuilder::inputParametersWithoutCue();
+            juce::StringArray lost, unnamed;
+            const auto entry = inputsData.getChild(0);
+            for (int section = 0; section < entry.getNumChildren(); ++section)
+            {
+                const auto node = entry.getChild(section);
+                if (node.hasType(P::GradientMaps))
+                    continue;   // layers and their shapes: a snapshot load recalls them, no cue can
+                for (int p = 0; p < node.getNumProperties(); ++p)
+                {
+                    const auto prop = node.getPropertyName(p);
+                    if (prop == P::inputName || std::find(without.begin(), without.end(), prop) != without.end())
+                        continue;
+                    if (inputPaths.count(prop) == 0)
+                        lost.addIfNotAlreadyThere(prop.toString());
+                    if (WFSNetwork::GoDot::inputNameOf(prop).isEmpty())
+                        unnamed.addIfNotAlreadyThere(prop.toString());
+                }
+            }
+            check(lost.isEmpty(), "N15: every stored input value has a QLab cue" + (lost.isEmpty() ? juce::String() : ", but not " + lost.joinIntoString(", ")));
+            check(unnamed.isEmpty(), "N15: ...and a Go.dot one" + (unnamed.isEmpty() ? juce::String() : ", but not " + unnamed.joinIntoString(", ")));
+
+            juce::String sequenceText;
+            WFSNetwork::QLabCueBuilder::forEachInScopeInputParameter(entry, 0, all, numOutputs,
+                [&sequenceText](const juce::Identifier& id, const juce::String&, const juce::var& value, bool)
+                {
+                    if (id == P::inputConstraintDistance)          sequenceText << "limit" << value.toString() << " ";
+                    else if (id == P::inputPositionX)              sequenceText << "X ";
+                    else if (id == P::inputPositionY)              sequenceText << "Y ";
+                    else if (id == P::inputPositionZ)              sequenceText << "Z ";
+                    else if (sequenceText.contains("X"))           sequenceText << "late:" << id.toString() << " ";
+                });
+            check(sequenceText.trim() == "limit0 X Y Z limit1",
+                  "N15: the position is sent last, between the distance limit off and on (got " + sequenceText.trim() + ")");
+        }
+        positionOf0.copyPropertiesAndChildrenFrom(positionBefore, nullptr);
 
         // N13: one address per parameter, and none for a cell or a global.
         juce::StringArray paths;
