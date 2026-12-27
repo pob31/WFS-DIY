@@ -56,6 +56,7 @@ public:
 
 private:
     void run() override;
+    static void reportSurface (MCPLogger& mcpLogger, const SurfaceAudit::Result& surface);
 
     static void collectPaths (const juce::var& node,
                               const juce::String& prefix,
@@ -69,6 +70,8 @@ private:
     WFSValueTreeState&  valueTreeState;
     juce::File    generatedToolsJson;
     juce::String  oscQueryUrl;
+
+    std::shared_ptr<bool> alive = std::make_shared<bool> (true);   // for what it leaves to the message thread
 
     // The fetch in flight, so the destructor can cancel it. stopThread's
     // timeout otherwise kills the thread, and a thread killed inside WinINet

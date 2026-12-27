@@ -47,11 +47,11 @@ Combined with the source's inherent HF shelf and the output-level HF damping cal
 
 ### Muting off-stage
 
-An actor on a wireless mic walks off stage into the wings. Rather than a technician having to mute the channel at the right moment, a level map with the stage area white and the wings black handles the transition automatically. A soft gradient at the boundary creates a smooth fade.
+An actor on a wireless mic walks off stage into the wings. Rather than a technician having to mute the channel at the right moment, a level map with the stage area black and the wings white handles the transition automatically. Set the layer's white value first (for example -92 dB): a layer nobody has edited has 0 dB for both, and does nothing. A soft gradient at the boundary creates a smooth fade.
 
 ### Room-based processing
 
-A theatrical set with multiple rooms (parlor stage-right, kitchen stage-left, hallway upstage) can be modeled by routing the same actor input to several parallel channels, each with different reverb and EQ insert, and using complementary level maps: the parlor channel is white in the parlor area, black elsewhere; the kitchen channel is white in the kitchen area, black elsewhere. The actor's voice automatically switches processing as they move between rooms.
+A theatrical set with multiple rooms (parlor stage-right, kitchen stage-left, hallway upstage) can be modeled by routing the same actor input to several parallel channels, each with different reverb and EQ insert, and using complementary level maps: the parlor channel is black in the parlor area, white elsewhere; the kitchen channel is black in the kitchen area, white elsewhere. The actor's voice automatically switches processing as they move between rooms.
 
 ### Matching set height automatically
 

@@ -68,7 +68,8 @@ inline juce::var createSchema (int hardMax, bool withInputType)
             ? juce::String ("How many channels to create in one call. Default 1. New "
                             "channels are APPENDED after the last channel with permanent "
                             "numbers highest+1..highest+count — numbers of existing "
-                            "channels never shift, and deleted numbers are NOT reused. "
+                            "channels never shift, and the gap a deleted channel leaves is "
+                            "not filled; the highest number is given again once it is free. "
                             "Refused with at_capacity when the live count or the number "
                             "space would exceed 64 (or the stereo budget of 8).")
             : juce::String ("How many channels to create in one call. Default 1. The new "
@@ -118,8 +119,8 @@ inline juce::var inputDeleteSchema()
     inputId->setProperty ("maximum", WFSParameterDefaults::maxInputChannels);
     inputId->setProperty ("description",
         "Permanent number of the LIVE channel to remove. Omitted: the "
-        "highest-numbered channel. The number is retired (permanent gap); "
-        "every other channel keeps its number, slot and patch columns.");
+        "highest-numbered channel. The number stays a gap, unless it was the "
+        "highest: input_create then gives it again. Every other channel keeps its number, slot and patch columns.");
     props->setProperty ("input_id", juce::var (inputId.release()));
 
     auto confirm = std::make_unique<juce::DynamicObject>();
@@ -161,7 +162,7 @@ inline ToolResult create (WFSValueTreeState& state,
             "count must be >= 1 (got " + juce::String (count) + ").");
 
     const int currentCount = static_cast<int> (state.getParameter (cfg.countParamId, -1));
-    if (currentCount + count > cfg.hardMax)
+    if (count > cfg.hardMax - currentCount)
         return ToolResult::error ("at_capacity",
             cfg.kindLabel + " count " + juce::String (currentCount)
             + " + requested " + juce::String (count)
@@ -577,8 +578,14 @@ inline ToolDescriptor describeCreate (WFSValueTreeState& state,
         {
             if (auto* obj = args.getDynamicObject())
             {
-                if (obj->hasProperty ("count"))
-                    count = static_cast<int> (obj->getProperty ("count"));
+                if (! Args::missing (*obj, "count"))
+                {
+                    juce::String code, message;
+                    const auto whole = Args::wholeNumber (obj->getProperty ("count"), "count", 1, 100000, code, message);
+                    if (! whole)
+                        return ToolResult::error (code, message);
+                    count = *whole;
+                }
                 if (obj->hasProperty ("type"))
                     stereoType = obj->getProperty ("type").toString() == "stereo";
             }
@@ -605,8 +612,9 @@ inline ToolDescriptor describeDelete (WFSValueTreeState& state,
     d.name        = kindLabel + "_delete";
     d.description = isInput
                   ? juce::String ("Remove a LIVE input channel by its permanent number "
-                    "(input_id; omitted = highest number). The number is RETIRED — a "
-                    "permanent gap: every other channel keeps its number, slot and "
+                    "(input_id; omitted = highest number). The number stays a gap, unless it was the highest one: "
+                    "input_create then gives it to a new channel, which snapshots and "
+                    "cues made for the old one would drive. Every other channel keeps its number, slot and "
                     "patch columns, so snapshots, QLab cues and DAW mappings stay "
                     "valid. The deleted channel's parameters are dropped. Triggers a "
                     "DSP restart. Not undoable: create a channel instead (its "
