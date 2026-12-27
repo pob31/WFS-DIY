@@ -2,13 +2,13 @@
 
 What pull request #31 (WFS-DIY, `4e3ffca`..`8569f78`, merged as `5dc3e21`) and pull request #44 (spatcore, `b5172c6`..`6f3e6d7`) changed since v1.0.0beta75. Follows `WFS-DIY-audit_20261226.md`. Nothing in the code was changed.
 
-**For the session that makes the fixes:** start with section 2 (order of work, and what must be decided first). Sections 7 and 8 have fixes that were tried on Linux, as patches. Section 6 lists what only the real machines can check.
+**For the session that makes the fixes:** start with section 2 (what to leave alone, and the order of work). Sections 7 and 8 have fixes that were tried on Linux, as patches. Section 6 lists what only the real machines can check.
 
 ## 1. Summary
 
-**The changes hold up: no High, 15 Medium, 25 Low.** Four of the Mediums should be fixed before a release (section 2). Most findings sit where a fix covers the case it was written for and misses a neighbour.
+**The changes hold up: no High, 15 Medium, 25 Low.** Section 2 has the order. Most findings sit where a fix covers the case it was written for and misses a neighbour.
 
-**One older bug is serious.** With the CPU Output Buffer algorithm, a speaker whose delay works out at 0 plays the source **one second late**, at full level (old-1, High). Minimal Latency does it on the nearest speaker, and so does a System Latency larger than the travel time to the speaker. beta75 has it too, and the fix is three lines.
+**One older bug is serious.** With the CPU Output Buffer algorithm, a speaker whose delay works out at 0 plays the source **one second late**, at full level (old-1, High). Minimal Latency does it on the nearest speaker, and so does a System Latency larger than the travel time to the speaker. beta75 has it too, and the fix is three lines. It is not urgent: hardly anyone is expected to use that algorithm.
 
 - Every Medium was reproduced a third time, after the two readers, with a test program or on the running app.
 - For 12 of them, and for old-1 and old-2, a fix was tried and measured (sections 7 and 8). Two of the obvious fixes turned out to be harmful or incomplete by themselves: see audio-B1 and audio-B2.
@@ -18,23 +18,28 @@ Security findings are not in this file. They are reported to the maintainer sepa
 
 ## 2. Order of work
 
-### Decide first
+### What the maintainer said on 2026-12-27
+
+- **There are few users so far**, going by the downloads. No need to worry much about existing shows and DAW sessions.
+- **Everybody is probably on the Input Buffer algorithm, on the CPU.** The Output Buffer algorithm is probably not used at all, nor is ADM-OSC. So old-1 can wait; its rating is for what it does when that algorithm is chosen.
+- **old-2 is not for this round.** Speakers that are not used raise a larger question: adapting a show to a venue, with arrays that grow or shrink. That gets its own session, after this audit. The patch for old-2 is therefore kept apart from the others, and section 7 has what was measured.
+
+### Not decided: take the suggestion unless told otherwise
 
 | | Question | Suggestion |
 |---|---|---|
-| old-2 | Counting only the show's own outputs changes how some existing shows sound: Minimal Latency gets shorter, and Common Attenuation below 100 % gets louder (3 dB in the example measured). Shows whose speakers stand on the origin's line hardly change. | Do it, with a line under "Changed" in the changelog. |
-| plugin-B3 | A Track added to an old DAW session counts azimuth from the other side than its neighbours. Show the convention and allow switching it on each Track, or let the session decide? | A visible switch per Track: it needs no exchange between plugins. |
+| plugin-B3 | A Track added to an old DAW session counts azimuth from the other side than its neighbours. | With few old sessions about, no switch: write next to Theta which side 0 is, and say it in the documentation. |
 | mcp-B6 | Which mute calls should ask first: by name, or by what they do? | By result: ask when the new row mutes every output. |
 | network-B2 | What a negative offset radius means when sent again. | It is the opposite way from the direction last asked for, as in the patch. |
 
-### Then, in this order
+### Order
 
-1. **old-1 first.** Fixing old-2 or audio-B2 before it makes a delay of exactly 0 more common, so the one-second fault would show up more often.
-2. **Before a release:** state-B1 (tracking IDs, saved into the show), plugin-B1 (takes the DAW down), network-B1 (tags move the wrong performers), gpu-B1.
-3. **audio-B1 with gpu-B1, in one change.** audio-B1 has three parts, and the third must not be left out: without it, buffers above 1024 get holes in the reverb even with gpu-B1 fixed. Test both together.
-4. **audio-B2 with old-2.** The first alone leaves up to 157 cents of pitch bend in the default stage layout.
-5. **The assistant's undo together:** mcp-B1, B2, B3, B5 and B9 have one common fix in `MCPUndoEngine`, and B4 needs the same place.
-6. The rest of the Mediums, then the Lows.
+1. **state-B1** (wrong tracking IDs, saved into the show), **plugin-B1** (takes the DAW down), **network-B1** (tags move the wrong performers).
+2. **audio-B1 with gpu-B1, in one change.** audio-B1 also concerns the plain CPU setup. It has three parts, and the third must not be left out: without it, buffers above 1024 get holes in the reverb even with gpu-B1 fixed. Test both together.
+3. **The assistant's undo together:** mcp-B1, B2, B3, B5 and B9 have one common fix in `MCPUndoEngine`, and B4 needs the same place.
+4. **audio-B2, its own part only.** It cures the layouts with the origin in the middle of the stage. In the default layout the pitch still bends until old-2 is done.
+5. gui-B1, network-B2, plugin-B2 and B3, then the Lows.
+6. **old-1** whenever spatcore is being changed anyway, and in any case before old-2: that one makes a delay of exactly 0 more common, and so the one-second fault too.
 
 ## 3. Medium
 
@@ -65,7 +70,7 @@ Not part of the changes. All of these are the same in beta75.
 | ID | Severity | Where | Issue |
 |---|---|---|---|
 | old-1 | **High** | `spatcore/wfs/OutputBufferProcessor.h:467` | CPU Output Buffer: a delay below one sample comes out one second later, at full level |
-| old-2 | Medium | `Source/DSP/WFSCalculationEngine.cpp:1732`, `:2389`, `:3346` | Outputs the show does not have count as speakers standing at the origin, in Minimal Latency and in Common Attenuation |
+| old-2 | Medium, left for a later session | `Source/DSP/WFSCalculationEngine.cpp:1732`, `:2389`, `:3346` | Outputs the show does not have count as speakers standing at the origin, in Minimal Latency and in Common Attenuation |
 | old-3 | Low | `spatcore/controllers/lightpad/LightpadTypes.h:79` | The Sampler tab reads past a 3-entry table when an input's pad zone is 12 or more, and may show a wrong pad name |
 | old-4 | Low | `Source/Network/OSCQueryServer.cpp:128` | The OSC Query server's listener is removed without a lock while its thread may be calling it: a client that closes just as the server stops could crash the app |
 | old-5 | Low | `Source/gui/ClustersTab.h:276` | Switching a cluster to Shared Position by hand moves its members without an undo step: Ctrl+Z restores the mode only (read, not run) |
@@ -123,7 +128,7 @@ Eighteen readers: nine areas, one to find and one to disprove each finding. No f
 **Only the real machines can check:**
 
 - GPU reverbs (CUDA, Metal, HIP) at buffers of 1536, 2048 and 4096 samples, before and after the fix of gpu-B1; how long a GPU FDN takes to rebuild when Size is moved.
-- The offline renders. old-1 moves routes with no delay by one sample in the Output Buffer renders, and old-2 changes renders that use Minimal Latency or Common Attenuation. Those baselines have to be made again; the GPU kernels are not touched, so their hashes stay.
+- The offline renders. old-1 moves routes with no delay by one sample in the Output Buffer renders, and old-2, when it is done, changes renders that use Minimal Latency or Common Attenuation. Those baselines have to be made again; the GPU kernels are not touched, so their hashes stay.
 - The plugins in a DAW, with sessions of 0.0.12. An address without a slash in the Custom profile (plugin-B1) on Windows and macOS.
 - Real tablets, a real broker, a Lightpad, QLab on two machines.
 - Port sharing on Windows and macOS (network-B9).
@@ -132,7 +137,7 @@ Eighteen readers: nine areas, one to find and one to disprove each finding. No f
 
 ## 7. Details
 
-"Tried" says what a prototype of the fix did. The prototypes are the two patches in section 8. They cover the entries marked **patch**. They were run on Linux only and are a starting point, not a reviewed change.
+"Tried" says what a prototype of the fix did. The prototypes are the patches in section 8. They cover the entries marked **patch**. They were run on Linux only and are a starting point, not a reviewed change.
 
 ### Older, High
 
@@ -194,7 +199,7 @@ Eighteen readers: nine areas, one to find and one to disprove each finding. No f
 - **Tried:** the table above, with the CPU reverb; the buffer sizes of gpu-B1 with both. The normal latency is unchanged, and the few dropouts there were at the start above 1024 are gone as well.
 - **Test to add:** the table, in `spatcore-tests`: withhold N wakes and measure an impulse to the first echo.
 
-#### audio-B2: Minimal Latency still bends the pitch when a whole input is muted (patch, with old-2)
+#### audio-B2: Minimal Latency still bends the pitch when a whole input is muted (patch; the rest comes with old-2)
 
 `Source/DSP/WFSCalculationEngine.cpp:1732`, `:1978-1997` (inputs), `:2213` (stereo slices), `:2389`, `:2432-2461` (effect returns). Gap in audio-N4
 
@@ -202,15 +207,15 @@ Eighteen readers: nine areas, one to find and one to disprove each finding. No f
 - **Trigger:** an input in Minimal Latency, or an effect return (their default), and Mute All, then Unmute All, or a cue that does it.
 - **Check:** pitch change of a speaker 20 ms into the unmute, from the app's own calculation:
 
-  | Scene | now | set remembered | with old-2 as well |
+  | Scene | now | with the fix below | with old-2 as well |
   |---|---|---|---|
   | Origin at the front edge, source (5, 2) | 157 cents | 157 cents | 0 |
   | Origin at centre stage, speakers at y = -5, source (1.5, -2) | 200 cents | 0 | 0 |
   | Ring of 16 | 198 cents | 0 | 0 |
 
   In beta75 the speaker with the shortest delay did not bend, and the far ones bent as much or more.
-- **Fix:** remember per source which outputs were last open. While none is open, search among those. This and old-2 are both needed. Muting only the array with the nearest speaker still moves the minimum, as it always did.
-- **Tried:** 0 cents in all eight scenes, on all speakers.
+- **Fix:** remember per source which outputs were last open. While none is open, search among those. In the default layout, with the origin at the front edge, one of the outputs of old-2 is found instead, so nothing changes there until old-2 is done. Muting only the array with the nearest speaker still moves the minimum, as it always did.
+- **Tried:** the table. With old-2 as well, 0 cents in all eight scenes tried, on all speakers.
 
 #### network-B1: renumbering the channels leaves the MQTT tag table behind (patch)
 
@@ -255,7 +260,7 @@ Eighteen readers: nine areas, one to find and one to disprove each finding. No f
 
 - **Mechanism:** the convention belongs to each Track. It becomes "audience" only when that Track's own state is restored without the marker. A freshly inserted Track has no state and counts from upstage. Duplicating a Track copies its state and is safe.
 - **Check:** three Cylindrical Tracks at R 6, theta 30: from an old session Y = -5.196, duplicated from it -5.196, newly inserted +5.196. The app's Map shows the real place, so the operator sees the error but not its cause.
-- **Fix:** see section 2. In any case write next to Theta which side 0 is, and say it in `WFS-UI_plugins.md` section 3.2.
+- **Fix:** write next to Theta which side 0 is, and say it in `WFS-UI_plugins.md` section 3.2. Not a switch, see section 2.
 
 #### mcp-B1: AI undo of a gradient map or sampler edit does not reach the sound (patch)
 
@@ -317,15 +322,24 @@ Eighteen readers: nine areas, one to find and one to disprove each finding. No f
 
 ### Older, Medium
 
-#### old-2: outputs the show does not have count as speakers at the origin (patch)
+#### old-2: outputs the show does not have count as speakers at the origin (left for a later session; patch of its own)
 
 `Source/DSP/WFSCalculationEngine.cpp:76`, `:1732` (inputs), `:2389` (effect returns), `:3346` (reverb returns)
 
 - **Mechanism:** the matrix always has 128 outputs. Those beyond the show's own stand at (0, 0, 0), unmuted, and take part in the search for the shortest delay and for the smallest attenuation.
-- **Check:** 16 speakers 5 m in front of the origin, Minimal Latency, on the running app: moving the source from y = 0 to y = 0.5 makes the nearest speaker 13.75 ms late instead of 0, and a source that crosses y = 0 while playing bends in pitch. With 8 speakers there, the source at (1.5, 1) and Common Attenuation at 0 %, the loudest speaker is at -3.0 dB instead of 0.
-- **Fix:** let only outputs below `getNumOutputChannels()` be "valid" in the three loops.
-- **Tried:** the nearest speaker stays put when the source crosses, and the level is 0.0 dB. With the speakers on the origin's line nothing changes.
-- **Only after old-1.**
+- **Check:** 16 speakers 5 m in front of the origin, Minimal Latency, on the running app: moving the source from y = 0 to y = 0.5 makes the nearest speaker 13.75 ms late instead of 0, and a source that crosses y = 0 while playing bends in pitch. With the speakers on the origin's line the shortest delay is right.
+- **There are two kinds of unused speakers.** The ones above are beyond the show's count: nobody can see, move or mute them. An output that is in the show but was never placed stands at (0, 0, 0) too, with Minimal Latency on, and counts in the same way. With 8 speakers placed 5 m in front of the origin and the source at (1.5, 1), the nearest placed speaker in Minimal Latency, and the loudest at Common Attenuation 0 % (it should be at 0 dB):
+
+  | In the show besides the 8 | today | with `old-2.patch` |
+  |---|---|---|
+  | nothing | 12.37 ms, -3.0 dB | 0 ms, 0 dB |
+  | 8 never placed | 12.37 ms, -3.0 dB | 12.37 ms, -3.0 dB |
+  | 8 never placed, their Minimal Latency switched off | 12.37 ms, -3.0 dB | 0 ms, -3.0 dB |
+  | 8 never placed, muted on the input | 12.37 ms, -3.0 dB | 0 ms, 0 dB |
+
+  So today neither the switch on the Outputs tab nor a mute gets an unused speaker out of the way, because the first kind still holds the minimum. With the patch both work. Common Attenuation has no switch of its own, only the mute.
+- **For the later session:** the patch settles the first kind only: outputs below `getNumOutputChannels()` count, the others do not. What a speaker that is in the show but not in this venue should do is the open question. An output can be taken out of a show only at the end of the list (`WFSValueTreeState.cpp:4630`).
+- **Only after old-1.** It also completes audio-B2.
 
 ### Low
 
@@ -370,9 +384,9 @@ The backup clean-up deletes only files a save has named, keeps complete sets who
 
 ## 8. Prototype patches
 
-What section 7 calls "tried". Made against `8569f78` (WFS-DIY) and `6f3e6d7` (spatcore), whose code is what `main` has today. Built with GCC on Linux in Debug, on top of nothing else. With both applied, `spatcore-tests`, every self-test and every driver of section 6 give the same results as without; `tcp_target_check` failed once on the busy machine, and passed three times out of three on a quiet one, with and without the patches. They have no tests of their own yet: section 7 says which ones to add.
+What section 7 calls "tried". Made against `8569f78` (WFS-DIY) and `6f3e6d7` (spatcore), whose code is what `main` has today. Built with GCC on Linux in Debug. With `spatcore.patch` and `app.patch` applied, `spatcore-tests`, every self-test and every driver of section 6 give the same results as without; `tcp_target_check` failed once on the busy machine, and passed three times out of three on a quiet one, with and without the patches. They have no tests of their own yet: section 7 says which ones to add.
 
-They do not touch the changelog, the CSV of state-B1 or the plugins.
+They do not touch the changelog, the CSV of state-B1 or the plugins. **Do not apply `old-2.patch` in this round** (section 2). It fits with or without the others.
 
 To take them out of this file, from the repository's root:
 
@@ -380,6 +394,7 @@ To take them out of this file, from the repository's root:
 f=Documentation/WFS-DIY-audit_20261227.md
 awk '/^<!-- app.patch/{p=1;next} /^<!-- end/{p=0} p && !/^```/' $f > /tmp/app.patch
 awk '/^<!-- spatcore.patch/{p=1;next} /^<!-- end/{p=0} p && !/^```/' $f > /tmp/spatcore.patch
+awk '/^<!-- old-2.patch/{p=1;next} /^<!-- end/{p=0} p && !/^```/' $f > /tmp/old-2.patch      # for the later session
 git apply --check /tmp/app.patch
 git -C spatcore apply --check /tmp/spatcore.patch
 ```
@@ -388,12 +403,13 @@ git -C spatcore apply --check /tmp/spatcore.patch
 |---|---|---|
 | spatcore | `wfs/OutputBufferProcessor.h` | old-1 |
 | spatcore | `reverb/ReverbEngine.h`, `ReverbFeedThread.h`, `Reverb{FDN,IR,SDN}AlgorithmGPU.h` | gpu-B1, audio-B1 (together) |
-| app | `DSP/WFSCalculationEngine` | audio-B2, old-2 |
+| app | `DSP/WFSCalculationEngine` | audio-B2 |
 | app | `MainComponent` | gui-B1 |
 | app | `Network/MCP/...` | mcp-B1 to B5, mcp-B9 |
 | app | `Network/OSCManager` | network-B2; the reload of network-B1 |
 | app | `Parameters/WFSValueTreeState` | network-B1 |
 | app | `Parameters/WFSParameterDefaults.h`, `gui/InputsTab.h` | state-B1 |
+| old-2 | `DSP/WFSCalculationEngine.cpp` | old-2, later |
 
 <details>
 <summary>spatcore.patch</summary>
@@ -673,7 +689,7 @@ index 1bcd42c..173e1e2 100644
 <!-- app.patch -->
 ```diff
 diff --git a/Source/DSP/WFSCalculationEngine.cpp b/Source/DSP/WFSCalculationEngine.cpp
-index 65b74ab..f7eeef3 100644
+index 65b74ab..7b36698 100644
 --- a/Source/DSP/WFSCalculationEngine.cpp
 +++ b/Source/DSP/WFSCalculationEngine.cpp
 @@ -560,6 +560,15 @@ WFSCalculationEngine::Position WFSCalculationEngine::getSpeedLimitedPosition (in
@@ -692,27 +708,7 @@ index 65b74ab..f7eeef3 100644
  void WFSCalculationEngine::updateDelayModeRamps (float deltaTimeSeconds)
  {
      const juce::ScopedLock sl (positionLock);
-@@ -1398,6 +1407,10 @@ void WFSCalculationEngine::recalculateMatrix (const float* lsGains)
-     for (float channelLatency : localChannelLatencyMs)
-         renderLatencyReferenceMs = juce::jmax (renderLatencyReferenceMs, channelLatency);
- 
-+    // The matrix has room for more outputs than the show has. The others stand at
-+    // the origin and must not count as the nearest speaker.
-+    const int liveOutputs = juce::jmin (numOutputs, valueTreeState.getNumOutputChannels());
-+
-     // Get global config parameters
-     auto masterState = valueTreeState.getMasterState();
-     float globalHaasEffect = masterState.getProperty (haasEffect, haasEffectDefault);
-@@ -1729,7 +1742,7 @@ void WFSCalculationEngine::recalculateMatrix (const float* lsGains)
- 
-             // A silent output counts neither for the minimal latency search (which
-             // also needs outputMiniLatencyEnable = 1) nor for the common attenuation
--            if (! silent)
-+            if (! silent && outIdx < liveOutputs)
-             {
-                 if (outputMiniLatEnable == 1)
-                     validForMinLatency[static_cast<size_t> (outIdx)] = true;
-@@ -1903,6 +1916,7 @@ void WFSCalculationEngine::recalculateMatrix (const float* lsGains)
+@@ -1903,6 +1912,7 @@ void WFSCalculationEngine::recalculateMatrix (const float* lsGains)
          float minDelay = std::numeric_limits<float>::max();
          bool foundValidOutput = false;
  
@@ -720,16 +716,7 @@ index 65b74ab..f7eeef3 100644
          for (int outIdx = 0; outIdx < numOutputs; ++outIdx)
          {
              if (validForMinLatency[static_cast<size_t> (outIdx)])
-@@ -2386,7 +2400,7 @@ void WFSCalculationEngine::recalculateMatrix (const float* lsGains)
-                 const float angularAtten = calculateAngularAttenuation (-1, outIdx, returnPos, speakerPos);
-                 const bool silent = routingMuted || angularAtten <= 0.0f;   // its delay stays, as an input's
- 
--                if (! silent)
-+                if (! silent && outIdx < liveOutputs)
-                 {
-                     if (outputMiniLatEnable == 1)
-                         validForMinLatency[static_cast<size_t> (outIdx)] = true;
-@@ -2431,6 +2445,7 @@ void WFSCalculationEngine::recalculateMatrix (const float* lsGains)
+@@ -2431,6 +2441,7 @@ void WFSCalculationEngine::recalculateMatrix (const float* lsGains)
              float minDelay = std::numeric_limits<float>::max();
              bool foundValidOutput = false;
  
@@ -737,19 +724,6 @@ index 65b74ab..f7eeef3 100644
              for (int outIdx = 0; outIdx < numOutputs; ++outIdx)
              {
                  if (validForMinLatency[static_cast<size_t> (outIdx)])
-@@ -3342,10 +3357,10 @@ void WFSCalculationEngine::recalculateMatrix (const float* lsGains)
-             }
- 
-             // Track validity for minimal latency and common attenuation
--            if (outputMiniLatEnable == 1 && reverbMiniLatEnable == 1)
-+            if (outputMiniLatEnable == 1 && reverbMiniLatEnable == 1 && outIdx < liveOutputs)
-                 validOutputForReverbMinLatency[static_cast<size_t> (outIdx)] = true;
- 
--            validOutputForReverbCommonAtten[static_cast<size_t> (outIdx)] = true;
-+            validOutputForReverbCommonAtten[static_cast<size_t> (outIdx)] = outIdx < liveOutputs;
- 
-             // Distance calculations
-             float returnToSpeaker = distance3D (returnPos, speakerPos);
 diff --git a/Source/DSP/WFSCalculationEngine.h b/Source/DSP/WFSCalculationEngine.h
 index 8f08051..98dde77 100644
 --- a/Source/DSP/WFSCalculationEngine.h
@@ -1559,6 +1533,62 @@ index 02aa54b..d9144c5 100644
              trackingIdSelector.addItem(juce::String(i), i);
          trackingIdSelector.setSelectedId(1, juce::dontSendNotification);
          trackingIdSelector.onChange = [this]() {
+```
+<!-- end -->
+
+</details>
+
+<details>
+<summary>old-2.patch (for the later session)</summary>
+
+<!-- old-2.patch -->
+```diff
+diff --git a/Source/DSP/WFSCalculationEngine.cpp b/Source/DSP/WFSCalculationEngine.cpp
+index 65b74ab..0ddc959 100644
+--- a/Source/DSP/WFSCalculationEngine.cpp
++++ b/Source/DSP/WFSCalculationEngine.cpp
+@@ -1398,6 +1398,10 @@ void WFSCalculationEngine::recalculateMatrix (const float* lsGains)
+     for (float channelLatency : localChannelLatencyMs)
+         renderLatencyReferenceMs = juce::jmax (renderLatencyReferenceMs, channelLatency);
+ 
++    // The matrix has room for more outputs than the show has. The others stand at
++    // the origin and must not count as the nearest speaker.
++    const int liveOutputs = juce::jmin (numOutputs, valueTreeState.getNumOutputChannels());
++
+     // Get global config parameters
+     auto masterState = valueTreeState.getMasterState();
+     float globalHaasEffect = masterState.getProperty (haasEffect, haasEffectDefault);
+@@ -1729,7 +1733,7 @@ void WFSCalculationEngine::recalculateMatrix (const float* lsGains)
+ 
+             // A silent output counts neither for the minimal latency search (which
+             // also needs outputMiniLatencyEnable = 1) nor for the common attenuation
+-            if (! silent)
++            if (! silent && outIdx < liveOutputs)
+             {
+                 if (outputMiniLatEnable == 1)
+                     validForMinLatency[static_cast<size_t> (outIdx)] = true;
+@@ -2386,7 +2390,7 @@ void WFSCalculationEngine::recalculateMatrix (const float* lsGains)
+                 const float angularAtten = calculateAngularAttenuation (-1, outIdx, returnPos, speakerPos);
+                 const bool silent = routingMuted || angularAtten <= 0.0f;   // its delay stays, as an input's
+ 
+-                if (! silent)
++                if (! silent && outIdx < liveOutputs)
+                 {
+                     if (outputMiniLatEnable == 1)
+                         validForMinLatency[static_cast<size_t> (outIdx)] = true;
+@@ -3342,10 +3346,10 @@ void WFSCalculationEngine::recalculateMatrix (const float* lsGains)
+             }
+ 
+             // Track validity for minimal latency and common attenuation
+-            if (outputMiniLatEnable == 1 && reverbMiniLatEnable == 1)
++            if (outputMiniLatEnable == 1 && reverbMiniLatEnable == 1 && outIdx < liveOutputs)
+                 validOutputForReverbMinLatency[static_cast<size_t> (outIdx)] = true;
+ 
+-            validOutputForReverbCommonAtten[static_cast<size_t> (outIdx)] = true;
++            validOutputForReverbCommonAtten[static_cast<size_t> (outIdx)] = outIdx < liveOutputs;
+ 
+             // Distance calculations
+             float returnToSpeaker = distance3D (returnPos, speakerPos);
 ```
 <!-- end -->
 
