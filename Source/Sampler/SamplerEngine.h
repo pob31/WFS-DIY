@@ -39,7 +39,7 @@ public:
     void reset()
     {
         playing = false;
-        playbackPos = 0;
+        playbackPos = 0.0;
         envelopeGain = 0.0f;
         currentCellIndex = -1;
         currentBuffer = nullptr;
@@ -221,7 +221,9 @@ public:
         hfFilter.setGainDb (pressHFGain);
 
         const float* src = buf->getReadPointer (0);
-        int totalSamples = buf->getNumSamples();
+        const int totalSamples = buf->getNumSamples();
+        // A file recorded at another rate keeps its pitch and its length
+        const double step = currentBufferRate > 0.0 && sampleRate > 0.0 ? currentBufferRate / sampleRate : 1.0;
 
         for (int i = 0; i < numSamples; ++i)
         {
@@ -229,8 +231,8 @@ public:
 
             if (playbackPos < totalSamples)
             {
-                sample = src[playbackPos];
-                playbackPos++;
+                sample = readAt (src, totalSamples, playbackPos);
+                playbackPos += step;
             }
             else
             {
@@ -277,7 +279,25 @@ public:
         return rejectedTriggerCount.exchange (0, std::memory_order_relaxed);
     }
 
+    /** Whether the channel plays the sampler (message thread; the audio thread reads it). */
+    std::atomic<bool> active { false };
+
 private:
+    /** Between two samples: the cubic through the four around it. On one: that one. */
+    static float readAt (const float* src, int total, double position) noexcept
+    {
+        const int i = static_cast<int> (position);
+        const float t = static_cast<float> (position - i);
+        if (t == 0.0f)
+            return src[i];
+
+        const auto at = [src, total] (int n) { return juce::isPositiveAndBelow (n, total) ? src[n] : 0.0f; };
+        const float a = at (i - 1), b = src[i], c = at (i + 1), d = at (i + 2);
+        const float slopeB = 0.5f * (c - a), slopeC = 0.5f * (d - b);
+        const float v = b - c, w = slopeB + v, x = w + v + slopeC;
+        return ((x * t - (w + x)) * t + slopeB) * t + b;
+    }
+
     //==========================================================================
     // The position override lives exactly as long as the note: set when a
     // cell triggers, cleared on the audio thread when playback ends - its
@@ -386,6 +406,7 @@ private:
         }
 
         currentBuffer = cell.audioBuffer;
+        currentBufferRate = cell.sampleRate;
         currentCellIndex = cellIndex;
         currentPressure = std::isfinite (pressure) ? juce::jlimit (0.0f, 1.0f, pressure) : 0.0f;
         currentCellOffsetZ = cell.offsetZ;
@@ -398,7 +419,7 @@ private:
         // Calculate fade-out length from outTime for later use
         fadeOutTotal = static_cast<int> (cell.outTime * 0.001f * static_cast<float> (sampleRate));
 
-        playbackPos = 0;
+        playbackPos = 0.0;
         envelopeGain = (fadeInRemaining > 0) ? 0.0f : 1.0f;
         playing = true;
 
@@ -490,7 +511,8 @@ private:
     //==========================================================================
     double sampleRate = 44100.0;
     std::atomic<bool> playing { false };        // read by the message thread (isPlaying)
-    int playbackPos = 0;
+    double playbackPos = 0.0;                   // in samples of the file
+    double currentBufferRate = 0.0;             // of the file playing; 0: the device's
     std::atomic<int> currentCellIndex { -1 };   // read by the message thread
     float currentPressure = 0.0f;
     float envelopeGain = 0.0f;

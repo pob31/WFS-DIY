@@ -8,6 +8,7 @@
 
 #include <JuceHeader.h>
 #include "MainComponent.h"
+#include "Helpers/ShowHandover.h"
 #include "Parameters/WFSFileManager.h"
 #include "gui/WindowUtils.h"
 #include "gui/ScreenShareRendering.h"
@@ -79,7 +80,21 @@ public:
 
     const juce::String getApplicationName() override       { return ProjectInfo::projectName; }
     const juce::String getApplicationVersion() override    { return ProjectInfo::versionString; }
-    bool moreThanOneInstanceAllowed() override             { return false; }
+    bool moreThanOneInstanceAllowed() override
+    {
+       #if JUCE_LINUX || JUCE_BSD
+        // JUCE asks this before it looks for a running instance. It does not
+        // pass on the command line of the second one here (broadcastMessage is
+        // empty on Linux), so that one leaves it in a file for the first.
+        if (! handover.isFirst())
+        {
+            // As a full path: the first instance has a current folder of its own
+            const auto path = getCommandLineParameters().trim().unquoted().trim();
+            handover.leave (path.isEmpty() ? path : juce::File::getCurrentWorkingDirectory().getChildFile (path).getFullPathName());
+        }
+       #endif
+        return false;
+    }
 
     //==============================================================================
     void initialise (const juce::String& commandLine) override
@@ -115,6 +130,10 @@ public:
         WindowUtils::installFakeFullScreen();
 
         mainWindow.reset (new MainWindow (getApplicationName()));
+
+       #if JUCE_LINUX || JUCE_BSD
+        handover.listen ([this] (const juce::String& commandLineOfTheOther) { anotherInstanceStarted (commandLineOfTheOther); });
+       #endif
 
         // Mark session as dirty until clean shutdown (crash detection).
         // Must be AFTER MainWindow creation so SystemConfigTab can read the previous state.
@@ -224,11 +243,15 @@ public:
 
     void anotherInstanceStarted (const juce::String& commandLine) override
     {
+        if (mainWindow == nullptr)
+            return;
+
+        // A second launch brings the app forward, with or without a show to open
+        mainWindow->toFront (true);
+
         auto folder = parseWfsCommandLine (commandLine);
         if (! folder.isDirectory())
             return;
-
-        mainWindow->toFront (true);
 
         auto open = [folder]
         {
@@ -306,6 +329,9 @@ public:
 
 private:
     std::unique_ptr<MainWindow> mainWindow;
+   #if JUCE_LINUX || JUCE_BSD
+    ShowHandover handover;
+   #endif
     std::unique_ptr<UpdateChecker> updateChecker;
     std::unique_ptr<ScreenShareRendering::Watcher> screenShareWatcher;
 

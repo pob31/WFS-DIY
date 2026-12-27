@@ -233,8 +233,23 @@ private:
 
     // Height factor
     juce::Label heightFactorLabel;
+    /** A value box that applies what it shows when Enter is pressed on it, also
+        when nothing was typed: a label only reports a text that changed. */
+    struct ValueLabel : juce::Label
+    {
+        void textEditorReturnKeyPressed (juce::TextEditor& editor) override
+        {
+            const bool same = editor.getText() == getText();
+            const juce::Component::SafePointer<ValueLabel> self (this);
+            juce::Label::textEditorReturnKeyPressed (editor);
+            if (same && self != nullptr && onSameValue)
+                onSameValue();
+        }
+        std::function<void()> onSameValue;
+    };
+
     WfsBasicDial heightFactorDial;
-    juce::Label heightFactorValueLabel;
+    ValueLabel heightFactorValueLabel;
     juce::String labelTextBeforeEdit;      // what a value label showed when its editor opened
     juce::Label heightFactorUnitLabel;
 
@@ -245,17 +260,17 @@ private:
 
     juce::Label dbmLabel;
     WfsBasicDial dbmDial;
-    juce::Label dbmValueLabel;
+    ValueLabel dbmValueLabel;
     juce::Label dbmUnitLabel;
 
     juce::Label ratioLabel;
     WfsBasicDial ratioDial;
-    juce::Label ratioValueLabel;
+    ValueLabel ratioValueLabel;
     juce::Label ratioUnitLabel;
 
     juce::Label commonLabel;
     WfsBasicDial commonDial;
-    juce::Label commonValueLabel;
+    ValueLabel commonValueLabel;
     juce::Label commonUnitLabel;
 
     // Reset directivity
@@ -274,7 +289,7 @@ private:
     juce::TextButton sidelinesOffButton;
     juce::Label sidelinesFringeLabel;
     WfsBasicDial sidelinesFringeDial;
-    juce::Label sidelinesFringeValueLabel;
+    ValueLabel sidelinesFringeValueLabel;
     juce::Label sidelinesFringeUnitLabel;
 
     // Jitter & LFO OFF
@@ -389,7 +404,7 @@ private:
         addAndMakeVisible(heightFactorDial);
         heightFactorDial.setValue(WFSParameterDefaults::inputHeightFactorDefault / 100.0f);
         heightFactorDial.onValueChanged = [this](float v) {
-            int percent = static_cast<int>(v * 100.0f);
+            int percent = juce::roundToInt(v * 100.0f);
             heightFactorValueLabel.setText(juce::String(percent), juce::dontSendNotification);
             applyToAllInputs(WFSParameterIDs::inputHeightFactor, percent);
         };
@@ -499,7 +514,7 @@ private:
         addAndMakeVisible(commonDial);
         commonDial.setValue(1.0f);  // Default 100%
         commonDial.onValueChanged = [this](float v) {
-            int percent = static_cast<int>(v * 100.0f);
+            int percent = juce::roundToInt(v * 100.0f);
             commonValueLabel.setText(juce::String(percent), juce::dontSendNotification);
             applyToAllInputs(WFSParameterIDs::inputCommonAtten, percent);
         };
@@ -634,7 +649,20 @@ private:
                 onCloseRequested();
         };
 
+        for (auto* label : { &heightFactorValueLabel, &dbmValueLabel, &ratioValueLabel, &commonValueLabel, &sidelinesFringeValueLabel })
+            label->onSameValue = [this, label] { labelTextChanged(label); };
+
         applyTheme();
+    }
+
+    /** To every input, also when the dial stood there already: it shows a
+        default when the window opens, not what the inputs have. */
+    static void setAndApply (WfsBasicDial& dial, float v)
+    {
+        const float before = dial.getValue();
+        dial.setValue (v);
+        if (juce::approximatelyEqual (before, dial.getValue()) && dial.onValueChanged)
+            dial.onValueChanged (dial.getValue());
     }
 
     void editorShown (juce::Label* label, juce::TextEditor&) override
@@ -659,26 +687,26 @@ private:
         if (label == &heightFactorValueLabel)
         {
             int percent = juce::jlimit(0, 100, static_cast<int>(value));
-            heightFactorDial.setValue(percent / 100.0f);
+            setAndApply(heightFactorDial, percent / 100.0f);
             heightFactorValueLabel.setText(juce::String(percent), juce::dontSendNotification);
         }
         else if (label == &dbmValueLabel)
         {
             float dBm = juce::jlimit(-6.0f, 0.0f, value);
-            dbmDial.setValue((dBm + 6.0f) / 6.0f);
+            setAndApply(dbmDial, (dBm + 6.0f) / 6.0f);
             dbmValueLabel.setText(juce::String(dBm, 1), juce::dontSendNotification);
         }
         else if (label == &ratioValueLabel)
         {
             float ratio = juce::jlimit(0.1f, 10.0f, value);
             float v = (std::log10(ratio) + 1.0f) / 2.0f;
-            ratioDial.setValue(juce::jlimit(0.0f, 1.0f, v));
+            setAndApply(ratioDial, juce::jlimit(0.0f, 1.0f, v));
             ratioValueLabel.setText(juce::String(ratio, 2), juce::dontSendNotification);
         }
         else if (label == &commonValueLabel)
         {
             int percent = juce::jlimit(0, 100, static_cast<int>(value));
-            commonDial.setValue(percent / 100.0f);
+            setAndApply(commonDial, percent / 100.0f);
             commonValueLabel.setText(juce::String(percent), juce::dontSendNotification);
         }
         else if (label == &sidelinesFringeValueLabel)
@@ -686,7 +714,7 @@ private:
             using namespace WFSParameterDefaults;
             float fringe = juce::jlimit(inputSidelinesFringeMin, inputSidelinesFringeMax, value);
             float v = (fringe - inputSidelinesFringeMin) / (inputSidelinesFringeMax - inputSidelinesFringeMin);
-            sidelinesFringeDial.setValue(juce::jlimit(0.0f, 1.0f, v));
+            setAndApply(sidelinesFringeDial, juce::jlimit(0.0f, 1.0f, v));
             sidelinesFringeValueLabel.setText(juce::String(fringe, 2), juce::dontSendNotification);
         }
     }
@@ -883,11 +911,11 @@ private:
         button.repaint();
 
         // Reset after 200ms
-        juce::Timer::callAfterDelay(200, [&button, originalColor]() {
-            if (button.isShowing())
+        juce::Timer::callAfterDelay(200, [safe = juce::Component::SafePointer<juce::TextButton>(&button), originalColor]() {
+            if (safe != nullptr)
             {
-                button.setColour(juce::TextButton::buttonColourId, originalColor);
-                button.repaint();
+                safe->setColour(juce::TextButton::buttonColourId, originalColor);
+                safe->repaint();
             }
         });
     }

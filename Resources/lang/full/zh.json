@@ -7,6 +7,7 @@
   },
   "common": {
     "ok": "确定",
+    "importFailed": "无法将 {file} 复制到项目文件夹。",
     "cancel": "取消",
     "channelDescription": "#{number}“{name}”({type})",
     "channelDescriptionUnnamed": "#{number}（{type}）",
@@ -605,6 +606,7 @@
       "error": "错误: {error}",
       "onlyOneRemote": "只允许一个遥控连接。",
       "findDeviceSent": "查找设备命令已发送。",
+      "portUnavailable": "{what}：无法打开端口 {port}，可能正被其他程序占用。",
       "maxTargetsReached": "已达到最大目标/服务器数量。",
       "passwordEmpty": "密码不能为空。",
       "oscManagerError": "错误：OSC 管理器不可用",

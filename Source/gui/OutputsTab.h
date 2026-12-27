@@ -719,7 +719,7 @@ private:
         };
         distanceAttenSlider.onValueChanged = [this](float v) {
             // Slider range is -1 to 1, map to 0% to 200% (center = 100%)
-            int percent = static_cast<int>((v + 1.0f) * 100.0f);
+            int percent = juce::roundToInt((v + 1.0f) * 100.0f);
             distanceAttenValueLabel.setText(juce::String(percent) + " %", juce::dontSendNotification);
             saveOutputParam(WFSParameterIDs::outputDistanceAttenPercent, percent);
         };
@@ -869,8 +869,8 @@ private:
             parameters.getValueTreeState().beginUndoTransaction ("Output Angle On");
         };
         angleOnSlider.onValueChanged = [this](float v) {
-            int angleOn = static_cast<int>(v * 179.0f + 1.0f);
-            int angleOff = static_cast<int>(angleOffSlider.getValue() * 179.0f);
+            int angleOn = juce::roundToInt(v * 179.0f + 1.0f);
+            int angleOff = juce::roundToInt(angleOffSlider.getValue() * 179.0f);
 
             // Enforce constraint: angleOn + angleOff <= 180
             if (angleOn + angleOff > 180)
@@ -901,8 +901,8 @@ private:
             parameters.getValueTreeState().beginUndoTransaction ("Output Angle Off");
         };
         angleOffSlider.onValueChanged = [this](float v) {
-            int angleOff = static_cast<int>(v * 179.0f);
-            int angleOn = static_cast<int>(angleOnSlider.getValue() * 179.0f + 1.0f);
+            int angleOff = juce::roundToInt(v * 179.0f);
+            int angleOn = juce::roundToInt(angleOnSlider.getValue() * 179.0f + 1.0f);
 
             // Enforce constraint: angleOn + angleOff <= 180
             if (angleOn + angleOff > 180)
@@ -933,7 +933,7 @@ private:
         };
         pitchSlider.onValueChanged = [this](float v) {
             // Slider range is -1 to 1, map to -90° to 90°
-            int degrees = static_cast<int>(v * 90.0f);
+            int degrees = juce::roundToInt(v * 90.0f);
             pitchValueLabel.setText(juce::String(degrees) + juce::String::fromUTF8("°"), juce::dontSendNotification);
             saveOutputParam(WFSParameterIDs::outputPitch, degrees);
         };
@@ -1065,7 +1065,7 @@ private:
                 parameters.getValueTreeState().beginUndoTransaction ("Output EQ Freq Band " + juce::String(i + 1));
             };
             eqBandFreqSlider[i].onValueChanged = [this, i](float v) {
-                int freq = static_cast<int>(20.0f * std::pow(10.0f, 3.0f * v));
+                int freq = juce::roundToInt(20.0f * std::pow(10.0f, 3.0f * v));
                 eqBandFreqValueLabel[i].setText(formatFrequency(freq), juce::dontSendNotification);
                 saveEqBandParam(i, WFSParameterIDs::eqFrequency, freq);
             };

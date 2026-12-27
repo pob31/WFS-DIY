@@ -355,7 +355,7 @@ private:
     spatcore::io::DeviceIoCallback ioCallback { *this, WFSValueTreeState::maxHardwarePatchChannels };
 
     bool audioCallbacksAttached = false;
-    bool processingEnabled = false;
+    std::atomic<bool> processingEnabled { false };
     std::atomic<bool> audioEngineStarted { false };
     std::atomic<double> currentDeviceSampleRate { 48000.0 };
 
@@ -447,6 +447,7 @@ private:
 
     // Stream Deck+ physical controller
     std::unique_ptr<StreamDeckManager> streamDeckManager;
+    std::weak_ptr<bool> effectsEditOnMapDeckState;   // what its Edit on Map button shows
 
    #if JUCE_MAC
     // External USB multitouch panels: macOS flattens them to one pointer, so
@@ -536,6 +537,7 @@ private:
     int reverbSRRatio = 1;                       // systemSR / reverbSR (integer, 1 = no conversion)
     juce::AudioBuffer<float> reverbDownsampleBuf; // downsampled feed buffer
     juce::AudioBuffer<float> reverbUpsampleBuf;   // downsampled return buffer
+    std::vector<float> reverbUpsampleLast;          // per reverb: the last sample of the block before
 #if REVERB_DIAGNOSTICS
     std::unique_ptr<ReverbDiagnosticReporter> reverbDiagReporter;
 #endif
@@ -554,7 +556,7 @@ private:
 
     // Input speed limiter for smooth position movement
     std::unique_ptr<InputSpeedLimiter> speedLimiter;
-    ChannelOrderWatch speedLimiterChannelOrder;
+    ChannelOrderWatch speedLimiterChannelOrder, samplerChannelOrder;
 
     // Gradient map evaluators (one per input channel, bitmap-based O(1) lookup)
     std::vector<std::unique_ptr<GradientMapEvaluator>> gradientMapEvaluators;
@@ -910,6 +912,8 @@ private:
         callers read them off the same tree a moment earlier, so the arguments
         could only ever agree with the tree or be a bug. Reading here is what
         lets a new family reach the funnel without touching nine call sites. */
+    void sizeCallbackBuffers();
+    int callbackBlockSize = 0;     // what the device was opened with
     void handleChannelCountChange();
     void handleAlgorithmSelectionChange(int selectedId);
 

@@ -14,6 +14,8 @@
 #include "ColumnFocusTraverser.h"
 #include "../AppSettings.h"
 #include "../WFSLogger.h"
+#include "../Helpers/ImportFailedAlert.h"
+#include "../Sampler/SamplerFileOps.h"
 #include "../Network/OSCProtocolTypes.h"
 #include "ScreenShareRendering.h"
 #include "../../spatcore/controllers/lightpad/LightpadTypes.h"
@@ -2619,15 +2621,17 @@ private:
     //==============================================================================
     // TextEditor::Listener callbacks
 
-    void textEditorTextChanged(juce::TextEditor&) override
+    void textEditorTextChanged(juce::TextEditor& editor) override
     {
         // Don't update parameters during typing - only on Enter or focus lost
+        typedInto = &editor;
     }
 
     void textEditorReturnKeyPressed(juce::TextEditor& editor) override
     {
         // Set flag to prevent textEditorFocusLost from re-validating
         isValidatingFromReturnKey = true;
+        typedInto = nullptr;
         validateAndClampValue(editor);
         editor.giveAwayKeyboardFocus();
         isValidatingFromReturnKey = false;
@@ -2635,81 +2639,17 @@ private:
 
     void textEditorEscapeKeyPressed(juce::TextEditor& editor) override
     {
-        // Restore original value from parameters without updating
-        if (&editor == &showNameEditor)
-            editor.setText(parameters.getConfigParam("ShowName").toString(), false);
-        else if (&editor == &showLocationEditor)
-            editor.setText(parameters.getConfigParam("ShowLocation").toString(), false);
-        else if (&editor == &inputChannelsEditor)
-            editor.setText(juce::String(parameters.getNumInputChannels()
-                                        - parameters.getValueTreeState().getNumStereoInputChannels()), false);
-        else if (&editor == &stereoChannelsEditor)
-            editor.setText(juce::String(parameters.getValueTreeState().getNumStereoInputChannels()), false);
-        else if (&editor == &outputChannelsEditor)
-            editor.setText(juce::String(parameters.getNumOutputChannels()), false);
-        else if (&editor == &reverbChannelsEditor)
-            editor.setText(juce::String(parameters.getNumReverbChannels()), false);
-        else if (&editor == &stageWidthEditor)
-            editor.setText(juce::String((float)parameters.getConfigParam("StageWidth"), 2), false);
-        else if (&editor == &stageDepthEditor)
-            editor.setText(juce::String((float)parameters.getConfigParam("StageDepth"), 2), false);
-        else if (&editor == &stageHeightEditor)
-            editor.setText(juce::String((float)parameters.getConfigParam("StageHeight"), 2), false);
-        else if (&editor == &stageDiameterEditor)
-            editor.setText(juce::String((float)parameters.getConfigParam("StageDiameter"), 2), false);
-        else if (&editor == &domeElevationEditor)
-            editor.setText(juce::String((float)parameters.getConfigParam("DomeElevation"), 0), false);
-        else if (&editor == &stageOriginWidthEditor)
-            editor.setText(juce::String((float)parameters.getConfigParam("StageOriginWidth"), 2), false);
-        else if (&editor == &stageOriginDepthEditor)
-            editor.setText(juce::String((float)parameters.getConfigParam("StageOriginDepth"), 2), false);
-        else if (&editor == &stageOriginHeightEditor)
-            editor.setText(juce::String((float)parameters.getConfigParam("StageOriginHeight"), 2), false);
-        else if (&editor == &speedOfSoundEditor)
-            editor.setText(juce::String((float)parameters.getConfigParam("SpeedOfSound"), 2), false);
-        else if (&editor == &temperatureEditor)
-            editor.setText(juce::String((float)parameters.getConfigParam("Temperature"), 2), false);
-        else if (&editor == &masterLevelEditor)
-            editor.setText(juce::String((float)parameters.getConfigParam("MasterLevel"), 2), false);
-        else if (&editor == &systemLatencyEditor)
-            editor.setText(juce::String((float)parameters.getConfigParam("SystemLatency"), 2), false);
-        else if (&editor == &haasEffectEditor)
-            editor.setText(juce::String((float)parameters.getConfigParam("HaasEffect"), 2), false);
-        // Binaural editors
-        else if (&editor == &binauralDistanceEditor)
-        {
-            auto binauralState = parameters.getValueTreeState().getBinauralState();
-            float distance = (float)binauralState.getProperty(WFSParameterIDs::binauralListenerDistance,
-                                                               WFSParameterDefaults::binauralListenerDistanceDefault);
-            editor.setText(juce::String(distance, 1), false);
-        }
-        else if (&editor == &binauralOrbitEditor)
-        {
-            auto binauralState = parameters.getValueTreeState().getBinauralState();
-            int angle = (int)binauralState.getProperty(WFSParameterIDs::binauralListenerAngle,
-                                                        WFSParameterDefaults::binauralListenerAngleDefault);
-            editor.setText(juce::String(angle), false);
-        }
-        else if (&editor == &binauralAttenEditor)
-        {
-            auto binauralState = parameters.getValueTreeState().getBinauralState();
-            float attenDb = (float)binauralState.getProperty(WFSParameterIDs::binauralAttenuation,
-                                                              WFSParameterDefaults::binauralAttenuationDefault);
-            editor.setText(juce::String(attenDb, 1), false);
-        }
-        else if (&editor == &binauralDelayEditor)
-        {
-            auto binauralState = parameters.getValueTreeState().getBinauralState();
-            float delayMs = (float)binauralState.getProperty(WFSParameterIDs::binauralDelay,
-                                                              WFSParameterDefaults::binauralDelayDefault);
-            editor.setText(juce::String(delayMs, 1), false);
-        }
-
+        // Every field back to what is stored, this one too: losing the focus
+        // writes whatever text is in it.
+        typedInto = nullptr;
+        loadParametersToUI();
         editor.giveAwayKeyboardFocus();
     }
 
     void textEditorFocusLost(juce::TextEditor& editor) override
     {
+        typedInto = nullptr;
+
         // Skip if we just validated via Return key (prevents double dialog)
         if (isValidatingFromReturnKey)
             return;
@@ -2725,7 +2665,21 @@ private:
         if (property == WFSParameterIDs::patchData)
             rebuildBinauralOutputSelector();
 
-        loadParametersToUI();
+        // A cue or a dial that moves another value must not erase the text
+        // being typed in a field.
+        if (auto* editor = typedInto.getComponent())
+        {
+            const auto text = editor->getText();
+            const auto selection = editor->getHighlightedRegion();
+            const auto caret = editor->getCaretPosition();
+            loadParametersToUI();
+            editor->setText(text, false);
+            editor->setCaretPosition(caret);
+            if (! selection.isEmpty())
+                editor->setHighlightedRegion(selection);
+        }
+        else
+            loadParametersToUI();
 
         // The sampler controller written from MCP: what the selector's onChange
         // does - SamplerEnabled follows the mode, then the sampler UI, the
@@ -4001,12 +3955,12 @@ public:
                 auto sofaFolder = parameters.getFileManager().getSofaFolder();
                 sofaFolder.createDirectory();
 
-                auto destFile = sofaFolder.getChildFile(result.getFileName());
-                if (!destFile.existsAsFile())
-                    result.copyFileTo(destFile);
-
-                parameters.getValueTreeState().getBinauralState().setProperty(
-                    WFSParameterIDs::binauralSofaFile, destFile.getFileName(), nullptr);
+                const auto imported = SamplerFileOps::importSampleToProject(result, sofaFolder);
+                if (imported.isEmpty())
+                    showImportFailed(result, sofaFolder, this);
+                else
+                    parameters.getValueTreeState().getBinauralState().setProperty(
+                        WFSParameterIDs::binauralSofaFile, imported, nullptr);
                 refreshBinauralSofaList();
             });
     }
@@ -5213,6 +5167,7 @@ public:
         yaw back into the parameter. */
     bool isSuppressingYawWrite = false;
     bool isValidatingFromReturnKey = false;  // Prevents double validation when Enter triggers both ReturnKey and FocusLost
+    juce::Component::SafePointer<juce::TextEditor> typedInto;   // has text that was not entered yet
     bool isShowingChannelReductionDialog = false;  // Prevents multiple dialogs from appearing
 
     // Show Section

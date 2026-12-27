@@ -582,15 +582,13 @@ void WFSValueTreeState::recallClusterLFOPreset (int clusterId, int presetIndex)
             propId == clusterLFOshapeRot || propId == clusterLFOshapeScale)
             continue;
         if (preset.hasProperty (propId))
-            lfoSection.setProperty (propId, preset.getProperty (propId), nullptr);
+            writeSubTreeProperty (lfoSection, propId, preset.getProperty (propId), nullptr);
     }
 
     // Then apply shapes (triggers fade dip if shape changed)
-    lfoSection.setProperty (clusterLFOshapeX,     preset.getProperty (clusterLFOshapeX), nullptr);
-    lfoSection.setProperty (clusterLFOshapeY,     preset.getProperty (clusterLFOshapeY), nullptr);
-    lfoSection.setProperty (clusterLFOshapeZ,     preset.getProperty (clusterLFOshapeZ), nullptr);
-    lfoSection.setProperty (clusterLFOshapeRot,   preset.getProperty (clusterLFOshapeRot), nullptr);
-    lfoSection.setProperty (clusterLFOshapeScale, preset.getProperty (clusterLFOshapeScale), nullptr);
+    for (const auto& propId : { clusterLFOshapeX, clusterLFOshapeY, clusterLFOshapeZ, clusterLFOshapeRot, clusterLFOshapeScale })
+        if (preset.hasProperty (propId))
+            writeSubTreeProperty (lfoSection, propId, preset.getProperty (propId), nullptr);
 }
 
 juce::ValueTree WFSValueTreeState::getInputsState()

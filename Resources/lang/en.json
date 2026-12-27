@@ -8,6 +8,7 @@
 
   "common": {
     "ok": "OK",
+    "importFailed": "{file} could not be copied into the project folder.",
     "cancel": "Cancel",
     "channelDescription": "#{number} \"{name}\" ({type})",
     "channelDescriptionUnnamed": "#{number} ({type})",
@@ -634,6 +635,7 @@
       "error": "Error: {error}",
       "onlyOneRemote": "Only one REMOTE connection is allowed.",
       "findDeviceSent": "Find Device command sent.",
+      "portUnavailable": "{what}: port {port} could not be opened. Another program may be using it.",
       "maxTargetsReached": "Maximum Number of Targets/Servers Reached.",
       "passwordEmpty": "Password cannot be empty.",
       "oscManagerError": "Error: OSC Manager not available",

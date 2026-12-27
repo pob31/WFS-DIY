@@ -32,15 +32,22 @@ public:
         WFSLogger::getInstance().logInfo ("Sampler: prepared " + juce::String (numChannels)
                                           + " engines @ " + juce::String (sampleRate, 0) + " Hz");
 
-        engines.resize (static_cast<size_t> (numChannels));
-        channelActive.resize (static_cast<size_t> (numChannels), false);
-
+        setNumChannels (numChannels);
         for (auto& engine : engines)
-        {
-            if (engine == nullptr)
-                engine = std::make_unique<SamplerEngine>();
             engine->prepare (sampleRate, maxBlockSize);
-        }
+    }
+
+    /** One engine per input: for a channel added or removed while the device
+        runs. The audio thread must be kept out. */
+    void setNumChannels (int numChannels)
+    {
+        engines.resize (static_cast<size_t> (juce::jmax (0, numChannels)));
+        for (auto& engine : engines)
+            if (engine == nullptr)
+            {
+                engine = std::make_unique<SamplerEngine>();
+                engine->prepare (currentSampleRate, currentBlockSize);
+            }
     }
 
     /** Reset all engines */
@@ -68,7 +75,7 @@ public:
         if (idx >= engines.size() || engines[idx] == nullptr)
             return;
 
-        if (! channelActive[idx])
+        if (! engines[idx]->active)
             return;
 
         float* data = buffer.getWritePointer (channelIndex, startSample);
@@ -80,30 +87,31 @@ public:
     void setChannelActive (int channelIndex, bool active)
     {
         auto idx = static_cast<size_t> (channelIndex);
-        if (idx >= channelActive.size())
+        if (idx >= engines.size())
         {
             if (active)
                 WFSLogger::getInstance().logWarning ("Sampler: cannot activate input "
                     + juce::String (channelIndex + 1) + " - only "
-                    + juce::String ((int) channelActive.size()) + " engines prepared");
+                    + juce::String ((int) engines.size()) + " engines prepared");
             return;
         }
 
-        if (channelActive[idx] != active)
+        auto& engine = *engines[idx];
+        if (engine.active != active)
         {
             WFSLogger::getInstance().logInfo ("Sampler: input " + juce::String (channelIndex + 1)
                                               + (active ? " activated" : " deactivated"));
-            if (active && engines[idx] != nullptr)
-                engines[idx]->requestReset();
+            if (active)
+                engine.requestReset();
         }
-        channelActive[idx] = active;
+        engine.active = active;
     }
 
     /** Check if sampler is active for a given channel */
     bool isChannelActive (int channelIndex) const
     {
         auto idx = static_cast<size_t> (channelIndex);
-        return idx < channelActive.size() && channelActive[idx];
+        return idx < engines.size() && engines[idx]->active;
     }
 
     //==========================================================================
@@ -220,53 +228,6 @@ public:
     }
 
     //==========================================================================
-    /** Load audio data for a specific cell on a specific channel */
-    void loadCellAudio (int channelIndex, int cellIndex,
-                        const juce::File& samplesFolder, const juce::String& relativeFilePath)
-    {
-        auto idx = static_cast<size_t> (channelIndex);
-        if (idx >= engines.size() || engines[idx] == nullptr)
-            return;
-
-        if (relativeFilePath.isEmpty())
-            return;
-
-        double sr = 0.0;
-        int numSamples = 0;
-        auto buffer = fileOps.loadFromProject (samplesFolder, relativeFilePath, sr, numSamples);
-
-        if (buffer != nullptr)
-        {
-            // Resample if needed (simple case: just store with original rate info)
-            // The engine plays at whatever rate the sample was recorded.
-            // TODO: Add resampling if sample rate != engine sample rate
-
-            // Update the cell's audio data in the engine's cell array
-            juce::SpinLock::ScopedLockType lock (cellAudioLock);
-            pendingAudioLoads.push_back ({ channelIndex, cellIndex, buffer, sr, numSamples });
-        }
-    }
-
-    /** Apply any pending audio loads (call from message thread periodically) */
-    void applyPendingAudioLoads()
-    {
-        juce::SpinLock::ScopedLockType lock (cellAudioLock);
-
-        for (auto& load : pendingAudioLoads)
-        {
-            auto idx = static_cast<size_t> (load.channelIndex);
-            if (idx >= engines.size() || engines[idx] == nullptr)
-                continue;
-
-            // The engine needs updated cell data with the new audio buffer
-            // This is a simplified approach — in practice, loadChannelCells should be called
-            // after updating the cell's audioBuffer in the data layer
-        }
-
-        pendingAudioLoads.clear();
-    }
-
-    //==========================================================================
     /** Trigger the next cell from the active set for a channel (message thread) */
     bool triggerNextCell (int channelIndex, float pressure)
     {
@@ -341,7 +302,7 @@ public:
 
         // A deactivated channel is no longer processed, so its engine never
         // ends the note: its override must not hold the input.
-        if (idx >= channelActive.size() || ! channelActive[idx])
+        if (! engines[idx]->active)
             return false;
 
         if (! engines[idx]->hasPositionOverride())
@@ -375,8 +336,8 @@ public:
     /** Check if any channel has an active sampler */
     bool hasAnyActiveChannel() const
     {
-        for (size_t i = 0; i < channelActive.size(); ++i)
-            if (channelActive[i])
+        for (const auto& engine : engines)
+            if (engine->active)
                 return true;
         return false;
     }
@@ -397,25 +358,12 @@ public:
     }
 
 private:
-    struct PendingAudioLoad
-    {
-        int channelIndex;
-        int cellIndex;
-        std::shared_ptr<juce::AudioBuffer<float>> buffer;
-        double sampleRate;
-        int numSamples;
-    };
-
     double currentSampleRate = 44100.0;
     int currentBlockSize = 512;
 
     std::vector<std::unique_ptr<SamplerEngine>> engines;
-    std::vector<bool> channelActive;
 
     SamplerFileOps fileOps;
-
-    juce::SpinLock cellAudioLock;
-    std::vector<PendingAudioLoad> pendingAudioLoads;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (SamplerManager)
 };

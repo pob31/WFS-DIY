@@ -676,7 +676,7 @@ private:
         curveDial.onGestureStart = [this] { ctx.beginGesture ("Effect AutomOtion Curve"); };
         curveDial.onValueChanged = [this] (float v)
         {
-            const int curve = static_cast<int> ((v * 200.0f) - 100.0f);
+            const int curve = juce::roundToInt ((v * 200.0f) - 100.0f);
             curveValue.setText (juce::String (curve), juce::dontSendNotification);
             ctx.write (effectOtomoCurve, curve);
         };
@@ -692,7 +692,7 @@ private:
         speedProfileDial.onGestureStart = [this] { ctx.beginGesture ("Effect AutomOtion Speed Profile"); };
         speedProfileDial.onValueChanged = [this] (float v)
         {
-            const int percent = static_cast<int> (v * 100.0f);
+            const int percent = juce::roundToInt (v * 100.0f);
             speedProfileValue.setText (juce::String (percent), juce::dontSendNotification);
             ctx.write (effectOtomoSpeedProfile, percent);
         };

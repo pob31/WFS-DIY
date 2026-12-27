@@ -410,8 +410,12 @@ public:
         return true;
     }
 
+    std::function<void()> onBeforePointerDown;   // the panel's label, before the selection changes
+
     void pointerDown (int source, juce::Point<float> pos, juce::ModifierKeys mods, bool isTouch)
     {
+        if (onBeforePointerDown)
+            onBeforePointerDown();
         ensureModel();
         ownerSource = source;
         touchPointer = isTouch;

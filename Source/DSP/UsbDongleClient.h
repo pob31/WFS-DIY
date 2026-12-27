@@ -281,7 +281,7 @@ private:
                 if (st.level_ready)
                     WFSLogger::getInstance().logInfo (
                         "Head tracker: " + s->getDisplayName() + " auto-level engaged (mount tilt "
-                        + juce::String (st.tilt_deg, 1) + juce::String::fromUTF8 ("Â°")
+                        + juce::String (st.tilt_deg, 1) + juce::String::fromUTF8 ("\xc2\xb0")
                         + ", confidence " + juce::String (st.level_confidence, 2) + ")");
             }
 

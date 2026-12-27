@@ -3394,6 +3394,7 @@ private:
 
         if (anyRxEnabled && !oscManager->isListening())
         {
+            showUnavailablePorts();
             oscManager->startListening();
         }
     }
@@ -4602,6 +4603,19 @@ private:
             else if (property == WFSParameterIDs::networkRxTCPport)
                 tcpPortEditor.setText(juce::String((int)parameters.getConfigParam(WFSParameterIDs::networkRxTCPport.toString())), false);
         }
+
+        // The graphs draw a copy: an undo has to reach it. Not under a drag, which
+        // writes the tree itself.
+        for (auto node = tree; node.isValid(); node = node.getParent())
+            if (node.hasType (WFSParameterIDs::ADMOSC))
+            {
+                juce::MessageManager::callAsync ([safe = juce::Component::SafePointer<NetworkTab> (this)]
+                {
+                    if (safe != nullptr && ! safe->admMappingGraph.isMouseButtonDown() && ! safe->admPolarGraph.isMouseButtonDown())
+                        safe->loadAdmMappingToUI();
+                });
+                break;
+            }
 
         noteExternalNetworkWrite (tree, property);
     }
@@ -5899,11 +5913,22 @@ private:
                                   oscQueryEnableButton.getToggleState() ? 1 : 0);
     }
 
+    void showUnavailablePorts()
+    {
+        oscManager->onPortUnavailable = [safe = juce::Component::SafePointer<NetworkTab>(this)](const juce::String& what, int port)
+        {
+            if (safe != nullptr && safe->statusBar != nullptr)
+                safe->statusBar->showTemporaryMessage(LOC("network.messages.portUnavailable")
+                                                          .replace("{what}", what).replace("{port}", juce::String(port)), 8000);
+        };
+    }
+
     void updateOSCQueryServer()
     {
         if (oscManager == nullptr)
             return;
 
+        showUnavailablePorts();
         bool enabled = oscQueryEnableButton.getToggleState();
         const int httpPort = storedOscQueryPort();
 
@@ -6008,7 +6033,7 @@ private:
                     row.protocolSelector.setSelectedId((int)child.getProperty(WFSParameterIDs::networkTSProtocol, 0) + 1, juce::dontSendNotification);
 
                     int qlabPatch = (int)child.getProperty(WFSParameterIDs::networkTSqlabPatch, 1);
-                    row.qlabPatchEditor.setText(juce::String(juce::jlimit(1, 16, qlabPatch)), false);
+                    row.qlabPatchEditor.setText(juce::String(juce::jlimit(1, 99, qlabPatch)), false);
                 }
             }
         }

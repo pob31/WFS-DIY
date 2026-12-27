@@ -1,6 +1,7 @@
 #pragma once
 
 #include <JuceHeader.h>
+#include "../WFSLogger.h"
 
 /**
  * Utility for loading audio samples and managing the project samples/ folder.
@@ -9,6 +10,8 @@
 class SamplerFileOps
 {
 public:
+    static constexpr double maxSeconds = 1800.0;
+
     SamplerFileOps()
     {
         formatManager.registerBasicFormats();
@@ -33,10 +36,18 @@ public:
             return nullptr;
 
         auto numChannels = static_cast<int> (reader->numChannels);
-        auto numSamples  = static_cast<int> (reader->lengthInSamples);
-
-        if (numSamples <= 0)
+        const auto length = reader->lengthInSamples;
+        if (length <= 0 || numChannels <= 0)
             return nullptr;
+
+        // It is held in memory whole. Half an hour is 350 MB at 48 kHz.
+        if (static_cast<double> (length) > maxSeconds * reader->sampleRate)
+        {
+            WFSLogger::getInstance().logWarning ("Sampler: " + file.getFullPathName() + " is longer than "
+                                                 + juce::String (juce::roundToInt (maxSeconds / 60.0)) + " minutes and was not loaded");
+            return nullptr;
+        }
+        const auto numSamples = static_cast<int> (length);
 
         // Always store as mono (mix down if stereo+)
         auto buffer = std::make_shared<juce::AudioBuffer<float>> (1, numSamples);
@@ -47,19 +58,23 @@ public:
         }
         else
         {
-            // Read all channels into temp buffer, then mix to mono
-            juce::AudioBuffer<float> temp (numChannels, numSamples);
-            reader->read (&temp, 0, numSamples, 0, true, true);
-
+            // Mix to mono a part at a time: the file's channels are not kept
+            constexpr int part = 65536;
+            juce::AudioBuffer<float> temp (numChannels, juce::jmin (part, numSamples));
             auto* mono = buffer->getWritePointer (0);
             const float scale = 1.0f / static_cast<float> (numChannels);
 
-            for (int s = 0; s < numSamples; ++s)
+            for (int start = 0; start < numSamples; start += part)
             {
-                float sum = 0.0f;
-                for (int ch = 0; ch < numChannels; ++ch)
-                    sum += temp.getSample (ch, s);
-                mono[s] = sum * scale;
+                const int count = juce::jmin (part, numSamples - start);
+                reader->read (&temp, 0, count, start, true, true);
+                for (int s = 0; s < count; ++s)
+                {
+                    float sum = 0.0f;
+                    for (int ch = 0; ch < numChannels; ++ch)
+                        sum += temp.getSample (ch, s);
+                    mono[start + s] = sum * scale;
+                }
             }
         }
 
@@ -69,10 +84,11 @@ public:
     }
 
     /**
-     * Copy an external audio file into the project samples/ folder.
-     * Returns the file name within the samples folder, or an empty string
-     * when it could not be copied. A file already in that folder is used
-     * where it is; a name already taken gets _1, _2 ... _999. Past that the
+     * Copy an external file into a folder of the project: samples, impulse
+     * responses, HRTF sets. Returns the file name within that folder, or an
+     * empty string when it could not be copied. A file already in there, or one
+     * of the same name and content, is used where it is; a name taken by
+     * another file gets _1, _2 ... _999. Past that the
      * import fails: the loop used to stop on _999 and copy over it, replacing
      * a sample other cells play, and the copy's result was not checked
      * (re-audit F11).
@@ -89,6 +105,8 @@ public:
         auto destFile = samplesFolder.getChildFile (sourceFile.getFileName());
         for (int counter = 1; destFile.exists(); ++counter)
         {
+            if (sourceFile.hasIdenticalContentTo (destFile))
+                return destFile.getFileName();
             if (counter >= 1000)
                 return {};
             destFile = samplesFolder.getChildFile (sourceFile.getFileNameWithoutExtension()

@@ -7,6 +7,7 @@
   },
   "common": {
     "ok": "OK",
+    "importFailed": "{file} n'a pas pu être copié dans le dossier du projet.",
     "cancel": "Annuler",
     "channelDescription": "#{number} « {name} » ({type})",
     "channelDescriptionUnnamed": "#{number} ({type})",
@@ -307,6 +308,7 @@
       "error": "Erreur : {error}",
       "onlyOneRemote": "Une seule connexion TÉLÉCOMMANDE est autorisée.",
       "findDeviceSent": "Commande Trouver l'appareil envoyée.",
+      "portUnavailable": "{what} : le port {port} n'a pas pu être ouvert. Un autre programme l'utilise peut-être.",
       "maxTargetsReached": "Nombre maximum de cibles/serveurs atteint.",
       "passwordEmpty": "Le mot de passe ne peut pas être vide.",
       "oscManagerError": "Erreur : Gestionnaire OSC non disponible",

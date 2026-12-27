@@ -592,6 +592,9 @@ public:
         };
     }
 
+    /** The scope of the next store is by slot: keep it on its channels. */
+    void inputChannelsMoved (const std::vector<int>& cameFrom) { currentScope.inputs.rearrange (cameFrom); }
+
 private:
     WfsParameters& parameters;
     juce::ListenerList<Listener> listeners;

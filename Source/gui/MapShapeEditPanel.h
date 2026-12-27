@@ -84,7 +84,20 @@ public:
                                             ColorScheme::get().textDisabled);
         labelEditor.setInputRestrictions (MapDrawing::maxLabelLength);
         labelEditor.onReturnKey = [this] { commitLabel(); unfocusAllComponents(); };
-        labelEditor.onEscapeKey = [this] { refresh(); unfocusAllComponents(); };
+        labelEditor.onTextChange = [this] { labelTyped = true; };
+        labelEditor.onEscapeKey = [this]
+        {
+            labelTyped = false;
+            labelEditor.setText (editor.getDisplayedLabel(), juce::dontSendNotification);
+            unfocusAllComponents();
+        };
+        // The click that ends the typing also changes the selection: the text
+        // goes to the shape it was typed for, first.
+        editor.onBeforePointerDown = [safe = juce::Component::SafePointer<MapShapeEditPanel> (this)]
+        {
+            if (safe != nullptr)
+                safe->commitLabel();
+        };
         labelEditor.onFocusLost = [this] { commitLabel(); };
         addAndMakeVisible (labelEditor);
 
@@ -142,7 +155,7 @@ public:
         dashedBtn.setToggleState (style.dashed, juce::dontSendNotification);
 
         const bool hasSel = editor.hasSelection();
-        if (! labelEditor.hasKeyboardFocus (true))
+        if (! labelEditor.hasKeyboardFocus (true) && ! labelTyped)
             labelEditor.setText (editor.getDisplayedLabel(), juce::dontSendNotification);
         labelEditor.setEnabled (hasSel);
         copyBtn.setEnabled (hasSel);
@@ -277,7 +290,7 @@ private:
 
     void commitLabel()
     {
-        if (updating || ! editor.hasSelection())
+        if (updating || ! std::exchange (labelTyped, false) || ! editor.hasSelection())
             return;
         if (labelEditor.getText() != editor.getDisplayedLabel())
             editor.setLabel (labelEditor.getText());
@@ -322,6 +335,7 @@ private:
 
     MapShapesEditor& editor;
     StatusBar* statusBar = nullptr;
+    bool labelTyped = false;   // the label box holds text that no shape has yet
     bool updating = false;
 
     juce::TextButton selectBtn, pointsBtn, lineBtn, polygonBtn, rectBtn, ellipseBtn, freehandBtn;

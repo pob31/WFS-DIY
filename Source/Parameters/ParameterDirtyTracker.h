@@ -95,6 +95,29 @@ public:
         }
     }
 
+    /** The input channels changed places (ChannelOrderWatch): so do their flags. */
+    void rearrangeInputs (const std::vector<int>& cameFrom)
+    {
+        std::set<juce::String> next;
+        for (const auto& key : dirtyKeys)
+        {
+            const auto itemId = key.upToLastOccurrenceOf ("_", false, false);
+            if (WFSFileManager::inputScopeTable().find (itemId) == nullptr)
+            {
+                next.insert (key);      // an effect's
+                continue;
+            }
+            for (size_t slot = 0; slot < cameFrom.size(); ++slot)
+                if (cameFrom[slot] >= 0 && key.fromLastOccurrenceOf ("_", false, false).getIntValue() == cameFrom[slot])
+                    next.insert (ExtendedScope::makeKey (itemId, static_cast<int> (slot)));
+        }
+        if (next != dirtyKeys)
+        {
+            dirtyKeys = std::move (next);
+            triggerAsyncUpdate();
+        }
+    }
+
     /** Begin suppression — dirty tracking is paused (e.g., during snapshot recall).
      *  Call endSuppressionAndClear() when done. */
     void beginSuppression()

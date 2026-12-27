@@ -1392,7 +1392,7 @@ private:
             parameters.getValueTreeState().beginUndoTransaction ("Input Tracking Smoothing");
         };
         trackingSmoothDial.onValueChanged = [this](float v) {
-            int percent = static_cast<int>(v * 100.0f);
+            int percent = juce::roundToInt(v * 100.0f);
             trackingSmoothValueLabel.setText(juce::String(percent), juce::dontSendNotification);
             saveInputParam(WFSParameterIDs::inputTrackingSmooth, percent);
         };
@@ -1462,7 +1462,7 @@ private:
             parameters.getValueTreeState().beginUndoTransaction ("Input Height Factor");
         };
         heightFactorDial.onValueChanged = [this](float v) {
-            int percent = static_cast<int>(v * 100.0f);
+            int percent = juce::roundToInt(v * 100.0f);
             heightFactorValueLabel.setText(juce::String(percent), juce::dontSendNotification);
             saveInputParam(WFSParameterIDs::inputHeightFactor, percent);
         };
@@ -1864,7 +1864,7 @@ private:
             parameters.getValueTreeState().beginUndoTransaction ("Input Common Attenuation");
         };
         commonAttenDial.onValueChanged = [this](float v) {
-            int percent = static_cast<int>(v * 100.0f);
+            int percent = juce::roundToInt(v * 100.0f);
             commonAttenValueLabel.setText(juce::String(percent), juce::dontSendNotification);
             saveInputParam(WFSParameterIDs::inputCommonAtten, percent);
         };
@@ -1956,7 +1956,7 @@ private:
             parameters.getValueTreeState().beginUndoTransaction ("Input Directivity");
         };
         directivitySlider.onValueChanged = [this](float v) {
-            int degrees = static_cast<int>((v * 358.0f) + 2.0f);
+            int degrees = juce::roundToInt((v * 358.0f) + 2.0f);
             directivityValueLabel.setText(juce::String(degrees) + juce::String::fromUTF8("°"), juce::dontSendNotification);
             saveInputParam(WFSParameterIDs::inputDirectivity, degrees);
             inputDirectivityDial.setDirectivity(static_cast<float>(degrees));
@@ -1998,7 +1998,7 @@ private:
         };
         tiltSlider.onValueChanged = [this](float v) {
             // Slider range is -1 to 1, map to -90° to 90°
-            int degrees = static_cast<int>(v * 90.0f);
+            int degrees = juce::roundToInt(v * 90.0f);
             tiltValueLabel.setText(juce::String(degrees) + juce::String::fromUTF8("°"), juce::dontSendNotification);
             saveInputParam(WFSParameterIDs::inputTilt, degrees);
         };
@@ -2355,7 +2355,7 @@ private:
             parameters.getValueTreeState().beginUndoTransaction ("Input FR Diffusion");
         };
         frDiffusionDial.onValueChanged = [this](float v) {
-            int percent = static_cast<int>(v * 100.0f);
+            int percent = juce::roundToInt(v * 100.0f);
             frDiffusionValueLabel.setText(juce::String(percent), juce::dontSendNotification);
             saveInputParam(WFSParameterIDs::inputFRdiffusion, percent);
         };
@@ -2391,7 +2391,7 @@ private:
         };
         frLowCutFreqSlider.onValueChanged = [this](float v) {
             // Formula: 20*pow(10,4*x) maps 0-1 to 20-20000 Hz
-            int freq = static_cast<int>(20.0f * std::pow(10.0f, 3.0f * v));
+            int freq = juce::roundToInt(20.0f * std::pow(10.0f, 3.0f * v));
             frLowCutFreqValueLabel.setText(juce::String(freq) + " Hz", juce::dontSendNotification);
             saveInputParam(WFSParameterIDs::inputFRlowCutFreq, freq);
         };
@@ -2422,7 +2422,7 @@ private:
             parameters.getValueTreeState().beginUndoTransaction ("Input FR High Shelf Frequency");
         };
         frHighShelfFreqSlider.onValueChanged = [this](float v) {
-            int freq = static_cast<int>(20.0f * std::pow(10.0f, 3.0f * v));
+            int freq = juce::roundToInt(20.0f * std::pow(10.0f, 3.0f * v));
             frHighShelfFreqValueLabel.setText(juce::String(freq) + " Hz", juce::dontSendNotification);
             saveInputParam(WFSParameterIDs::inputFRhighShelfFreq, freq);
         };
@@ -2929,7 +2929,7 @@ private:
         };
         otomoCurveDial.onValueChanged = [this](float v) {
             // Bipolar: -100 to +100
-            int curve = static_cast<int>((v * 200.0f) - 100.0f);
+            int curve = juce::roundToInt((v * 200.0f) - 100.0f);
             otomoCurveValueLabel.setText(juce::String(curve), juce::dontSendNotification);
             saveInputParam(WFSParameterIDs::inputOtomoCurve, curve);
         };
@@ -2953,7 +2953,7 @@ private:
             parameters.getValueTreeState().beginUndoTransaction ("Input AutomOtion Speed Profile");
         };
         otomoSpeedProfileDial.onValueChanged = [this](float v) {
-            int percent = static_cast<int>(v * 100.0f);
+            int percent = juce::roundToInt(v * 100.0f);
             otomoSpeedProfileValueLabel.setText(juce::String(percent), juce::dontSendNotification);
             saveInputParam(WFSParameterIDs::inputOtomoSpeedProfile, percent);  // Save real percent
         };

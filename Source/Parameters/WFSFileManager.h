@@ -159,7 +159,7 @@ public:
     /** The backups one complete save made of the files it was replacing. */
     struct CompleteBackup
     {
-        juce::int64 timeMs = 0;
+        juce::int64 timeMs = 0;   // of its name, read as UTC: for order and distance
         juce::File system, network, inputs, outputs, reverbs;
         juce::File effects;   // none when the project had no effects.xml yet
     };
@@ -429,6 +429,18 @@ public:
         InclusionState getOverallState (int numChannels) const;
 
         void clear() { itemChannelStates.clear(); }
+
+        /** The channels changed places: for each slot, the slot its channel was
+            in, -1 for a new one (ChannelOrderWatch). A new one is included. */
+        void rearrange (const std::vector<int>& cameFrom)
+        {
+            std::map<juce::String, bool> next;
+            for (const auto& [key, included] : itemChannelStates)
+                for (size_t slot = 0; slot < cameFrom.size(); ++slot)
+                    if (cameFrom[slot] >= 0 && key.fromLastOccurrenceOf ("_", false, false).getIntValue() == cameFrom[slot])
+                        next[makeKey (key.upToLastOccurrenceOf ("_", false, false), static_cast<int> (slot))] = included;
+            itemChannelStates = std::move (next);
+        }
 
         /** Create key string for itemId and channel */
         static juce::String makeKey (const juce::String& itemId, int channelIndex);

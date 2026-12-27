@@ -1342,7 +1342,7 @@ private:
             band.freq.onGestureStart = [this, b] { ctx.beginGesture ("Effect EQ Band " + juce::String (b + 1) + " Freq"); };
             band.freq.onValueChanged = [this, b] (float v)
             {
-                const int freq = static_cast<int> (20.0f * std::pow (10.0f, 3.0f * v));
+                const int freq = juce::roundToInt (20.0f * std::pow (10.0f, 3.0f * v));
                 bands[static_cast<size_t> (b)].freqValue.setText (formatValue ((float) freq, "Hz"), juce::dontSendNotification);
                 if (! ctx.isLoadingParameters)
                     ctx.writeBand (eqInstance(), b, WFSParameterIDs::effectEQfreq, freq);

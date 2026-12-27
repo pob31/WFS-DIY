@@ -69,6 +69,13 @@ static std::optional<juce::var> validateFileLoadProperty (const juce::Identifier
                 + " (non-finite, " + kind + ")");
             return std::nullopt;
         }
+        // Slopes up to 20 were stored before beta74; the filter always stopped at 1
+        if (d > bounds->max && (propName == WFSParameterIDs::reverbPreEQslope || propName == WFSParameterIDs::reverbPostEQslope))
+        {
+            WFSLogger::getInstance().logInfo ("File load: " + propName.toString() + " " + juce::String (d, 2)
+                                              + " loaded as " + juce::String (bounds->max, 2));
+            return juce::var (bounds->max);
+        }
         if (d < bounds->min || d > bounds->max)
         {
             WFSLogger::getInstance().logWarning (
@@ -651,7 +658,7 @@ bool WFSFileManager::loadCompleteConfigBackup (int backupIndex)
         return false;
 
     WFSLogger::getInstance().logInfo ("Loading the complete backup of "
-                                      + juce::Time (set.timeMs).toString (true, true, true, true));
+                                      + set.system.getFileName());
 
     // Same pair rule as loadCompleteConfig, against the backup set.
     if (channelIdentityBypassDepth == 0)
@@ -783,7 +790,9 @@ static juce::int64 backupTimeFromName (const juce::File& file, const juce::Strin
         || stamp[8] != '_' || (stamp.length() > 15 && ! juce::String ("_ (").containsChar (stamp[15])))
         return -1;
 
-    return juce::Time (year, month - 1, day, hour, minute, second, juce::jmax (0, digits (16, 3))).toMilliseconds();
+    // As if it were UTC: this only orders and spaces them, and in the hour that
+    // comes twice at the end of summer time a local time says neither
+    return juce::Time (year, month - 1, day, hour, minute, second, juce::jmax (0, digits (16, 3)), false).toMilliseconds();
 }
 
 juce::Array<WFSFileManager::CompleteBackup> WFSFileManager::getCompleteBackups() const
@@ -1514,12 +1523,20 @@ bool WFSFileManager::importClusterLFOPresets (const juce::File& file)
         return false;
     }
 
-    // Replace existing presets section in Config
+    // A new section with every slot at its defaults, then what the file has,
+    // through the store's gate: a file with fewer slots left dead tiles, and a
+    // value out of range reached the sources at the next recall.
     auto config = valueTreeState.getConfigState();
     auto existing = config.getChildWithName (WFSParameterIDs::ClusterLFOPresets);
     if (existing.isValid())
         config.removeChild (existing, nullptr);
-    config.appendChild (presetsTree.createCopy(), nullptr);
+    for (int slot = 0; slot < presetsTree.getNumChildren(); ++slot)
+    {
+        const auto loaded = presetsTree.getChild (slot);
+        auto preset = valueTreeState.ensureClusterLFOPreset (slot);
+        for (int p = 0; preset.isValid() && p < loaded.getNumProperties(); ++p)
+            valueTreeState.writeSubTreeProperty (preset, loaded.getPropertyName (p), loaded.getProperty (loaded.getPropertyName (p)), nullptr);
+    }
     return true;
 }
 

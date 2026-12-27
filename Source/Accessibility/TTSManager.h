@@ -120,8 +120,21 @@ public:
         if (currentValue.isNotEmpty())
             immediateText += ": " + currentValue;
 
-        // Announce immediately (respecting rate limit)
-        doAnnouncement(immediateText, juce::AccessibilityHandler::AnnouncementPriority::medium);
+        // Announce immediately, or as soon as the rate limit allows: the control
+        // the pointer settles on is the one to name.
+        nameTimer.stopTimer();
+        const auto sinceLast = juce::Time::currentTimeMillis() - lastAnnouncementTime;
+        if (canAnnounce() || sinceLast < 0)
+            doAnnouncement(immediateText, juce::AccessibilityHandler::AnnouncementPriority::medium);
+        else
+        {
+            nameTimer.callback = [this, immediateText]
+            {
+                juce::ScopedLock sl2(lock);
+                doAnnouncement(immediateText, juce::AccessibilityHandler::AnnouncementPriority::medium);
+            };
+            nameTimer.startTimer(static_cast<int>(minAnnouncementIntervalMs - sinceLast) + 1);
+        }
 
         // Start timer for delayed help text
         if (helpText.isNotEmpty())
@@ -135,6 +148,7 @@ public:
     {
         juce::ScopedLock sl(lock);
         stopTimer();
+        nameTimer.stopTimer();
         pendingHelpText.clear();
         currentComponentName.clear();
         helpTextAnnounced = false;
@@ -271,12 +285,14 @@ public:
         if (helpText.isEmpty())
             return {};
 
-        // Find first period, comma, or parenthesis
+        // Find first period, comma, or parenthesis, in the wide forms of
+        // Japanese and Chinese too
         int endPos = helpText.length();
         for (int i = 0; i < helpText.length(); ++i)
         {
             juce::juce_wchar c = helpText[i];
-            if (c == '.' || c == '(' || c == ',')
+            if (c == '.' || c == '(' || c == ','
+                || c == 0x3002 || c == 0xff0e || c == 0xff08 || c == 0xff0c || c == 0x3001)
             {
                 endPos = i;
                 break;
@@ -332,6 +348,7 @@ private:
     ~TTSManager() override
     {
         stopTimer();
+        nameTimer.stopTimer();
         debounceTimer.stopTimer();
     }
 
@@ -384,6 +401,8 @@ private:
     juce::int64 componentEnteredTime = 0;
     juce::int64 lastAnnouncementTime = 0;
     bool helpTextAnnounced = false;
+
+    TTSDebounceTimer nameTimer;       // a control's name held back by the rate limit
 
     // Debounce state for rapid hover updates
     TTSDebounceTimer debounceTimer;
