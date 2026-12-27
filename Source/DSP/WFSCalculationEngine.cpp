@@ -1245,7 +1245,9 @@ float WFSCalculationEngine::calculateReverbFeedAngularAttenuation (int /*inputIn
 
 bool WFSCalculationEngine::recalculateMatrixIfDirty (const float* lsGains)
 {
-    if (!matrixDirty.load())
+    if (! matrixDirty.load()
+        && valueTreeState.getNumOutputChannels() == calculatedOutputs
+        && valueTreeState.getNumReverbChannels() == calculatedReverbs)
         return false;
 
     recalculateMatrix (lsGains);
@@ -1254,6 +1256,21 @@ bool WFSCalculationEngine::recalculateMatrixIfDirty (const float* lsGains)
 
 void WFSCalculationEngine::recalculateMatrix (const float* lsGains)
 {
+    // The matrices have room for more outputs and reverb nodes than a show has.
+    // The others stand at the origin, where nobody can see, move or mute them:
+    // worked out like the rest, they counted as the nearest speaker in Minimal
+    // Latency and as the loudest one in Common Attenuation, and took most of the time.
+    const int liveOutputs = juce::jlimit (0, numOutputs, valueTreeState.getNumOutputChannels());
+    const int liveReverbs = juce::jlimit (0, numReverbs, valueTreeState.getNumReverbChannels());
+    const bool countChanged = liveOutputs != calculatedOutputs || liveReverbs != calculatedReverbs;
+    if (countChanged)
+    {
+        recalculateAllListenerPositions();      // these mark everything dirty
+        recalculateAllReverbPositions();
+        calculatedOutputs = liveOutputs;
+        calculatedReverbs = liveReverbs;
+    }
+
     // Clear dirty flag at start (any new changes during calc will set it again)
     matrixDirty.store(false);
 
@@ -1470,6 +1487,23 @@ void WFSCalculationEngine::recalculateMatrix (const float* lsGains)
         newInputEffectHF = inputEffectHFAttenuationDb;
     }
 
+    // An output or a reverb node that is gone leaves nothing behind
+    if (countChanged)
+    {
+        const auto clearFrom = [] (int first, int stride, std::initializer_list<std::vector<float>*> matrices)
+        {
+            for (auto* matrix : matrices)
+                for (size_t row = 0; row < matrix->size(); row += static_cast<size_t> (stride))
+                    std::fill (matrix->begin() + static_cast<std::ptrdiff_t> (row) + first,
+                               matrix->begin() + static_cast<std::ptrdiff_t> (row) + stride, 0.0f);
+        };
+        clearFrom (liveOutputs, numOutputs, { &newDelays, &newLevels, &newHF, &newFRDelays, &newFRLevels, &newFRHF,
+                                              &newReverbOutputDelays, &newReverbOutputLevels, &newReverbOutputHF });
+        clearFrom (liveReverbs, numReverbs, { &newInputReverbDelays, &newInputReverbLevels, &newInputReverbHF });
+        for (auto* matrix : { &newReverbOutputDelays, &newReverbOutputLevels, &newReverbOutputHF })
+            std::fill (matrix->begin() + static_cast<std::ptrdiff_t> (liveReverbs) * numOutputs, matrix->end(), 0.0f);
+    }
+
     // ==========================================================================
     // EFFECTS: PER-CHANNEL PARAMETERS, READ ONCE
     // ==========================================================================
@@ -1591,7 +1625,7 @@ void WFSCalculationEngine::recalculateMatrix (const float* lsGains)
 
     // Cache output array assignments (0 = Single, 1-10 = Array 1-10)
     std::vector<int> outputArrayAssignments (static_cast<size_t> (numOutputs), 0);
-    for (int outIdx = 0; outIdx < numOutputs; ++outIdx)
+    for (int outIdx = 0; outIdx < liveOutputs; ++outIdx)
     {
         auto outputChannelSection = valueTreeState.getOutputChannelSection (outIdx);
         outputArrayAssignments[static_cast<size_t> (outIdx)] =
@@ -1708,7 +1742,7 @@ void WFSCalculationEngine::recalculateMatrix (const float* lsGains)
         std::fill (tempDistanceAttenDb.begin(), tempDistanceAttenDb.end(), 0.0f);
         std::fill (tempAngularAtten.begin(), tempAngularAtten.end(), 0.0f);
 
-        for (int outIdx = 0; outIdx < numOutputs; ++outIdx)
+        for (int outIdx = 0; outIdx < liveOutputs; ++outIdx)
         {
             const size_t matrixIdx = static_cast<size_t> (inIdx * numOutputs + outIdx);
 
@@ -1918,7 +1952,7 @@ void WFSCalculationEngine::recalculateMatrix (const float* lsGains)
         bool foundValidOutput = false;
 
         keepLastOpenOutputs (validForMinLatency, enabledForMinLatency, inIdx);
-        for (int outIdx = 0; outIdx < numOutputs; ++outIdx)
+        for (int outIdx = 0; outIdx < liveOutputs; ++outIdx)
         {
             if (validForMinLatency[static_cast<size_t> (outIdx)])
             {
@@ -1966,7 +2000,7 @@ void WFSCalculationEngine::recalculateMatrix (const float* lsGains)
         {
             // Mode 0: Acoustic Precedence
             // finalDelay = calculatedDelay + haasEffect - systemLatency + inputDelayLatency + outputDelayLatency
-            for (int outIdx = 0; outIdx < numOutputs; ++outIdx)
+            for (int outIdx = 0; outIdx < liveOutputs; ++outIdx)
             {
                 const size_t matrixIdx = static_cast<size_t> (inIdx * numOutputs + outIdx);
 
@@ -1992,7 +2026,7 @@ void WFSCalculationEngine::recalculateMatrix (const float* lsGains)
             // Identically zero in Phase 0.
             if (foundValidOutput)
             {
-                for (int outIdx = 0; outIdx < numOutputs; ++outIdx)
+                for (int outIdx = 0; outIdx < liveOutputs; ++outIdx)
                 {
                     const size_t matrixIdx = static_cast<size_t> (inIdx * numOutputs + outIdx);
 
@@ -2003,7 +2037,7 @@ void WFSCalculationEngine::recalculateMatrix (const float* lsGains)
             else if (latencyCompensationMs > 0.0f)
             {
                 // No valid min-latency outputs: still hold the reference
-                for (int outIdx = 0; outIdx < numOutputs; ++outIdx)
+                for (int outIdx = 0; outIdx < liveOutputs; ++outIdx)
                 {
                     const size_t matrixIdx = static_cast<size_t> (inIdx * numOutputs + outIdx);
                     newDelays[matrixIdx] = juce::jmax (0.0f, newDelays[matrixIdx] + latencyCompensationMs);
@@ -2015,7 +2049,7 @@ void WFSCalculationEngine::recalculateMatrix (const float* lsGains)
         float rampOffset = localRampOffset[static_cast<size_t> (inIdx)];
         if (std::abs (rampOffset) > 0.001f)
         {
-            for (int outIdx = 0; outIdx < numOutputs; ++outIdx)
+            for (int outIdx = 0; outIdx < liveOutputs; ++outIdx)
             {
                 const size_t matrixIdx = static_cast<size_t> (inIdx * numOutputs + outIdx);
                 newDelays[matrixIdx] = juce::jmax (0.0f, newDelays[matrixIdx] + rampOffset);
@@ -2039,7 +2073,7 @@ void WFSCalculationEngine::recalculateMatrix (const float* lsGains)
         // Find minimum attenuation (needed for both current calc and ramp compensation).
         // Uses the distance-only component so the lift never claws back the user's
         // input-attenuation trim - it only removes the common distance floor.
-        for (int outIdx = 0; outIdx < numOutputs; ++outIdx)
+        for (int outIdx = 0; outIdx < liveOutputs; ++outIdx)
         {
             if (validForCommonAtten[static_cast<size_t> (outIdx)])
             {
@@ -2098,7 +2132,7 @@ void WFSCalculationEngine::recalculateMatrix (const float* lsGains)
         float commonAttenRampOffset = localCommonAttenRampOffsetDb[static_cast<size_t> (inIdx)];
 
         // Apply common attenuation adjustment and convert to linear levels
-        for (int outIdx = 0; outIdx < numOutputs; ++outIdx)
+        for (int outIdx = 0; outIdx < liveOutputs; ++outIdx)
         {
             const size_t matrixIdx = static_cast<size_t> (inIdx * numOutputs + outIdx);
 
@@ -2173,7 +2207,7 @@ void WFSCalculationEngine::recalculateMatrix (const float* lsGains)
             slicePos.y += sliceDesc.offsetY;
             slicePos.z += sliceDesc.offsetZ;
 
-            for (int outIdx = 0; outIdx < numOutputs; ++outIdx)
+            for (int outIdx = 0; outIdx < liveOutputs; ++outIdx)
             {
                 const size_t matrixIdx = static_cast<size_t> (slot * numOutputs + outIdx);
 
@@ -2376,7 +2410,7 @@ void WFSCalculationEngine::recalculateMatrix (const float* lsGains)
             std::fill (tempDistanceAttenDb.begin(), tempDistanceAttenDb.end(), 0.0f);
             std::fill (tempAngularAtten.begin(), tempAngularAtten.end(), 0.0f);
 
-            for (int outIdx = 0; outIdx < numOutputs; ++outIdx)
+            for (int outIdx = 0; outIdx < liveOutputs; ++outIdx)
             {
                 const size_t matrixIdx = static_cast<size_t> (slot * numOutputs + outIdx);
 
@@ -2448,7 +2482,7 @@ void WFSCalculationEngine::recalculateMatrix (const float* lsGains)
             bool foundValidOutput = false;
 
             keepLastOpenOutputs (validForMinLatency, enabledForMinLatency, slot);
-            for (int outIdx = 0; outIdx < numOutputs; ++outIdx)
+            for (int outIdx = 0; outIdx < liveOutputs; ++outIdx)
             {
                 if (validForMinLatency[static_cast<size_t> (outIdx)])
                 {
@@ -2461,7 +2495,7 @@ void WFSCalculationEngine::recalculateMatrix (const float* lsGains)
                 }
             }
 
-            for (int outIdx = 0; outIdx < numOutputs; ++outIdx)
+            for (int outIdx = 0; outIdx < liveOutputs; ++outIdx)
             {
                 const size_t matrixIdx = static_cast<size_t> (slot * numOutputs + outIdx);
                 if (p.minimalLatencyMode == 0)
@@ -2483,7 +2517,7 @@ void WFSCalculationEngine::recalculateMatrix (const float* lsGains)
             float minAttenuation = -92.0f;
             bool foundValidForCommon = false;
 
-            for (int outIdx = 0; outIdx < numOutputs; ++outIdx)
+            for (int outIdx = 0; outIdx < liveOutputs; ++outIdx)
             {
                 if (validForCommonAtten[static_cast<size_t> (outIdx)])
                 {
@@ -2505,7 +2539,7 @@ void WFSCalculationEngine::recalculateMatrix (const float* lsGains)
             // returns that are not (the direct rows are the global switch's job)
             const bool soloedOut = anyEffectSoloed && ! p.solo;
 
-            for (int outIdx = 0; outIdx < numOutputs; ++outIdx)
+            for (int outIdx = 0; outIdx < liveOutputs; ++outIdx)
             {
                 const size_t matrixIdx = static_cast<size_t> (slot * numOutputs + outIdx);
                 if (newLevels[matrixIdx] <= 0.0f)
@@ -2567,7 +2601,7 @@ void WFSCalculationEngine::recalculateMatrix (const float* lsGains)
         // If FR not active for this input, zero all FR entries
         if (frActive == 0)
         {
-            for (int outIdx = 0; outIdx < numOutputs; ++outIdx)
+            for (int outIdx = 0; outIdx < liveOutputs; ++outIdx)
             {
                 const size_t matrixIdx = static_cast<size_t>(inIdx * numOutputs + outIdx);
                 newFRDelays[matrixIdx] = 0.0f;
@@ -2580,7 +2614,7 @@ void WFSCalculationEngine::recalculateMatrix (const float* lsGains)
         // Skip if source is at or below floor (z <= 0) - no reflection possible
         if (inputPos.z <= 0.0f)
         {
-            for (int outIdx = 0; outIdx < numOutputs; ++outIdx)
+            for (int outIdx = 0; outIdx < liveOutputs; ++outIdx)
             {
                 const size_t matrixIdx = static_cast<size_t>(inIdx * numOutputs + outIdx);
                 newFRDelays[matrixIdx] = 0.0f;
@@ -2596,7 +2630,7 @@ void WFSCalculationEngine::recalculateMatrix (const float* lsGains)
         // Get FR parameters
         float frAttenDb = hackousticsSection.getProperty(inputFRattenuation, -3.0f);
 
-        for (int outIdx = 0; outIdx < numOutputs; ++outIdx)
+        for (int outIdx = 0; outIdx < liveOutputs; ++outIdx)
         {
             const size_t matrixIdx = static_cast<size_t>(inIdx * numOutputs + outIdx);
 
@@ -2723,7 +2757,7 @@ void WFSCalculationEngine::recalculateMatrix (const float* lsGains)
         if (isInputReverbMuted (inIdx))
         {
             // Zero out all reverb sends for this input, derived slice rows included
-            for (int revIdx = 0; revIdx < numReverbs; ++revIdx)
+            for (int revIdx = 0; revIdx < liveReverbs; ++revIdx)
             {
                 const size_t matrixIdx = static_cast<size_t> (inIdx * numReverbs + revIdx);
                 newInputReverbDelays[matrixIdx] = 0.0f;
@@ -2734,7 +2768,7 @@ void WFSCalculationEngine::recalculateMatrix (const float* lsGains)
                                 && slice <= spatcore::wfs::RenderSourceMap::kDerivedPerStereo; ++slice)
             {
                 const int slot = channelFirstDerivedSlot + (slice - 1);
-                for (int revIdx = 0; revIdx < numReverbs; ++revIdx)
+                for (int revIdx = 0; revIdx < liveReverbs; ++revIdx)
                 {
                     const size_t matrixIdx = static_cast<size_t> (slot * numReverbs + revIdx);
                     newInputReverbDelays[matrixIdx] = 0.0f;
@@ -2793,7 +2827,7 @@ void WFSCalculationEngine::recalculateMatrix (const float* lsGains)
         std::fill (tempReverbAttenuationDb.begin(), tempReverbAttenuationDb.end(), -92.0f);
         std::fill (tempReverbAngularAtten.begin(), tempReverbAngularAtten.end(), 0.0f);
 
-        for (int revIdx = 0; revIdx < numReverbs; ++revIdx)
+        for (int revIdx = 0; revIdx < liveReverbs; ++revIdx)
         {
             const size_t matrixIdx = static_cast<size_t> (inIdx * numReverbs + revIdx);
             const Position& reverbFeedPos = localReverbFeedPositions[static_cast<size_t> (revIdx)];
@@ -2918,7 +2952,7 @@ void WFSCalculationEngine::recalculateMatrix (const float* lsGains)
         if (minimalLatencyMode == 1)
         {
             // Minimal Latency Mode: find minimum delay among valid reverbs
-            for (int revIdx = 0; revIdx < numReverbs; ++revIdx)
+            for (int revIdx = 0; revIdx < liveReverbs; ++revIdx)
             {
                 if (validReverbForMinLatency[static_cast<size_t> (revIdx)])
                 {
@@ -2933,7 +2967,7 @@ void WFSCalculationEngine::recalculateMatrix (const float* lsGains)
 
             if (reverbFoundValid)
             {
-                for (int revIdx = 0; revIdx < numReverbs; ++revIdx)
+                for (int revIdx = 0; revIdx < liveReverbs; ++revIdx)
                 {
                     const size_t matrixIdx = static_cast<size_t> (inIdx * numReverbs + revIdx);
                     if (newInputReverbLevels[matrixIdx] > 0.0f)
@@ -2947,7 +2981,7 @@ void WFSCalculationEngine::recalculateMatrix (const float* lsGains)
             }
             else if (latencyCompensationMs > 0.0f)
             {
-                for (int revIdx = 0; revIdx < numReverbs; ++revIdx)
+                for (int revIdx = 0; revIdx < liveReverbs; ++revIdx)
                 {
                     const size_t matrixIdx = static_cast<size_t> (inIdx * numReverbs + revIdx);
                     if (newInputReverbLevels[matrixIdx] > 0.0f)
@@ -2958,7 +2992,7 @@ void WFSCalculationEngine::recalculateMatrix (const float* lsGains)
         else
         {
             // Acoustic Precedence Mode: add haas/latency offsets
-            for (int revIdx = 0; revIdx < numReverbs; ++revIdx)
+            for (int revIdx = 0; revIdx < liveReverbs; ++revIdx)
             {
                 const size_t matrixIdx = static_cast<size_t> (inIdx * numReverbs + revIdx);
                 if (newInputReverbLevels[matrixIdx] > 0.0f)
@@ -2974,7 +3008,7 @@ void WFSCalculationEngine::recalculateMatrix (const float* lsGains)
         }
 
         // Apply common attenuation adjustment (from outputs) and convert to linear levels
-        for (int revIdx = 0; revIdx < numReverbs; ++revIdx)
+        for (int revIdx = 0; revIdx < liveReverbs; ++revIdx)
         {
             const size_t matrixIdx = static_cast<size_t> (inIdx * numReverbs + revIdx);
 
@@ -3017,7 +3051,7 @@ void WFSCalculationEngine::recalculateMatrix (const float* lsGains)
             slicePos.y += sliceDesc.offsetY;
             slicePos.z += sliceDesc.offsetZ;
 
-            for (int revIdx = 0; revIdx < numReverbs; ++revIdx)
+            for (int revIdx = 0; revIdx < liveReverbs; ++revIdx)
             {
                 const size_t matrixIdx = static_cast<size_t> (slot * numReverbs + revIdx);
 
@@ -3171,7 +3205,7 @@ void WFSCalculationEngine::recalculateMatrix (const float* lsGains)
 
             if (p.muteReverbSends)
             {
-                for (int revIdx = 0; revIdx < numReverbs; ++revIdx)
+                for (int revIdx = 0; revIdx < liveReverbs; ++revIdx)
                 {
                     const size_t matrixIdx = static_cast<size_t> (slot * numReverbs + revIdx);
                     newInputReverbDelays[matrixIdx] = 0.0f;
@@ -3185,7 +3219,7 @@ void WFSCalculationEngine::recalculateMatrix (const float* lsGains)
             std::fill (tempReverbAttenuationDb.begin(), tempReverbAttenuationDb.end(), -92.0f);
             std::fill (tempReverbAngularAtten.begin(), tempReverbAngularAtten.end(), 0.0f);
 
-            for (int revIdx = 0; revIdx < numReverbs; ++revIdx)
+            for (int revIdx = 0; revIdx < liveReverbs; ++revIdx)
             {
                 const size_t matrixIdx = static_cast<size_t> (slot * numReverbs + revIdx);
                 const Position& reverbFeedPos = localReverbFeedPositions[static_cast<size_t> (revIdx)];
@@ -3226,7 +3260,7 @@ void WFSCalculationEngine::recalculateMatrix (const float* lsGains)
                 float reverbMinDelay = std::numeric_limits<float>::max();
                 bool reverbFoundValid = false;
 
-                for (int revIdx = 0; revIdx < numReverbs; ++revIdx)
+                for (int revIdx = 0; revIdx < liveReverbs; ++revIdx)
                 {
                     if (validReverbForMinLatency[static_cast<size_t> (revIdx)])
                     {
@@ -3241,7 +3275,7 @@ void WFSCalculationEngine::recalculateMatrix (const float* lsGains)
 
                 if (reverbFoundValid)
                 {
-                    for (int revIdx = 0; revIdx < numReverbs; ++revIdx)
+                    for (int revIdx = 0; revIdx < liveReverbs; ++revIdx)
                     {
                         const size_t matrixIdx = static_cast<size_t> (slot * numReverbs + revIdx);
                         if (newInputReverbLevels[matrixIdx] > 0.0f)
@@ -3251,7 +3285,7 @@ void WFSCalculationEngine::recalculateMatrix (const float* lsGains)
             }
             else
             {
-                for (int revIdx = 0; revIdx < numReverbs; ++revIdx)
+                for (int revIdx = 0; revIdx < liveReverbs; ++revIdx)
                 {
                     const size_t matrixIdx = static_cast<size_t> (slot * numReverbs + revIdx);
                     if (newInputReverbLevels[matrixIdx] > 0.0f)
@@ -3270,7 +3304,7 @@ void WFSCalculationEngine::recalculateMatrix (const float* lsGains)
             const float commonAttenAdjustment = effectCommonAttenAdjustments[static_cast<size_t> (fx)];
             const bool soloedOut = anyEffectSoloed && ! p.solo;
 
-            for (int revIdx = 0; revIdx < numReverbs; ++revIdx)
+            for (int revIdx = 0; revIdx < liveReverbs; ++revIdx)
             {
                 const size_t matrixIdx = static_cast<size_t> (slot * numReverbs + revIdx);
                 if (newInputReverbLevels[matrixIdx] <= 0.0f)
@@ -3303,7 +3337,7 @@ void WFSCalculationEngine::recalculateMatrix (const float* lsGains)
     std::vector<bool> validOutputForReverbMinLatency (static_cast<size_t> (numOutputs), false);
     std::vector<bool> validOutputForReverbCommonAtten (static_cast<size_t> (numOutputs), false);
 
-    for (int revIdx = 0; revIdx < numReverbs; ++revIdx)
+    for (int revIdx = 0; revIdx < liveReverbs; ++revIdx)
     {
         const Position& returnPos = localReverbReturnPositions[static_cast<size_t> (revIdx)];
 
@@ -3322,7 +3356,7 @@ void WFSCalculationEngine::recalculateMatrix (const float* lsGains)
         std::fill (tempReverbReturnAttenDb.begin(), tempReverbReturnAttenDb.end(), -92.0f);
         std::fill (tempReverbReturnAngularAtten.begin(), tempReverbReturnAngularAtten.end(), 0.0f);
 
-        for (int outIdx = 0; outIdx < numOutputs; ++outIdx)
+        for (int outIdx = 0; outIdx < liveOutputs; ++outIdx)
         {
             const size_t matrixIdx = static_cast<size_t> (revIdx * numOutputs + outIdx);
 
@@ -3393,7 +3427,7 @@ void WFSCalculationEngine::recalculateMatrix (const float* lsGains)
         float minDelay = std::numeric_limits<float>::max();
         bool foundValid = false;
 
-        for (int outIdx = 0; outIdx < numOutputs; ++outIdx)
+        for (int outIdx = 0; outIdx < liveOutputs; ++outIdx)
         {
             if (validOutputForReverbMinLatency[static_cast<size_t> (outIdx)])
             {
@@ -3408,7 +3442,7 @@ void WFSCalculationEngine::recalculateMatrix (const float* lsGains)
 
         if (foundValid)
         {
-            for (int outIdx = 0; outIdx < numOutputs; ++outIdx)
+            for (int outIdx = 0; outIdx < liveOutputs; ++outIdx)
             {
                 const size_t matrixIdx = static_cast<size_t> (revIdx * numOutputs + outIdx);
                 if (newReverbOutputLevels[matrixIdx] > 0.0f)
@@ -3429,7 +3463,7 @@ void WFSCalculationEngine::recalculateMatrix (const float* lsGains)
             float minAttenuation = -92.0f;
             bool foundValidForCommon = false;
 
-            for (int outIdx = 0; outIdx < numOutputs; ++outIdx)
+            for (int outIdx = 0; outIdx < liveOutputs; ++outIdx)
             {
                 if (validOutputForReverbCommonAtten[static_cast<size_t> (outIdx)])
                 {
@@ -3448,7 +3482,7 @@ void WFSCalculationEngine::recalculateMatrix (const float* lsGains)
         }
 
         // Apply common attenuation and convert to linear
-        for (int outIdx = 0; outIdx < numOutputs; ++outIdx)
+        for (int outIdx = 0; outIdx < liveOutputs; ++outIdx)
         {
             const size_t matrixIdx = static_cast<size_t> (revIdx * numOutputs + outIdx);
 

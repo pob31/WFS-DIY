@@ -34,7 +34,9 @@ The other Lows (network-B3 to B11, mcp-B7, state-B3, gui-B3, gui-B4, old-4, old-
 
 Read, not tested: network-B5 (two tablets need two addresses), network-B11 (needs a DNS server that does not answer), state-B3 (needs two accounts), gui-B3 and gui-B4 (by hand), old-4.
 
-Still open: old-2 (its own session).
+**old-2, first half:** only the outputs a show has are worked out, as the maintainer proposed, and only the reverb nodes it has: the 32 places for those counted in the same way in the reverb sends, which the audit had not seen. That also completes audio-B2.
+
+Still open: what a speaker that is in the show but not in this venue should do. It gets its own session.
 
 ## 2. Order of work
 

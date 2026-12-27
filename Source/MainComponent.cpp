@@ -12273,6 +12273,34 @@ void MainComponent::runChannelListSelfTest()
                 check(open == muted, "Y2: muting a return on every output leaves its delays where they are");
                 vts.setEffectParameter(0, P::effectMutes, allOff());
                 calc->recalculateMatrix(nullptr);
+
+                // Only the show's own outputs count: the nearest of them plays at
+                // once. The places in the matrix past them stand at the origin,
+                // and the return is put right there.
+                const float heldY = WFSVar::toFloat(vts.getEffectParameter(0, P::effectPositionY));
+                std::vector<juce::var> outY;
+                for (int o = 0; o < liveOutputs; ++o)
+                {
+                    outY.push_back(vts.getOutputParameter(o, P::outputPositionY));
+                    vts.setOutputParameter(o, P::outputPositionY, -5.0f);
+                }
+                vts.setEffectParameter(0, P::effectPositionY, 0.5f);
+                vts.setEffectParameter(0, P::effectMutes, rowMuting(numOutputs));    // on everywhere, those places included
+                const auto near0 = delays();
+                float shortest = 1.0e9f, levelPast = 0.0f;
+                for (int o = 0; o < liveOutputs; ++o)
+                    if (cellOut(firstFx, o) > 0.0f)
+                        shortest = juce::jmin(shortest, near0[(size_t) o]);
+                for (int slot = 0; slot < map.count; ++slot)
+                    for (int o = liveOutputs; o < numOutputs; ++o)
+                        levelPast = juce::jmax(levelPast, cellOut(slot, o));
+                check(shortest == 0.0f, "Y2: in Minimal Latency the nearest of the show's speakers plays at once ("
+                                            + juce::String(shortest, 2) + " ms)");
+                check(levelPast == 0.0f, "Y2: nothing is worked out for outputs the show does not have");
+                for (int o = 0; o < liveOutputs; ++o)
+                    vts.setOutputParameter(o, P::outputPositionY, outY[(size_t) o]);
+                vts.setEffectParameter(0, P::effectPositionY, heldY);
+                calc->recalculateMatrix(nullptr);
             }
 
             // Y3: the feed matrix, input 0 -> effect 0

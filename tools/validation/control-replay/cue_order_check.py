@@ -148,7 +148,10 @@ def main() -> int:
                     start = read("/wfs/input/1/attenuation")
                 print(f"[order]       {how}: first seen after {1000 * (time.monotonic() - fired):.0f} ms, at {start:.1f} dB")
                 check(f"{how}: a fade starts from the level set just before it", start, -40.0, 20.5)
-                time.sleep(1.2)
+                time.sleep(1.0)
+                # A read can be answered just before the step that ends the fade
+                while read("/wfs/input/1/attenuation") != 0.0 and time.monotonic() - fired < 2.5:
+                    time.sleep(0.05)
                 check(f"{how}: ...and arrives", read("/wfs/input/1/attenuation"), 0.0)
 
                 put(("/wfs/input/constraintDistance", [("i", 2), ("i", 0)]), ("/wfs/input/coordinateMode", [("i", 2), ("i", 1)]),

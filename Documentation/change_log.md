@@ -5,6 +5,7 @@ All notable changes to WFS DIY are documented in this file, organized by release
 ## Unreleased
 
 ### Changed
+- **Minimal Latency and Common Attenuation go by the speakers the show has.** The app always worked with 128 outputs and 32 reverb nodes, and the ones a show does not have counted as speakers and nodes standing at the origin. The nearest speaker could play late and the loudest one too quiet. With front fills near the origin, the difference is small, about 1 dB; with every speaker several metres away from it, it is more. Outputs that are in the show and were never positioned still count: mute them, or take them out of Minimal Latency, which works now.
 - **Shows whose FDN reverb has a Size other than 1 sound different.** The stored Size was ignored until the engine was restarted; it is used from the start now. Moving it is heard after a quarter of a second, behind a short fade.
 - **The reverb post-EQ over OSC takes its band:** `/wfs/config/reverb/postEQgain <band 1-4> <value>`, as documented. The band number used to be taken as the value and written to all four bands. A message without a band is refused.
 - **Sampler sets are numbered from 1 everywhere.** The app sent and published them from 0 and received them from 1.
@@ -22,7 +23,7 @@ All notable changes to WFS DIY are documented in this file, organized by release
 ### Fixed
 
 **Sound**
-- Muting or unmuting a route no longer sweeps its pitch, nor does muting a whole input in Minimal Latency when the origin is in the middle of the stage. With the origin at the front edge, muting everything can still bend it.
+- Muting or unmuting a route no longer sweeps its pitch, nor does muting a whole input in Minimal Latency.
 - **Output Buffer algorithm on the CPU:** a speaker whose delay works out at 0 played one second late, at full level. In Minimal Latency that was the nearest speaker of every source.
 - Array mutes, output attenuation and output EQ are in place from the first block after an audio device restarts.
 - **GPU:** a late block no longer leaves one input or speaker a block behind the others for good, and an underrun no longer adds latency that stays. Adjusting the length or trim of an impulse response no longer cuts its tail.
