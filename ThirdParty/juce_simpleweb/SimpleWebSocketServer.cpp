@@ -104,9 +104,9 @@ void SimpleWebSocketServer::send(const char* data, int numData)
 
 void SimpleWebSocketServer::sendTo(const String& message, const String& id)
 {
-	if (connectionMap.contains(id))
+	if (auto connection = connectionMap[id])   // null when it has closed, also just now
 	{
-		connectionMap[id]->send(message.toStdString());
+		connection->send(message.toStdString());
 	}
 	else
 	{
@@ -118,9 +118,9 @@ void SimpleWebSocketServer::sendTo(const MemoryBlock& data, const String& id)
 {
 	std::shared_ptr<WsServer::OutMessage> out_message = std::make_shared<WsServer::OutMessage>();
 	out_message->write((const char*) data.getData(), data.getSize());
-	if (connectionMap.contains(id))
+	if (auto connection = connectionMap[id])   // null when it has closed, also just now
 	{
-		connectionMap[id]->send(out_message, nullptr, 130); // 130 = binary
+		connection->send(out_message, nullptr, 130); // 130 = binary
 	}
 	else
 	{
@@ -482,9 +482,9 @@ void SecureWebSocketServer::send(const char* data, int numData)
 
 void SecureWebSocketServer::sendTo(const String& message, const String& id)
 {
-	if (connectionMap.contains(id))
+	if (auto connection = connectionMap[id])   // null when it has closed, also just now
 	{
-		connectionMap[id]->send(message.toStdString());
+		connection->send(message.toStdString());
 	}
 	else
 	{
@@ -496,9 +496,9 @@ void SecureWebSocketServer::sendTo(const MemoryBlock& data, const String& id)
 {
 	std::shared_ptr<WssServer::OutMessage> out_message = std::make_shared<WssServer::OutMessage>();
 	out_message->write((const char*) data.getData(), data.getSize());
-	if (connectionMap.contains(id))
+	if (auto connection = connectionMap[id])   // null when it has closed, also just now
 	{
-		connectionMap[id]->send(out_message, nullptr, 130); // 130 = binary
+		connection->send(out_message, nullptr, 130); // 130 = binary
 	}
 	else
 	{

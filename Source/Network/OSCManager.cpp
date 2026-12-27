@@ -179,7 +179,14 @@ OSCManager::OSCManager(WFSValueTreeState& valueTreeState)
         "/wfs/effect/sendOn",
         "/wfs/effect/fxSendLevel",
         "/wfs/effect/fxSendOn",
-        "/wfs/effect/mapVisible"
+        "/wfs/effect/mapVisible",
+
+        // Config addresses are keyed on the address alone, and these name a band
+        OSCPaths::CONFIG_REVERB_POST_EQ_SHAPE,
+        OSCPaths::CONFIG_REVERB_POST_EQ_FREQ,
+        OSCPaths::CONFIG_REVERB_POST_EQ_GAIN,
+        OSCPaths::CONFIG_REVERB_POST_EQ_Q,
+        OSCPaths::CONFIG_REVERB_POST_EQ_SLOPE
     };
 
     // One EQ band per message: the band is the second int32, and without it in
@@ -256,6 +263,8 @@ OSCManager::~OSCManager()
     clusterMemberFlushTimer.stopTimer();
     remoteMapFlushTimer.stopTimer();
     stopListening();
+    for (auto* pool : { &remoteDumpThread, &qlabExportThread, &goDotExportThread })
+        pool->removeAllJobs(true, 5000);
     disconnectAll();
     state.removeListener(this);
 }
@@ -481,32 +490,7 @@ bool OSCManager::connectTarget(int targetIndex)
     if (config.protocol == Protocol::Remote)
         remoteStates[static_cast<size_t>(targetIndex)].stallNotified = false;
 
-    // Set up callback for async TCP connections
-    conn->onStatusChanged = [this, targetIndex, ipAddr = config.ipAddress, port = config.port](ConnectionStatus newStatus)
-    {
-        updateTargetStatus(targetIndex, newStatus);
-        if (newStatus == ConnectionStatus::Connected)
-        {
-            logger.logText("Connected to target " + juce::String(targetIndex + 1) +
-                           " (" + ipAddr + ":" + juce::String(port) + ")");
-            WFSLogger::getInstance().logInfo ("OSC target " + juce::String(targetIndex + 1)
-                                              + " connected (" + ipAddr + ":" + juce::String(port) + ")");
-        }
-        else if (newStatus == ConnectionStatus::Error)
-        {
-            logger.logText("Failed to connect to target " + juce::String(targetIndex + 1) +
-                           " (" + ipAddr + ":" + juce::String(port) + ")");
-            WFSLogger::getInstance().logWarning ("OSC target " + juce::String(targetIndex + 1)
-                                                  + " connection failed (" + ipAddr + ":" + juce::String(port) + ")");
-        }
-        else if (newStatus == ConnectionStatus::Disconnected)
-        {
-            WFSLogger::getInstance().logInfo ("OSC target " + juce::String(targetIndex + 1)
-                                              + " disconnected (" + ipAddr + ":" + juce::String(port) + ")");
-        }
-    };
-
-    // For TCP, connect() returns true immediately and status comes via callback
+    // For TCP, connect() returns at once and timerCallback follows the status
     // For UDP, connect() is synchronous
     if (conn->connect())
     {
@@ -539,8 +523,7 @@ bool OSCManager::connectTarget(int targetIndex)
         }
         else
         {
-            // TCP - set to Connecting, final status will come via callback
-            updateTargetStatus(targetIndex, ConnectionStatus::Connecting);
+            updateTargetStatus(targetIndex, conn->getStatus());   // connected already, or on its way
         }
         return true;
     }
@@ -926,7 +909,7 @@ void OSCManager::loadMQTTMapping()
         return text.isNotEmpty() ? text : juce::String(fallback);
     };
 
-    mqttReceiver->setTagIdsFromString(stored(WFSParameterIDs::trackingMqttTagIds, ""));
+    mqttReceiver->setTagIds(state.getMqttTagsByNumber());
     mqttReceiver->setJsonFieldNames(stored(WFSParameterIDs::trackingMqttJsonX, "x"),
                                     stored(WFSParameterIDs::trackingMqttJsonY, "y"),
                                     stored(WFSParameterIDs::trackingMqttJsonZ, "z"),
@@ -1233,8 +1216,14 @@ void OSCManager::valueTreePropertyChanged(juce::ValueTree& tree, const juce::Ide
         tree.getType() == WFSParameterIDs::PostEQBand ||
         tree.getType() == WFSParameterIDs::ReverbPostExp)
     {
-        auto msg = OSCMessageBuilder::buildConfigMessage(property,
-                       static_cast<float>(static_cast<double>(tree.getProperty(property))));
+        const auto value = static_cast<float>(static_cast<double>(tree.getProperty(property)));
+        auto msg = OSCMessageBuilder::buildConfigMessage(property, value);
+        if (msg.has_value() && tree.getType() == WFSParameterIDs::PostEQBand)
+        {
+            msg->clear();
+            msg->addInt32(static_cast<int>(tree.getProperty(WFSParameterIDs::id)));
+            msg->addFloat32(value);
+        }
         if (msg.has_value())
         {
             for (int i = 0; i < MAX_TARGETS; ++i)
@@ -1324,7 +1313,7 @@ void OSCManager::valueTreePropertyChanged(juce::ValueTree& tree, const juce::Ide
             if (isInput && isNumeric)
             {
                 msg = OSCMessageBuilder::buildInputMessage(property, channelId,
-                                                           static_cast<float>(static_cast<double>(value)));
+                                                           static_cast<float>(static_cast<double>(OSCMessageBuilder::valueOnTheWire(property, value))));
             }
             else if (isOutput && isNumeric)
             {
@@ -1579,6 +1568,8 @@ void OSCManager::timerCallback()
                 auto newStatus = connections[static_cast<size_t>(i)]->getStatus();
                 if (newStatus != targetStatuses[static_cast<size_t>(i)])
                 {
+                    if (config.mode == ConnectionMode::TCP)
+                        logTCPStatus(i, newStatus);
                     updateTargetStatus(i, newStatus);
                 }
             }
@@ -1779,7 +1770,7 @@ void OSCManager::sendRemoteMapTo(int targetIndex, int mask)
             || remoteStates[static_cast<size_t>(i)].phase != RemoteConnectionState::Phase::Connected)
             continue;
 
-        std::thread([this, i, msgs = messages]() { sendMessagesAsBundles(i, msgs); }).detach();
+        remoteDumpThread.addJob([this, i, msgs = messages]() { sendMessagesAsBundles(i, msgs); });
     }
     lastRemoteMapRevSendMs = juce::Time::getMillisecondCounter();
 }
@@ -2056,6 +2047,7 @@ void OSCManager::handleIncomingMessage(const juce::OSCMessage& message,
         {
             auto& remoteState = remoteStates[static_cast<size_t>(targetIndex)];
             remoteState.phase = RemoteConnectionState::Phase::Disconnected;
+            clusterGestures.clear();
             updateTargetStatus(targetIndex, ConnectionStatus::Connecting);
         }
     }
@@ -2883,8 +2875,15 @@ void OSCManager::handleStandardOSCMessage(const juce::OSCMessage& message,
 
         if (isPolarCoord && message.size() >= 2)
         {
-            int channelId = OSCMessageRouter::extractInt(message[0]);
-            float newValue = OSCMessageRouter::extractFloat(message[1]);
+            const int channelId = static_cast<int>(OSCMessageRouter::extractFloatLenient(message[0]));
+            if (message[1].isString() && ! OSCMessageRouter::isNumericString(message[1].getString()))
+            {
+                const juce::String why = paramName + " takes a number, not \"" + message[1].getString() + "\"";
+                logger.logRejected (address, senderIP, port, transport, why);
+                logRefusalToSession (address, why);
+                return;
+            }
+            const float newValue = OSCMessageRouter::extractFloatLenient(message[1]);
             // channelId is a permanent channel NUMBER; the list may have gaps
             // after deletions, so resolve through the state (never id - 1).
             int channelIndex = resolveExternalInputSlot(channelId);
@@ -2918,7 +2917,10 @@ void OSCManager::handleStandardOSCMessage(const juce::OSCMessage& message,
                     {
                         // Convert current to cylindrical, update R, convert back
                         auto cyl = WFSCoordinates::cartesianToCylindrical({x, y, z});
-                        cyl.r = std::abs(newValue);  // Radius must be positive
+                        // A negative radius is the opposite way (offsets go down to -50)
+                        cyl.r = std::abs(newValue);
+                        if (newValue < 0.0f)
+                            cyl.theta = WFSCoordinates::normalizeAngle(cyl.theta + 180.0f);
                         auto cart = WFSCoordinates::cylindricalToCartesian(cyl);
                         x = cart.x;
                         y = cart.y;
@@ -2939,7 +2941,12 @@ void OSCManager::handleStandardOSCMessage(const juce::OSCMessage& message,
                     {
                         // Convert current to spherical, update R, convert back
                         auto sph = WFSCoordinates::cartesianToSpherical({x, y, z});
-                        sph.r = std::abs(newValue);  // Radius must be positive
+                        sph.r = std::abs(newValue);
+                        if (newValue < 0.0f)
+                        {
+                            sph.theta = WFSCoordinates::normalizeAngle(sph.theta + 180.0f);
+                            sph.phi = -sph.phi;
+                        }
                         auto cart = WFSCoordinates::sphericalToCartesian(sph);
                         x = cart.x;
                         y = cart.y;
@@ -3477,17 +3484,10 @@ void OSCManager::handleStandardOSCMessage(const juce::OSCMessage& message,
                          parsed.paramId == WFSParameterIDs::reverbPostEQq ||
                          parsed.paramId == WFSParameterIDs::reverbPostEQslope)
                 {
-                    // PostEQ band params — for now apply to all bands (band ID not in OSC message)
-                    auto postEQ = state.ensureReverbPostEQSection();
-                    if (postEQ.isValid())
-                    {
-                        for (int b = 0; b < postEQ.getNumChildren(); ++b)
-                        {
-                            auto band = postEQ.getChild(b);
-                            if (band.isValid())
-                                band.setProperty(parsed.paramId, parsed.value, state.getActiveUndoManager());
-                        }
-                    }
+                    state.ensureReverbPostEQSection();
+                    auto band = state.getReverbPostEQBand(parsed.bandIndex - 1);
+                    if (band.isValid())
+                        band.setProperty(parsed.paramId, parsed.value, state.getActiveUndoManager());
                 }
                 // Check if this is a reverb post-expander parameter (stored in ReverbPostExp section)
                 else if (parsed.paramId == WFSParameterIDs::reverbPostExpBypass ||
@@ -4384,53 +4384,50 @@ void OSCManager::handleClusterCumulativeScaleRotationMessage(const juce::OSCMess
     auto parsed = OSCMessageRouter::parseClusterCumulativeScaleRotationMessage(message);
     if (!parsed.valid) { DBG("CLUSTER_GESTURE: parse failed"); ++parseErrors; return; }
 
-    // Gesture end: scale=0 clears snapshot
+    const int clusterId = parsed.clusterId;
+
+    // Gesture end: scale 0. The fingers lift right after the last movement, so
+    // that one may still be waiting to be applied.
     if (parsed.cumulativeScale == 0.0f)
     {
-        DBG("CLUSTER_GESTURE: gesture end for cluster " + juce::String(parsed.clusterId));
-        clusterGestureActive.store(false);
-        juce::MessageManager::callAsync([this, cid = parsed.clusterId]()
-        {
-            clusterGestureSnapshots.erase(cid);
-        });
+        applyClusterGesture(clusterId);
+        clusterGestures.erase(clusterId);
         return;
     }
 
-    DBG("CLUSTER_GESTURE: received scale=" + juce::String(parsed.cumulativeScale, 3)
-        + " rot=" + juce::String(parsed.cumulativeRotation, 1)
-        + " cluster=" + juce::String(parsed.clusterId)
-        + " pending=" + juce::String(clusterGestureAsyncPending.load() ? 1 : 0));
+    auto& gesture = clusterGestures[clusterId];
+    const auto now = juce::Time::getMillisecondCounter();
 
-    // Store latest values atomically
-    clusterGestureClusterId.store(parsed.clusterId);
-    clusterGestureScale.store(parsed.cumulativeScale);
-    clusterGestureRotation.store(parsed.cumulativeRotation);
-    clusterGestureActive.store(true);
+    // The end is one datagram, and can be lost: a gesture that starts from
+    // nothing long after the last message is another one, with the members where
+    // they are now. Fingers held still for as long go on from where they were.
+    const bool fromNothing = std::abs(parsed.cumulativeScale - 1.0f) < 0.1f
+                          && std::abs(parsed.cumulativeRotation) < 5.0f;
+    if (gesture.lastMessageMs != 0 && now - gesture.lastMessageMs > 1000 && fromNothing)
+        gesture = {};
 
-    // Coalesce: only one callAsync in flight at a time
-    bool expected = false;
-    if (clusterGestureAsyncPending.compare_exchange_strong(expected, true))
-    {
-        DBG("CLUSTER_GESTURE: queuing apply");
-        juce::MessageManager::callAsync([this]() { applyPendingClusterGesture(); });
-    }
+    gesture.scale = parsed.cumulativeScale;
+    gesture.rotation = parsed.cumulativeRotation;
+    gesture.lastMessageMs = now;
+    gesture.toApply = true;
+
+    // Coalesce: one callAsync in flight, for all the clusters
+    if (! std::exchange(clusterGestureAsyncPending, true))
+        juce::MessageManager::callAsync([this]()
+        {
+            clusterGestureAsyncPending = false;
+            for (int id = 1; id <= 10; ++id)
+                applyClusterGesture(id);
+        });
 }
 
-void OSCManager::applyPendingClusterGesture()
+void OSCManager::applyClusterGesture(int clusterId)
 {
-    if (!clusterGestureActive.load())
-    {
-        clusterGestureAsyncPending.store(false);
+    const auto found = clusterGestures.find(clusterId);
+    if (found == clusterGestures.end() || ! std::exchange(found->second.toApply, false))
         return;
-    }
 
-    int clusterId   = clusterGestureClusterId.load();
-    float scale     = clusterGestureScale.load();
-    float rotation  = clusterGestureRotation.load();
-
-    DBG("CLUSTER_GESTURE: applying scale=" + juce::String(scale, 3)
-        + " rot=" + juce::String(rotation, 1)
-        + " cluster=" + juce::String(clusterId));
+    auto& gesture = found->second;
 
     ScopedIncomingProtocol incomingGuard (*this, Protocol::Remote);
     WFSValueTreeState::ScopedUndoDomain scope (state, UndoDomain::Input);
@@ -4450,7 +4447,8 @@ void OSCManager::applyPendingClusterGesture()
         if (refInput < 0 && isInputFullyTracked(i))
             refInput = i;
     }
-    if (members.empty()) { clusterGestureAsyncPending.store(false); return; }
+    if (members.empty())
+        return;
 
     // Check reference mode
     juce::var refModeVar = state.getClusterParameter(clusterId, clusterReferenceMode);
@@ -4492,50 +4490,48 @@ void OSCManager::applyPendingClusterGesture()
     // offsets, so the gesture turns and scales those, as the Map does
     const bool onOffsets = refMode == 2;
 
-    // Snapshot the members' places on the first message for this cluster
-    auto it = clusterGestureSnapshots.find(clusterId);
-    if (it != clusterGestureSnapshots.end() && it->second.onOffsets != onOffsets)
+    // The members' places when the gesture began. By permanent number: the
+    // channels may be reordered before it ends.
+    if (gesture.members.empty() || gesture.onOffsets != onOffsets)
     {
-        clusterGestureSnapshots.erase(it);   // the mode changed during the gesture
-        it = clusterGestureSnapshots.end();
-    }
-    if (it == clusterGestureSnapshots.end())
-    {
-        std::vector<std::tuple<int, float, float>> snap;
+        gesture.members.clear();
+        gesture.onOffsets = onOffsets;
         for (int m : members)
         {
+            const int number = state.getInputChannelNumber(m);
             if (onOffsets)
-            {
-                snap.emplace_back(m, varToFloat(state.getInputParameter(m, inputOffsetX)),
-                                     varToFloat(state.getInputParameter(m, inputOffsetY)));
-                continue;
-            }
-            if (m == refInput) continue;  // Skip reference — matches local behavior
-            float x = varToFloat(state.getInputParameter(m, inputPositionX));
-            float y = varToFloat(state.getInputParameter(m, inputPositionY));
-            snap.emplace_back(m, x - pivotX, y - pivotY);
+                gesture.members[number] = { varToFloat(state.getInputParameter(m, inputOffsetX)),
+                                            varToFloat(state.getInputParameter(m, inputOffsetY)) };
+            else if (m != refInput)   // Skip reference — matches local behavior
+                gesture.members[number] = { varToFloat(state.getInputParameter(m, inputPositionX)) - pivotX,
+                                            varToFloat(state.getInputParameter(m, inputPositionY)) - pivotY };
         }
-        if (snap.empty()) { clusterGestureAsyncPending.store(false); return; }
-        it = clusterGestureSnapshots.emplace(clusterId, ClusterGestureSnapshot { onOffsets, std::move(snap) }).first;
     }
 
-    const auto& snap = it->second.members;
     auto bounds = WFSConstraints::getStageBounds(state);
 
     // Apply cumulative rotation + scale from initial offsets around pivot
-    float angleRad = rotation * (juce::MathConstants<float>::pi / 180.0f);
+    float angleRad = gesture.rotation * (juce::MathConstants<float>::pi / 180.0f);
     float cosA = std::cos(angleRad);
     float sinA = std::sin(angleRad);
-    float s = juce::jlimit(0.1f, 10.0f, scale);
+    float s = juce::jlimit(0.1f, 10.0f, gesture.scale);
 
-    for (const auto& [inputIndex, initDx, initDy] : snap)
+    for (int inputIndex : members)
     {
+        const auto place = gesture.members.find(state.getInputChannelNumber(inputIndex));
+        if (place == gesture.members.end())
+            continue;   // the reference, or it joined since
+
+        const auto [initDx, initDy] = place->second;
         if (onOffsets)
         {
             state.setInputParameter(inputIndex, inputOffsetX, (initDx * cosA - initDy * sinA) * s);
             state.setInputParameter(inputIndex, inputOffsetY, (initDx * sinA + initDy * cosA) * s);
             continue;
         }
+
+        if (inputIndex == refInput)
+            continue;
 
         float newX = pivotX + (initDx * cosA - initDy * sinA) * s;
         float newY = pivotY + (initDx * sinA + initDy * cosA) * s;
@@ -4553,10 +4549,6 @@ void OSCManager::applyPendingClusterGesture()
 
     if (onRemotePositionReceived)
         onRemotePositionReceived();
-
-    // Release AFTER all work — while this runs, new OSC messages update atomics
-    // but don't queue another callAsync, preventing message thread congestion
-    clusterGestureAsyncPending.store(false);
 }
 
 void OSCManager::handleClusterLFOMessage(const juce::OSCMessage& message)
@@ -4870,12 +4862,18 @@ void OSCManager::sendRemoteChannelDump(int channelId)
     // Send the whole per-input dump as a small sequence of OSC bundles (one or two
     // datagrams under MTU each). This bypasses the rate limiter, which previously
     // serialized ~95 messages per input through a 50 Hz coalescing queue (~1.9 s).
-    for (int i = 0; i < MAX_TARGETS; ++i)
+    // Not here: the bundles are paced with sleeps. Of selections made faster than
+    // they can be sent, only the newest is worth sending.
+    const int selection = ++remoteChannelDumpCount;
+    remoteDumpThread.addJob([this, selection, msgs = std::move(messages)]()
     {
-        const auto& config = targetConfigs[static_cast<size_t>(i)];
-        if (config.protocol == Protocol::Remote && config.txEnabled)
-            sendMessagesAsBundles(i, messages);
-    }
+        for (int i = 0; i < MAX_TARGETS && selection == remoteChannelDumpCount; ++i)
+        {
+            const auto& config = targetConfigs[static_cast<size_t>(i)];
+            if (config.protocol == Protocol::Remote && config.txEnabled)
+                sendMessagesAsBundles(i, msgs);
+        }
+    });
 }
 
 bool OSCManager::isInputFullyTracked(int channelIndex) const
@@ -5135,6 +5133,28 @@ void OSCManager::sendCompositeDeltaToRemote(int inputId, float deltaX, float del
         {
             sendMessage(i, msg);
         }
+    }
+}
+
+void OSCManager::logTCPStatus(int targetIndex, ConnectionStatus newStatus)
+{
+    const auto& config = targetConfigs[static_cast<size_t>(targetIndex)];
+    const auto where = "OSC target " + juce::String(targetIndex + 1);
+    const auto address = " (" + config.ipAddress + ":" + juce::String(config.port) + ")";
+
+    if (newStatus == ConnectionStatus::Connected)
+    {
+        logger.logText("Connected to target " + juce::String(targetIndex + 1) + address);
+        WFSLogger::getInstance().logInfo (where + " connected" + address);
+    }
+    else if (newStatus == ConnectionStatus::Error)
+    {
+        logger.logText("Failed to connect to target " + juce::String(targetIndex + 1) + address + ", still trying");
+        WFSLogger::getInstance().logWarning (where + " does not answer, still trying" + address);
+    }
+    else if (newStatus == ConnectionStatus::Disconnected)
+    {
+        WFSLogger::getInstance().logWarning (where + " disconnected" + address);
     }
 }
 
@@ -5467,7 +5487,7 @@ void OSCManager::onRemoteConnected(int targetIndex, bool /*isReconnection*/)
         // bundle stays under typical Ethernet MTU so the receiver gets atomic chunks
         // of state instead of ~2,350 individual datagrams trickled at 2,000/sec.
         auto messages = collectStateDumpMessages(targetIndex);
-        std::thread([this, targetIndex, msgs = std::move(messages)]()
+        remoteDumpThread.addJob([this, targetIndex, msgs = std::move(messages)]()
         {
             sendMessagesAsBundles(targetIndex, msgs);
             juce::MessageManager::callAsync([this, targetIndex]()
@@ -5475,7 +5495,7 @@ void OSCManager::onRemoteConnected(int targetIndex, bool /*isReconnection*/)
                 if (onRemoteConnectionReady)
                     onRemoteConnectionReady(targetIndex);
             });
-        }).detach();
+        });
     });
 }
 
@@ -5487,6 +5507,7 @@ void OSCManager::onRemoteDisconnected(int targetIndex)
     auto& remoteState = remoteStates[static_cast<size_t>(targetIndex)];
     remoteState.phase = RemoteConnectionState::Phase::Disconnected;
     remoteState.pinnedVisChannel = 0;
+    clusterGestures.clear();   // its end would have come from there
 
     DBG("OSCManager: Remote target " << targetIndex << " disconnected");
 
@@ -5509,13 +5530,13 @@ void OSCManager::resendStateToRemoteTargets()
             remoteStates[static_cast<size_t>(i)].phase == RemoteConnectionState::Phase::Connected)
         {
             auto messages = collectStateDumpMessages(i);
-            std::thread([this, i, msgs = std::move(messages)]()
+            remoteDumpThread.addJob([this, i, msgs = std::move(messages)]()
             {
                 sendMessagesAsBundles(i, msgs);
                 // The dump carries the vis config only; follow it with the
                 // selection and rows (see resendChannelsToRemote).
                 notifyRemoteVisRefreshAsync(i);
-            }).detach();
+            });
         }
     }
 }
@@ -5530,20 +5551,28 @@ void OSCManager::resendChannelsToRemote(int targetIndex, std::vector<int> channe
 
     // Empty list means "resend everything" (full dump). Otherwise resend only the
     // requested channels' per-input messages. Collect on the message thread (safe
-    // ValueTree read), send on a detached background thread as paced bundles.
+    // ValueTree read), send on a background thread as paced bundles.
     const bool fullDump = channelIds.empty();
+
+    // A sender asking faster than it can be answered gets what is on its way
+    auto& waiting = remoteResendsWaiting[static_cast<size_t>(targetIndex)];
+    if (waiting >= 4)
+        return;
+    ++waiting;
+
     auto messages = fullDump ? collectStateDumpMessages(targetIndex)
                              : collectChannelDumpMessages(channelIds);
-    std::thread([this, targetIndex, fullDump, msgs = std::move(messages)]()
+    remoteDumpThread.addJob([this, targetIndex, fullDump, msgs = std::move(messages)]()
     {
         sendMessagesAsBundles(targetIndex, msgs);
+        --remoteResendsWaiting[static_cast<size_t>(targetIndex)];
         // A full dump carries the vis config but no selection or rows, so a
         // tablet that had lost the connect-time vis burst kept blank bars
         // through every resync. Follow it with the whole vis state; a
         // per-channel resend carries no vis data and needs none.
         if (fullDump)
             notifyRemoteVisRefreshAsync(targetIndex);
-    }).detach();
+    });
 }
 
 void OSCManager::notifyRemoteVisRefreshAsync(int targetIndex)
@@ -5659,10 +5688,10 @@ void OSCManager::sendAllInputPositionsToRemote(int targetIndex)
         sendDirect(msgCluster);
     }
 
-    std::thread([this, targetIndex, msgs = std::move(messages)]()
+    remoteDumpThread.addJob([this, targetIndex, msgs = std::move(messages)]()
     {
         sendMessagesAsBundles(targetIndex, msgs);
-    }).detach();
+    });
 }
 
 void OSCManager::sendAllInputParametersToRemote(int targetIndex)
@@ -6748,165 +6777,173 @@ void OSCManager::sendToQLab (const QLabCueSequence& sequence,
             + " (" + cfg.ipAddress + ":" + juce::String (cfg.port) + ")");
     }
 
-    // Copy data for background thread
-    auto seqCopy = std::make_shared<QLabCueSequence> (sequence);
-    auto targetsCopy = std::make_shared<std::vector<int>> (qlabTargets);
-    auto completeCb = std::make_shared<std::function<void(int)>> (std::move (onComplete));
-    auto* manager = this;
-
-    std::thread ([manager, seqCopy, targetsCopy, completeCb]()
+    // One export at a time: they share the reply port. And one machine at a time:
+    // a cue is moved into its group by identifiers the machine gives them, which
+    // mean nothing to another one.
+    qlabExportThread.addJob ([this, sequence, qlabTargets, done = std::move (onComplete)]()
     {
-        constexpr int delayBetweenMs = 30;
-        constexpr int queryTimeoutMs = 2000;
-        int sentCount = 0;
+        int cues = 0;
+        for (int target : qlabTargets)
+            cues = juce::jmax (cues, exportToQLab (sequence, target, qlabTargets.size() > 1));
 
-        // --- Set up reply listener on port 53001 ---
-        juce::String replyUID;
-        juce::CriticalSection replyLock;
-        juce::WaitableEvent replyEvent;
+        if (done)
+            juce::MessageManager::callAsync ([done, cues]() { done (cues); });
+    });
+}
 
-        // QLab replies arrive on the receiver's own thread. juce::OSCReceiver
-        // parsed every datagram on this port with no limit on bundle nesting,
-        // so one deep bundle could overflow its thread's stack (re-audit B3).
-        // QLab replies are plain messages: anything else is dropped unread,
-        // and a message is read by spatcore's OSCParser. Declared after the
-        // three locals the callback uses; its destructor joins the thread.
-        OSCReceiverWithSenderIP replyReceiver;
-        replyReceiver.setRawDataCallback ([&replyUID, &replyLock, &replyEvent]
-            (juce::MemoryBlock data, juce::String /*senderIP*/, int /*senderPort*/)
+int OSCManager::exportToQLab (const QLabCueSequence& sequence, int target, bool checkSender)
+{
+    constexpr int delayBetweenMs = 30;
+    constexpr int queryTimeoutMs = 2000;
+    int sentCount = 0;
+
+    const auto stopping = []
+    {
+        auto* job = juce::ThreadPoolJob::getCurrentThreadPoolJob();
+        return job != nullptr && job->shouldExit();
+    };
+    const auto targetIP = targetConfigs[static_cast<size_t> (target)].ipAddress;
+
+    // --- Set up reply listener on port 53001 ---
+    juce::String replyUID;
+    juce::CriticalSection replyLock;
+    juce::WaitableEvent replyEvent;
+
+    // QLab replies arrive on the receiver's own thread. juce::OSCReceiver
+    // parsed every datagram on this port with no limit on bundle nesting,
+    // so one deep bundle could overflow its thread's stack (re-audit B3).
+    // QLab replies are plain messages: anything else is dropped unread,
+    // and a message is read by spatcore's OSCParser. Declared after the
+    // three locals the callback uses; its destructor joins the thread.
+    OSCReceiverWithSenderIP replyReceiver;
+    replyReceiver.setRawDataCallback ([&replyUID, &replyLock, &replyEvent, targetIP, checkSender]
+        (juce::MemoryBlock data, juce::String senderIP, int /*senderPort*/)
+    {
+        if (checkSender && senderIP != targetIP)
+            return;   // another QLab, late
+
+        const auto* bytes = static_cast<const char*> (data.getData());
+        const int size = static_cast<int> (data.getSize());
+        if (size < 4 || bytes[0] != '/')
+            return;
+
+        try
         {
-            const auto* bytes = static_cast<const char*> (data.getData());
-            const int size = static_cast<int> (data.getSize());
-            if (size < 4 || bytes[0] != '/')
-                return;
-
-            try
+            int pos = 0;
+            const auto msg = spatcore::control::osc::OSCParser::parseMessage (bytes, size, pos);
+            if (msg.getAddressPattern().toString().contains ("uniqueID") && msg.size() > 0 && msg[0].isString())
             {
-                int pos = 0;
-                const auto msg = spatcore::control::osc::OSCParser::parseMessage (bytes, size, pos);
-                if (msg.getAddressPattern().toString().contains ("uniqueID") && msg.size() > 0 && msg[0].isString())
+                auto json = spatcore::control::osc::parseNetworkJson (msg[0].getString());
+                if (json.isObject())
                 {
-                    auto json = spatcore::control::osc::parseNetworkJson (msg[0].getString());
-                    if (json.isObject())
+                    auto status = json.getProperty (juce::Identifier ("status"), "").toString();
+                    if (status == "ok")
                     {
-                        auto status = json.getProperty (juce::Identifier ("status"), "").toString();
-                        if (status == "ok")
-                        {
-                            const juce::ScopedLock sl (replyLock);
-                            replyUID = json.getProperty (juce::Identifier ("data"), "").toString();
-                        }
+                        const juce::ScopedLock sl (replyLock);
+                        replyUID = json.getProperty (juce::Identifier ("data"), "").toString();
                     }
-                    replyEvent.signal();
                 }
-            }
-            catch (const juce::OSCFormatError&) {}
-        });
-
-        if (!replyReceiver.connect (DEFAULT_QLAB_REPLY_PORT))
-        {
-            DBG ("OSCManager::sendToQLab - failed to bind reply listener on port "
-                 << DEFAULT_QLAB_REPLY_PORT);
-            manager->logger.logText ("QLab: failed to bind reply port "
-                + juce::String (DEFAULT_QLAB_REPLY_PORT)
-                + " - uniqueID queries will time out");
-        }
-
-        // Helper lambda: send a message to all QLab targets
-        auto sendMsg = [&](const juce::OSCMessage& msg)
-        {
-            for (int targetIdx : *targetsCopy)
-                manager->sendMessageDirect (targetIdx, msg);
-            ++sentCount;
-            juce::Thread::sleep (delayBetweenMs);
-        };
-
-        // Helper lambda: query unique ID from QLab and wait for reply
-        auto queryUniqueID = [&]() -> juce::String
-        {
-            {
-                const juce::ScopedLock sl (replyLock);
-                replyUID = {};
-            }
-            replyEvent.reset();
-
-            sendMsg (juce::OSCMessage ("/cue/selected/uniqueID"));
-
-            if (replyEvent.wait (queryTimeoutMs))
-            {
-                const juce::ScopedLock sl (replyLock);
-                return replyUID;
-            }
-
-            DBG ("OSCManager::sendToQLab - uniqueID query timed out");
-            manager->logger.logText ("QLab: uniqueID query timed out (no reply on port "
-                + juce::String (DEFAULT_QLAB_REPLY_PORT) + ")");
-            return {};
-        };
-
-        // --- Phase 1: Create group cue (if any) ---
-        juce::String groupUID;
-        if (!seqCopy->groupMessages.empty())
-        {
-            for (const auto& msg : seqCopy->groupMessages)
-                sendMsg (msg);
-
-            groupUID = queryUniqueID();
-            if (groupUID.isEmpty())
-            {
-                DBG ("OSCManager::sendToQLab - failed to get group uniqueID, aborting");
-                manager->logger.logText ("QLab: failed to get group cue uniqueID, aborting send");
-                replyReceiver.disconnect();
-                if (*completeCb)
-                {
-                    auto cb = *completeCb;
-                    juce::MessageManager::callAsync ([cb]() { cb (0); });
-                }
-                return;
+                replyEvent.signal();
             }
         }
+        catch (const juce::OSCFormatError&) {}
+    });
 
-        // --- Phase 2: Create network cues and move into group (if group exists) ---
-        int cueIndex = 0;
-        for (const auto& cue : seqCopy->networkCues)
+    if (!replyReceiver.connect (DEFAULT_QLAB_REPLY_PORT))
+    {
+        DBG ("OSCManager::sendToQLab - failed to bind reply listener on port "
+             << DEFAULT_QLAB_REPLY_PORT);
+        logger.logText ("QLab: failed to bind reply port "
+            + juce::String (DEFAULT_QLAB_REPLY_PORT)
+            + " - uniqueID queries will time out");
+    }
+
+    // Helper lambda: send a message to the target
+    auto sendMsg = [&](const juce::OSCMessage& msg)
+    {
+        if (stopping())
+            return;
+        sendMessageDirect (target, msg);
+        ++sentCount;
+        juce::Thread::sleep (delayBetweenMs);
+    };
+
+    // Helper lambda: query unique ID from QLab and wait for reply
+    auto queryUniqueID = [&]() -> juce::String
+    {
         {
-            for (const auto& msg : cue.messages)
-                sendMsg (msg);
+            const juce::ScopedLock sl (replyLock);
+            replyUID = {};
+        }
+        replyEvent.reset();
 
-            // Only query UID and move if we have a group to move into
-            if (groupUID.isNotEmpty() && cue.movePosition > 0)
+        sendMsg (juce::OSCMessage ("/cue/selected/uniqueID"));
+
+        if (! stopping() && replyEvent.wait (queryTimeoutMs))
+        {
+            const juce::ScopedLock sl (replyLock);
+            return replyUID;
+        }
+
+        DBG ("OSCManager::sendToQLab - uniqueID query timed out");
+        logger.logText ("QLab: uniqueID query timed out (no reply on port "
+            + juce::String (DEFAULT_QLAB_REPLY_PORT) + ")");
+        return {};
+    };
+
+    // --- Phase 1: Create group cue (if any) ---
+    juce::String groupUID;
+    if (!sequence.groupMessages.empty())
+    {
+        for (const auto& msg : sequence.groupMessages)
+            sendMsg (msg);
+
+        groupUID = queryUniqueID();
+        if (groupUID.isEmpty())
+        {
+            DBG ("OSCManager::sendToQLab - failed to get group uniqueID, aborting");
+            logger.logText ("QLab: failed to get group cue uniqueID, aborting send");
+            replyReceiver.disconnect();
+            return 0;
+        }
+    }
+
+    // --- Phase 2: Create network cues and move into group (if group exists) ---
+    int cueIndex = 0;
+    for (const auto& cue : sequence.networkCues)
+    {
+        for (const auto& msg : cue.messages)
+            sendMsg (msg);
+
+        // Only query UID and move if we have a group to move into
+        if (groupUID.isNotEmpty() && cue.movePosition > 0)
+        {
+            auto cueUID = queryUniqueID();
+            if (cueUID.isEmpty())
             {
-                auto cueUID = queryUniqueID();
-                if (cueUID.isEmpty())
-                {
-                    DBG ("OSCManager::sendToQLab - failed to get cue uniqueID for cue " << cueIndex << ", skipping move");
-                    manager->logger.logText ("QLab: failed to get uniqueID for network cue "
-                        + juce::String (cueIndex) + ", skipping move");
-                    ++cueIndex;
-                    continue;
-                }
-
-                // Move cue into group: /move/{cueUID} {position} {groupUID}
-                auto moveMsg = juce::OSCMessage (juce::String ("/move/" + cueUID),
-                                                  cue.movePosition, groupUID);
-                sendMsg (moveMsg);
+                DBG ("OSCManager::sendToQLab - failed to get cue uniqueID for cue " << cueIndex << ", skipping move");
+                logger.logText ("QLab: failed to get uniqueID for network cue "
+                    + juce::String (cueIndex) + ", skipping move");
+                ++cueIndex;
+                continue;
             }
 
-            ++cueIndex;
+            // Move cue into group: /move/{cueUID} {position} {groupUID}
+            auto moveMsg = juce::OSCMessage (juce::String ("/move/" + cueUID),
+                                              cue.movePosition, groupUID);
+            sendMsg (moveMsg);
         }
 
-        // --- Cleanup ---
-        replyReceiver.disconnect();
+        ++cueIndex;
+    }
 
-        manager->logger.logText ("QLab: completed - sent " + juce::String (sentCount)
-            + " messages, " + juce::String (cueIndex) + " cues created");
+    // --- Cleanup ---
+    replyReceiver.disconnect();
 
-        if (*completeCb)
-        {
-            auto cb = *completeCb;
-            auto count = cueIndex;
-            juce::MessageManager::callAsync ([cb, count]() { cb (count); });
-        }
-    }).detach();
+    logger.logText ("QLab: completed - sent " + juce::String (sentCount)
+        + " messages, " + juce::String (cueIndex) + " cues created");
+
+    return cueIndex;
 }
 
 //==============================================================================
@@ -7006,7 +7043,7 @@ void OSCManager::sendToGoDot (const GoDot::Cue& cue, std::function<void (const G
     // SPACED (Go.dot namespace draft 88): a snapshot of seventy inputs is
     // nearly two hundred chunks, and back to back they overran Go.dot's
     // receive buffer on the way - a lost chunk is a few dozen messages
-    // missing from the cue with nothing said. On a detached thread, as the
+    // missing from the cue with nothing said. On a thread of its own, as the
     // paced bundle dumps are, so the message thread never sleeps; a capture
     // of one datagram goes at once.
     if (datagrams == 1)
@@ -7015,7 +7052,7 @@ void OSCManager::sendToGoDot (const GoDot::Cue& cue, std::function<void (const G
     }
     else
     {
-        std::thread ([this, targets, chunks]()
+        goDotExportThread.addJob ([this, targets, chunks]()
         {
             bool first = true;
 
@@ -7028,7 +7065,7 @@ void OSCManager::sendToGoDot (const GoDot::Cue& cue, std::function<void (const G
                     first = false;
                     sendMessageDirect (target, chunk);
                 }
-        }).detach();
+        });
     }
 
     logger.logText ("Go.dot: cue " + cue.id + " sent, " + juce::String (cue.messages.size())

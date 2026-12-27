@@ -88,45 +88,12 @@ void TrackingMQTTReceiver::setJsonFieldNames (const juce::String& xKey, const ju
     jsonKeyQ = qKey;
 }
 
-void TrackingMQTTReceiver::setTagId (int slot, const juce::String& tagId)
-{
-    if (slot >= 0 && slot < MAX_TAG_SLOTS)
-    {
-        juce::ScopedLock sl (tagIdLock);
-        tagIds[static_cast<size_t> (slot)] = tagId.trim().toUpperCase();
-    }
-}
-
-juce::String TrackingMQTTReceiver::getTagId (int slot) const
-{
-    if (slot >= 0 && slot < MAX_TAG_SLOTS)
-    {
-        juce::ScopedLock sl (tagIdLock);
-        return tagIds[static_cast<size_t> (slot)];
-    }
-    return {};
-}
-
-void TrackingMQTTReceiver::setTagIdsFromString (const juce::String& commaSeparated)
-{
-    auto tokens = juce::StringArray::fromTokens (commaSeparated, ",", "");
-    juce::ScopedLock sl (tagIdLock);
-    for (int i = 0; i < MAX_TAG_SLOTS; ++i)
-    {
-        if (i < tokens.size())
-            tagIds[static_cast<size_t> (i)] = tokens[i].trim().toUpperCase();
-        else
-            tagIds[static_cast<size_t> (i)] = {};
-    }
-}
-
-juce::String TrackingMQTTReceiver::getTagIdsAsString() const
+void TrackingMQTTReceiver::setTagIds (const juce::StringArray& tagsByChannelNumber)
 {
     juce::ScopedLock sl (tagIdLock);
-    juce::StringArray result;
-    for (int i = 0; i < MAX_TAG_SLOTS; ++i)
-        result.add (tagIds[static_cast<size_t> (i)]);
-    return result.joinIntoString (",");
+    tagIds.clear();
+    for (const auto& tag : tagsByChannelNumber)
+        tagIds.add (tag.trim().toUpperCase());
 }
 
 TrackingMQTTReceiver::Statistics TrackingMQTTReceiver::getStatistics() const
@@ -456,10 +423,10 @@ void TrackingMQTTReceiver::processJsonPayload (const juce::String& topic, const 
     if (tagId.isEmpty())
         return;
 
-    // Find which slot this tag ID maps to
-    int slot = findSlotForTagId (tagId);
-    if (slot < 0)
-        return; // No matching slot configured
+    // Find which channel this tag ID maps to
+    const int channelNumber = findChannelForTagId (tagId);
+    if (channelNumber <= 0)
+        return; // No matching channel configured
 
     // Log raw MQTT message to Network Log Window
     if (logger != nullptr && logger->getEnabled())
@@ -567,10 +534,10 @@ void TrackingMQTTReceiver::processJsonPayload (const juce::String& topic, const 
     if (transformFlipZ.load()) z = -z;
 
     // Marshal onto the message thread — the queue drains and does the ValueTree
-    // write (and its listeners) there. The slot was resolved above via the
-    // thread-safe tag table; it is re-validated (inputTrackingActive) on the drain.
+    // write (and its listeners) there. The channel was resolved above via the
+    // thread-safe tag table; where it is in the list is looked up on the drain.
     TrackingUpdate update;
-    update.key     = slot;
+    update.key     = channelNumber;
     update.x       = x;
     update.y       = y;
     update.z       = z;
@@ -615,23 +582,22 @@ juce::var TrackingMQTTReceiver::resolveJsonKey (const juce::var& json, const juc
     return {};
 }
 
-int TrackingMQTTReceiver::findSlotForTagId (const juce::String& tagId) const
+int TrackingMQTTReceiver::findChannelForTagId (const juce::String& tagId) const
 {
+    if (tagId.isEmpty())
+        return 0;
+
     juce::ScopedLock sl (tagIdLock);
-    juce::String upper = tagId.toUpperCase();
-
-    for (int i = 0; i < MAX_TAG_SLOTS; ++i)
-    {
-        if (tagIds[static_cast<size_t> (i)].isNotEmpty() && tagIds[static_cast<size_t> (i)] == upper)
-            return i;
-    }
-
-    return -1;
+    return tagIds.indexOf (tagId.toUpperCase()) + 1;
 }
 
-void TrackingMQTTReceiver::routePositionToInput (int inputIndex, float x, float y, float z, float quality)
+void TrackingMQTTReceiver::routePositionToInput (int channelNumber, float x, float y, float z, float quality)
 {
     JUCE_ASSERT_MESSAGE_THREAD  // runs only on the ingest-queue drain
+
+    const int inputIndex = state.getSlotForChannelNumber (channelNumber);
+    if (inputIndex < 0)
+        return;
 
     auto posSection = state.getInputPositionSection (inputIndex);
     if (! posSection.isValid())
@@ -652,8 +618,9 @@ void TrackingMQTTReceiver::routePositionToInput (int inputIndex, float x, float 
 
     if (smooth > 0.0f && positionFilter != nullptr)
     {
-        // Use inputIndex + 1 as a pseudo tracking ID for the filter
-        if (! positionFilter->filterPosition (inputIndex, inputIndex + 1, fx, fy, fz,
+        // The channel number stands in for a tracking ID: the filter starts
+        // afresh when another channel takes the slot
+        if (! positionFilter->filterPosition (inputIndex, channelNumber, fx, fy, fz,
                                               true, true, true, smooth, quality))
             return; // sample rejected
     }

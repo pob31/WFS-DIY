@@ -2197,6 +2197,25 @@ OSCMessageRouter::ParsedConfigMessage OSCMessageRouter::parseConfigMessage(const
     if (message.size() < 1)
         return result;
 
+    // But the reverb post-EQ has four bands: .../postEQgain <band> <value>
+    const bool perBand = result.paramId == WFSParameterIDs::reverbPostEQshape
+                      || result.paramId == WFSParameterIDs::reverbPostEQfreq
+                      || result.paramId == WFSParameterIDs::reverbPostEQgain
+                      || result.paramId == WFSParameterIDs::reverbPostEQq
+                      || result.paramId == WFSParameterIDs::reverbPostEQslope;
+    if (perBand)
+    {
+        const float band = message.size() >= 2 ? extractFloatLenient (message[0]) : 0.0f;
+        result.bandIndex = static_cast<int> (band);
+        if (band != std::floor (band) || band < 1.0f || band > static_cast<float> (WFSParameterDefaults::numReverbPostEQBands))
+        {
+            result.invalidReason = result.paramId.toString() + " takes a band, 1 to "
+                                 + juce::String (WFSParameterDefaults::numReverbPostEQBands) + ", then the value";
+            return result;
+        }
+    }
+    const auto& argument = message[perBand ? 1 : 0];
+
     //--------------------------------------------------------------------------
     // A NON-NUMERIC STRING AT A NUMERIC CONFIG PARAMETER IS REFUSED, not stored.
     //
@@ -2213,13 +2232,13 @@ OSCMessageRouter::ParsedConfigMessage OSCMessageRouter::parseConfigMessage(const
     // needs - QLab types its unquoted arguments as strings, which is why "3" must
     // still work - and rejects anything else with a reason.
     //--------------------------------------------------------------------------
-    if (message[0].isInt32())
-        result.value = extractInt(message[0]);
-    else if (message[0].isFloat32())
-        result.value = extractFloat(message[0]);
-    else if (message[0].isString())
+    if (argument.isInt32())
+        result.value = extractInt(argument);
+    else if (argument.isFloat32())
+        result.value = extractFloat(argument);
+    else if (argument.isString())
     {
-        const juce::String s = message[0].getString();
+        const juce::String s = argument.getString();
 
         if (configParamTakesText (result.paramId))
         {

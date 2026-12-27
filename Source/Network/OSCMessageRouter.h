@@ -159,6 +159,7 @@ public:
     {
         juce::Identifier paramId;  // Config parameter identifier
         juce::var value;           // Parameter value (float or int)
+        int bandIndex = 0;         // Reverb post-EQ band, from 1; 0 for everything else
         bool valid = false;
         juce::String invalidReason;
     };

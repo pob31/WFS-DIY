@@ -91,6 +91,10 @@ public:
         const juce::Identifier& paramId,
         float value);
 
+    /** A stored value as every protocol gives it: a sampler set is stored from 0
+        and counted from 1, by the cues and by what is received. */
+    static juce::var valueOnTheWire(const juce::Identifier& paramId, const juce::var& stored);
+
     /**
      * Build an OSC message for a config integer parameter.
      */

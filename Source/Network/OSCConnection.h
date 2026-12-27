@@ -11,7 +11,10 @@ namespace WFSNetwork
  *
  * Wraps juce::OSCSender for outgoing messages and tracks connection state.
  * Each instance represents one of the 6 configurable network targets.
- * TCP connections are non-blocking and run in a background thread.
+ *
+ * TCP belongs to a thread of its own, which connects, connects again when the
+ * other end comes back, and writes. The caller only leaves messages for it: a
+ * machine that is off, or that has stopped reading, never holds the caller up.
  */
 class OSCConnection : private juce::Thread
 {
@@ -41,16 +44,13 @@ public:
     //==========================================================================
 
     /** Connect to the target (for TCP) or prepare sender (for UDP).
-        For TCP, this is non-blocking and returns true immediately while
-        connection happens in background. Use onStatusChanged callback
-        to get the final connection result. */
+        For TCP this returns at once; getStatus() says how it goes, and goes
+        back to Connected by itself when a lost target returns. A TCP target
+        connected to the same address already is left alone. */
     bool connect();
 
     /** Disconnect from the target */
     void disconnect();
-
-    /** Callback for connection status changes (called from message thread) */
-    std::function<void(ConnectionStatus)> onStatusChanged;
 
     /** Check if connected/ready to send */
     bool isConnected() const;
@@ -65,7 +65,8 @@ public:
     // Message Sending
     //==========================================================================
 
-    /** Send a single OSC message. Returns true if sent successfully. */
+    /** Send a single OSC message. Returns true if sent successfully; for TCP,
+        if handed to the connection. */
     bool send(const juce::OSCMessage& message);
 
     /** Send an OSC bundle. Returns true if sent successfully. */
@@ -104,8 +105,7 @@ private:
     int targetIndex;
     TargetConfig config;
     std::unique_ptr<juce::OSCSender> sender;          // For UDP
-    std::unique_ptr<juce::StreamingSocket> tcpSocket; // For TCP
-    ConnectionStatus status = ConnectionStatus::Disconnected;
+    std::atomic<ConnectionStatus> status { ConnectionStatus::Disconnected };
     juce::CriticalSection sendLock;
 
     // Statistics
@@ -120,16 +120,23 @@ private:
     bool createSender();
     void destroySender();
 
-    // TCP-specific methods
-    bool connectTCPSync();  // Blocking TCP connect (called from thread)
-    void disconnectTCP();
-    bool sendWithLengthPrefix(const juce::MemoryBlock& oscData);
+    //==========================================================================
+    // TCP: what the thread is asked to do, and what waits to be sent
 
-    // Thread override for async TCP connection
+    bool queueForTCP(const juce::MemoryBlock& oscData);
+    void setTCPWanted(bool wanted);
     void run() override;
+    bool writeAll(juce::StreamingSocket& socket, const juce::MemoryBlock& data);
 
-    // Pending connection config (for async connect)
-    std::atomic<bool> connectionPending { false };
+    static constexpr size_t maxQueuedBytes = 1 << 20;
+
+    juce::CriticalSection tcpLock;       // held for moments only, on either side
+    bool tcpWanted = false;
+    juce::String tcpAddress;
+    int tcpPort = 0;
+    int tcpGeneration = 0;               // goes up with every change of the three above
+    std::vector<juce::MemoryBlock> tcpQueue;
+    size_t tcpQueuedBytes = 0;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(OSCConnection)
 };

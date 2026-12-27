@@ -3050,30 +3050,6 @@ private:
             int newProtocol = trackingProtocolSelector.getSelectedId() - 1;
             int globalEnabled = static_cast<int>(parameters.getConfigParam("trackingEnabled"));
 
-            // Auto-fill default port based on protocol selection
-            // OSC (ID 2) = 5000, PSN (ID 3) = 56565, RTTrP (ID 4) = 24220
-            int protocolId = trackingProtocolSelector.getSelectedId();
-            if (protocolId == 2)  // OSC
-            {
-                trackingPortEditor.setText("5000", juce::dontSendNotification);
-                parameters.setConfigParam("trackingPort", 5000);
-            }
-            else if (protocolId == 3)  // PSN
-            {
-                trackingPortEditor.setText("56565", juce::dontSendNotification);
-                parameters.setConfigParam("trackingPort", 56565);
-            }
-            else if (protocolId == 4)  // RTTrP
-            {
-                trackingPortEditor.setText("24220", juce::dontSendNotification);
-                parameters.setConfigParam("trackingPort", 24220);
-            }
-            else if (protocolId == 5)  // MQTT
-            {
-                trackingPortEditor.setText("1883", juce::dontSendNotification);
-                parameters.setConfigParam("trackingPort", 1883);
-            }
-
             // If enabling protocol while global tracking is on, check for conflicts
             if (newProtocol != 0 && globalEnabled != 0)
             {
@@ -3081,10 +3057,8 @@ private:
             }
             else
             {
-                parameters.setConfigParam("trackingProtocol", newProtocol);
+                applySelectedTrackingProtocol();
             }
-            // Update appearance (show/hide OSC path based on protocol)
-            updateTrackingAppearance();
             // TTS: Announce selection change
             TTSManager::getInstance().announceValueChange(LOC("network.labels.protocol"), trackingProtocolSelector.getText());
         };
@@ -4397,36 +4371,51 @@ private:
             juce::OwnedArray<juce::TextEditor> editors;
             juce::TextButton okButton { "OK" };
 
-            TagIdPanel (int numSlots)
+            explicit TagIdPanel (const juce::StringArray& channels)
             {
-                const int editorH = 21;
-                const int panelH = numSlots * editorH + 45;
-                setSize (300, panelH);
+                const int editorH = 21, columnW = 290, rowsPerColumn = 32;
+                const int numSlots = channels.size();
+                const int columns = juce::jmax (1, (numSlots + rowsPerColumn - 1) / rowsPerColumn);
+                const int panelH = juce::jmin (numSlots, rowsPerColumn) * editorH + 45;
+                setSize (columns * columnW + 10, panelH);
 
                 for (int i = 0; i < numSlots; ++i)
                 {
                     auto* label = labels.add (new juce::Label());
-                    label->setText (juce::String (i + 1) + ":", juce::dontSendNotification);
-                    label->setBounds (10, 5 + i * editorH, 30, 20);
+                    const int x = (i / rowsPerColumn) * columnW, y = 5 + (i % rowsPerColumn) * editorH;
+                    label->setText (channels[i], juce::dontSendNotification);
+                    label->setBounds (x + 10, y, 170, 20);
                     addAndMakeVisible (label);
 
                     auto* editor = editors.add (new juce::TextEditor());
                     editor->setInputRestrictions (8, "0123456789abcdefABCDEF");
-                    editor->setBounds (42, 5 + i * editorH, 240, 20);
+                    editor->setBounds (x + 184, y, 100, 20);
                     addAndMakeVisible (editor);
                 }
 
-                okButton.setBounds (110, panelH - 35, 80, 28);
+                okButton.setBounds (getWidth() / 2 - 40, panelH - 35, 80, 28);
                 addAndMakeVisible (okButton);
             }
         };
 
-        auto* panel = new TagIdPanel (32);
+        // One row per input, in the order of the list. The tag belongs to the
+        // channel, by its number, and goes along when the list is reordered.
+        auto& vts = parameters.getValueTreeState();
+        std::vector<int> numbers;
+        juce::StringArray rows;
+        for (int slot = 0; slot < vts.getNumInputChannels(); ++slot)
+        {
+            numbers.push_back (vts.getInputChannelNumber (slot));
+            rows.add (juce::String (numbers.back()) + ": "
+                      + vts.getInputParameter (slot, WFSParameterIDs::inputName).toString());
+        }
+
+        auto* panel = new TagIdPanel (rows);
 
         // The show's table, whether or not tracking runs
-        const auto stored = juce::StringArray::fromTokens (parameters.getConfigParam ("trackingMqttTagIds").toString(), ",", "");
-        for (int i = 0; i < 32; ++i)
-            panel->editors[i]->setText (stored[i].trim(), juce::dontSendNotification);
+        const auto stored = vts.getMqttTagsByNumber();
+        for (int i = 0; i < panel->editors.size(); ++i)
+            panel->editors[i]->setText (stored[numbers[static_cast<size_t> (i)] - 1], juce::dontSendNotification);
 
         // Keep a raw pointer to read editors from callback (panel is owned by dialog)
         auto* panelPtr = panel;
@@ -4452,16 +4441,24 @@ private:
             // Save tag IDs when dialog closes (callback fires before dialog is destroyed)
             juce::ModalComponentManager::getInstance()->attachCallback (
                 dialog,
-                juce::ModalCallbackFunction::create ([this, panelPtr] (int result)
+                juce::ModalCallbackFunction::create ([this, panelPtr, numbers] (int result)
                 {
                     if (result != 1)
                         return;   // Escape or the close button: nothing to keep
 
-                    juce::StringArray ids;
-                    for (auto* editor : panelPtr->editors)
-                        ids.add (editor->getText().trim().toUpperCase());
+                    auto& state = parameters.getValueTreeState();
+                    auto ids = state.getMqttTagsByNumber();
+                    for (int i = 0; i < panelPtr->editors.size(); ++i)
+                    {
+                        const int number = numbers[static_cast<size_t> (i)];
+                        while (ids.size() < number)
+                            ids.add ({});
+                        ids.set (number - 1, panelPtr->editors[i]->getText().trim().toUpperCase());
+                    }
 
+                    state.markChannelNumbersUserOwned ("MQTT tags");
                     parameters.setConfigParam ("trackingMqttTagIds", ids.joinIntoString (","));
+                    state.getTrackingState().setProperty (WFSParameterIDs::trackingMqttTagsByNumber, 1, nullptr);
                     if (oscManager != nullptr)
                         oscManager->loadMQTTMapping();
                 }));
@@ -6028,6 +6025,38 @@ private:
      * show a warning and keep only the first one, disabling the others.
      * @param fromProtocolChange true if called from protocol selector change
      */
+    /** The protocol in the menu becomes the show's: its usual port, and its
+        receiver. Not before the operator has answered the conflict dialog. */
+    void applySelectedTrackingProtocol()
+    {
+        // Auto-fill default port based on protocol selection
+        // OSC (ID 2) = 5000, PSN (ID 3) = 56565, RTTrP (ID 4) = 24220
+        int protocolId = trackingProtocolSelector.getSelectedId();
+        if (protocolId == 2)  // OSC
+        {
+            trackingPortEditor.setText("5000", juce::dontSendNotification);
+            parameters.setConfigParam("trackingPort", 5000);
+        }
+        else if (protocolId == 3)  // PSN
+        {
+            trackingPortEditor.setText("56565", juce::dontSendNotification);
+            parameters.setConfigParam("trackingPort", 56565);
+        }
+        else if (protocolId == 4)  // RTTrP
+        {
+            trackingPortEditor.setText("24220", juce::dontSendNotification);
+            parameters.setConfigParam("trackingPort", 24220);
+        }
+        else if (protocolId == 5)  // MQTT
+        {
+            trackingPortEditor.setText("1883", juce::dontSendNotification);
+            parameters.setConfigParam("trackingPort", 1883);
+        }
+
+        parameters.setConfigParam("trackingProtocol", protocolId - 1);
+        updateTrackingAppearance();   // shows its settings, and starts what the menu says
+    }
+
     void checkGlobalTrackingConstraintAsync(bool fromProtocolChange = false)
     {
         int protocolEnabled = fromProtocolChange ?
@@ -6075,7 +6104,7 @@ private:
             // No conflicts, proceed with enabling
             if (fromProtocolChange)
             {
-                parameters.setConfigParam("trackingProtocol", trackingProtocolSelector.getSelectedId() - 1);
+                applySelectedTrackingProtocol();
             }
             else
             {
@@ -6128,7 +6157,7 @@ private:
                     // Now enable global tracking or protocol
                     if (fromProtocolChange)
                     {
-                        parameters.setConfigParam("trackingProtocol", trackingProtocolSelector.getSelectedId() - 1);
+                        applySelectedTrackingProtocol();
                     }
                     else
                     {
@@ -6142,8 +6171,9 @@ private:
                     // Revert the toggle/selector
                     if (fromProtocolChange)
                     {
-                        // Revert to DISABLED
-                        trackingProtocolSelector.setSelectedId(1, juce::dontSendNotification);
+                        // Back to the show's protocol, which is still running
+                        trackingProtocolSelector.setSelectedId(static_cast<int>(parameters.getConfigParam("trackingProtocol")) + 1,
+                                                               juce::dontSendNotification);
                     }
                     else
                     {

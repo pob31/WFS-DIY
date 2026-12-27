@@ -17,9 +17,12 @@ OSCConnection::OSCConnection(int index)
 
 OSCConnection::~OSCConnection()
 {
-    // Stop any pending connection thread
-    stopThread(2500);
     disconnect();
+
+    // At most one connection attempt, two seconds, to wait for
+    signalThreadShouldExit();
+    notify();
+    stopThread(4000);
 }
 
 //==============================================================================
@@ -28,43 +31,17 @@ OSCConnection::~OSCConnection()
 
 void OSCConnection::configure(const TargetConfig& newConfig)
 {
-    // Stop background thread before acquiring lock to avoid deadlock
-    // (run() also acquires sendLock)
-    connectionPending = false;
-    stopThread(3000);
-
     const juce::ScopedLock sl(sendLock);
 
-    bool needsReconnect = (config.ipAddress != newConfig.ipAddress
-                        || config.port != newConfig.port
-                        || config.mode != newConfig.mode);
-
+    const bool addressChanged = (config.ipAddress != newConfig.ipAddress
+                              || config.port != newConfig.port
+                              || config.mode != newConfig.mode);
     config = newConfig;
 
-    bool hasConnection = (sender != nullptr) || (tcpSocket != nullptr);
-
-    if (needsReconnect && hasConnection)
-    {
-        // Reconnect with new settings — thread already stopped above
-        destroySender();
-        disconnectTCP();
-        setStatus(ConnectionStatus::Disconnected);
-
-        if (config.isActive() && config.txEnabled)
-            connect();
-    }
-    else if (config.isActive() && config.txEnabled && !hasConnection)
-    {
-        // Start connection if now active
+    if (!config.isActive() || !config.txEnabled)
+        disconnect();
+    else if (addressChanged || status == ConnectionStatus::Disconnected)
         connect();
-    }
-    else if (!config.isActive() || !config.txEnabled)
-    {
-        // Disconnect if no longer active
-        destroySender();
-        disconnectTCP();
-        setStatus(ConnectionStatus::Disconnected);
-    }
 }
 
 //==============================================================================
@@ -73,67 +50,45 @@ void OSCConnection::configure(const TargetConfig& newConfig)
 
 bool OSCConnection::connect()
 {
-    // Stop any existing background thread before acquiring lock to avoid
-    // deadlock (run() also acquires sendLock for TCP connect)
-    connectionPending = false;
-    stopThread(3000);
-
     const juce::ScopedLock sl(sendLock);
 
     if (!config.isValid())
     {
+        disconnect();
         setStatus(ConnectionStatus::Error);
         return false;
     }
 
-    setStatus(ConnectionStatus::Connecting);
-
-    if (!createSender())
+    if (config.mode == ConnectionMode::TCP)
     {
-        setStatus(ConnectionStatus::Error);
-        return false;
-    }
-
-    // For UDP, we're "connected" as soon as the sender is created
-    // For TCP, we need to actually establish a connection (non-blocking)
-    if (config.mode == ConnectionMode::UDP)
-    {
-        if (sender->connect(config.ipAddress, config.port))
-        {
-            setStatus(ConnectionStatus::Connected);
-            resetStats();
-            DBG("OSCConnection[" << targetIndex << "]: Connected to "
-                << config.ipAddress << ":" << config.port << " (UDP)");
-            return true;
-        }
-
-        setStatus(ConnectionStatus::Error);
-        DBG("OSCConnection[" << targetIndex << "]: Failed to connect to "
-            << config.ipAddress << ":" << config.port << " (UDP)");
-        return false;
-    }
-    else // TCP - non-blocking connection in background thread
-    {
-        // Start async connection (thread already stopped above)
-        connectionPending = true;
-        startThread();
-
-        // Return true to indicate connection attempt started
-        // Final result will come via onStatusChanged callback
+        destroySender();
+        setTCPWanted(true);
         return true;
     }
+
+    // UDP is "connected" as soon as the sender is created
+    setTCPWanted(false);
+    if (createSender() && sender->connect(config.ipAddress, config.port))
+    {
+        setStatus(ConnectionStatus::Connected);
+        resetStats();
+        DBG("OSCConnection[" << targetIndex << "]: Connected to "
+            << config.ipAddress << ":" << config.port << " (UDP)");
+        return true;
+    }
+
+    setStatus(ConnectionStatus::Error);
+    DBG("OSCConnection[" << targetIndex << "]: Failed to connect to "
+        << config.ipAddress << ":" << config.port << " (UDP)");
+    return false;
 }
 
 void OSCConnection::disconnect()
 {
-    // Stop any pending connection attempt
-    connectionPending = false;
-    stopThread(3000);
-
     const juce::ScopedLock sl(sendLock);
 
     destroySender();
-    disconnectTCP();
+    setTCPWanted(false);
     setStatus(ConnectionStatus::Disconnected);
 }
 
@@ -141,17 +96,13 @@ bool OSCConnection::isConnected() const
 {
     const juce::ScopedLock sl(sendLock);
 
-    if (config.mode == ConnectionMode::TCP)
-        return status == ConnectionStatus::Connected &&
-               tcpSocket != nullptr &&
-               tcpSocket->isConnected();
-    else
-        return status == ConnectionStatus::Connected && sender != nullptr;
+    return status == ConnectionStatus::Connected
+        && (config.mode == ConnectionMode::TCP || sender != nullptr);
 }
 
 juce::String OSCConnection::getStatusString() const
 {
-    switch (status)
+    switch (status.load())
     {
         case ConnectionStatus::Disconnected: return "Disconnected";
         case ConnectionStatus::Connecting:   return "Connecting...";
@@ -176,8 +127,7 @@ bool OSCConnection::send(const juce::OSCMessage& message)
 
     if (config.mode == ConnectionMode::TCP)
     {
-        auto data = OSCSerializer::serializeMessage(message);
-        success = sendWithLengthPrefix(data);
+        success = queueForTCP(OSCSerializer::serializeMessage(message));
     }
     else
     {
@@ -192,11 +142,6 @@ bool OSCConnection::send(const juce::OSCMessage& message)
     else
     {
         ++sendErrors;
-
-        // Mark as disconnected on TCP failure to allow reconnection
-        if (config.mode == ConnectionMode::TCP)
-            setStatus(ConnectionStatus::Disconnected);
-
         return false;
     }
 }
@@ -212,8 +157,7 @@ bool OSCConnection::send(const juce::OSCBundle& bundle)
 
     if (config.mode == ConnectionMode::TCP)
     {
-        auto data = OSCSerializer::serializeBundle(bundle);
-        success = sendWithLengthPrefix(data);
+        success = queueForTCP(OSCSerializer::serializeBundle(bundle));
     }
     else
     {
@@ -229,11 +173,6 @@ bool OSCConnection::send(const juce::OSCBundle& bundle)
     {
         ++sendErrors;
         DBG("OSCConnection[" << targetIndex << "]: Send error for bundle");
-
-        // Mark as disconnected on TCP failure to allow reconnection
-        if (config.mode == ConnectionMode::TCP)
-            setStatus(ConnectionStatus::Disconnected);
-
         return false;
     }
 }
@@ -254,11 +193,7 @@ void OSCConnection::resetStats()
 
 void OSCConnection::setStatus(ConnectionStatus newStatus)
 {
-    if (status != newStatus)
-    {
-        status = newStatus;
-        // Could notify listeners here if needed
-    }
+    status = newStatus;
 }
 
 bool OSCConnection::createSender()
@@ -283,105 +218,184 @@ void OSCConnection::destroySender()
 // TCP-specific Methods
 //==============================================================================
 
-bool OSCConnection::connectTCPSync()
+void OSCConnection::setTCPWanted(bool wanted)
 {
-    tcpSocket = std::make_unique<juce::StreamingSocket>();
-
-    if (!tcpSocket->connect(config.ipAddress, config.port, 2000)) // 2 second timeout
     {
-        DBG("OSCConnection[" << targetIndex
-            << "]: TCP connection failed to " << config.ipAddress << ":" << config.port);
-        tcpSocket.reset();
-        return false;
+        const juce::ScopedLock sl(tcpLock);
+
+        if (wanted == tcpWanted
+            && (! wanted || (tcpAddress == config.ipAddress && tcpPort == config.port)))
+            return;
+
+        tcpWanted = wanted;
+        tcpAddress = config.ipAddress;
+        tcpPort = config.port;
+        ++tcpGeneration;
+        tcpQueue.clear();
+        tcpQueuedBytes = 0;
+
+        // Here, so that it cannot overwrite what the thread says next
+        if (wanted)
+            setStatus(ConnectionStatus::Connecting);
     }
 
+    if (wanted && ! isThreadRunning())
+        startThread();
+    else
+        notify();
+}
+
+bool OSCConnection::queueForTCP(const juce::MemoryBlock& oscData)
+{
+    // 4-byte big-endian length, as OSCTCPReceiver expects, then the message
+    juce::MemoryOutputStream out(oscData.getSize() + 4);
+    out.writeIntBigEndian(static_cast<int>(oscData.getSize()));
+    out.write(oscData.getData(), oscData.getSize());
+
+    {
+        const juce::ScopedLock sl(tcpLock);
+        if (! tcpWanted || tcpQueuedBytes + out.getDataSize() > maxQueuedBytes)
+            return false;
+
+        tcpQueue.push_back(out.getMemoryBlock());
+        tcpQueuedBytes += out.getDataSize();
+    }
+
+    notify();
     return true;
+}
+
+bool OSCConnection::writeAll(juce::StreamingSocket& socket, const juce::MemoryBlock& data)
+{
+    const auto* bytes = static_cast<const char*>(data.getData());
+    auto left = static_cast<int>(data.getSize());
+    int refusals = 0;
+
+    // The socket does not block (see run), so a write takes what there is room
+    // for. A peer that has read nothing for two seconds is given up: the rest of
+    // a message half sent is all it could make sense of.
+    while (left > 0 && ! threadShouldExit())
+    {
+        if (socket.waitUntilReady(false, 2000) != 1)
+            return false;
+
+        const int written = socket.write(bytes, left);
+        if (written <= 0)
+        {
+            if (++refusals > 3)
+                return false;
+            juce::Thread::sleep(2);
+            continue;
+        }
+
+        refusals = 0;
+        bytes += written;
+        left -= written;
+    }
+    return left == 0;
 }
 
 void OSCConnection::run()
 {
-    // Background thread for TCP connection
-    if (!connectionPending)
-        return;
+    std::unique_ptr<juce::StreamingSocket> socket;
+    int generation = -1;
+    int retryMs = 0;
 
-    // Copy config values we need (to avoid holding lock during connect)
-    juce::String targetIP;
-    int targetPort;
+    while (! threadShouldExit())
     {
-        const juce::ScopedLock sl(sendLock);
-        targetIP = config.ipAddress;
-        targetPort = config.port;
-    }
-
-
-    // Attempt TCP connection (blocking, but in background thread)
-    bool success = false;
-    {
-        const juce::ScopedLock sl(sendLock);
-        if (connectionPending && !threadShouldExit())
-            success = connectTCPSync();
-    }
-
-    // Check if we were cancelled
-    if (!connectionPending || threadShouldExit())
-        return;
-
-    connectionPending = false;
-
-    // Update status and notify via message thread
-    juce::MessageManager::callAsync([this, success, targetIP, targetPort]()
-    {
-        if (success)
+        juce::String address;
+        int port = 0;
+        bool wanted = false;
+        std::vector<juce::MemoryBlock> toSend;
         {
-            setStatus(ConnectionStatus::Connected);
-            resetStats();
-            DBG("OSCConnection[" << targetIndex << "]: Connected to "
-                << targetIP << ":" << targetPort << " (TCP)");
-        }
-        else
-        {
-            setStatus(ConnectionStatus::Error);
-            DBG("OSCConnection[" << targetIndex << "]: Failed to connect to "
-                << targetIP << ":" << targetPort << " (TCP)");
+            const juce::ScopedLock sl(tcpLock);
+            if (generation != tcpGeneration)
+            {
+                generation = tcpGeneration;
+                socket.reset();
+                retryMs = 0;
+            }
+            wanted = tcpWanted;
+            address = tcpAddress;
+            port = tcpPort;
+            if (socket != nullptr)
+            {
+                toSend.swap(tcpQueue);
+                tcpQueuedBytes = 0;
+            }
         }
 
-        if (onStatusChanged)
-            onStatusChanged(status);
-    });
-}
+        // Only while it is still the connection that was asked for
+        const auto report = [this, generation](ConnectionStatus newStatus)
+        {
+            const juce::ScopedLock sl(tcpLock);
+            if (generation != tcpGeneration)
+                return false;
+            if (newStatus != ConnectionStatus::Connected)
+            {
+                tcpQueue.clear();
+                tcpQueuedBytes = 0;
+            }
+            else
+                resetStats();
+            setStatus(newStatus);
+            return true;
+        };
 
-void OSCConnection::disconnectTCP()
-{
-    if (tcpSocket != nullptr)
-    {
-        tcpSocket->close();
-        tcpSocket.reset();
+        if (! wanted)
+        {
+            wait(-1);
+            continue;
+        }
+
+        if (socket == nullptr)
+        {
+            auto attempt = std::make_unique<juce::StreamingSocket>();
+            if (attempt->connect(address, port, 2000))
+            {
+                // Reading without waiting is what makes the socket non-blocking
+                char nothing[1];
+                attempt->read(nothing, 1, false);
+
+                if (report(ConnectionStatus::Connected))
+                    socket = std::move(attempt);
+                retryMs = 0;
+                continue;
+            }
+
+            report(ConnectionStatus::Error);
+            retryMs = juce::jlimit(1000, 15000, retryMs * 2);
+            wait(retryMs);
+            continue;
+        }
+
+        bool alive = true;
+        for (const auto& message : toSend)
+            if (alive && ! writeAll(*socket, message))
+            {
+                ++sendErrors;
+                alive = false;
+            }
+
+        // Nothing is expected from the other end but its goodbye
+        while (alive && socket->waitUntilReady(true, 0) != 0)
+        {
+            char ignored[256];
+            alive = socket->read(ignored, sizeof(ignored), false) > 0;
+        }
+
+        if (! alive)
+        {
+            socket.reset();
+            report(ConnectionStatus::Disconnected);
+            retryMs = 0;
+            wait(500);
+            continue;
+        }
+
+        if (toSend.empty())
+            wait(500);
     }
-}
-
-bool OSCConnection::sendWithLengthPrefix(const juce::MemoryBlock& oscData)
-{
-    if (tcpSocket == nullptr || !tcpSocket->isConnected())
-        return false;
-
-    // Create buffer with 4-byte length prefix + OSC data
-    juce::MemoryOutputStream out;
-
-    // Write length as 4-byte big-endian (matches OSCTCPReceiver expectation)
-    uint32_t length = static_cast<uint32_t>(oscData.getSize());
-    out.writeByte(static_cast<char>((length >> 24) & 0xFF));
-    out.writeByte(static_cast<char>((length >> 16) & 0xFF));
-    out.writeByte(static_cast<char>((length >> 8) & 0xFF));
-    out.writeByte(static_cast<char>(length & 0xFF));
-
-    // Write OSC data
-    out.write(oscData.getData(), oscData.getSize());
-
-    // Send everything
-    const auto& block = out.getMemoryBlock();
-    int written = tcpSocket->write(block.getData(), static_cast<int>(block.getSize()));
-
-    return written == static_cast<int>(block.getSize());
 }
 
 } // namespace WFSNetwork

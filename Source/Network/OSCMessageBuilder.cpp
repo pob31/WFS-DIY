@@ -318,6 +318,13 @@ const std::map<juce::Identifier, OSCMessageBuilder::ParamMapping>& OSCMessageBui
 // Message Building - Float Values
 //==============================================================================
 
+juce::var OSCMessageBuilder::valueOnTheWire(const juce::Identifier& paramId, const juce::var& stored)
+{
+    if (paramId == WFSParameterIDs::inputSamplerActiveSet && ! stored.isVoid())
+        return static_cast<int>(stored) + 1;
+    return stored;
+}
+
 std::optional<juce::OSCMessage> OSCMessageBuilder::buildInputMessage(
     const juce::Identifier& paramId,
     int channelId,

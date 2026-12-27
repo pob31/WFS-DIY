@@ -91,8 +91,10 @@ private:
     void answerPendingReplies();
 
     /** The reply to one request, from the tree `root` (built on first use). */
+    /** The trees built for one batch of requests, by the family or channel asked for. */
+    using RequestedTrees = std::map<juce::String, juce::DynamicObject::Ptr>;
     HttpReply buildHTTPReply(juce::String path, const juce::String& query,
-                             juce::DynamicObject::Ptr& root);
+                             RequestedTrees& trees);
 
     // False once stop() has run, so a pass still queued for the message thread
     // answers nothing and touches nothing. A new token for every start().
@@ -104,7 +106,8 @@ private:
 
     // --- JSON Builders (reused from previous implementation) ---
     juce::String buildHostInfoJson();
-    juce::DynamicObject* buildFullTree();
+    /** The whole tree, or only one family ("input", "config"...) or one channel of it. */
+    juce::DynamicObject* buildTree(const juce::String& onlyFamily, const juce::String& onlyChannel);
     juce::DynamicObject* buildInputChannelJson(int channelIndex);
     juce::DynamicObject* buildOutputChannelJson(int channelIndex);
     juce::DynamicObject* buildReverbChannelJson(int channelIndex);

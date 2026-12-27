@@ -191,7 +191,6 @@ class TrackingMQTTReceiver : private juce::Thread
 {
 public:
     static constexpr int DEFAULT_PORT = 1883;
-    static constexpr int MAX_TAG_SLOTS = 32;
     static constexpr int KEEPALIVE_SECONDS = 60;
 
     explicit TrackingMQTTReceiver (WFSValueTreeState& valueTreeState);
@@ -231,20 +230,11 @@ public:
                             const juce::String& zKey, const juce::String& qKey);
 
     //==========================================================================
-    // Tag ID mapping (32 sequential slots, slot N = input N)
+    // Tag ID mapping, by permanent channel number
     //==========================================================================
 
-    /** Set the tag ID for a slot (0-31). Empty string = slot unused. */
-    void setTagId (int slot, const juce::String& tagId);
-
-    /** Get the tag ID for a slot (0-31). */
-    juce::String getTagId (int slot) const;
-
-    /** Set all tag IDs from a comma-separated string (empty clears them). */
-    void setTagIdsFromString (const juce::String& commaSeparated);
-
-    /** Get all tag IDs as a comma-separated string. */
-    juce::String getTagIdsAsString() const;
+    /** The tag of channel 1, of channel 2 and so on; empty = none. */
+    void setTagIds (const juce::StringArray& tagsByChannelNumber);
 
     //==========================================================================
     // Statistics
@@ -293,8 +283,8 @@ private:
     void processJsonPayload (const juce::String& topic, const juce::String& payload);
     juce::String extractTagIdFromTopic (const juce::String& topic) const;
     juce::var resolveJsonKey (const juce::var& json, const juce::String& key) const;
-    int findSlotForTagId (const juce::String& tagId) const;
-    void routePositionToInput (int inputIndex, float x, float y, float z, float quality);
+    int findChannelForTagId (const juce::String& tagId) const;
+    void routePositionToInput (int channelNumber, float x, float y, float z, float quality);
 
     // State
     WFSValueTreeState& state;
@@ -322,7 +312,7 @@ private:
     OSCLogger* logger = nullptr;
 
     // Tag ID table (32 slots)
-    std::array<juce::String, MAX_TAG_SLOTS> tagIds;
+    juce::StringArray tagIds;   // index = channel number - 1
     juce::CriticalSection tagIdLock;
 
     // Position filter (shared, owned by OSCManager)

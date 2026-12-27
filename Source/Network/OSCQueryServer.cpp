@@ -1,5 +1,6 @@
 #include "OSCQueryServer.h"
 #include "ADMOSCMapping.h"
+#include "OSCMessageBuilder.h"
 #include "OSCMessageRouter.h"
 #include "OSCProtocolTypes.h"
 #include "../Parameters/WFSParameterIDs.h"
@@ -45,7 +46,12 @@ bool OSCQueryServer::start(int oscPortParam, int httpPortParam)
     wsServer = std::make_unique<SimpleWebSocketServer>();
     wsServer->addHTTPRequestHandler(this);
     wsServer->addWebSocketListener(this);
-    wsServer->start(httpPort);
+   #if JUCE_WINDOWS
+    constexpr bool reuse = false;   // another program could take the same port
+   #else
+    constexpr bool reuse = true;    // the port of an app that just quit is held for a minute otherwise
+   #endif
+    wsServer->start(httpPort, "", "", reuse);
 
     running = true;
     startTimer(30);  // Flush pending WebSocket pushes every 30ms
@@ -166,18 +172,18 @@ void OSCQueryServer::answerPendingReplies()
         replyPassScheduled = false;
     }
 
-    // One tree for the whole batch: a client polling a value every few ms
-    // no longer costs a full build per request.
-    juce::DynamicObject::Ptr root;
+    // The whole tree is tens of milliseconds of this thread on a large rig: it
+    // is built once for the batch, and only for a request that needs it all.
+    RequestedTrees trees;
     for (auto& pending : batch)
     {
-        const auto reply = buildHTTPReply(pending.path, pending.query, root);
+        const auto reply = buildHTTPReply(pending.path, pending.query, trees);
         sendJsonResponse(pending.response, reply.status, reply.body);
     }
 }
 
 OSCQueryServer::HttpReply OSCQueryServer::buildHTTPReply(juce::String path, const juce::String& query,
-                                                         juce::DynamicObject::Ptr& root)
+                                                         RequestedTrees& trees)
 {
     // Normalize path
     if (path.isEmpty())
@@ -189,15 +195,16 @@ OSCQueryServer::HttpReply OSCQueryServer::buildHTTPReply(juce::String path, cons
     if (query == "HOST_INFO")
         return { 200, buildHostInfoJson() };
 
-    // Build the full tree (once per batch) and walk to the requested path
+    // "/wfs/input/3/..." takes that channel and nothing else
+    const auto segments = juce::StringArray::fromTokens(path.substring(1), "/", "");
+    const auto family = segments[1], channel = segments[2];
+    auto& root = trees[channel.isNotEmpty() && family != "config" ? family + "/" + channel : family];
     if (root == nullptr)
-        root = buildFullTree();
+        root = buildTree(family, channel);
     juce::DynamicObject::Ptr targetPtr = root;
 
     if (path != "/" && path.isNotEmpty())
     {
-        auto segments = juce::StringArray::fromTokens(path.substring(1), "/", "");
-
         for (const auto& seg : segments)
         {
             const auto& contentsVar = targetPtr->getProperty("CONTENTS");
@@ -587,7 +594,7 @@ void OSCQueryServer::valueTreePropertyChanged(juce::ValueTree& tree,
     // origin IP NOW (the write happens inside the sender's begin/endIncomingOSC
     // window on the message thread); reading it at flush time would race the
     // window closing and echo the value back to its sender.
-    juce::var value = tree.getProperty(property);
+    juce::var value = OSCMessageBuilder::valueOnTheWire(property, tree.getProperty(property));
     {
         const juce::ScopedLock sl(pendingPushLock);
         pendingPushes[oscPath] = { oscPath, value, getCurrentOriginIP(), property };
@@ -844,7 +851,7 @@ OSCQueryServer::ParamRange OSCQueryServer::getParamRange(const juce::Identifier&
     if (paramId == inputSidelinesActive)     return { 0, 1, true };
     if (paramId == inputSidelinesFringe)     return { inputSidelinesFringeMin, inputSidelinesFringeMax, true };
     if (paramId == inputSamplerActive)       return { 0, 1, true };
-    if (paramId == inputSamplerActiveSet)    return { 0, 16, true };
+    if (paramId == inputSamplerActiveSet)    return { 1, 16, true };
     if (paramId == gmLayer0Enabled || paramId == gmLayer1Enabled || paramId == gmLayer2Enabled)
         return { 0, 1, true };
 
@@ -983,8 +990,11 @@ juce::String OSCQueryServer::extractAttribute(juce::DynamicObject* node, const j
 // Namespace Tree Building
 //==============================================================================
 
-juce::DynamicObject* OSCQueryServer::buildFullTree()
+juce::DynamicObject* OSCQueryServer::buildTree(const juce::String& onlyFamily, const juce::String& onlyChannel)
 {
+    const auto wanted = [&onlyFamily](const char* family) { return onlyFamily.isEmpty() || onlyFamily == family; };
+    const auto wantedChannel = [&onlyChannel](const juce::String& name) { return onlyChannel.isEmpty() || onlyChannel == name; };
+
     auto* root = new juce::DynamicObject();
     root->setProperty("FULL_PATH", "/");
     root->setProperty("ACCESS", 0);
@@ -1000,62 +1010,73 @@ juce::DynamicObject* OSCQueryServer::buildFullTree()
 
     // /wfs/input — nodes are named by the PERMANENT channel number (the list
     // may have gaps after deletions)
+    if (wanted("input"))
     {
         auto* container = makeContainerNode("/wfs/input", "Input Channels");
         auto* contents = container->getProperties()["CONTENTS"].getDynamicObject();
         int count = state.getNumInputChannels();
         for (int i = 0; i < count; ++i)
-            contents->setProperty(juce::String(state.getInputChannelNumber(i)),
-                                  juce::var(buildInputChannelJson(i)));
+            if (const juce::String name(state.getInputChannelNumber(i)); wantedChannel(name))
+                contents->setProperty(name, juce::var(buildInputChannelJson(i)));
 
         // /wfs/input/snapshot/load|store, beside the numbered channels: the
         // address the router has always intercepted, published for Go.dot.
-        contents->setProperty("snapshot", juce::var(buildSnapshotJson()));
+        if (wantedChannel("snapshot"))
+            contents->setProperty("snapshot", juce::var(buildSnapshotJson()));
         wfsContents->setProperty("input", juce::var(container));
     }
 
     // /wfs/effect/<ID>/<name>: the OSCQuery short form the router reads
     // (OSCMessageRouter::parseEffectMessage), one node per parameter.
+    if (wanted("effect"))
     {
         auto* container = makeContainerNode("/wfs/effect", "Effect Channels");
         auto* contents = container->getProperties()["CONTENTS"].getDynamicObject();
         int count = state.getNumEffectChannels();
         for (int i = 0; i < count; ++i)
-            contents->setProperty(juce::String(i + 1), juce::var(buildEffectChannelJson(i)));
+            if (wantedChannel(juce::String(i + 1)))
+                contents->setProperty(juce::String(i + 1), juce::var(buildEffectChannelJson(i)));
         wfsContents->setProperty("effect", juce::var(container));
     }
 
     // /wfs/cluster/<n>/lfoPresetRecall: one node per cluster.
+    if (wanted("cluster"))
     {
         auto* container = makeContainerNode("/wfs/cluster", "Clusters");
         auto* contents = container->getProperties()["CONTENTS"].getDynamicObject();
         for (int c = 1; c <= 10; ++c)
-            contents->setProperty(juce::String(c), juce::var(buildClusterJson(c)));
+            if (wantedChannel(juce::String(c)))
+                contents->setProperty(juce::String(c), juce::var(buildClusterJson(c)));
         wfsContents->setProperty("cluster", juce::var(container));
     }
 
     // /wfs/output
+    if (wanted("output"))
     {
         auto* container = makeContainerNode("/wfs/output", "Output Channels");
         auto* contents = container->getProperties()["CONTENTS"].getDynamicObject();
         int count = state.getNumOutputChannels();
         for (int i = 0; i < count; ++i)
-            contents->setProperty(juce::String(i + 1), juce::var(buildOutputChannelJson(i)));
+            if (wantedChannel(juce::String(i + 1)))
+                contents->setProperty(juce::String(i + 1), juce::var(buildOutputChannelJson(i)));
         wfsContents->setProperty("output", juce::var(container));
     }
 
     // /wfs/reverb
+    if (wanted("reverb"))
     {
         auto* container = makeContainerNode("/wfs/reverb", "Reverb Channels");
         auto* contents = container->getProperties()["CONTENTS"].getDynamicObject();
         int count = state.getNumReverbChannels();
         for (int i = 0; i < count; ++i)
-            contents->setProperty(juce::String(i + 1), juce::var(buildReverbChannelJson(i)));
+            if (wantedChannel(juce::String(i + 1)))
+                contents->setProperty(juce::String(i + 1), juce::var(buildReverbChannelJson(i)));
         wfsContents->setProperty("reverb", juce::var(container));
     }
 
     // /wfs/config
-    wfsContents->setProperty("config", juce::var(buildConfigJson()));
+    if (wanted("config"))
+        wfsContents->setProperty("config", juce::var(buildConfigJson()));
 
     wfs->setProperty("CONTENTS", juce::var(wfsContents));
 
@@ -1078,7 +1099,7 @@ juce::DynamicObject* OSCQueryServer::buildInputChannelJson(int channelIndex)
     for (const auto& [oscName, paramId] : addrMap)
     {
         juce::String fullPath = basePath + "/" + oscName;
-        juce::var value = state.getParameter(paramId, channelIndex);
+        juce::var value = OSCMessageBuilder::valueOnTheWire(paramId, state.getParameter(paramId, channelIndex));
 
         // Typed by the PARAMETER (GoDot::valueTypeTag), never by the var: a
         // parameter with no bounds entry is "s" whether this session typed its
@@ -1393,12 +1414,13 @@ juce::DynamicObject* OSCQueryServer::buildConfigJson()
             node->setProperty("FULL_PATH", fullOscPath);
             node->setProperty("TYPE", "if");
             node->setProperty("ACCESS", 3);
-            node->setProperty("DESCRIPTION", paramName + " (first arg: band index 0-3)");
+            node->setProperty("DESCRIPTION", paramName + " (first arg: band index 1-"
+                                  + juce::String(WFSParameterDefaults::numReverbPostEQBands) + ")");
             if (range.hasRange)
             {
                 auto* rangeObj0 = new juce::DynamicObject();
-                rangeObj0->setProperty("MIN", 0);
-                rangeObj0->setProperty("MAX", WFSParameterDefaults::numReverbPostEQBands - 1);
+                rangeObj0->setProperty("MIN", 1);
+                rangeObj0->setProperty("MAX", WFSParameterDefaults::numReverbPostEQBands);
                 auto* rangeObj1 = new juce::DynamicObject();
                 rangeObj1->setProperty("MIN", range.min);
                 rangeObj1->setProperty("MAX", range.max);
