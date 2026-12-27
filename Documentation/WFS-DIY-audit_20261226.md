@@ -23,16 +23,31 @@ Every High and every Medium finding of this report, and these from section 5: ne
 Since then, on the branch `fix/audit-older-mediums`:
 
 - **Section 6:** every Medium except s5-mcp-3, which is a choice, not a repair: whether an assistant must confirm before mute-all, a change of network target or a large EQ boost.
-- **Section 5:** audio-R13 to R16, network-R21 and R22, gui-R37, R38, R42, R43, R44 and R46.
+- **Section 5:** everything except plugin-R8 and gui-R33.
+- **Section 6, Lows:** everything except the rows below.
 - **gui-R33 is intended:** the dead zone keeps a push of the Space Mouse from turning the input as well.
 
-The other rows of section 5 and the Lows of section 6 are open. These fixes differ from the one proposed:
+Still open:
+
+| Item | Why |
+|---|---|
+| plugin-R8 | Needs the plugins to identify themselves to the app, so both change together. |
+| s5-mcp-3, s5-state-5 | Choices: what an assistant must confirm, and whether old backups may be deleted. |
+| state-N10 | Only for shows from the first builds; running those migrations on every load is the larger risk. |
+| s5-audio-7 | The LFO's timer runs whatever tab is shown; moving it changes nothing that is heard. |
+| build-N8, s5-build-6 to 9, 15 to 18, s5-network-7 | Upkeep: documentation figures, more CI, large files, unused code and OpenSSL libraries. |
+| s5-build-10 | The packages have the licence and the notices; the full AGPL, BSD and Apache texts are still links. |
+
+These fixes differ from the one proposed:
 
 | Item | Note |
 |---|---|
 | audio-R3 | The height factor is left out on both paths instead of applied to both: the reflection's level was already worked out that way. |
 | network-R19 | The three addresses apply the macro instead of being removed. Exported cues leave it out: they send the mutes themselves. |
 | network-N20 | New DAW sessions count the azimuth from upstage as the app does. Older ones keep counting from the audience: their automation cannot be rewritten. |
+| gui-R47 | `/wfs/effect/editOnMap 1` now also shows the returns on the Map. |
+| state-R6 | The two descriptions are corrected: the highest number is given again once it is free. |
+| s5-audio-12 | A block that does not divide by the ratio runs the reverb at the device's rate. |
 | audio-R16 | The fix for AMD needs `wfs_hip.dll` rebuilt on an AMD machine; the one in the repository is older. |
 
 Not tried yet: two-finger scrolling on the patch matrix (gui-R17), the plugins in a DAW, real trackers, and listening to the reverb and send changes.
