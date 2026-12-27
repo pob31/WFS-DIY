@@ -36,6 +36,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
+        with:
+          ref: ${{ env.RELEASE_TAG }}   # a manual run too: the branch it was started from may be ahead
       - run: |
           VERSION="$(sed -nE 's/.*versionString[[:space:]]*=[[:space:]]*"([^"]+)".*/\1/p' \
                       JuceLibraryCode/JuceHeader.h | head -n1)"
@@ -57,9 +59,10 @@ jobs:
     steps:
       - uses: actions/checkout@v5
         with:
+          ref: ${{ env.RELEASE_TAG }}
           submodules: recursive
       - name: Import Developer ID signing certificate
-        uses: apple-actions/import-codesign-certs@v6
+        uses: apple-actions/import-codesign-certs@fe74d46e82474f87e1ba79832ad28a4013d0e33a # v6.1.0
         with:
           p12-file-base64: ${{ secrets.MACOS_CERT_P12_BASE64 }}
           p12-password: ${{ secrets.MACOS_CERT_PASSWORD }}
@@ -72,7 +75,7 @@ jobs:
       - name: Build, sign, notarize, staple, package
         run: scripts/ci/build-macos-release.sh
       - name: Attach DMG to release
-        uses: softprops/action-gh-release@v3
+        uses: softprops/action-gh-release@4b16ca36ffa01f3b44351ceb81325d21f48602d5 # v3.1.1
         with:
           tag_name: ${{ env.RELEASE_TAG }}
           fail_on_unmatched_files: true
@@ -90,6 +93,7 @@ jobs:
     steps:
       - uses: actions/checkout@v5
         with:
+          ref: ${{ env.RELEASE_TAG }}
           submodules: recursive
       # GPU acceleration on Windows lives in the runtime-loaded plugins (the app
       # builds with WFS_GPU_PLUGINS and links no GPU runtime itself). wfs_cuda.dll
@@ -103,7 +107,7 @@ jobs:
       # Maxwell (sm_50) through Blackwell (sm_120), so GTX 9xx/10xx rigs keep
       # GPU acceleration. Bump only as a conscious drop-old-GPUs decision.
       - name: Install CUDA Toolkit
-        uses: Jimver/cuda-toolkit@v0.2.35
+        uses: Jimver/cuda-toolkit@3d45d157f327c09c04b50ee6ccdea2d9d017ec76 # v0.2.35
         with:
           cuda: '12.9.0'
           method: 'network'
@@ -124,6 +128,9 @@ jobs:
           # The runner has no AMD HIP SDK, so wfs_hip.dll wasn't built here -- add
           # the prebuilt copy committed in the repo so AMD users get GPU too.
           $app = 'Builds\VisualStudio2022\x64\Release\App'
+          # A binary in the repo: it has to be the one its hash was committed with
+          $want = (Get-Content tools\windows\prebuilt\wfs_hip.dll.sha256).Trim()
+          if ((Get-FileHash tools\windows\prebuilt\wfs_hip.dll -Algorithm SHA256).Hash -ne $want) { throw 'prebuilt wfs_hip.dll is not the one in wfs_hip.dll.sha256' }
           Copy-Item tools\windows\prebuilt\wfs_hip.dll $app -Force
           if (-not (Test-Path "$app\wfs_cuda.dll")) { throw 'wfs_cuda.dll was not built -- GPU would silently fall back to CPU' }
           Get-ChildItem $app -Filter '*.dll' | Where-Object { $_.Name -match 'wfs_|cudart|nvrtc' } | Format-Table Name,Length
@@ -166,7 +173,7 @@ jobs:
           if (-not (Test-Path $exe)) { throw "Installer not produced: $exe" }
           (Get-FileHash $exe -Algorithm SHA256).Hash.ToLower() | Out-File "$exe.sha256" -NoNewline
       - name: Attach installer to release
-        uses: softprops/action-gh-release@v3
+        uses: softprops/action-gh-release@4b16ca36ffa01f3b44351ceb81325d21f48602d5 # v3.1.1
         with:
           tag_name: ${{ env.RELEASE_TAG }}
           fail_on_unmatched_files: true
@@ -185,6 +192,7 @@ jobs:
     steps:
       - uses: actions/checkout@v5
         with:
+          ref: ${{ env.RELEASE_TAG }}
           submodules: recursive
       # GPU acceleration on Linux lives in a runtime-loaded plugin, same as
       # Windows. This installs the CUDA toolkit so build-app-tarball.sh (via
@@ -195,7 +203,7 @@ jobs:
       # tarball ships without libwfs_hip.so for now (CPU fallback on AMD) --
       # see docs/CI_SETUP.md.
       - name: Install CUDA Toolkit
-        uses: Jimver/cuda-toolkit@v0.2.35
+        uses: Jimver/cuda-toolkit@3d45d157f327c09c04b50ee6ccdea2d9d017ec76 # v0.2.35
         with:
           cuda: '12.9.0'
           method: 'network'
@@ -217,17 +225,24 @@ jobs:
           # Single source of truth for the Linux package: build-app-tarball.sh
           # stages the binary + runtime data (lang/, MCP/resources/,
           # MCP/generated_tools.json), the logo, udev rules, a .desktop entry,
-          # install.sh / uninstall.sh, and (BUNDLE_GPU=auto) the GPU plugin(s)
+          # install.sh / uninstall.sh, the HRTF set, the head tracker and the GPU plugin(s)
           # built above. Override the output dir + name so the asset matches
           # the release convention (WFS-DIY-<tag>-linux-x86_64.tar.gz),
           # consistent with macOS/Windows.
+          # "on": no GPU plugin or no head tracker is a failed release, not a
+          # smaller one that nobody notices.
+          BUNDLE_GPU=on BUNDLE_HEADTRACK=on \
           OUTPUT_DIR="$PWD/dist" \
           TARBALL_NAME="WFS-DIY-${RELEASE_TAG}-linux-x86_64" \
             tools/linux/build-app-tarball.sh
           TAR="dist/WFS-DIY-${RELEASE_TAG}-linux-x86_64.tar.gz"
+          tar -tzf "$TAR" > contents.txt
+          for f in libwfs_cuda.so libwfs_headtrack.so face_detection_yunet_2023mar.onnx SOFA/D1_48K_24bit_256tap_FIR_SOFA.sofa MCP/generated_tools.json; do
+            grep -q "/$f$" contents.txt || { echo "::error::$f is missing from the tarball"; exit 1; }
+          done
           sha256sum "$TAR" | awk '{print $1}' > "$TAR.sha256"
       - name: Attach tar.gz to release
-        uses: softprops/action-gh-release@v3
+        uses: softprops/action-gh-release@4b16ca36ffa01f3b44351ceb81325d21f48602d5 # v3.1.1
         with:
           tag_name: ${{ env.RELEASE_TAG }}
           fail_on_unmatched_files: true

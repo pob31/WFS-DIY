@@ -82,6 +82,10 @@ cp -R "$REPO_ROOT/Documentation/MCP/resources/."   "$STAGE_DIR/MCP/resources/"
 # without this next to the binary, exeDir.getChildFile("MCP/generated_tools.json")
 # finds nothing and MCP tool-calling silently comes up empty.
 cp "$REPO_ROOT/Source/Network/MCP/generated_tools.json" "$STAGE_DIR/MCP/"
+# The built-in HRTF set of the binaural renderer. cp fails when it is missing:
+# without it SOFA mode plays the structural model.
+mkdir -p "$STAGE_DIR/SOFA"
+cp "$REPO_ROOT"/assets/SOFA/*.sofa "$STAGE_DIR/SOFA/"
 
 # ----------------------------------------------------------------------------
 # GPU bundle (optional): per-vendor plugins + their full runtime closure so the
@@ -173,6 +177,9 @@ bundle_gpu() {
         GPU_BUNDLED=1
     fi
 
+    if [[ "$BUNDLE_GPU" == on ]] && { [[ "$GPU_BUNDLED" != 1 ]] || { [[ -d "$CUDA_DIR" ]] && [[ ! -f "$STAGE_DIR/libwfs_cuda.so" ]]; }; }; then
+        echo "ERROR: BUNDLE_GPU=on but the GPU plugin was not built." >&2; exit 1
+    fi
     if [[ "$GPU_BUNDLED" != 1 ]]; then
         rm -rf "$STAGE_DIR/gpu"          # toolkit dir present but no plugin built
         return
@@ -344,6 +351,7 @@ if [[ -f "$HERE/WFS-DIY.bin" ]]; then
     # the launcher that wires up the bundled GPU libs.
     $SUDO install -m 0755 "$HERE/WFS-DIY.bin"             "$APP_DIR/WFS-DIY.bin"
     $SUDO install -m 0755 "$HERE/WFS-DIY"                 "$BIN_DIR/WFS-DIY"
+    $SUDO rm -rf         "$APP_DIR/gpu"
     $SUDO cp -a          "$HERE/gpu"                      "$APP_DIR/gpu"
 else
     # CPU-only build: the binary itself lives in APP_DIR so runtime-loaded
@@ -356,8 +364,12 @@ fi
 for so in "$HERE"/libwfs_*.so; do [[ -e "$so" ]] && $SUDO install -m 0755 "$so" "$APP_DIR/"; done
 [[ -f "$HERE/face_detection_yunet_2023mar.onnx" ]] \
     && $SUDO install -m 0644 "$HERE/face_detection_yunet_2023mar.onnx" "$APP_DIR/"
-$SUDO cp -R          "$HERE/lang"                      "$APP_DIR/lang"
-$SUDO cp -R          "$HERE/MCP"                       "$APP_DIR/MCP"
+# Out with the ones of the version before: cp into a folder that exists puts the
+# new one inside it, and the app went on reading the old.
+for dir in lang MCP SOFA; do
+    $SUDO rm -rf     "$APP_DIR/$dir"
+    $SUDO cp -R      "$HERE/$dir"                      "$APP_DIR/$dir"
+done
 $SUDO install -m 0644 "$HERE/share/WFS-DIY_logo.png"   "$APP_DIR/WFS-DIY_logo.png"
 # Kept beside the app so the uninstaller can unregister WFS-DIY.
 $SUDO rm -rf         "$APP_DIR/gnome-shell"

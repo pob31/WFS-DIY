@@ -83,6 +83,10 @@ Source: "..\Builds\VisualStudio2022\x64\Release\App\opencv_world4100.dll";      
 Source: "..\Builds\VisualStudio2022\x64\Release\App\opencv_videoio_msmf4100_64.dll";    DestDir: "{app}"; Flags: ignoreversion skipifsourcedoesntexist
 Source: "..\Builds\VisualStudio2022\x64\Release\App\face_detection_yunet_2023mar.onnx"; DestDir: "{app}"; Flags: ignoreversion skipifsourcedoesntexist
 
+; The built-in HRTF set of the binaural renderer (MainComponent looks in {app}\SOFA).
+; Not optional: without it SOFA mode plays the structural model.
+Source: "..\assets\SOFA\*.sofa"; DestDir: "{app}\SOFA"; Flags: ignoreversion
+
 ; Language files
 Source: "..\Resources\lang\*.json"; DestDir: "{app}\lang"; Flags: ignoreversion recursesubdirs
 
