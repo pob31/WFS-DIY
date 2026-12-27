@@ -2661,8 +2661,9 @@ private:
 
     void valueTreePropertyChanged(juce::ValueTree&, const juce::Identifier& property) override
     {
-        // Rebuild binaural selector when output patches change
-        if (property == WFSParameterIDs::patchData)
+        // Rebuild binaural selector when output patches change, or how many
+        // outputs the interface has
+        if (property == WFSParameterIDs::patchData || property == WFSParameterIDs::cols)
             rebuildBinauralOutputSelector();
 
         // A cue or a dial that moves another value must not erase the text

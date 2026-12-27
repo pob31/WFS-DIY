@@ -868,6 +868,15 @@ private:
     };
     std::map<int, AdmPolarHeld> admPolarHeld;   // object id -> held
 
+    // What handleAsyncUpdate() has to do
+    std::atomic<bool> arrayMutesChanged { false }, mqttTagsChanged { false };
+
+    /** The direction /wfs/input/offsetR and its kin were last given, for the
+        radius that comes after it: a radius of 0 has none, and a negative one
+        turns it. Only while the value is still where they put it. */
+    struct PolarHeld { float theta = 0.0f, phi = 0.0f, x = 0.0f, y = 0.0f, z = 0.0f; };
+    std::map<std::pair<int, juce::String>, PolarHeld> polarHeld;   // channel number, "position" or "offset"
+
     /** Resolve an input channel NUMBER that arrived from outside the app to its slot.
      *  Inbound resolution only: the transmit side must keep calling
      *  getSlotForChannelNumber directly — see the implementation.

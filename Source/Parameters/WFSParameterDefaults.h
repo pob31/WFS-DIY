@@ -477,7 +477,7 @@ namespace WFSParameterDefaults
 
     constexpr int inputTrackingActiveDefault    = 0;  // 0=OFF, 1=ON
     constexpr int inputTrackingIDMin            = 1;
-    constexpr int inputTrackingIDMax            = 32;
+    constexpr int inputTrackingIDMax            = maxInputChannels;   // a new channel's ID is its number
     constexpr int inputTrackingSmoothDefault    = 100;
     constexpr int inputTrackingSmoothMin        = 0;
     constexpr int inputTrackingSmoothMax        = 100;

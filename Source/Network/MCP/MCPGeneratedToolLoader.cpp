@@ -616,6 +616,7 @@ namespace Detail
             changes.watch (state.getEffectState (channelIndex));
         else if (writesSubTree)
             changes.watch (subTreeNode);
+        MCPClusterRules::watch (changes, state, paramId, channelIndex);
 
         if (binding.isEqBand)
         {
@@ -929,6 +930,7 @@ namespace Detail
             changes.watch (state.getEffectState (channelIndex));
         else if (nudgeNode.isValid())
             changes.watch (nudgeNode);
+        MCPClusterRules::watch (changes, state, paramId, channelIndex);
 
         if (nudgeNode.isValid() && isEffect)
             MCPEffect::writeSectionValue (state, nudgeNode, paramId, writeValue);
@@ -1479,6 +1481,28 @@ bool replaySubTreeWrite (WFSValueTreeState& state, const juce::String& toolName,
     else if (isGradient && channelIndex >= 0 && tool.onGradientMapChanged != nullptr && *tool.onGradientMapChanged)
         (*tool.onGradientMapChanged) (channelIndex);
 
+    return true;
+}
+
+bool findSubTreeWrite (WFSValueTreeState& state, const juce::String& toolName, const juce::var& arguments,
+                       juce::ValueTree& node, juce::Identifier& property)
+{
+    const auto it = subTreeTools().find (toolName);
+    if (it == subTreeTools().end() || it->second.binding.channelArgName == "effect_id")
+        return false;
+
+    const auto& binding = it->second.binding;
+    int channelIndex = -1;
+    if (binding.channelArgName.isNotEmpty())
+    {
+        channelIndex = resolveChannelSlot (state, binding.channelArgName, static_cast<int> (arguments[juce::Identifier (binding.channelArgName)]));
+        if (channelIndex < 0)
+            return true;    // node stays invalid: gone
+    }
+    const int subA = binding.subIndexArgA.isNotEmpty() ? static_cast<int> (arguments[juce::Identifier (binding.subIndexArgA)]) : -1;
+    const int subB = binding.subIndexArgB.isNotEmpty() ? static_cast<int> (arguments[juce::Identifier (binding.subIndexArgB)]) : -1;
+    if (! resolveSubTreeNode (state, binding, channelIndex, subA, subB, node, property).success)
+        node = {};
     return true;
 }
 

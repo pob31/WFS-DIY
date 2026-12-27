@@ -150,10 +150,10 @@ namespace wfs::plugin
             if (isSending())        // a value may have been waiting for its turn
                 transport.sendFloat (path, chan, value);
         });
-        rateLimiter.setSendTripleFunction ([this] (const juce::String& path, float v1, float v2, float v3)
+        rateLimiter.setSendTripleFunction ([this] (const juce::String& path, int chan, float v1, float v2, float v3)
         {
             if (isSending())
-                transport.sendFloats3 (path, v1, v2, v3);
+                transport.sendFloats3 (path, chan, v1, v2, v3);
         });
         query.setOscCallback ([this] (const juce::String& path, float value)
         {

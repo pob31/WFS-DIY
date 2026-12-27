@@ -10024,6 +10024,49 @@ void MainComponent::runChannelListSelfTest()
             reconfig();
         }
 
+        // I4b: each performer keeps their MQTT tag when the numbers change in place,
+        // from a table by number and from an older one, by place in the list.
+        {
+            using namespace WFSParameterIDs;
+            auto tracking = vts.getTrackingState();
+            const auto tagOfSlot = [&vts] (int slot) { return vts.getMqttTagsByNumber()[vts.getInputChannelNumber (slot) - 1]; };
+            const auto held = std::make_pair (tracking.getProperty (trackingMqttTagIds), tracking.getProperty (trackingMqttTagsByNumber));
+            std::vector<int> numbers;
+            for (int slot = 0; slot < vts.getNumInputChannels(); ++slot)
+                numbers.push_back (vts.getInputChannelNumber (slot));
+            auto swapped = numbers;
+            std::swap (swapped[0], swapped[1]);
+            swapped[2] += 20;
+
+            for (const bool older : { false, true })
+            {
+                juce::StringArray tags;
+                if (older)
+                    tags = { "A", "B", "C" };
+                else
+                    for (int slot = 0; slot < 3; ++slot)
+                    {
+                        while (tags.size() < numbers[(size_t) slot])
+                            tags.add ({});
+                        tags.set (numbers[(size_t) slot] - 1, juce::String::charToString ((juce::juce_wchar) ('A' + slot)));
+                    }
+                if (older)
+                    tracking.removeProperty (trackingMqttTagsByNumber, nullptr);
+                else
+                    tracking.setProperty (trackingMqttTagsByNumber, 1, nullptr);
+                tracking.setProperty (trackingMqttTagIds, tags.joinIntoString (","), nullptr);
+
+                const juce::String what = older ? "I4b (an older table): " : "I4b: ";
+                check(vts.assignInputChannelNumbersBySlot(swapped, "self-test I4b").wasOk(), what + "swap two numbers, move a third");
+                check(tagOfSlot (0) == "A" && tagOfSlot (1) == "B" && tagOfSlot (2) == "C", what + "every channel kept its tag");
+                check(vts.assignInputChannelNumbersBySlot(numbers, "self-test I4b back").wasOk(), what + "the numbers back");
+                check(tagOfSlot (0) == "A" && tagOfSlot (1) == "B" && tagOfSlot (2) == "C", what + "and the tags with them");
+            }
+            tracking.setProperty (trackingMqttTagIds, held.first, nullptr);
+            tracking.setProperty (trackingMqttTagsByNumber, held.second, nullptr);
+            reconfig();
+        }
+
         // I6: a project's own pair.
         {
             check(fm.exportSystemConfig(F) && fm.exportInputConfig(G), "I6: export a consistent pair");
@@ -12166,6 +12209,34 @@ void MainComponent::runChannelListSelfTest()
                           "Y2: effectAttenuation trims the return by 6 dB");
                     vts.setEffectParameter(0, P::effectAttenuation, 0.0f);
                 }
+
+                // Muted everywhere, in Minimal Latency (a return's default): the
+                // delays stay, or the pitch bends while the level fades. The
+                // outputs past the show's own are muted throughout: they count
+                // as speakers in that search too.
+                const auto rowMuting = [numOutputs] (int from)
+                {
+                    juce::StringArray row;
+                    for (int o = 0; o < numOutputs; ++o)
+                        row.add(o >= from ? "1" : "0");
+                    return row.joinIntoString(",");
+                };
+                const auto delays = [&]
+                {
+                    calc->recalculateMatrix(nullptr);
+                    std::vector<float> row;
+                    for (int o = 0; o < liveOutputs; ++o)
+                        row.push_back(delayOut(firstFx, o));
+                    return row;
+                };
+                vts.setEffectParameter(0, P::effectMinimalLatency, 1);
+                vts.setEffectParameter(0, P::effectMutes, rowMuting(liveOutputs));
+                const auto open = delays();
+                vts.setEffectParameter(0, P::effectMutes, rowMuting(0));
+                const auto muted = delays();
+                check(open == muted, "Y2: muting a return on every output leaves its delays where they are");
+                vts.setEffectParameter(0, P::effectMutes, allOff());
+                calc->recalculateMatrix(nullptr);
             }
 
             // Y3: the feed matrix, input 0 -> effect 0
@@ -16365,6 +16436,7 @@ void MainComponent::clearReverbTails()
     if (reverbEngine)
         reverbEngine->reset();
     reverbReturnProcessor.reset();
+    std::fill (reverbUpsampleLast.begin(), reverbUpsampleLast.end(), 0.0f);   // the first block starts from it
     if (reverbFeedThread)
         reverbFeedThread->requestClear();
 }
@@ -17546,6 +17618,12 @@ void MainComponent::handleConfigReloaded (std::function<bool (int slot)> recallL
         // Same layout, but the slots may hold other channels now (another
         // project of the same shape): the per-slot stereo image state resets.
         recomputeRenderSourceCount();
+
+        // Seen here, or the next edit of the channel list would take what the
+        // load moved for a move made then, and shift the scope of the next
+        // snapshot with it.
+        std::vector<int> cameFrom;
+        samplerChannelOrder.moved (numInputChannels, [this] (int i) { return parameters.getValueTreeState().getInputChannelSection (i); }, cameFrom);
     }
 
     // Reload audio patches from ValueTree (input/output channel routing).
@@ -20153,8 +20231,13 @@ void MainComponent::timerCallback()
             // Keep map repainting while speed limiter is catching up
             if (mapVisible && mapTab != nullptr)
             {
-                if (speedLimiter->isAnyInputMoving())
+                // The ring and the dot of a playing sampler, and once more to take them away
+                bool samplerPlaying = false;
+                for (int i = 0; samplerManager != nullptr && i < numInputChannels && ! samplerPlaying; ++i)
+                    samplerPlaying = samplerManager->isChannelPlaying (i);
+                if (speedLimiter->isAnyInputMoving() || samplerPlaying || samplerWasPlaying)
                     mapTab->repaint();
+                samplerWasPlaying = samplerPlaying;
             }
 
             // Auto-stop recording for channels that haven't received remote positions
@@ -20262,8 +20345,10 @@ void MainComponent::timerCallback()
         {
             effectOtomoProcessor->process (0.02f);
 
-            if (mapVisible && effectOtomoProcessor->isAnyActive() && mapTab != nullptr)
+            const bool effectMoving = effectOtomoProcessor->isAnyActive();
+            if (mapVisible && (effectMoving || effectWasMoving) && mapTab != nullptr)
                 mapTab->repaint();
+            effectWasMoving = effectMoving;
         }
 
         // The effect LFOs, on the same tick. Where an input's LFO offset is

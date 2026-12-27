@@ -1057,6 +1057,9 @@ public:
         follows the channels from then on. Call it before anything reads or
         reorders: after a load, and wherever the table is used. */
     juce::StringArray getMqttTagsByNumber();
+    /** The same table after the channels got new numbers in place: `tags` is what
+        getMqttTagsByNumber() gave before the first of them changed. */
+    void remapMqttTags (const std::map<int, int>& oldToNew, const juce::StringArray& tags);
 
     /** Lowest number in 1..maxInputChannels with no live channel (0 if the
         list is full). Used by the number-exhaustion gap-reuse dialog. */

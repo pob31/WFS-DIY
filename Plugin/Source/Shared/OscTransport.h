@@ -27,11 +27,20 @@ namespace wfs::plugin
         bool sendFloat  (const juce::String& oscPath, int channelId, float value);
         bool sendFloat  (const juce::String& oscPath, int channelId, float value, float rampSeconds);
 
-        /** Three-float payload with no leading channel-ID arg (for ADM-OSC, where
-            the channel is embedded in the address path). */
-        bool sendFloats3 (const juce::String& oscPath, float v1, float v2, float v3);
+        /** Three values, after the channel, or alone when channelId is below 0
+            (ADM-OSC, where the address names it). */
+        bool sendFloats3 (const juce::String& oscPath, int channelId, float v1, float v2, float v3);
+
+        /** Whether OSC takes this as an address: it starts with a slash and has no
+            space in it. JUCE throws for any other, and in a DAW that takes the
+            whole project down: nothing is sent to one. */
+        static bool isAddress (const juce::String& oscPath);
 
     private:
+        /** With the lock held. */
+        template <typename... Values>
+        bool sendTo (const juce::String& oscPath, Values... values);
+
         std::mutex lock;
         std::unique_ptr<juce::DatagramSocket> socket;    // before the sender, which borrows it
         juce::OSCSender sender;

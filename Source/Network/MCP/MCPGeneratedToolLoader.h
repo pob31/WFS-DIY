@@ -49,5 +49,10 @@ LoadStats loadGeneratedTools (MCPToolRegistry& registry,
                               const std::function<void (int)>* onGradientMapChanged = nullptr,
                               const std::function<void (int)>* onSamplerChanged = nullptr);
 
+/** Where a gradient, sampler or network-target tool's write is now, found again
+    from its arguments; false for any other tool (effects included). */
+bool findSubTreeWrite (WFSValueTreeState& state, const juce::String& toolName, const juce::var& arguments,
+                       juce::ValueTree& node, juce::Identifier& property);
+
 } // namespace Tools::Generated
 } // namespace WFSNetwork

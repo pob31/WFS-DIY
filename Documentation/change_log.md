@@ -11,21 +11,24 @@ All notable changes to WFS DIY are documented in this file, organized by release
 - **MQTT tags belong to the channel, not to its place in the list,** so they follow it when channels are reordered or deleted. The table of an older show is converted when it is opened.
 - **DAW plugins:** in cylindrical and spherical coordinates, azimuth 0 is upstage, as in the app; it was the audience. Existing DAW sessions, and their automation, keep the old direction. The parameter tables, the OSC and MCP descriptions of the position azimuths said "audience" as well and are corrected: a position counts from upstage, an orientation from the audience.
 - **New shows place ADM-OSC objects as the standard has them.** The front is upstage and the left is -X, whether an object is sent as `/xyz` or as `/aed`. Up to beta75 the front was the audience, and the two messages disagreed on left and right. **Existing shows keep their behaviour:** their Y inversion is saved, and their polar azimuth offsets read 180° more than before, which means the same. A long press on Reset, or Y Invert off and an azimuth offset of 0, gives an existing show the standard placement. The same goes for the ADM-OSC and Custom profiles of the DAW plugins: a new Master follows the standard, a saved one keeps what it had. In the polar panel the line now points to where an azimuth of 0 lands.
-- **An AI assistant asks before it mutes a channel everywhere or changes a network target.** That covers mute-all, a mute row that leaves no output on, and a target's address, port, protocol, mode and Rx/Tx switches, and the MQTT host of the tracking. Partial mutes and unmuting still apply at once.
+- **An AI assistant asks before it mutes a channel everywhere or changes a network target.** That covers any mute that leaves the channel on no output, whatever it is called, and a target's address, port, protocol, mode and Rx/Tx switches, and the MQTT host of the tracking. Partial mutes and unmuting still apply at once.
 - **Old backups are deleted.** A save keeps the backups of the last 24 hours, the newest 50 of each file, and the last one of each day for the newest 50 days. The complete sets that Reload Backup offers stay or go whole. Snapshot and template backups follow the same rule, each name for itself. Files in the backups folder that a save has not named are left alone.
 - **DAW plugins hear of changes made by other programs on the same computer.** With QLab and the DAW on one machine, the plugins kept showing the values from before a cue, and could leave out a move they thought already made. The Master now tells the app which port it sends from. It takes the app and the plugins of this version; with an older one of either, it works as before.
 - Opening a show from Explorer, the Finder or a file manager asks first when the engine is running.
 - **Sampler: a file recorded at another sample rate than the device's plays at its own pitch and length.** A 44.1 kHz file used to play about 9 % fast at 48 kHz. Files longer than 30 minutes are not loaded.
-- **DAW plugins, Custom profile:** only the rows with an address are sent. An empty profile used to send positions to `/wfs/input/...` addresses. An address that contains `{id}` is no longer followed by the channel number as well.
+- **DAW plugins, Custom profile:** only the rows with an address are sent. An empty profile used to send positions to `/wfs/input/...` addresses. An address that contains `{id}` is no longer followed by the channel number as well, and one that does not has the number in front of the three values of a position too. A row is used on Return or when it is left, not at every letter.
+- **DAW plugins:** the label next to Theta says which side 0° is on, because a Track inserted in an older project counts from the other side than its neighbours.
 
 ### Fixed
 
 **Sound**
-- Muting or unmuting a route no longer sweeps its pitch.
+- Muting or unmuting a route no longer sweeps its pitch, nor does muting a whole input in Minimal Latency when the origin is in the middle of the stage. With the origin at the front edge, muting everything can still bend it.
+- **Output Buffer algorithm on the CPU:** a speaker whose delay works out at 0 played one second late, at full level. In Minimal Latency that was the nearest speaker of every source.
 - Array mutes, output attenuation and output EQ are in place from the first block after an audio device restarts.
 - **GPU:** a late block no longer leaves one input or speaker a block behind the others for good, and an underrun no longer adds latency that stays. Adjusting the length or trim of an impulse response no longer cuts its tail.
 - A speaker or an input whose thread was late comes back in line with the others instead of staying behind.
-- The reverb feed catches up after a delay.
+- The reverb feed catches up after a delay, and the reverb is on time again afterwards, instead of late until the next Stop and Start.
+- GPU reverbs work at device buffers above 1024 samples.
 - After a change of buffer size, the SOFA binaural set, the Live Source Tamer and the output meters use the new one. The output meters see every peak at buffers of 64 samples or less.
 - The audio thread no longer allocates memory or waits for the sampler to be edited.
 - The output EQ changes between two blocks, never in the middle of one.
@@ -39,13 +42,15 @@ All notable changes to WFS DIY are documented in this file, organized by release
 - An OSCQuery request costs only the part of the tree it asks for.
 - With two QLab targets, each gets its own complete group of cues.
 - Tablet: selecting a channel no longer holds the app up. The last step of a pinch counts, and a lost end-of-pinch no longer makes the next one jump.
-- Polar positions and offsets accept numbers sent as text, and a negative offset radius keeps its sign.
+- Polar positions and offsets accept numbers sent as text. A negative offset radius is the opposite way, however often it is sent, and a fade through 0 keeps its direction.
+- Tracking IDs go up to 64, as the channel numbers do.
 - A TCP message that arrives in pieces, over a poor Wi-Fi link for one, is read whole; the connection used to be closed.
 - A port that another program holds is reported in the status bar and the log.
 - A misspelt OSC address is refused in the log, instead of looking accepted. The cluster LFO accepts `LFO` as well as `lfo`, and the documented addresses of the Clusters tab are the real ones.
 - OSCQuery: the gradient map switches have a value and send their changes.
-- MQTT: a very large message no longer disturbs the ones after it. The Find My Remote password is not written in the log.
-- Cancelling the tracking conflict dialog leaves the receivers and their ports as they were.
+- MQTT: tags stay with their performers when the channels are renumbered. A very large message no longer disturbs the ones after it. The Find My Remote password is not written in the log.
+- Cancelling the tracking conflict dialog leaves the receivers and their ports as they were, and after either answer the input shows what is stored.
+- DAW plugins, Custom profile: an address with a typing mistake in it no longer takes the DAW down. It is shown in red, and nothing is sent to it.
 
 **Snapshots, clusters and undo**
 - Recalling a snapshot no longer moves or untracks inputs because of who was in a cluster halfway through the recall. Outputs added since it was stored keep their mutes, and its values are checked as those of a show file are.
@@ -72,10 +77,11 @@ All notable changes to WFS DIY are documented in this file, organized by release
 - The window no longer repaints as a whole 20 times a second. A webcam head tracker that fails to start is retried less and less often.
 
 **AI assistants (MCP)**
-- **Undo puts back everything a change moved, and only that:** the other speakers of an array, the sound an effect preset or mode replaced, and the right EQ band. It is refused, with the reason, when the value has been changed since.
+- **Undo puts back everything a change moved, and only that:** the other speakers of an array, the sound an effect preset or mode replaced, and the right EQ band. That includes the positions of inputs put into Shared Position, and what you hear of a gradient map or a sampler set. Undo and redo are refused, with the reason, when the value has been changed since or no longer exists.
+- Positions sent to other inputs no longer slow the app down after an assistant has placed some.
 - `channels_shift` moves everything or nothing. A tool that gave up waiting no longer runs later, and one that changed nothing leaves no undo step.
 - EQ values with a missing or wrong band are refused, and so are sampler sets that do not exist. The cluster input order is given in channel numbers.
-- An EQ band can be switched off with `wfs_set_parameter`. Up to 128 outputs and 32 reverbs can be set. Numbers that are not numbers, or far too large, are refused.
+- An EQ band can be switched off with `wfs_set_parameter`. Up to 128 outputs and 32 reverbs can be set. Numbers that are not numbers, or out of range, are refused.
 - The help pages for gradient maps and tracking said the opposite of what the app does in two places.
 - `session_save` and `input_set_effect_send_level` accept the confirmation they ask for. `output_apply_array_geometry` without an orientation turns the speakers square to their line, instead of to -1 degree.
 
@@ -85,9 +91,9 @@ All notable changes to WFS DIY are documented in this file, organized by release
 - The licences and third-party notices are in every package, with NVIDIA's runtime listed.
 
 ### Chore / Internal
-- Releases build the tag they are started for, stop when the GPU libraries or the head tracker are missing, and use third-party actions pinned by commit. The OpenCV installer and `wfs_hip.dll` are checked against their hashes.
-- New control-replay drivers `tcp_target_check.py`, `mcp_undo_check.py` and `edge_cases_check.py`; self-test E12. `spatcore-tests` covers late GPU blocks, worker alignment, the reverb feed, FDN size and buffer-size changes; `WFSPluginLinkTest` covers the azimuth.
-- spatcore pinned to 6f3e6d7.
+- Releases build the tag they are started for, stop when the GPU libraries or the head tracker are missing, and use third-party actions pinned by commit. The OpenCV installer, Inno Setup and `wfs_hip.dll` are checked against their hashes: Inno Setup is version 6.7.4, whatever the build machine has.
+- New control-replay drivers `tcp_target_check.py`, `mcp_undo_check.py` and `edge_cases_check.py`; self-test E12. `spatcore-tests` covers late GPU blocks, worker alignment, the reverb feed, FDN size and buffer-size changes; `WFSPluginLinkTest` covers the azimuth and the addresses of the Custom profile. `spatcore-tests` also covers short delays in the Output Buffer worker, GPU reverbs at large buffers, and the time of the reverb after a hold-up.
+- spatcore pinned to 46afe81.
 - **Before the next release:** `wfs_hip.dll` is still the one built before the impulse-response fix above; rebuild it on an AMD machine.
 
 ## v1.0.0beta75 — 2026-12-26 (also tagged plugins-v0.0.12)

@@ -94,6 +94,10 @@ namespace wfs::plugin
             open editor can re-gate its controls. */
         std::function<void()> onChannelInfoChanged;
 
+        /** Which side azimuth 0 is on: upstage, or the audience in a session saved
+            by 0.0.12 or before. Two Tracks of one project can differ. */
+        bool isAzimuthZeroAudience() const { return azimuthZeroIsAudience.load(); }
+
         const DiagnosticLog& getDiagnosticLog() const noexcept { return diagLog; }
         static juce::String  getBuildStamp();
 

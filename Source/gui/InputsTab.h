@@ -1372,7 +1372,7 @@ private:
         addAndMakeVisible(trackingIdLabel);
         trackingIdLabel.setText(LOC("inputs.labels.trackingId"), juce::dontSendNotification);
         addAndMakeVisible(trackingIdSelector);
-        for (int i = 1; i <= 32; ++i)
+        for (int i = 1; i <= WFSParameterDefaults::inputTrackingIDMax; ++i)
             trackingIdSelector.addItem(juce::String(i), i);
         trackingIdSelector.setSelectedId(1, juce::dontSendNotification);
         trackingIdSelector.onChange = [this]() {
@@ -8114,6 +8114,7 @@ private:
                     clusterSelector.setSelectedId(previousCluster + 1, juce::dontSendNotification);
                     updateClusterColour();
                 }
+                loadChannelParameters(currentChannel);   // bringing the input back showed it as it was before
             });
     }
 
@@ -8210,6 +8211,7 @@ private:
                     trackingActiveButton.setToggleState(false, juce::dontSendNotification);
                     trackingActiveButton.setButtonText(LOC("inputs.toggles.trackingOff"));
                 }
+                loadChannelParameters(currentChannel);   // bringing the input back showed it as it was before
             });
     }
 

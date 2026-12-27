@@ -5699,6 +5699,14 @@ private:
             showStatusMessage(LOC("network.messages.error").replace("{error}", fileManager.getLastError()));
     }
 
+    void networkFileLoaded()
+    {
+        // An older file's tag table is in the order of the channel list as it is now
+        parameters.getValueTreeState().getMqttTagsByNumber();
+        loadParametersFromValueTree();
+        updateOSCManagerConfig();
+    }
+
     void reloadNetworkConfiguration()
     {
         auto& fileManager = parameters.getFileManager();
@@ -5718,8 +5726,7 @@ private:
 
         if (fileManager.loadNetworkConfig())
         {
-            loadParametersFromValueTree();
-            updateOSCManagerConfig();
+            networkFileLoaded();
             showStatusMessage(LOC("network.messages.configReloaded"));
         }
         else
@@ -5745,8 +5752,7 @@ private:
 
         if (fileManager.loadNetworkConfigBackup(0))
         {
-            loadParametersFromValueTree();
-            updateOSCManagerConfig();
+            networkFileLoaded();
             showStatusMessage(LOC("network.messages.configLoadedFromBackup"));
         }
         else
@@ -5769,8 +5775,7 @@ private:
                 auto& fileManager = parameters.getFileManager();
                 if (fileManager.importNetworkConfig(result))
                 {
-                    loadParametersFromValueTree();
-                    updateOSCManagerConfig();
+                    networkFileLoaded();
                     showStatusMessage(LOC("network.messages.configImported"));
                 }
                 else

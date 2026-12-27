@@ -560,6 +560,15 @@ WFSCalculationEngine::Position WFSCalculationEngine::getSpeedLimitedPosition (in
 // Delay Mode Ramp Support
 //==============================================================================
 
+void WFSCalculationEngine::keepLastOpenOutputs (std::vector<bool>& open, const std::vector<bool>& enabled, int source)
+{
+    auto& last = lastOpenOutputs[source];
+    if (std::find (open.begin(), open.end(), true) != open.end())
+        last = open;
+    else
+        open = last.size() == open.size() ? last : enabled;
+}
+
 void WFSCalculationEngine::updateDelayModeRamps (float deltaTimeSeconds)
 {
     const juce::ScopedLock sl (positionLock);
@@ -1572,6 +1581,10 @@ void WFSCalculationEngine::recalculateMatrix (const float* lsGains)
     // An output is valid if: NOT muted, NOT angleOff'd (level > 0), AND outputMiniLatencyEnable = 1
     std::vector<bool> validForMinLatency (static_cast<size_t> (numOutputs), false);
 
+    // The same whether the source is silent there or not: for a source that has
+    // been silent everywhere since the start (see keepLastOpenOutputs)
+    std::vector<bool> enabledForMinLatency (static_cast<size_t> (numOutputs), false);
+
     // Track which outputs are valid for common attenuation calculation (per input)
     // An output is valid if: NOT muted, NOT angleOff'd
     std::vector<bool> validForCommonAtten (static_cast<size_t> (numOutputs), false);
@@ -1704,6 +1717,7 @@ void WFSCalculationEngine::recalculateMatrix (const float* lsGains)
             auto outputPositionSection = valueTreeState.getOutputPositionSection (outIdx);
 
             int outputMiniLatEnable = outputOptionsSection.getProperty (outputMiniLatencyEnable, 1);
+            enabledForMinLatency[static_cast<size_t> (outIdx)] = outputMiniLatEnable == 1;
 
             // ==========================================
             // MUTING CHECK
@@ -1903,6 +1917,7 @@ void WFSCalculationEngine::recalculateMatrix (const float* lsGains)
         float minDelay = std::numeric_limits<float>::max();
         bool foundValidOutput = false;
 
+        keepLastOpenOutputs (validForMinLatency, enabledForMinLatency, inIdx);
         for (int outIdx = 0; outIdx < numOutputs; ++outIdx)
         {
             if (validForMinLatency[static_cast<size_t> (outIdx)])
@@ -2379,6 +2394,7 @@ void WFSCalculationEngine::recalculateMatrix (const float* lsGains)
                 auto outputOptionsSection = valueTreeState.getOutputOptionsSection (outIdx);
                 auto outputPositionSection = valueTreeState.getOutputPositionSection (outIdx);
                 const int outputMiniLatEnable = outputOptionsSection.getProperty (outputMiniLatencyEnable, 1);
+                enabledForMinLatency[static_cast<size_t> (outIdx)] = outputMiniLatEnable == 1;
                 const float outputDistAttenPercent = outputOptionsSection.getProperty (outputDistanceAttenPercent, 100.0f);
                 const float outputHFdamp = outputPositionSection.getProperty (outputHFdamping, outputHFdampingDefault);
 
@@ -2431,6 +2447,7 @@ void WFSCalculationEngine::recalculateMatrix (const float* lsGains)
             float minDelay = std::numeric_limits<float>::max();
             bool foundValidOutput = false;
 
+            keepLastOpenOutputs (validForMinLatency, enabledForMinLatency, slot);
             for (int outIdx = 0; outIdx < numOutputs; ++outIdx)
             {
                 if (validForMinLatency[static_cast<size_t> (outIdx)])

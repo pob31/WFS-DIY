@@ -182,17 +182,88 @@ inline ToolDescriptor describeSetOutputMute (WFSValueTreeState& state, const juc
 // <family>_apply_mute_macro
 //==============================================================================
 
-/** A whole mute row with nothing left on: "1,1,1". Judged by the text alone, so
-    a short row of ones asks too, though the outputs it leaves out stay on. */
+/** A whole mute row with nothing left on: "1,1,1", or any other number the
+    store reads as muted. Judged by the text alone, so a short row of ones asks
+    too, though the outputs it leaves out stay on. */
 inline bool isEverythingMuted (const juce::String& row)
 {
     auto tokens = juce::StringArray::fromTokens (row, ",", "");
     tokens.trim();
     tokens.removeEmptyStrings();
     for (const auto& t : tokens)
-        if (t != "1")
+        if (t.getIntValue() == 0)
             return false;
     return ! tokens.isEmpty();
+}
+
+/** The row as `macro` leaves it. `inArray` counts the outputs a *_array macro
+    found; the outputs past the live count keep what they had. */
+inline juce::StringArray rowAfterMacro (WFSValueTreeState& state, const juce::String& row,
+                                        const juce::String& macro, int array, int& inArray)
+{
+    auto tokens = juce::StringArray::fromTokens (row, ",", "");
+    inArray = 0;
+    for (int i = 0; i < juce::jmin (state.getNumOutputChannels(), tokens.size()); ++i)
+    {
+        const bool was = tokens[i].trim() == "1";
+        bool now = was;
+        if      (macro == "mute_all")   now = true;
+        else if (macro == "unmute_all") now = false;
+        else if (macro == "invert")     now = ! was;
+        else if (macro == "mute_odd")   now = (i % 2) == 0;
+        else if (macro == "mute_even")  now = (i % 2) == 1;
+        else if (WFSVar::toInt (state.getOutputParameter (i, WFSParameterIDs::outputArray)) == array)
+        {
+            now = macro == "mute_array";
+            ++inArray;
+        }
+        tokens.set (i, now ? "1" : "0");
+    }
+    return tokens;
+}
+
+/** Whether the macro would silence a channel that is still heard somewhere. Any
+    of them can: "invert" on one that is muted nowhere,
+    "mute_array" when all the speakers are in that array. Not for arguments the
+    handler refuses anyway. Message thread. */
+inline bool macroSilencesTheChannel (WFSValueTreeState& state, const detail::Family& f, const juce::var& args)
+{
+    const auto macro = args.getProperty ("macro", {}).toString().trim().toLowerCase();
+    if (macro == "mute_all")
+        return true;
+
+    juce::String ignored;
+    const int slot = detail::resolve (state, f, static_cast<int> (args.getProperty (juce::Identifier (f.idArg), 0)), ignored);
+    if (slot < 0)
+        return false;
+
+    int inArray = 0;
+    const auto before = detail::readRow (state, f, slot);
+    auto after = rowAfterMacro (state, before, macro, static_cast<int> (args.getProperty ("array", 0)), inArray);
+    auto was = juce::StringArray::fromTokens (before, ",", "");
+    const int numOutputs = state.getNumOutputChannels();
+    after.removeRange (numOutputs, after.size());
+    was.removeRange (numOutputs, was.size());
+    return isEverythingMuted (after.joinIntoString (",")) && ! isEverythingMuted (was.joinIntoString (","));
+}
+
+/** A tier is asked for on the server's thread, before the tool runs, and the
+    show may only be read on the message thread. No answer in time is a 2: a
+    question too many. */
+inline int tierByState (std::function<bool()> asksFirst)
+{
+    if (juce::MessageManager::getInstance()->isThisTheMessageThread())
+        return asksFirst() ? 2 : 1;
+
+    struct Answer { std::atomic<int> tier { 2 }; juce::WaitableEvent ready; };
+    const auto answer = std::make_shared<Answer>();
+    juce::MessageManager::callAsync ([answer, asksFirst = std::move (asksFirst)]
+    {
+        answer->tier = asksFirst() ? 2 : 1;
+        answer->ready.signal();
+    });
+    answer->ready.wait (2000);
+    return answer->tier;
 }
 
 inline ToolDescriptor describeApplyMuteMacro (WFSValueTreeState& state, const juce::String& kind)
@@ -205,8 +276,8 @@ inline ToolDescriptor describeApplyMuteMacro (WFSValueTreeState& state, const ju
     d.description = "Apply a mute macro to one " + kind + "'s per-output mutes, as the Mute Macro "
                     "selector of its tab does: mute_all, unmute_all, invert, mute_odd (outputs 1, 3, 5...), "
                     "mute_even (2, 4, 6...), or mute_array / unmute_array for the outputs of one output "
-                    "array (give array 1-10). Returns the muted outputs. Undoable. mute_all silences the channel "
-                    "everywhere, so it asks for confirmation: re-call with the token it returns.";
+                    "array (give array 1-10). Returns the muted outputs. Undoable. mute_all, and any macro that "
+                    "would leave the channel muted on every output, asks for confirmation: re-call with the token it returns.";
     auto props = std::make_unique<juce::DynamicObject>();
     props->setProperty (f.idArg, Args::integerArg ("The " + kind + " channel number (1-based).", 1));
     props->setProperty ("macro", Args::enumArg ("The macro to apply.", macros));
@@ -215,9 +286,9 @@ inline ToolDescriptor describeApplyMuteMacro (WFSValueTreeState& state, const ju
     d.inputSchema   = Args::schemaOf (std::move (props), { f.idArg.toRawUTF8(), "macro" });
     d.modifiesState = true;
     d.tier          = 1;
-    d.tierForArgs   = [] (const juce::var& args)
+    d.tierForArgs   = [&state, f] (const juce::var& args)
     {
-        return args.getProperty ("macro", {}).toString().trim().equalsIgnoreCase ("mute_all") ? 2 : 1;
+        return tierByState ([&state, f, args] { return macroSilencesTheChannel (state, f, args); });
     };
     d.handler = [&state, f] (const juce::var& args, ChangeRecord* record) -> ToolResult
     {
@@ -250,24 +321,8 @@ inline ToolDescriptor describeApplyMuteMacro (WFSValueTreeState& state, const ju
 
         const int numOutputs = state.getNumOutputChannels();
         const auto before = detail::readRow (state, f, slot);
-        auto tokens = juce::StringArray::fromTokens (before, ",", "");
         int inArray = 0;
-        for (int i = 0; i < juce::jmin (numOutputs, tokens.size()); ++i)
-        {
-            const bool was = tokens[i].trim() == "1";
-            bool now = was;
-            if      (macro == "mute_all")   now = true;
-            else if (macro == "unmute_all") now = false;
-            else if (macro == "invert")     now = ! was;
-            else if (macro == "mute_odd")   now = (i % 2) == 0;
-            else if (macro == "mute_even")  now = (i % 2) == 1;
-            else if (WFSVar::toInt (state.getOutputParameter (i, WFSParameterIDs::outputArray)) == array)
-            {
-                now = macro == "mute_array";
-                ++inArray;
-            }
-            tokens.set (i, now ? "1" : "0");
-        }
+        const auto tokens = rowAfterMacro (state, before, macro, array, inArray);
         if (array > 0 && inArray == 0)
             return ToolResult::error ("invalid_args", "No output belongs to array " + juce::String (array));
 

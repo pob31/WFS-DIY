@@ -3,6 +3,8 @@
 #include "MCPGenericDispatch.h"
 #include "MCPEffectWrites.h"
 #include "MCPNodeChanges.h"
+#include "MCPGeneratedToolLoader.h"
+#include "../../Parameters/VarCoercion.h"
 #include "../OSCProtocolTypes.h"
 #include "../../Parameters/WFSValueTreeState.h"
 #include <optional>
@@ -78,10 +80,17 @@ namespace
         already handles strings, arrays, objects correctly). */
     bool varEqualsLoose (const juce::var& a, const juce::var& b)
     {
-        const bool aNum = a.isInt() || a.isInt64() || a.isDouble() || a.isBool();
-        const bool bNum = b.isInt() || b.isInt64() || b.isDouble() || b.isBool();
-        if (aNum && bNum)
-            return static_cast<double> (a) == static_cast<double> (b);
+        // A value from a file is text until something writes it
+        const auto number = [] (const juce::var& v) -> std::optional<double>
+        {
+            if (v.isString())
+                return WFSVar::parseFiniteNumber (v.toString());
+            if (v.isInt() || v.isInt64() || v.isDouble() || v.isBool())
+                return static_cast<double> (v);
+            return std::nullopt;
+        };
+        if (const auto x = number (a), y = number (b); x.has_value() && y.has_value())
+            return std::abs (*x - *y) <= 1.0e-5 * juce::jmax (1.0, std::abs (*x), std::abs (*y));
         return a == b;
     }
 
@@ -91,6 +100,7 @@ namespace
         juce::ValueTree node;
         juce::Identifier param;
         juce::var after;
+        juce::var before;
 
         bool isSamePlace (const Target& other) const { return node == other.node && param == other.param; }
     };
@@ -98,31 +108,57 @@ namespace
     std::vector<Target> targetsOf (const ChangeRecord& record, WFSValueTreeState& state)
     {
         std::vector<Target> targets;
-        const auto add = [&] (const juce::ValueTree& node, int channelIndex, int bandIndex, const juce::var& payload)
+        // A shape, a sampler set or a target is replaced by its editor, a recall
+        // or a delete: the one the arguments name now is the one meant
+        juce::ValueTree moved;
+        juce::Identifier movedProperty;
+        const bool subTree = Tools::Generated::findSubTreeWrite (state, record.toolName, record.arguments, moved, movedProperty);
+
+        const auto add = [&] (const juce::ValueTree& node, int channelIndex, int bandIndex, const juce::var& payload, const juce::var& beforePayload)
         {
             if (auto* obj = payload.getDynamicObject())
                 for (const auto& p : obj->getProperties())
                 {
+                    if (subTree)
+                    {
+                        targets.push_back ({ moved, movedProperty, p.value, beforePayload[p.name] });
+                        continue;
+                    }
                     const auto family = MCPEqBand::familyOf (p.name);
                     auto where = node.isValid() ? node
                                : family != MCPEqBand::Family::None ? MCPEqBand::node (state, family, channelIndex, bandIndex)
                                                                    : state.findParameterNode (p.name, channelIndex);
                     if (where.isValid())
-                        targets.push_back ({ where, p.name, p.value });
+                        targets.push_back ({ where, p.name, p.value, beforePayload[p.name] });
                 }
         };
 
         for (const auto& sw : record.subWrites)
             add (sw.node, sw.channelNumber > 0 ? state.getSlotForChannelNumber (sw.channelNumber) : sw.channelIndex,
-                 sw.bandIndex, sw.afterState);
+                 sw.bandIndex, sw.afterState, sw.beforeState);
 
         if (record.subWrites.empty() && record.undoable)
         {
             const auto slot = resolveChannelIndex (record, state, record.afterState.getDynamicObject());
             if (slot.has_value())
-                add ({}, *slot, extractBandIndex (record), record.afterState);
+                add ({}, *slot, extractBandIndex (record), record.afterState, record.beforeState);
         }
         return targets;
+    }
+
+    juce::String originName (OriginTag origin)
+    {
+        switch (origin)
+        {
+            case OriginTag::UI:         return "UI";
+            case OriginTag::OSC:        return "OSC";
+            case OriginTag::Tracking:   return "Tracking";
+            case OriginTag::Snapshot:   return "Snapshot";
+            case OriginTag::LFO:        return "LFO";
+            case OriginTag::Move:       return "Move";
+            case OriginTag::Automation: return "Automation";
+            default:                    return "Unknown";
+        }
     }
 
     /** What tells one stored value from all others, as long as it exists. */
@@ -242,6 +278,19 @@ void MCPUndoEngine::valueTreePropertyChanged (juce::ValueTree& treeWhoseProperty
     if (property == WFSParameterIDs::id && treeWhosePropertyChanged.hasType (WFSParameterIDs::Input))
         forgetRecordsOf (WFSParameterIDs::Inputs);
 
+    // An assistant's own write, or the undo of one: its place is worth following
+    // from here on. Taken down as it happens, on the message thread, where the
+    // tree may be read; a record is filed on the server's.
+    const auto origin = getCurrentOriginTag();
+    if (origin == OriginTag::MCP)
+    {
+        const juce::ScopedLock sl (lastWriterLock);
+        const auto place = placeKey (treeWhosePropertyChanged, property);
+        recordedPlaces.insert (place);
+        lastWriterByPlace[place] = origin;
+        return;
+    }
+
     // Thousands of writes a second while sources move, and nearly all of them
     // are of nothing an assistant ever touched
     {
@@ -250,24 +299,23 @@ void MCPUndoEngine::valueTreePropertyChanged (juce::ValueTree& treeWhoseProperty
             return;
     }
 
-    const auto origin = getCurrentOriginTag();
-    const auto now = juce::Time::getCurrentTime();
     const auto newValue = treeWhosePropertyChanged.getProperty (property);
     const auto paramName = property.toString();
 
     // Update the last-writer cache (for staleness detection on undo).
     {
         const juce::ScopedLock sl (lastWriterLock);
-        lastWriterByPlace[placeKey (treeWhosePropertyChanged, property)] = LastWriter { origin, now, newValue };
+        const auto place = placeKey (treeWhosePropertyChanged, property);
+        if (recordedPlaces.count (place) == 0)
+            return;     // of another channel
+        lastWriterByPlace[place] = origin;
     }
 
     // Phase 5b Block 3: cross-actor notifications. When a non-MCP write
     // lands on a parameter that an active AI record touched, accumulate a
     // notification so the next AI tool-call response carries it.
-    // Skip MCP-origin writes (we caused them), and writes that don't touch
-    // any parameter the AI has recorded.
-    if (origin == OriginTag::MCP)
-        return;
+    // MCP-origin writes (we caused them) and writes that don't touch
+    // any parameter the AI has recorded have returned above.
 
     // Find the most recent record (newest first) that mentions this param.
     // If found, capture the AI's value for the human-readable summary,
@@ -349,7 +397,7 @@ void MCPUndoEngine::valueTreePropertyChanged (juce::ValueTree& treeWhoseProperty
     summary << " (you set " << aiValue.toString()
             << "; current " << newValue.toString() << ")"
             << " via " << originStr
-            << " at " << now.toString (false, true);
+            << " at " << juce::Time::getCurrentTime().toString (false, true);
     note->setProperty ("summary", summary);
 
     // De-dup: replace any existing pending notification for the same param.
@@ -380,82 +428,55 @@ juce::Array<juce::var> MCPUndoEngine::drainPendingNotifications()
     return drained;
 }
 
-UndoResult MCPUndoEngine::checkStalenessOrEmpty (const ChangeRecord& record) const
+UndoResult MCPUndoEngine::checkStalenessOrEmpty (const ChangeRecord& record, bool isUndo, std::map<juce::String, juce::var>* chain) const
 {
     juce::Array<juce::var> drifts;
 
+    // What is stored now against what this record left there (or, for a redo,
+    // found there), whoever wrote last: an undo is a write of ours too, and
+    // hides the operator's value it has just put back.
+    std::map<juce::String, juce::var> own;
+    auto& expected = chain != nullptr ? *chain : own;
+    // A record can hold one place twice (a batch, and what its rules moved):
+    // it found the first `before` there and left the last `after`
+    std::map<juce::String, Target> places;
+    for (const auto& target : targetsOf (record, state))
     {
-        const juce::ScopedLock sl (lastWriterLock);
-
-        for (const auto& target : targetsOf (record, state))
-        {
-            const auto paramName = target.param.toString();
-            auto it = lastWriterByPlace.find (placeKey (target.node, target.param));
-            if (it == lastWriterByPlace.end())
-                continue;  // never seen a write for this value
-
-            const LastWriter& lw = it->second;
-
-            // The last writer was MCP, or it predates the record — either way,
-            // not a drift caller cares about.
-            if (lw.origin == OriginTag::MCP)
-                continue;
-            if (lw.when <= record.timestamp)
-                continue;
-
-            // Compare current value against AI's after_state. If they match,
-            // the operator dragged but coincidentally landed on the AI's value
-            // — not stale per the design doc. Loose-numeric equality so
-            // var(1) and var(1.0) are treated as equal.
-            const juce::var& aiValue = target.after;
-            if (varEqualsLoose (lw.value, aiValue))
-                continue;
-
-            // Drift confirmed.
-            auto driftObj = std::make_unique<juce::DynamicObject>();
-            driftObj->setProperty ("parameter",     paramName);
-            driftObj->setProperty ("ai_value",      aiValue);
-            driftObj->setProperty ("current_value", lw.value);
-
-            // Translate origin enum → human string. LogEntry has the full
-            // mapping; build a tiny inline switch here to avoid depending on
-            // a LogEntry instance.
-            juce::String originStr;
-            switch (lw.origin)
-            {
-                case OriginTag::UI:         originStr = "UI";         break;
-                case OriginTag::OSC:        originStr = "OSC";        break;
-                case OriginTag::Tracking:   originStr = "Tracking";   break;
-                case OriginTag::Snapshot:   originStr = "Snapshot";   break;
-                case OriginTag::LFO:        originStr = "LFO";        break;
-                case OriginTag::Move:       originStr = "Move";       break;
-                case OriginTag::Automation: originStr = "Automation"; break;
-                case OriginTag::None:       originStr = "Unknown";    break;
-                default:                    originStr = "Unknown";    break;
-            }
-            driftObj->setProperty ("since_origin", originStr);
-
-            // affected_groups[0].channelId surfaces the (1-based) channel for
-            // human-readable error messages.
-            if (! record.affectedGroups.empty())
-                driftObj->setProperty ("channel_id", record.affectedGroups.front().channelId);
-
-            drifts.add (juce::var (driftObj.release()));
-        }
+        if (! target.node.isValid())
+            return UndoResult::fail ("target_gone", juce::String (isUndo ? "Cannot undo: " : "Cannot redo: ")
+                                                        + "what this change was made to no longer exists.");
+        const auto [it, isNew] = places.try_emplace (placeKey (target.node, target.param), target);
+        if (! isNew)
+            it->second.after = target.after;
     }
+    for (const auto& [key, target] : places)
+    {
+        const auto& left = isUndo ? target.after : target.before;
+        const auto known = expected.find (key);
+        const auto now = known != expected.end() ? known->second : target.node.getProperty (target.param);
+        expected[key] = isUndo ? target.before : target.after;
+        if (varEqualsLoose (now, left))
+            continue;
 
+        auto drift = std::make_unique<juce::DynamicObject>();
+        drift->setProperty ("parameter", target.param.toString());
+        drift->setProperty ("ai_value", left);
+        drift->setProperty ("current_value", now);
+        const juce::ScopedLock sl (lastWriterLock);
+        const auto writer = lastWriterByPlace.find (key);
+        drift->setProperty ("since_origin", originName (writer != lastWriterByPlace.end() ? writer->second : OriginTag::None));
+        if (! record.affectedGroups.empty())
+            drift->setProperty ("channel_id", record.affectedGroups.front().channelId);
+        drifts.add (juce::var (drift.release()));
+    }
     if (drifts.isEmpty())
-        return UndoResult::fail ({}, {});  // empty errorCode → "no staleness, proceed"
-
+        return UndoResult::fail ({}, {});
     auto details = std::make_unique<juce::DynamicObject>();
     details->setProperty ("drifted_parameters", juce::var (drifts));
-
-    return UndoResult::fail (
-        "stale_target",
-        "Cannot undo: " + juce::String (drifts.size())
-            + " parameter(s) modified by non-MCP origin since this record. "
-              "Operator should decide whether to restore the AI's value or keep the current one.",
-        juce::var (details.release()));
+    return UndoResult::fail ("stale_target", juce::String (isUndo ? "Cannot undo: " : "Cannot redo: ") + juce::String (drifts.size())
+                             + " parameter(s) modified by non-MCP origin since this record. "
+                               "Operator should decide whether to restore the AI's value or keep the current one.",
+                             juce::var (details.release()));
 }
 
 //==============================================================================
@@ -495,8 +516,10 @@ UndoResult MCPUndoEngine::undoLast()
 
     // Phase 5b: refuse if a non-MCP origin drifted an affected parameter.
     UndoResult staleness = checkStalenessOrEmpty (rec);
-    if (staleness.errorCode == "stale_target")
+    if (staleness.errorCode.isNotEmpty())
     {
+        if (staleness.errorCode == "target_gone")
+            rec.undoable = false;       // for good: the next undo steps over it
         undoRing.push (std::move (rec));
         restoreSkipped();
         return staleness;
@@ -584,9 +607,17 @@ UndoResult MCPUndoEngine::undoByIndex (int recordIndex)
     // Phase 5b: staleness check across the entire chain. If any record's
     // affected parameters drifted by a non-MCP origin, refuse the whole batch.
     juce::Array<juce::var> allDrifts;
-    for (const auto& rec : chain)
+    std::map<juce::String, juce::var> expected;
+    for (const auto& rec : chain)       // newest first, as they will be undone
     {
-        UndoResult st = checkStalenessOrEmpty (rec);
+        UndoResult st = checkStalenessOrEmpty (rec, true, &expected);
+        if (st.errorCode == "target_gone")
+        {
+            // For good, as in undoLast(): out of the way of what came before it
+            undoRing.markNotUndoable ([&rec] (const ChangeRecord& r)
+                                      { return r.timestamp == rec.timestamp && r.toolName == rec.toolName; });
+            return st;
+        }
         if (st.errorCode == "stale_target")
         {
             if (auto* obj = st.details.isObject() ? st.details.getDynamicObject() : nullptr)
@@ -683,6 +714,12 @@ UndoResult MCPUndoEngine::redoLast()
     // Solo record (no batch) — same path as before.
     if (rec.redoBatchId == 0)
     {
+        if (auto stale = checkStalenessOrEmpty (rec, false); stale.errorCode.isNotEmpty())
+        {
+            if (stale.errorCode != "target_gone")   // nothing brings that one back, and it would block the ones below
+                redoRing->push (rec);
+            return stale;
+        }
         UndoResult outcome = applyForward (rec);
         if (! outcome.success)
         {
@@ -711,6 +748,16 @@ UndoResult MCPUndoEngine::redoLast()
         batch.push_back (std::move (peek));
     }
 
+    std::map<juce::String, juce::var> expected;
+    for (auto it = batch.rbegin(); it != batch.rend(); ++it)
+        if (auto stale = checkStalenessOrEmpty (*it, false, &expected); stale.errorCode.isNotEmpty())
+        {
+            if (stale.errorCode != "target_gone")
+                for (auto back = batch.rbegin(); back != batch.rend(); ++back)      // oldest first, as they lay
+                    redoRing->push (std::move (*back));
+            return stale;
+        }
+
     // batch[0] is newest (we popped from the back first); apply in
     // chronological order (oldest first) by walking in reverse.
     juce::String combinedDesc;
@@ -720,8 +767,8 @@ UndoResult MCPUndoEngine::redoLast()
         if (err.isNotEmpty())
         {
             // Restore everything we touched and bail out.
-            for (auto& back : batch)
-                redoRing->push (std::move (back));
+            for (auto back = batch.rbegin(); back != batch.rend(); ++back)
+                redoRing->push (std::move (*back));
             return UndoResult::fail ("internal_error", err);
         }
         if (combinedDesc.isNotEmpty())
@@ -854,8 +901,23 @@ juce::String MCPUndoEngine::writePayloadHere (const ChangeRecord& record,
         return {};
     };
 
+    // The rules of the clusters once, on the state this leaves
+    const WFSValueTreeState::ScopedDeferredClusterRules clusterRules (state);
+
     try
     {
+        // A gradient, sampler or target tool: by its arguments, with the hooks
+        // that rebuild what the engine keeps of it
+        {
+            juce::ValueTree node;
+            juce::Identifier property;
+            juce::String error;
+            if (Tools::Generated::findSubTreeWrite (state, record.toolName, record.arguments, node, property)
+                && Tools::Generated::replaySubTreeWrite (state, record.toolName, record.arguments,
+                                                         isUndo ? record.beforeState : record.afterState, error))
+                return error;
+        }
+
         if (! record.subWrites.empty())
         {
             const int n = static_cast<int> (record.subWrites.size());

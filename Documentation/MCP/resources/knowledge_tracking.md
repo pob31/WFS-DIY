@@ -90,7 +90,7 @@ A single tag can be associated with multiple input channels — useful when a si
 Each input has:
 
 - **Tracking active** toggle.
-- **Tracking ID** for the tag (1 to 32, or up to 64 depending on the tracking system).
+- **Tracking ID** for the tag (1 to 64).
 - **Tracking smoothing** override per input, in addition to the global setting.
 
 ## When tracking is enabled vs. disabled

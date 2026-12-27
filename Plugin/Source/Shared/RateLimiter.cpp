@@ -48,8 +48,7 @@ namespace wfs::plugin
     {
         {
             std::lock_guard<std::mutex> sl (lock);
-            auto& e = triples[path];
-            e.channelId  = channelId;
+            auto& e = triples[path][channelId];
             e.pending    = { v1, v2, v3 };
             e.epsilon    = epsilon;
             e.hasPending = true;
@@ -67,12 +66,19 @@ namespace wfs::plugin
             startTimerHz (static_cast<int> (windowHz));
     }
 
+    template <typename Map>
+    static void forget (Map& sent, int channelId)
+    {
+        for (auto& [path, perChan] : sent)
+            for (const int key : { channelId, -channelId })   // below 0: the path names the channel
+                if (const auto e = perChan.find (key); e != perChan.end())
+                    e->second.hasLast = false;
+    }
+
     void RateLimiter::forgetSentTriples (int channelId)
     {
         std::lock_guard<std::mutex> sl (lock);
-        for (auto& [path, e] : triples)
-            if (e.channelId == channelId)
-                e.hasLast = false;
+        forget (triples, channelId);
     }
 
     void RateLimiter::noteRemoteValue (const juce::String& path, int channelId, float value)
@@ -89,26 +95,22 @@ namespace wfs::plugin
         for (auto& [path, perChan] : entries)
             for (auto& [chan, e] : perChan)
                 e.hasLast = false;
-        for (auto& [path, e] : triples)
-            e.hasLast = false;
+        for (auto& [path, perChan] : triples)
+            for (auto& [chan, e] : perChan)
+                e.hasLast = false;
     }
 
     void RateLimiter::forgetSentValues (int channelId)
     {
         std::lock_guard<std::mutex> sl (lock);
-        for (auto& [path, perChan] : entries)
-            for (const int key : { channelId, -channelId })   // below 0: the path names the channel
-                if (const auto e = perChan.find (key); e != perChan.end())
-                    e->second.hasLast = false;
-        for (auto& [path, e] : triples)
-            if (e.channelId == channelId)
-                e.hasLast = false;
+        forget (entries, channelId);
+        forget (triples, channelId);
     }
 
     void RateLimiter::timerCallback()
     {
         std::vector<std::tuple<juce::String, int, float>> toSend;
-        std::vector<std::pair<juce::String, std::array<float, 3>>> triplesToSend;
+        std::vector<std::tuple<juce::String, int, std::array<float, 3>>> triplesToSend;
         {
             std::lock_guard<std::mutex> sl (lock);
             for (auto& [path, perChan] : entries)
@@ -132,20 +134,23 @@ namespace wfs::plugin
                 }
             }
 
-            for (auto& [path, e] : triples)
+            for (auto& [path, perChan] : triples)
             {
-                if (! e.hasPending)
-                    continue;
-                e.hasPending = false;
-
-                bool changed = ! e.hasLast;
-                for (size_t i = 0; i < 3; ++i)
-                    changed = changed || std::abs (e.pending[i] - e.lastSent[i]) > e.epsilon;
-                if (changed)
+                for (auto& [chan, e] : perChan)
                 {
-                    triplesToSend.emplace_back (path, e.pending);
-                    e.lastSent = e.pending;
-                    e.hasLast  = true;
+                    if (! e.hasPending)
+                        continue;
+                    e.hasPending = false;
+
+                    bool changed = ! e.hasLast;
+                    for (size_t i = 0; i < 3; ++i)
+                        changed = changed || std::abs (e.pending[i] - e.lastSent[i]) > e.epsilon;
+                    if (changed)
+                    {
+                        triplesToSend.emplace_back (path, chan, e.pending);
+                        e.lastSent = e.pending;
+                        e.hasLast  = true;
+                    }
                 }
             }
         }
@@ -155,7 +160,7 @@ namespace wfs::plugin
                 sendFn (path, chan, val);
 
         if (sendTripleFn)
-            for (auto& [path, v] : triplesToSend)
-                sendTripleFn (path, v[0], v[1], v[2]);
+            for (auto& [path, chan, v] : triplesToSend)
+                sendTripleFn (path, chan, v[0], v[1], v[2]);
     }
 }

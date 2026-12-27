@@ -232,6 +232,7 @@ namespace wfs::plugin
             // its automation, count from the audience.
             azimuthZeroIsAudience = xml->getStringAttribute (azimuthZeroId, "audience") != "upstage";
             state.replaceState (juce::ValueTree::fromXml (*xml));
+            notifyChannelInfoChanged();     // an open editor says where 0 is
         }
     }
 

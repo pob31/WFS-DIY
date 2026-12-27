@@ -3417,8 +3417,12 @@ juce::StringArray WFSValueTreeState::getMqttTagsByNumber()
     auto tracking = getTrackingState();
     auto tags = juce::StringArray::fromTokens (tracking.getProperty (trackingMqttTagIds).toString(), ",", "");
     tags.trim();
-    if (! tracking.isValid() || tags.joinIntoString ("").isEmpty()
-        || static_cast<int> (tracking.getProperty (trackingMqttTagsByNumber, 0)) != 0)
+    if (! tracking.isValid() || static_cast<int> (tracking.getProperty (trackingMqttTagsByNumber, 0)) != 0)
+        return tags;
+
+    // First, for whoever hears of the new table and reads it back from here
+    tracking.setProperty (trackingMqttTagsByNumber, 1, nullptr);
+    if (tags.joinIntoString ("").isEmpty())
         return tags;
 
     juce::StringArray byNumber;
@@ -3435,8 +3439,29 @@ juce::StringArray WFSValueTreeState::getMqttTagsByNumber()
     }
 
     tracking.setProperty (trackingMqttTagIds, byNumber.joinIntoString (","), nullptr);
-    tracking.setProperty (trackingMqttTagsByNumber, 1, nullptr);
     return byNumber;
+}
+
+void WFSValueTreeState::remapMqttTags (const std::map<int, int>& oldToNew, const juce::StringArray& tags)
+{
+    if (tags.joinIntoString ("").isEmpty())
+        return;
+
+    juce::StringArray moved;
+    const auto put = [&moved] (int number, const juce::String& tag)
+    {
+        while (moved.size() < number)
+            moved.add ({});
+        moved.set (number - 1, tag);
+    };
+    // A tag waiting for a number no channel has stays, unless a channel takes that number
+    for (int n = 1; n <= tags.size(); ++n)
+        if (oldToNew.find (n) == oldToNew.end())
+            put (n, tags[n - 1]);
+    for (const auto& [from, to] : oldToNew)
+        put (to, tags[from - 1]);
+
+    getTrackingState().setProperty (trackingMqttTagIds, moved.joinIntoString (","), nullptr);
 }
 
 void WFSValueTreeState::stampChannelTypesFromLegacySplit (juce::UndoManager* um, int stereoCountOverride)
@@ -3582,6 +3607,7 @@ void WFSValueTreeState::compactChannelNumbersToDisplayOrder()
     // this application writes produces) would collapse to one entry here and one
     // of the two channels would lose its column - the numbers are being rewritten
     // out from under it in that case anyway.
+    const auto mqttTags = getMqttTagsByNumber();   // before the numbers move: an older table is in slot order
     std::map<int, int> oldToNew;
     for (int slot = 0; slot < total; ++slot)
     {
@@ -3597,6 +3623,7 @@ void WFSValueTreeState::compactChannelNumbersToDisplayOrder()
     }
 
     remapEffectSendColumnsByInputNumber (oldToNew);
+    remapMqttTags (oldToNew, mqttTags);
 }
 
 void WFSValueTreeState::setInputChannelNumberAtSlot (int slot, int newNumber)
@@ -4294,6 +4321,7 @@ juce::Result WFSValueTreeState::assignInputChannelNumbersBySlot (const std::vect
     // compaction does - a relabel may SWAP two numbers, which a dense compaction
     // never produces, and a swap is exactly the case an incremental remap loses
     // a whole channel's sends to.
+    const auto mqttTags = getMqttTagsByNumber();   // before the numbers move: an older table is in slot order
     std::map<int, int> oldToNew;
     for (int slot = 0; slot < total; ++slot)
     {
@@ -4318,6 +4346,7 @@ juce::Result WFSValueTreeState::assignInputChannelNumbersBySlot (const std::vect
     // file's numbers still reach the right channel afterwards. A send row keyed
     // by number is one of those references.
     remapEffectSendColumnsByInputNumber (oldToNew);
+    remapMqttTags (oldToNew, mqttTags);
 
     // The numbers are now an external contract, whatever they were before.
     markChannelNumbersUserOwned (reason);
@@ -5530,6 +5559,8 @@ void WFSValueTreeState::ensureCompleteSchema()
         createNetworkSection (defaultConfig);
         createADMOSCSection (defaultConfig);
         createTrackingSection (defaultConfig);
+        // Whose table is in the older order is for the loaded file to say
+        defaultConfig.getChildWithName (Tracking).removeProperty (trackingMqttTagsByNumber, nullptr);
         createClustersSection (defaultConfig);
         createBinauralSection (defaultConfig);
         createUISection (defaultConfig);
@@ -6284,6 +6315,7 @@ void WFSValueTreeState::createTrackingSection (juce::ValueTree& config)
     tracking.setProperty (trackingMqttHost,     "192.168.1.1",                    nullptr);
     tracking.setProperty (trackingMqttTopic,    "dwm/node/+/uplink/location",     nullptr);
     tracking.setProperty (trackingMqttTagIds,   "",                               nullptr);
+    tracking.setProperty (trackingMqttTagsByNumber, 1,                            nullptr);
     tracking.setProperty (trackingMqttJsonX,    "x",                              nullptr);
     tracking.setProperty (trackingMqttJsonY,    "y",                              nullptr);
     tracking.setProperty (trackingMqttJsonZ,    "z",                              nullptr);

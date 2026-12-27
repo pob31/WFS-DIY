@@ -445,8 +445,9 @@ private:
         }
     }
 
-    static juce::String formatValue (float v, const juce::String& unit)
+    static juce::String formatValue (float v, const char* unitUtf8)
     {
+        const auto unit = juce::String::fromUTF8 (unitUtf8);
         if (unit == "Hz")
             return v >= 1000.0f ? juce::String (v / 1000.0f, 2) + " kHz" : juce::String (v, v < 100.0f ? 1 : 0) + " Hz";
         if (unit == "ms")   return juce::String (v, v < 10.0f ? 2 : v < 100.0f ? 1 : 0) + " ms";
