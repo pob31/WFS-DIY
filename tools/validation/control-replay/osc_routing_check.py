@@ -148,6 +148,25 @@ def main() -> int:
         check(all(abs(a - b) < 0.001 for a, b in zip(landed, expected)),
               f"N2: /x and /y back to back land where /xy does ({landed}, expected {expected})")
 
+        # A negative radius is the opposite way, however often it is sent
+        # (audit 2026-12-27, network-B2: it changed sides at every message)
+        def offset(axis: str) -> float:
+            payload = common.tool_payload(app.tool("wfs_get_parameter", {"variable": f"inputOffset{axis}", "channel_id": 3}))
+            return round(float(payload["value"]), 3)
+
+        polar = common.OSCSender(delay=0.0)
+        for start, axis in ((("offsetX", 2.0), "X"), (("offsetY", 3.0), "Y")):
+            for name in ("offsetX", "offsetY", "offsetZ"):
+                polar.send(f"/wfs/input/{name}", [("i", 3), ("f", start[1] if name == start[0] else 0.0)])
+            time.sleep(0.3)
+            seen = []
+            for radius in (-2.0, -2.0, -2.0, 0.0, 1.0):
+                polar.send("/wfs/input/offsetR", [("i", 3), ("f", radius)])
+                time.sleep(0.15)
+                seen.append(offset(axis))
+            check(seen == [-2.0, -2.0, -2.0, 0.0, 1.0], f"B2: offsetR along {axis} keeps its direction, through 0 as well ({seen})")
+        polar.close()
+
         # MCP stands in for a desktop edit: OSC would not be echoed to OSC.
         collect(listener, 0.3)
         mcp_write(variable="inputPositionX", channel_id=1, value=1.25)

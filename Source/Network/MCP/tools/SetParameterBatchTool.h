@@ -422,6 +422,7 @@ inline ToolResult batch (WFSValueTreeState& state, const juce::var& args, Change
             MCPEqBand::watch (changes, state, w.eqFamily, w.channelIndex, w.bandIndex);
         else if (MCPEffect::isChannelParameter (juce::Identifier (w.variable)))
             changes.watch (state.getEffectState (w.channelIndex));
+        MCPClusterRules::watch (changes, state, juce::Identifier (w.variable), w.channelIndex);
     }
 
     // ---- PASS 3: apply all writes.

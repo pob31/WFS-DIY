@@ -991,6 +991,14 @@ void OSCManager::resetStatistics()
 
 void OSCManager::valueTreePropertyChanged(juce::ValueTree& tree, const juce::Identifier& property)
 {
+    // A relabel or an assistant changed the table, and the receiver has a copy.
+    // Not from in here: in the middle of a load the channels are not in place yet.
+    if (property == WFSParameterIDs::trackingMqttTagIds)
+    {
+        mqttTagsChanged = true;
+        triggerAsyncUpdate();
+    }
+
     // Invalidate ADM-OSC mapping cache if any mapping parameter changes
     if (tree.getType() == WFSParameterIDs::ADMCartAxis ||
         tree.getType() == WFSParameterIDs::ADMCartMapping ||
@@ -1849,12 +1857,16 @@ void OSCManager::repeatRemoteChannelList()
 
 void OSCManager::arrayMuteChanged (int, bool)
 {
+    arrayMutesChanged = true;
     triggerAsyncUpdate();
 }
 
 void OSCManager::handleAsyncUpdate()
 {
-    sendRemoteArrayMutes (false);
+    if (arrayMutesChanged.exchange (false))
+        sendRemoteArrayMutes (false);
+    if (mqttTagsChanged.exchange (false))
+        loadMQTTMapping();
 }
 
 juce::OSCMessage OSCManager::buildRemoteArrayMuteMessage() const
@@ -2929,55 +2941,43 @@ void OSCManager::handleStandardOSCMessage(const juce::OSCMessage& message,
                     float y = varToFloat(yVar);
                     float z = varToFloat(zVar);
 
-                    // Handle cylindrical coordinates (R, theta in XY plane, Z unchanged)
-                    if (paramName == "positionR" || paramName == "offsetR")
+                    // The direction asked for: from the value itself, or, while it is
+                    // still where these addresses put it, the one they were given
+                    const auto sph = WFSCoordinates::cartesianToSpherical ({ x, y, z });
+                    float radius = sph.r, theta = sph.theta, phi = sph.phi;
+                    const auto key = std::make_pair (state.getInputChannelNumber (channelIndex), juce::String (isOffset ? "offset" : "position"));
+                    if (const auto held = polarHeld.find (key);
+                        held != polarHeld.end() && held->second.x == x && held->second.y == y && held->second.z == z)
                     {
-                        // Convert current to cylindrical, update R, convert back
-                        auto cyl = WFSCoordinates::cartesianToCylindrical({x, y, z});
-                        // A negative radius is the opposite way (offsets go down to -50)
-                        cyl.r = std::abs(newValue);
-                        if (newValue < 0.0f)
-                            cyl.theta = WFSCoordinates::normalizeAngle(cyl.theta + 180.0f);
-                        auto cart = WFSCoordinates::cylindricalToCartesian(cyl);
-                        x = cart.x;
-                        y = cart.y;
-                        // z unchanged
+                        theta = held->second.theta;
+                        phi = held->second.phi;
+                        // the radius with the sign that goes with that direction
+                        const auto way = WFSCoordinates::sphericalToCartesian ({ 1.0f, theta, phi });
+                        if (way.x * x + way.y * y + way.z * z < 0.0f)
+                            radius = -radius;
                     }
-                    else if (paramName == "positionTheta" || paramName == "offsetTheta")
+
+                    if (paramName.endsWith ("Rsph") || paramName.endsWith ("Phi"))      // spherical
                     {
-                        // Convert current to cylindrical, update theta, convert back
-                        auto cyl = WFSCoordinates::cartesianToCylindrical({x, y, z});
-                        cyl.theta = WFSCoordinates::normalizeAngle(newValue);
-                        auto cart = WFSCoordinates::cylindricalToCartesian(cyl);
-                        x = cart.x;
-                        y = cart.y;
-                        // z unchanged
+                        if (paramName.endsWith ("Phi"))
+                            phi = WFSCoordinates::clampElevation (newValue);
+                        else
+                            radius = newValue;
+                        const auto cart = WFSCoordinates::sphericalToCartesian ({ std::abs (radius), theta, phi });
+                        const float side = radius < 0.0f ? -1.0f : 1.0f;                // a negative radius is the opposite way
+                        x = cart.x * side; y = cart.y * side; z = cart.z * side;
                     }
-                    // Handle spherical coordinates (R, theta, phi in 3D)
-                    else if (paramName == "positionRsph" || paramName == "offsetRsph")
+                    else                                                                // cylindrical: Z stays
                     {
-                        // Convert current to spherical, update R, convert back
-                        auto sph = WFSCoordinates::cartesianToSpherical({x, y, z});
-                        sph.r = std::abs(newValue);
-                        if (newValue < 0.0f)
-                        {
-                            sph.theta = WFSCoordinates::normalizeAngle(sph.theta + 180.0f);
-                            sph.phi = -sph.phi;
-                        }
-                        auto cart = WFSCoordinates::sphericalToCartesian(sph);
-                        x = cart.x;
-                        y = cart.y;
-                        z = cart.z;
-                    }
-                    else if (paramName == "positionPhi" || paramName == "offsetPhi")
-                    {
-                        // Convert current to spherical, update phi (elevation), convert back
-                        auto sph = WFSCoordinates::cartesianToSpherical({x, y, z});
-                        sph.phi = WFSCoordinates::clampElevation(newValue);
-                        auto cart = WFSCoordinates::sphericalToCartesian(sph);
-                        x = cart.x;
-                        y = cart.y;
-                        z = cart.z;
+                        const auto flat = WFSCoordinates::cylindricalToCartesian ({ 1.0f, theta, 0.0f });
+                        float r = x * flat.x + y * flat.y;                              // signed, along theta
+                        if (paramName.endsWith ("Theta"))
+                            theta = WFSCoordinates::normalizeAngle (newValue);
+                        else
+                            r = newValue;
+                        const auto cart = WFSCoordinates::cylindricalToCartesian ({ 1.0f, theta, 0.0f });
+                        x = cart.x * r;
+                        y = cart.y * r;
                     }
 
                     // Apply constraints (only for position, not offset)
@@ -2993,6 +2993,8 @@ void OSCManager::handleStandardOSCMessage(const juce::OSCMessage& message,
                     state.setInputParameter(channelIndex, xId, x);
                     state.setInputParameter(channelIndex, yId, y);
                     state.setInputParameter(channelIndex, zId, z);
+                    polarHeld[key] = { theta, phi, varToFloat (state.getInputParameter (channelIndex, xId)),
+                                       varToFloat (state.getInputParameter (channelIndex, yId)), varToFloat (state.getInputParameter (channelIndex, zId)) };
 
                     // Notify for waypoint capture (path mode)
                     if (!isOffset && onRemoteWaypointCapture)

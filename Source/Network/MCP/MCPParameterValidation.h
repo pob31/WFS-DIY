@@ -188,8 +188,12 @@ inline ToolResult validateAgainstRegistry (const ParameterRegistryRecord* rec,
                                       "value not numeric for " + variable + ": " + s.quoted());
         value = juce::var (s.getDoubleValue());
     }
+    else if (value.isBool())
+        value = juce::var (static_cast<bool> (value) ? 1 : 0);
 
-    if (value.isDouble() || value.isInt() || value.isInt64())
+    if (! (value.isDouble() || value.isInt() || value.isInt64()))
+        return ToolResult::error ("invalid_args", "value not numeric for " + variable);
+
     {
         const double d = static_cast<double> (value);
         if (d < *rec->minValue || d > *rec->maxValue)

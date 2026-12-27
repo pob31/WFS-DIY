@@ -12,6 +12,13 @@
   one channel      an operator's change on another output does not block it
   numbers          sampler sets from 1, cluster order in channel numbers
   shift            an unknown kind moves nothing, nor does 200 m
+  the operator     (audit 2026-12-27) neither a second undo nor a redo goes over
+                   a value set in between
+  Shared Position  undoing it, or an assignment to it, brings the inputs back
+  what is gone     a shape a recall replaced is undone where it is now; one that
+                   was deleted is refused once, and does not block undo or redo
+  silence          a macro that leaves a channel on no output asks first
+  tracking IDs     those above 32 survive a recall
 
 Usage:
   python mcp_undo_check.py [--exe path] [--keep-temp]
@@ -132,6 +139,129 @@ def check_records(c: Checker) -> None:
     c.expect("a kind named twice moves once", abs(float(c.get("inputPositionX", 1)) - x - 1.0) < 1e-3)
 
 
+def operator(*messages, wait: float = 0.5) -> None:
+    osc = common.OSCSender()
+    for address, args in messages:
+        osc.send(address, args)
+    time.sleep(wait)
+    osc.close()
+
+
+def check_operator(c: Checker) -> None:
+    def level() -> float:
+        return round(float(c.get("inputAttenuation", 5)), 3)
+
+    def stale(tool: str) -> bool:
+        return bool(c.ok(tool).get("is_stale"))
+
+    write(c, variable="inputAttenuation", channel_id=5, value=-10.0)
+    operator(("/wfs/input/attenuation", [("i", 5), ("f", -20.0)]))
+    write(c, variable="inputAttenuation", channel_id=5, value=-30.0)
+    c.undo()
+    c.expect("the first undo gives the operator's value back", level() == -20.0, level())
+    c.expect("the second one is refused", stale("mcp_undo_last_ai_change"))
+    c.expect("and leaves it", level() == -20.0, level())
+
+    write(c, variable="inputAttenuation", channel_id=5, value=-11.0)
+    c.undo()
+    operator(("/wfs/input/attenuation", [("i", 5), ("f", -21.0)]))
+    c.expect("so is a redo over the operator's value", stale("mcp_redo_last_undone_ai_change"))
+    c.expect("which stays", level() == -21.0, level())
+
+    for value in (-1.0, -2.0, -3.0):
+        write(c, variable="inputAttenuation", channel_id=5, value=value)
+    seen = []
+    for tool in ["mcp_undo_last_ai_change"] * 3 + ["mcp_redo_last_undone_ai_change"] * 3:
+        c.ok(tool)
+        seen.append(level())
+    c.expect("three in a row undo and redo one by one", seen == [-2.0, -1.0, -21.0, -1.0, -2.0, -3.0], seen)
+
+
+def check_shared(c: Checker) -> None:
+    def xs() -> list[float]:
+        return [round(float(c.get("inputPositionX", i)), 3) for i in (6, 7)]
+
+    for i in (6, 7):
+        write(c, variable="inputCluster", channel_id=i, value=5)
+    write(c, variable="inputPositionX", channel_id=6, value=-4.0)
+    write(c, variable="inputPositionX", channel_id=7, value=5.0)
+    apart = xs()
+    labels = str(c.ok("mcp_describe_parameters", {"query": "clusterReferenceMode"}))
+    shared = re.search(r"Shared\w*(?: Position)?", labels)
+    write(c, variable="clusterReferenceMode", channel_id=5, value=shared.group(0) if shared else 2)
+    c.expect("(set-up) Shared Position puts them on one point", xs()[0] == xs()[1], xs())
+    c.undo()
+    c.expect("undoing Shared Position takes them apart again", xs() == apart, xs())
+    c.ok("mcp_redo_last_undone_ai_change")
+    c.expect("and a redo puts them together", xs()[0] == xs()[1], xs())
+
+    write(c, variable="inputPositionX", channel_id=8, value=9.0)
+    write(c, variable="inputCluster", channel_id=8, value=5)
+    c.expect("(set-up) an input assigned to it goes there", float(c.get("inputPositionX", 8)) != 9.0)
+    c.undo()
+    c.expect("undoing the assignment brings it back", float(c.get("inputPositionX", 8)) == 9.0, c.get("inputPositionX", 8))
+
+
+def check_what_is_gone(c: Checker) -> None:
+    def fill() -> float:
+        shapes = str(c.ok("input_gradient_shapes_list", {"input_id": 4, "layer": 0}))
+        return round(float(re.search(r"fill_?value'?\"?: ?([-\d.]+)", shapes, re.IGNORECASE).group(1)), 3)
+
+    c.ok("input_gradient_shape_add", {"input_id": 4, "layer": 0, "type": "ellipse", "x": 0, "y": 0, "width": 2, "height": 2})
+    before = fill()
+    c.ok("input_gradient_map_set_gm_shape_fill_value", {"input_id": 4, "layer": 0, "shape": 0, "value": 0.2}, confirm=True)
+    c.expect("(set-up) the fill", fill() == 0.2, fill())
+    # A recall puts other shapes in the place of these
+    operator(("/wfs/input/snapshot/store", [("s", "gone")]), wait=1.0)
+    operator(("/wfs/input/snapshot/load", [("s", "gone")]), wait=1.0)
+    c.undo()
+    c.expect("a shape that was replaced is undone where it is now", fill() == before, fill())
+
+    write(c, variable="inputAttenuation", channel_id=4, value=-7.0)
+    target = c.ok("network_target_create", {}, confirm=True)["target_id"]
+    c.ok("network_set_t_sname", {"target_id": target, "value": "Lost"}, confirm=True)
+    c.ok("network_target_delete", {"target_id": target}, confirm=True)
+    said = ""
+    for _ in range(4):      # what the delete itself left in the history is refused or stepped over
+        payload, refused = c.call("mcp_undo_last_ai_change")
+        said += str(payload) if refused else ""
+        if float(c.get("inputAttenuation", 4)) != -7.0:
+            break
+    c.expect("undo gets past a target that is gone", float(c.get("inputAttenuation", 4)) != -7.0, said)
+
+
+def check_silence(c: Checker) -> None:
+    def asks(tool: str, args: dict) -> bool:
+        return "confirmation_token" in str(c.app.tool(tool, args))
+
+    macro = "input_apply_mute_macro"
+    c.ok(macro, {"input_id": 3, "macro": "unmute_all"})
+    c.expect("invert on a channel that is on everywhere asks", asks(macro, {"input_id": 3, "macro": "invert"}))
+    c.expect("mute_all asks", asks(macro, {"input_id": 3, "macro": "mute_all"}))
+    c.expect("mute_odd does not", not asks(macro, {"input_id": 3, "macro": "mute_odd"}))
+    c.expect("nor does invert then", not asks(macro, {"input_id": 3, "macro": "invert"}))
+    outputs = c.ok("session_get_state")["channel_counts"]["outputs"]
+    for o in range(1, outputs + 1):
+        write(c, variable="outputArray", channel_id=o, value=2)
+    c.ok(macro, {"input_id": 3, "macro": "unmute_all"})
+    c.expect("muting the array every speaker is in asks", asks(macro, {"input_id": 3, "macro": "mute_array", "array": 2}))
+    c.ok(macro, {"input_id": 3, "macro": "invert"}, confirm=True)
+    c.expect("confirmed, it is done", not asks(macro, {"input_id": 3, "macro": "mute_odd"}))   # nothing left to silence
+
+    c.refused("true for a level of at most 0 dB", "wfs_set_parameter",
+              {"variable": "inputAttenuation", "channel_id": 3, "value": True}, confirm=True)
+
+
+def check_tracking_ids(c: Checker) -> None:
+    ids = [i["id"] if "id" in i else i["input_id"] for i in c.ok("session_get_state")["inputs"]]
+    write(c, variable="inputTrackingID", channel_id=ids[-1], value=40)
+    write(c, variable="inputTrackingID", channel_id=ids[-2], value=64)
+    operator(("/wfs/input/snapshot/store", [("s", "ids")]), wait=1.0)
+    operator(("/wfs/input/snapshot/load", [("s", "ids")]), wait=1.0)
+    now = [int(c.get("inputTrackingID", i)) for i in ids[-2:]]
+    c.expect("tracking IDs above 32 survive a recall", now == [64, 40], now)
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--exe")
@@ -147,7 +277,8 @@ def main() -> int:
         app.wait_for_oscquery()
         app.wait_for_mcp()
         c = Checker(app)
-        for part in (check_eq, check_effects, check_records):
+        for part in (check_eq, check_effects, check_records, check_operator, check_shared,
+                     check_what_is_gone, check_silence, check_tracking_ids):
             try:
                 part(c)
             except Exception as error:  # noqa: BLE001 - the other parts still run

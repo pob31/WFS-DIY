@@ -71,6 +71,6 @@
               trackingFlipX="0" trackingFlipY="0" trackingFlipZ="0" trackingOscPath="/wfs/tracking &lt;ID&gt; &lt;x&gt; &lt;y&gt; &lt;z&gt;"
               trackingPsnInterface="" trackingMqttHost="192.168.1.1" trackingMqttTopic="dwm/node/+/uplink/location"
               trackingMqttTagIds="" trackingMqttJsonX="x" trackingMqttJsonY="y"
-              trackingMqttJsonZ="z" trackingMqttJsonQ="quality"/>
+              trackingMqttJsonZ="z" trackingMqttJsonQ="quality" trackingMqttTagsByNumber="1"/>
   </NetworkSettings>
 </NetworkConfig>

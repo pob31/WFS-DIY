@@ -84,6 +84,22 @@ private:
 };
 
 //==============================================================================
+/** The parameters whose write moves other inputs of the cluster (Shared Position,
+    one tracked input per cluster): their positions are part of the change. */
+namespace MCPClusterRules
+{
+    inline void watch (MCPNodeChanges& changes, WFSValueTreeState& state, const juce::Identifier& id, int channelIndex)
+    {
+        using namespace WFSParameterIDs;
+        if (id != inputCluster && id != clusterReferenceMode && id != clusterInputOrder && id != inputTrackingActive)
+            return;
+        changes.watch (state.findParameterNode (id, channelIndex));
+        for (int i = 0; i < state.getNumInputChannels(); ++i)
+            changes.watch (state.getInputPositionSection (i));
+    }
+}
+
+//==============================================================================
 /** The three families of EQ band a tool can name, in one place: which node a
     band is, whether it exists, and how it is written. */
 namespace MCPEqBand

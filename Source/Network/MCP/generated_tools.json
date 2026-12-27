@@ -1,6 +1,6 @@
 {
   "schema_version": "1.0",
-  "input_hash": "58655f1d973867977b98a0e4a51bdb0e9ffeb11815b22dbb42cf28e76e3a1a85",
+  "input_hash": "85cecb5c614b33a05b515d1d9422a55d54bf3b441c472b80e5ae30ccf1450d7c",
   "source_csvs": [
     "WFS-UI_config.csv",
     "WFS-UI_input.csv",
@@ -13644,7 +13644,7 @@
           "value": {
             "type": "integer",
             "minimum": 1,
-            "maximum": 32,
+            "maximum": 64,
             "description": "Tracking ID."
           }
         },

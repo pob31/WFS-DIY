@@ -658,6 +658,9 @@ private:
     juce::AudioBuffer<float> patchedOutputBuffer;
     juce::AudioBuffer<float> wfsOutputBuffer;  // Algorithm writes here, then single remap to HW outputs
 
+    // Drawn on the Map, and not in the tree: it has to be told when they end too
+    bool samplerWasPlaying = false, effectWasMoving = false;
+
     // Routing matrix: delays[inputChannel * numOutputChannels + outputChannel]
     std::vector<float> delayTimesMs;
     // Gain matrix: levels[inputChannel * numOutputChannels + outputChannel]

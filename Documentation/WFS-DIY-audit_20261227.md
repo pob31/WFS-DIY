@@ -16,6 +16,22 @@ What pull request #31 (WFS-DIY, `4e3ffca`..`8569f78`, merged as `5dc3e21`) and p
 
 Security findings are not in this file. They are reported to the maintainer separately.
 
+### Status: what has been fixed since
+
+On the branch `fix/audit-since-beta75`: every Medium of section 3, old-1, and the Lows below. The prototypes of section 8 were the starting point; where the fix differs, it is because of what reading them in place showed:
+
+- **gpu-B1:** the GPU reverbs skip a second `prepare()` when nothing they know of has changed, and the engine's block is 1024 at a device block of 1024 as at 2048. Going from one to the other kept the depth of one block. The depth is now part of what they compare.
+- **audio-B1:** the skip never goes into the cushion. Otherwise a `late` counted too high would leave every later pull short.
+- **audio-B2:** an input that has been muted since the show was opened has no "last open outputs": all the outputs with Minimal Latency on are taken.
+- **network-B1:** the table is marked as converted before it is written. With the receiver listening, it was read back and converted twice. The receiver reloads after the change, not within it, because during a load the channels are not in place yet.
+- **mcp-B2:** a redo whose object is gone leaves the history as well. It blocked every redo below it.
+- **mcp-B3:** the places are collected as the assistant writes, on the message thread. The prototype read the tree from the server's thread.
+- **plugin-B3:** no switch, as suggested: the label next to Theta says "0° upstage" or "0° audience".
+
+Lows fixed: audio-B3, audio-B4, network-B12, network-B13, network-B14, mcp-B6, mcp-B8, mcp-B9, state-B2, state-B4, gui-B2, gui-B5, old-3, old-6, old-7.
+
+Still open: old-2 (its own session), network-B3 to B11, mcp-B7, state-B3, gui-B3, gui-B4, old-4, old-5.
+
 ## 2. Order of work
 
 ### What the maintainer said on 2026-12-27

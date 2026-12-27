@@ -1,6 +1,7 @@
 #pragma once
 
 #include <JuceHeader.h>
+#include <map>
 #include "../../spatcore/wfs/RenderSourceMap.h"
 #include "../Parameters/WFSValueTreeState.h"
 #include "../Parameters/WFSParameterIDs.h"
@@ -473,6 +474,13 @@ private:
     std::vector<float> previousCommonAttenPercent;  // [inputIndex] - Previous common atten % (-1 = uninitialized)
     std::vector<float> commonAttenRampOffsetDb;     // [inputIndex] - Current ramp offset in dB (decays to 0)
     std::vector<float> commonAttenRampTimeRemaining; // [inputIndex] - Remaining ramp time in seconds
+
+    /** Which outputs the shortest delay is looked for among, for a source that is
+        silent on all of them: the ones it was last heard on. Minimal Latency takes
+        that delay off every route, so without it they would glide to another value
+        while the level fades, and back at the unmute, and the pitch would bend. */
+    void keepLastOpenOutputs (std::vector<bool>& open, const std::vector<bool>& enabled, int source);
+    std::map<int, std::vector<bool>> lastOpenOutputs;   // [render source], recalculateMatrix() only
 
     // Input → Output matrix results [inputIndex * numOutputs + outputIndex]
     std::vector<float> delayTimesMs;

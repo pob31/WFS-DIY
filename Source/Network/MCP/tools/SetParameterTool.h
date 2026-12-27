@@ -319,6 +319,7 @@ inline ToolResult set (WFSValueTreeState& state, const juce::var& args, ChangeRe
         {
             if (MCPEffect::isChannelParameter (paramId))
                 changes.watch (state.getEffectState (channelIndex));
+            MCPClusterRules::watch (changes, state, paramId, channelIndex);
 
             // Effect values the OSC way (reverb presets, Custom flip); the rest
             // through setParameter as before.

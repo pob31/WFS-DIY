@@ -253,6 +253,7 @@ bool TrackingMQTTReceiver::connectToBroker()
     }
 
     readBufferPos = 0;
+    bytesToSkip = 0;    // the rest of a message that was too large, and will not come on this connection
     return true;
 }
 

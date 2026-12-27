@@ -129,13 +129,15 @@ private:
     juce::String writePayloadHere (const ChangeRecord& record, bool isUndo);
 
     /** Phase 5b: staleness check. Returns an UndoResult::fail with
-        errorCode "stale_target" when any of the record's
-        `affected_parameters` was last written by a non-MCP origin AFTER
-        the record's timestamp AND with a value that differs from the
-        AI's `after_state`. Returns an empty Optional-equivalent (i.e.
-        UndoResult{} with success=false but errorCode=="") when nothing
-        is stale — caller should proceed with the undo. */
-    UndoResult checkStalenessOrEmpty (const ChangeRecord& record) const;
+        errorCode "stale_target" when a value the record wrote is no longer
+        what the record left there (for a redo: what it found there), whoever
+        changed it since, and "target_gone" when the place itself no longer
+        exists. Returns an empty Optional-equivalent (i.e. UndoResult{} with
+        success=false but errorCode=="") when nothing is stale — caller should
+        proceed. `chain` carries, over the records of one chain in the order they
+        will be applied, what each leaves for the next. */
+    UndoResult checkStalenessOrEmpty (const ChangeRecord& record, bool isUndo = true,
+                                      std::map<juce::String, juce::var>* chain = nullptr) const;
 
     /** ValueTree::Listener override — fires for any property change on
         the root state tree or any child. Updates the lastWriter map. */
@@ -149,22 +151,14 @@ private:
     void valueTreeChildOrderChanged (juce::ValueTree& parent, int oldIndex, int newIndex) override;
     void forgetRecordsOf (const juce::Identifier& container);
 
-    /** "Most recent writer" of one stored value. Updated on every
-        property change observed via valueTreePropertyChanged. */
-    struct LastWriter
-    {
-        OriginTag origin = OriginTag::None;
-        juce::Time when;
-        juce::var value;
-    };
-
     WFSValueTreeState& state;
     MCPChangeRecordBuffer& undoRing;
     std::unique_ptr<MCPChangeRecordBuffer> redoRing;
     int nextBatchId = 1;  // 0 = solo; we hand out positive ids for batches
 
-    std::map<juce::String, LastWriter> lastWriterByPlace;   // see placeKey in the .cpp
+    std::map<juce::String, OriginTag> lastWriterByPlace;    // of the places below, by placeKey in the .cpp
     std::set<juce::String> recordedParameters;             // of every record so far: the ones worth following
+    std::set<juce::String> recordedPlaces;                 // placeKey of every value a record wrote
     mutable juce::CriticalSection lastWriterLock;
 
     /** Pending cross-actor notifications (Phase 5b Block 3). Built by
