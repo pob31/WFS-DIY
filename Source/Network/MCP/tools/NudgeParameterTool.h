@@ -120,6 +120,9 @@ inline ToolResult nudge (WFSValueTreeState& state,
         return ToolResult::error ("tier_escalation", msg);
     }
 
+    if (variable == WFSParameterIDs::inputSamplerActiveSet.toString())
+        return ToolResult::error ("invalid_parameter_type", "A sampler set is a number, not an amount; use wfs_set_parameter.");
+
     // Relative arithmetic needs a number to start from.
     if (! rec->enumValues.isEmpty())
         return ToolResult::error ("invalid_parameter_type",

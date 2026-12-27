@@ -4,6 +4,7 @@
 #include "../MCPCompat.h"
 #include "../MCPParameterRegistry.h"
 #include "../MCPEffectWrites.h"
+#include "../MCPNodeChanges.h"
 #include "../../../Parameters/WFSValueTreeState.h"
 #include "../../../Parameters/WFSParameterIDs.h"
 
@@ -14,15 +15,7 @@ inline constexpr int kMaxBatchSize = 100;
 
 namespace detail
 {
-    enum class EqFamily { None, Output, ReverbPre, ReverbPost };
-
-    inline EqFamily classifyEq (const juce::String& variable)
-    {
-        if (variable.startsWith ("reverbPostEQ")) return EqFamily::ReverbPost;
-        if (variable.startsWith ("reverbPreEQ"))  return EqFamily::ReverbPre;
-        if (variable.startsWith ("eq"))           return EqFamily::Output;
-        return EqFamily::None;
-    }
+    using EqFamily = MCPEqBand::Family;
 
     /** Resolution result for one read. */
     struct Resolved
@@ -83,7 +76,7 @@ namespace detail
             }
         }
 
-        out.value.eqFamily = classifyEq (out.value.variable);
+        out.value.eqFamily = MCPEqBand::familyOf (juce::Identifier (out.value.variable));
 
         if (entry.hasProperty ("band"))
         {
@@ -110,13 +103,13 @@ namespace detail
                 maxChannels = state.getNumInputChannels();
                 scopeForMessage = "input";
             }
-            else if (rec->scope == "output" || rec->scope == "eq_band")
+            else if (rec->scope == "output" || out.value.eqFamily == EqFamily::Output)
             {
                 // EQ-band parameters are per-output (output_id 1..N).
                 maxChannels = state.getNumOutputChannels();
-                scopeForMessage = (rec->scope == "eq_band" ? "output (eq_band)" : "output");
+                scopeForMessage = (out.value.eqFamily == EqFamily::Output ? "output (eq_band)" : "output");
             }
-            else if (rec->scope == "reverb")
+            else if (rec->scope == "reverb" || out.value.eqFamily == EqFamily::ReverbPre)
             {
                 maxChannels = state.getNumReverbChannels();
                 scopeForMessage = "reverb";
@@ -184,6 +177,14 @@ namespace detail
             }
         }
 
+        const int band = entry.hasProperty ("band") ? out.value.bandIndex + 1 : 0;
+        out.errorMessage = MCPEqBand::refuse (state, juce::Identifier (out.value.variable), out.value.channelIndex, band);
+        if (out.errorMessage.isNotEmpty())
+        {
+            out.errorCode = "invalid_args";
+            return out;
+        }
+
         out.ok = true;
         return out;
     }
@@ -193,22 +194,9 @@ namespace detail
     {
         const juce::Identifier paramId (r.variable);
 
-        if (r.eqFamily == EqFamily::Output && r.bandIndex >= 0 && r.channelIndex >= 0)
-        {
-            auto bandTree = state.getOutputEQBand (r.channelIndex, r.bandIndex);
-            return bandTree.isValid() ? bandTree.getProperty (paramId) : juce::var();
-        }
-        if (r.eqFamily == EqFamily::ReverbPre && r.bandIndex >= 0 && r.channelIndex >= 0)
-        {
-            auto bandTree = state.getReverbEQBand (r.channelIndex, r.bandIndex);
-            return bandTree.isValid() ? bandTree.getProperty (paramId) : juce::var();
-        }
-        if (r.eqFamily == EqFamily::ReverbPost && r.bandIndex >= 0)
-        {
-            auto bandTree = state.getReverbPostEQBand (r.bandIndex);
-            return bandTree.isValid() ? bandTree.getProperty (paramId) : juce::var();
-        }
-        return state.getParameter (paramId, r.channelIndex);
+        if (r.eqFamily != EqFamily::None)
+            return MCPEqBand::node (state, r.eqFamily, r.channelIndex, r.bandIndex).getProperty (paramId);
+        return MCPValue::toClient (state, paramId, state.getParameter (paramId, r.channelIndex));
     }
 
     inline juce::var entryToVar (const Resolved& r, const juce::var& value)

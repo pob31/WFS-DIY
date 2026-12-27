@@ -149,7 +149,7 @@ private:
     void valueTreeChildOrderChanged (juce::ValueTree& parent, int oldIndex, int newIndex) override;
     void forgetRecordsOf (const juce::Identifier& container);
 
-    /** Per-parameter "most recent writer" entry. Updated on every
+    /** "Most recent writer" of one stored value. Updated on every
         property change observed via valueTreePropertyChanged. */
     struct LastWriter
     {
@@ -163,7 +163,8 @@ private:
     std::unique_ptr<MCPChangeRecordBuffer> redoRing;
     int nextBatchId = 1;  // 0 = solo; we hand out positive ids for batches
 
-    std::map<juce::String, LastWriter> lastWriterByParamId;
+    std::map<juce::String, LastWriter> lastWriterByPlace;   // see placeKey in the .cpp
+    std::set<juce::String> recordedParameters;             // of every record so far: the ones worth following
     mutable juce::CriticalSection lastWriterLock;
 
     /** Pending cross-actor notifications (Phase 5b Block 3). Built by

@@ -79,24 +79,23 @@ std::vector<SpeakerPosition> calculateStraightFromEndpoints(
     if (numSpeakers <= 0)
         return positions;
 
-    if (numSpeakers == 1)
-    {
-        // Single speaker at midpoint
-        float midX = (startX + endX) / 2.0f;
-        float midY = (startY + endY) / 2.0f;
-        positions.push_back({ midX, midY, z, orientation });
-        return positions;
-    }
-
-    // If orientation is -1, calculate perpendicular to line
     float actualOrientation = orientation;
-    if (orientation < -180.0f)  // Using -999 or similar as "auto" indicator
+    if (orientation < -180.0f)   // ArrayGeometry::perpendicular
     {
         // Perpendicular facing audience-side of line
         // For left-to-right: atan2(0, 1) = 0° = audience
         float dx = endX - startX;
         float dy = endY - startY;
         actualOrientation = juce::radiansToDegrees(std::atan2(dy, dx));
+    }
+
+    if (numSpeakers == 1)
+    {
+        // Single speaker at midpoint
+        float midX = (startX + endX) / 2.0f;
+        float midY = (startY + endY) / 2.0f;
+        positions.push_back({ midX, midY, z, actualOrientation });
+        return positions;
     }
 
     // Distribute speakers evenly between endpoints

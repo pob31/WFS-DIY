@@ -4,6 +4,7 @@
 #include "../MCPCompat.h"
 #include "../MCPParameterRegistry.h"
 #include "../MCPEffectWrites.h"
+#include "../MCPNodeChanges.h"
 #include "../MCPOutputWrites.h"
 #include "../MCPParameterValidation.h"
 #include "../../OSCParameterBounds.h"
@@ -97,15 +98,7 @@ inline juce::var buildSchema()
 
 namespace detail
 {
-    enum class EqFamily { None, Output, ReverbPre, ReverbPost };
-
-    inline EqFamily classifyEq (const juce::String& variable)
-    {
-        if (variable.startsWith ("reverbPostEQ")) return EqFamily::ReverbPost;
-        if (variable.startsWith ("reverbPreEQ"))  return EqFamily::ReverbPre;
-        if (variable.startsWith ("eq"))           return EqFamily::Output;  // eqShape, eqFrequency, ...
-        return EqFamily::None;
-    }
+    using EqFamily = MCPEqBand::Family;
 
     /** Per-entry resolution: everything pre-validated, ready to apply. */
     struct ResolvedWrite
@@ -149,24 +142,8 @@ namespace detail
         lands. Mirrors SetParameterTool's read path. */
     inline juce::var readCurrent (WFSValueTreeState& state, const ResolvedWrite& w)
     {
-        if (w.eqFamily == EqFamily::Output && w.bandIndex >= 0 && w.channelIndex >= 0)
-        {
-            auto bandTree = state.getOutputEQBand (w.channelIndex, w.bandIndex);
-            return bandTree.isValid() ? bandTree.getProperty (juce::Identifier (w.variable))
-                                       : juce::var();
-        }
-        if (w.eqFamily == EqFamily::ReverbPre && w.bandIndex >= 0 && w.channelIndex >= 0)
-        {
-            auto bandTree = state.getReverbEQBand (w.channelIndex, w.bandIndex);
-            return bandTree.isValid() ? bandTree.getProperty (juce::Identifier (w.variable))
-                                       : juce::var();
-        }
-        if (w.eqFamily == EqFamily::ReverbPost && w.bandIndex >= 0)
-        {
-            auto bandTree = state.getReverbPostEQBand (w.bandIndex);
-            return bandTree.isValid() ? bandTree.getProperty (juce::Identifier (w.variable))
-                                       : juce::var();
-        }
+        if (w.eqFamily != EqFamily::None)
+            return MCPEqBand::node (state, w.eqFamily, w.channelIndex, w.bandIndex).getProperty (juce::Identifier (w.variable));
         return state.getParameter (juce::Identifier (w.variable), w.channelIndex);
     }
 
@@ -176,23 +153,9 @@ namespace detail
     inline void applyOne (WFSValueTreeState& state, const ResolvedWrite& w)
     {
         const juce::Identifier paramId (w.variable);
-        if (w.eqFamily == EqFamily::Output && w.bandIndex >= 0 && w.channelIndex >= 0)
+        if (w.eqFamily != EqFamily::None)
         {
-            state.setOutputEQBandParameterWithArrayPropagation (w.channelIndex, w.bandIndex, paramId, w.value);
-            return;
-        }
-        if (w.eqFamily == EqFamily::ReverbPre && w.bandIndex >= 0 && w.channelIndex >= 0)
-        {
-            auto bandTree = state.getReverbEQBand (w.channelIndex, w.bandIndex);
-            if (bandTree.isValid())
-                bandTree.setProperty (paramId, w.value, state.getActiveUndoManager());
-            return;
-        }
-        if (w.eqFamily == EqFamily::ReverbPost && w.bandIndex >= 0)
-        {
-            auto bandTree = state.getReverbPostEQBand (w.bandIndex);
-            if (bandTree.isValid())
-                bandTree.setProperty (paramId, w.value, state.getActiveUndoManager());
+            MCPEqBand::write (state, w.eqFamily, w.channelIndex, w.bandIndex, paramId, w.value, w.thisOutputOnly);
             return;
         }
         if (w.outputArray)
@@ -308,20 +271,21 @@ inline ToolResult batch (WFSValueTreeState& state, const juce::var& args, Change
         {
             return fail ("invalid_args", i, "missing channel_id (the effect number) for '" + w.variable + "'");
         }
-        w.eqFamily = classifyEq (w.variable);
+        w.eqFamily = MCPEqBand::familyOf (juce::Identifier (w.variable));
+        w.thisOutputOnly = MCPOutput::readBypass (entryVar);
         if (const auto* rec = reg.findByVariable (w.variable);
             rec != nullptr && rec->scope == "output" && w.channelIndex >= 0
             && MCPOutput::isArrayLinked (juce::Identifier (w.variable)))
         {
             w.outputArray = true;
-            w.thisOutputOnly = entryObj->hasProperty (MCPOutput::bypassArgName)
-                            && static_cast<bool> (entryObj->getProperty (MCPOutput::bypassArgName));
         }
-        if (entryObj->hasProperty ("band"))
         {
-            w.bandIndex = static_cast<int> (entryObj->getProperty ("band")) - 1;
-            if (w.bandIndex < 0)
-                return fail ("invalid_args", i, "band out of range");
+            const int band = entryObj->hasProperty ("band") ? static_cast<int> (entryObj->getProperty ("band")) : 0;
+            w.bandIndex = band - 1;
+            const auto why = MCPEqBand::refuse (state, juce::Identifier (w.variable), w.channelIndex,
+                                                entryObj->hasProperty ("band") && band == 0 ? -1 : band);
+            if (why.isNotEmpty())
+                return fail ("invalid_args", i, why);
         }
 
         {
@@ -397,6 +361,9 @@ inline ToolResult batch (WFSValueTreeState& state, const juce::var& args, Change
             }
         }
 
+        if (const auto why = MCPValue::toStored (state, paramId, w.channelIndex, w.value); why.isNotEmpty())
+            return fail ("invalid_args", i, why);
+
         // Tier lookup. Tier-3 sub-writes are disallowed in batches —
         // they each carry their own destructive risk profile that
         // doesn't generalise across a multi-write commit.
@@ -445,6 +412,17 @@ inline ToolResult batch (WFSValueTreeState& state, const juce::var& args, Change
             for (int o = 0; o < state.getNumOutputChannels(); ++o)
                 column.add (state.getOutputParameter (o, juce::Identifier (w.variable)));
         }
+
+    // An EQ band and an effect value can take others with them: their undo is
+    // whatever changed on the nodes they reach.
+    MCPNodeChanges changes;
+    for (const auto& w : resolved)
+    {
+        if (w.eqFamily != EqFamily::None)
+            MCPEqBand::watch (changes, state, w.eqFamily, w.channelIndex, w.bandIndex);
+        else if (MCPEffect::isChannelParameter (juce::Identifier (w.variable)))
+            changes.watch (state.getEffectState (w.channelIndex));
+    }
 
     // ---- PASS 3: apply all writes.
     for (const auto& w : resolved)
@@ -496,7 +474,8 @@ inline ToolResult batch (WFSValueTreeState& state, const juce::var& args, Change
             subAfter->setProperty (paramId, afterValues[i]);
             sw.afterState = juce::var (subAfter.release());
 
-            record->subWrites.push_back (std::move (sw));
+            if (w.eqFamily == EqFamily::None && ! MCPEffect::isChannelParameter (paramId))
+                record->subWrites.push_back (std::move (sw));
 
             // Synthesized flat states: last value per paramId wins
             // (mirrors lastWriterByParamId semantics).
@@ -544,6 +523,7 @@ inline ToolResult batch (WFSValueTreeState& state, const juce::var& args, Change
         record->beforeState = juce::var (flatBefore.release());
         record->afterState  = juce::var (flatAfter.release());
         record->affectedParameters = std::move (seenParams);
+        changes.addTo (record);
         for (const auto& g : seenGroups)
             record->affectedGroups.push_back ({ g.first, g.second });
 

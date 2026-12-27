@@ -94,8 +94,10 @@ inline ToolDescriptor describe (WFSValueTreeState& state)
         }
         else if (method == "straight_endpoints")
         {
-            auto sx = get ("start_x"), sy = get ("start_y"), ex = get ("end_x"), ey = get ("end_y"), z = get ("z", 0.0f), o = get ("orientation", -1.0f);
+            auto sx = get ("start_x"), sy = get ("start_y"), ex = get ("end_x"), ey = get ("end_y"), z = get ("z", 0.0f), o = get ("orientation", ArrayGeometry::perpendicular);
             if (! sx || ! sy || ! ex || ! ey || ! z || ! o) return ToolResult::error (code, message);
+            if (! Args::missing (*obj, "orientation") && std::abs (*o) > 180.0f)
+                return ToolResult::error ("out_of_range", "orientation must be -180 to 180 degrees (omit it for perpendicular)");
             positions = ArrayGeometry::calculateStraightFromEndpoints (*count, *sx, *sy, *ex, *ey, *z, *o);
         }
         else if (method == "curved")
