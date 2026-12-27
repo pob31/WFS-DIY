@@ -2,6 +2,66 @@
 
 All notable changes to WFS DIY are documented in this file, organized by release tag (newest first). Sections marked "also tagged" note commits that carry more than one tag (e.g. a plugin-track tag and an app beta tag landing on the same commit). A leading **Unreleased** section, when present, collects work that has landed but not yet been tagged; it is renamed to the tag at release.
 
+## Unreleased
+
+### Changed
+- **Shows whose FDN reverb has a Size other than 1 sound different.** The stored Size was ignored until the engine was restarted; it is used from the start now. Moving it is heard after a quarter of a second, behind a short fade.
+- **The reverb post-EQ over OSC takes its band:** `/wfs/config/reverb/postEQgain <band 1-4> <value>`, as documented. The band number used to be taken as the value and written to all four bands. A message without a band is refused.
+- **Sampler sets are numbered from 1 everywhere.** The app sent and published them from 0 and received them from 1.
+- **MQTT tags belong to the channel, not to its place in the list,** so they follow it when channels are reordered or deleted. The table of an older show is converted when it is opened.
+- **DAW plugins:** in cylindrical and spherical coordinates, azimuth 0 is upstage, as in the app; it was the audience. Existing DAW sessions, and their automation, keep the old direction.
+- Opening a show from Explorer, the Finder or a file manager asks first when the engine is running.
+
+### Fixed
+
+**Sound**
+- Muting or unmuting a route no longer sweeps its pitch.
+- Array mutes, output attenuation and output EQ are in place from the first block after an audio device restarts.
+- **GPU:** a late block no longer leaves one input or speaker a block behind the others for good, and an underrun no longer adds latency that stays. Adjusting the length or trim of an impulse response no longer cuts its tail.
+- A speaker or an input whose thread was late comes back in line with the others instead of staying behind.
+- The reverb feed catches up after a delay.
+- After a change of buffer size, the SOFA binaural set, the Live Source Tamer and the output meters use the new one. The output meters see every peak at buffers of 64 samples or less.
+- The audio thread no longer allocates memory or waits for the sampler to be edited.
+- **AutomOtion:** the audio trigger works again after a manual move or a stopped one. Pausing during the return fade no longer leaves the source silent. A movement stays with its input when channels are deleted or reordered.
+
+**Network and tracking**
+- **A TCP target that is off or stops reading no longer freezes the app, and one that comes back is connected again by itself.**
+- After a restart, the MCP and OSCQuery ports open again at once on Linux and macOS.
+- An OSCQuery request costs only the part of the tree it asks for.
+- With two QLab targets, each gets its own complete group of cues.
+- Tablet: selecting a channel no longer holds the app up. The last step of a pinch counts, and a lost end-of-pinch no longer makes the next one jump.
+- Polar positions and offsets accept numbers sent as text, and a negative offset radius keeps its sign.
+- Cancelling the tracking conflict dialog leaves the receivers and their ports as they were.
+
+**Snapshots, clusters and undo**
+- Recalling a snapshot no longer moves or untracks inputs because of who was in a cluster halfway through the recall. Outputs added since it was stored keep their mutes, and its values are checked as those of a show file are.
+- The cluster LFO turns around the first input of the cluster's order.
+
+**Windows and controllers**
+- Lightpad: unplugging or switching off a block that is being touched stops its movement, and zones stay with their inputs when channels change.
+- Stream Deck: it stays on the sub-tab in use when Inputs or Outputs is shown again, and leaves browse mode when the page changes.
+- Patch matrix: the keyboard and the Stream Deck no longer patch onto columns that are reserved or closed. Channels patched above column 64 keep their patch, and so does a binaural pair above 64.
+- After Start and Stop, the output test window shows what is playing.
+- Sampler: Load and Import go to the input they were opened for. A value or a set name being typed goes to the cell or set it was typed for.
+- Pressing Delete while a map shape is dragged no longer moves another one.
+- A snapshot stored, updated or deleted by an AI assistant leaves the operator's selection alone.
+- The window no longer repaints as a whole 20 times a second. A webcam head tracker that fails to start is retried less and less often.
+
+**AI assistants (MCP)**
+- **Undo puts back everything a change moved, and only that:** the other speakers of an array, the sound an effect preset or mode replaced, and the right EQ band. It is refused, with the reason, when the value has been changed since.
+- `channels_shift` moves everything or nothing. A tool that gave up waiting no longer runs later, and one that changed nothing leaves no undo step.
+- EQ values with a missing or wrong band are refused, and so are sampler sets that do not exist. The cluster input order is given in channel numbers.
+- `session_save` and `input_set_effect_send_level` accept the confirmation they ask for. `output_apply_array_geometry` without an orientation turns the speakers square to their line, instead of to -1 degree.
+
+**Installation**
+- The Windows installer and the Linux archive include the built-in HRTF set. The Linux `install.sh` no longer nests folders on an upgrade.
+
+### Chore / Internal
+- Releases build the tag they are started for, stop when the GPU libraries or the head tracker are missing, and use third-party actions pinned by commit. The OpenCV installer and `wfs_hip.dll` are checked against their hashes.
+- New control-replay drivers `tcp_target_check.py` and `mcp_undo_check.py`. `spatcore-tests` covers late GPU blocks, worker alignment, the reverb feed, FDN size and buffer-size changes; `WFSPluginLinkTest` covers the azimuth.
+- spatcore pinned to f982fae.
+- **Before the next release:** `wfs_hip.dll` is still the one built before the impulse-response fix above; rebuild it on an AMD machine.
+
 ## v1.0.0beta75 — 2026-12-26 (also tagged plugins-v0.0.12)
 
 ### Changed
