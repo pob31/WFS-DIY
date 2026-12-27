@@ -86,13 +86,16 @@ def check_addresses(c: Checker, before: set[Path]) -> None:
     path = "/wfs/input/1/gmLayer1Enabled"
     start = value(path)
     c.expect("a gradient layer has a value", start in (0, 1), start)
-    client = WSClient("watcher", "127.0.0.2")
+    # Pushes skip the machine that sent the change, and only Windows and Linux
+    # have a second loopback address to watch from
+    apart = sys.platform != "darwin"
+    client = WSClient("watcher", "127.0.0.2" if apart else "127.0.0.1")
     try:
         client.listen(path)
         time.sleep(0.5)
         osc.send("/wfs/input/gmLayer1Enabled", [("i", 1), ("i", 1 - start)])
         c.expect("it follows", soon(lambda: value(path) == 1 - start))
-        c.expect("and is pushed", soon(lambda: [1 - start] in client.pushes_for(path)), client.snapshot())
+        c.expect("and is pushed", not apart or soon(lambda: [1 - start] in client.pushes_for(path)), client.snapshot())
     finally:
         client.close()
     osc.close()
@@ -167,6 +170,8 @@ def main() -> int:
             holder = socket.socket(socket.AF_INET if kind == socket.SOCK_DGRAM else socket.AF_INET6, kind)
             if kind == socket.SOCK_STREAM:      # both families, as the app's own server takes them
                 holder.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_V6ONLY, 0)
+            if sys.platform != "win32":         # the app has only just let go of it
+                holder.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
             holder.bind(("", port))
             if kind == socket.SOCK_STREAM:
                 holder.listen(1)
