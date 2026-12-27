@@ -79,6 +79,20 @@ def check_addresses(c: Checker, before: set[Path]) -> None:
     for name in ("/wfs/input/atenuation", "/wfs/output/Eqfreq", "/wfs/config/stageWidht"):
         c.expect(f"{name} is refused by name", soon(lambda: f"{name} is not an address" in log_since(before)))
 
+    # Dropped without a word until 2026-12-27 (network-B8)
+    for address, args, why in (("/wfs/input/snapshot/laod", [("s", "x")], "is not an address"),
+                               ("/wfs/input/snapshot/load", [], "needs the name"),
+                               ("/wfs/output/1/EQgain", [("f", -3.0)], "needs a band"),
+                               ("/wfs/output/EQgain", [("i", 1), ("f", -3.0)], "a band"),
+                               ("/wfs/cluster/lfoPeriodd", [("i", 2), ("f", 7.0)], "is not an address"),
+                               ("/wfs/cluster/lfoPeriod", [("i", 12), ("f", 7.0)], "no cluster 12"),
+                               ("/wfs/inptu/attenuation", [("i", 1), ("f", -10.0)], "is not an address"),
+                               ("/cluster/moove", [("i", 1), ("f", 1.0), ("f", 0.0)], "is not an address")):
+        osc.send(address, args)
+        c.expect(f"{address} {args} is refused by name",
+                 soon(lambda: any(address in line and why in line for line in log_since(before).splitlines())))
+        time.sleep(0.2)
+
     for address, number in (("/wfs/cluster/lfoPeriod", 7.0), ("/wfs/cluster/LFOperiod", 9.0)):
         osc.send(address, [("i", 2), ("f", number)])
         c.expect(address, soon(lambda: float(c.get("clusterLFOperiod", 2)) == number))
@@ -170,7 +184,7 @@ def main() -> int:
             holder = socket.socket(socket.AF_INET if kind == socket.SOCK_DGRAM else socket.AF_INET6, kind)
             if kind == socket.SOCK_STREAM:      # both families, as the app's own server takes them
                 holder.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_V6ONLY, 0)
-            if sys.platform != "win32":         # the app has only just let go of it
+            if sys.platform != "win32" and kind == socket.SOCK_STREAM:  # the app has only just let go of it
                 holder.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
             holder.bind(("", port))
             if kind == socket.SOCK_STREAM:

@@ -1128,6 +1128,7 @@
   "snapshot": {
     "qlabNoTarget": "未配置QLab目标",
     "qlabExportStarted": "正在向 QLab 写入 {count} 个 Cue...",
+    "qlabExportFailed": "QLab 导出到 {targets} 失败：没有回复。Cue 可能已创建，但不在编组中。",
     "qlabExportDone": "QLab 导出完成：已创建 {count} 个 Cue",
     "qlabMemoText": "运行以下任一 Cue 来加载或更新此快照",
     "godotWriting": "正在将 {count} 个参数作为一个提示写入 Go.dot...",

@@ -6,6 +6,16 @@
 namespace WFSNetwork
 {
 
+namespace HostLookup
+{
+    /** The numeric addresses of a computer given by name, itself when it is an
+        address already; none when it is not known. Waits for the DNS server,
+        which can be long when it does not answer: never on the message thread. */
+    juce::StringArray addressesOf(const juce::String& host);
+
+    bool isAddress(const juce::String& host);
+}
+
 /**
  * OSCConnection - Manages a single OSC connection to a network target.
  *
@@ -44,7 +54,7 @@ public:
     //==========================================================================
 
     /** Connect to the target (for TCP) or prepare sender (for UDP).
-        For TCP this returns at once; getStatus() says how it goes, and goes
+        For TCP, or a UDP target given by name, this returns at once; getStatus() says how it goes, and goes
         back to Connected by itself when a lost target returns. A TCP target
         connected to the same address already is left alone. */
     bool connect();
@@ -84,6 +94,10 @@ public:
     bool isTxEnabled() const { return config.txEnabled; }
     bool isActive() const { return config.isActive(); }
 
+    /** A TCP connection the other end closes sooner than this was no connection:
+        the wait before the next attempt goes on growing. */
+    static constexpr juce::uint32 lastingMs = 5000;
+
     //==========================================================================
     // Statistics
     //==========================================================================
@@ -105,6 +119,7 @@ private:
     int targetIndex;
     TargetConfig config;
     std::unique_ptr<juce::OSCSender> sender;          // For UDP
+    juce::String senderName;                          // the target given by name it is open to
     std::atomic<ConnectionStatus> status { ConnectionStatus::Disconnected };
     juce::CriticalSection sendLock;
 
@@ -124,14 +139,18 @@ private:
     // TCP: what the thread is asked to do, and what waits to be sent
 
     bool queueForTCP(const juce::MemoryBlock& oscData);
-    void setTCPWanted(bool wanted);
+    /** What the thread is to do: keep a TCP connection up, or find the address of
+        a UDP target given by name and open its sender. */
+    enum class Wanted { nothing, tcp, udpByName };
+    void setWanted(Wanted what);
     void run() override;
+    juce::String lookUp(const juce::String& host, int generation);
     bool writeAll(juce::StreamingSocket& socket, const juce::MemoryBlock& data);
 
     static constexpr size_t maxQueuedBytes = 1 << 20;
 
-    juce::CriticalSection tcpLock;       // held for moments only, on either side
-    bool tcpWanted = false;
+    juce::CriticalSection tcpLock;       // held for moments only, on either side; taken after sendLock
+    Wanted wantedNow = Wanted::nothing;
     juce::String tcpAddress;
     int tcpPort = 0;
     int tcpGeneration = 0;               // goes up with every change of the three above

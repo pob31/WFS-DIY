@@ -1130,6 +1130,7 @@
   "snapshot": {
     "qlabNoTarget": "Nenhum destino QLab configurado",
     "qlabExportStarted": "Escrevendo {count} cues no QLab...",
+    "qlabExportFailed": "A exportação QLab falhou para {targets}: sem resposta. As cues podem estar lá sem o seu grupo.",
     "qlabExportDone": "Exportação QLab concluída: {count} cues criados",
     "qlabMemoText": "Execute qualquer um dos seguintes cues para recarregar ou atualizar este snapshot",
     "godotWriting": "A escrever {count} parâmetros no Go.dot como um único cue...",

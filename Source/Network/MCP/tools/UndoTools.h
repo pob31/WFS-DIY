@@ -3,13 +3,14 @@
 #include <JuceHeader.h>
 #include "../MCPCompat.h"
 #include "../MCPUndoEngine.h"
+#include "../MCPNodeChanges.h"
 
 namespace WFSNetwork::Tools::Undo
 {
 
 namespace detail
 {
-    inline juce::var changeRecordToVar (const ChangeRecord& record, int index)
+    inline juce::var changeRecordToVar (WFSValueTreeState& state, const ChangeRecord& record, int index)
     {
         auto obj = std::make_unique<juce::DynamicObject>();
         obj->setProperty ("index", index);
@@ -38,8 +39,8 @@ namespace detail
         }
         obj->setProperty ("affected_groups", juce::var (groups));
 
-        obj->setProperty ("before_state", record.beforeState);
-        obj->setProperty ("after_state",  record.afterState);
+        obj->setProperty ("before_state", MCPValue::payloadToClient (state, record.beforeState));
+        obj->setProperty ("after_state",  MCPValue::payloadToClient (state, record.afterState));
         obj->setProperty ("origin",       juce::String ("MCP"));
         obj->setProperty ("is_self_corrected", record.isSelfCorrected);
         return juce::var (obj.release());
@@ -59,14 +60,14 @@ namespace detail
         `stale_target`, surface the staleness details in the success
         envelope (with `is_stale: true`) instead of raising a generic tool
         error. The AI gets to read the drift report and ask the operator. */
-    inline ToolResult toolResultFromUndo (const UndoResult& outcome)
+    inline ToolResult toolResultFromUndo (WFSValueTreeState& state, const UndoResult& outcome)
     {
         if (outcome.success)
         {
             auto obj = std::make_unique<juce::DynamicObject>();
             obj->setProperty ("operator_description", outcome.operatorDescription);
-            obj->setProperty ("before_applied",       outcome.beforeApplied);
-            obj->setProperty ("after_applied",        outcome.afterApplied);
+            obj->setProperty ("before_applied",       MCPValue::payloadToClient (state, outcome.beforeApplied));
+            obj->setProperty ("after_applied",        MCPValue::payloadToClient (state, outcome.afterApplied));
             obj->setProperty ("records_affected",     outcome.recordsAffected);
             return ToolResult::ok (juce::var (obj.release()));
         }
@@ -140,10 +141,10 @@ inline ToolDescriptor describeUndo (MCPUndoEngine& engine)
             if (obj != nullptr && obj->hasProperty ("record_index"))
             {
                 const int idx = static_cast<int> (obj->getProperty ("record_index"));
-                return detail::toolResultFromUndo (engine.undoByIndex (idx));
+                return detail::toolResultFromUndo (engine.getState(), engine.undoByIndex (idx));
             }
         }
-        return detail::toolResultFromUndo (engine.undoLast());
+        return detail::toolResultFromUndo (engine.getState(), engine.undoLast());
     };
     return d;
 }
@@ -165,7 +166,7 @@ inline ToolDescriptor describeRedo (MCPUndoEngine& engine)
     d.tier        = 1;
     d.handler = [&engine] (const juce::var&, ChangeRecord*) -> ToolResult
     {
-        return detail::toolResultFromUndo (engine.redoLast());
+        return detail::toolResultFromUndo (engine.getState(), engine.redoLast());
     };
     return d;
 }
@@ -217,7 +218,7 @@ namespace detail
     }
 }
 
-inline ToolDescriptor describeGetHistory (MCPChangeRecordBuffer& buffer)
+inline ToolDescriptor describeGetHistory (WFSValueTreeState& state, MCPChangeRecordBuffer& buffer)
 {
     ToolDescriptor d;
     d.name        = "mcp_get_ai_change_history";
@@ -230,7 +231,7 @@ inline ToolDescriptor describeGetHistory (MCPChangeRecordBuffer& buffer)
     d.inputSchema   = buildHistorySchema();
     d.modifiesState = false;
     d.tier        = 1;  // read-only
-    d.handler = [&buffer] (const juce::var& args, ChangeRecord*) -> ToolResult
+    d.handler = [&state, &buffer] (const juce::var& args, ChangeRecord*) -> ToolResult
     {
         int limit = -1;
         // Must match the schema `default` above: the schema value is only a
@@ -260,7 +261,7 @@ inline ToolDescriptor describeGetHistory (MCPChangeRecordBuffer& buffer)
             if (compact)
                 serialized.add (detail::changeRecordToCompactVar (records[(size_t) i], firstIndex + i));
             else
-                serialized.add (detail::changeRecordToVar (records[(size_t) i], firstIndex + i));
+                serialized.add (detail::changeRecordToVar (state, records[(size_t) i], firstIndex + i));
         }
 
         auto result = std::make_unique<juce::DynamicObject>();

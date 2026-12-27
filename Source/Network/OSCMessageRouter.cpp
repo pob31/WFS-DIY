@@ -1583,6 +1583,8 @@ OSCMessageRouter::ParsedOutputMessage OSCMessageRouter::parseOutputMessage(const
                         return result;
                     result.valid = true;
                 }
+                else
+                    result.invalidReason = address + (isEQ ? " needs a band, then its value" : " needs a value");
                 return result;
             }
         }
@@ -1598,7 +1600,10 @@ OSCMessageRouter::ParsedOutputMessage OSCMessageRouter::parseOutputMessage(const
         if (isEQParam)
         {
             if (message.size() < 3)
+            {
+                result.invalidReason = address + " needs an output number, a band, then its value";
                 return result;
+            }
 
             result.isEQparam = true;
             result.channelId = extractInt(message[0]);
@@ -1612,7 +1617,10 @@ OSCMessageRouter::ParsedOutputMessage OSCMessageRouter::parseOutputMessage(const
         else
         {
             if (message.size() < 2)
+            {
+                result.invalidReason = notUnderstood (address, result.paramId);
                 return result;
+            }
 
             result.channelId = extractInt(message[0]);
 

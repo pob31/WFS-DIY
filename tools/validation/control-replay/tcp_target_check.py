@@ -1,7 +1,8 @@
 """OSC targets over TCP: a machine that is off, absent, back, or not reading
 (audit 2026-12-25, network-N12, N13; the 2026-09-28 list, TCP send).
 
-Target 1 is a listener of ours, target 2 an address nothing answers on.
+Target 1 is a listener of ours, target 2 an address nothing answers on, target 3
+one that closes every connection at once, given by name.
 
   absent      the app starts, takes writes and answers OSCQuery (its message
               thread) without waiting for either target
@@ -12,6 +13,8 @@ Target 1 is a listener of ours, target 2 an address nothing answers on.
   deaf        the listener stops reading while the app has much to send: the
               app still answers at once, gives that connection up, and makes
               another
+  closes      target 3 is reached by its name, tried less and less often, and
+              does not fill the log
 
 Usage:
   python tcp_target_check.py [--exe path] [--keep-temp]
@@ -27,12 +30,14 @@ import socket
 import struct
 import sys
 import tempfile
+import threading
 import time
 from pathlib import Path
 
 import common
 
 PORT = 19101
+CLOSER_PORT = 19102
 NOBODY = "10.255.255.1"
 # A connection attempt or a full socket used to hold the app for two seconds or
 # more. Moving the whole rig, which is how this makes traffic, holds it for up to
@@ -47,9 +52,28 @@ def report(ok: bool, what: str) -> None:
         failures.append(what)
 
 
-def target(number: int, ip: str) -> str:
+def target(number: int, ip: str, port: int = PORT) -> str:
     return (f'<Target id="{number}" networkTSname="T{number}" networkTSdataMode="1" networkTSip="{ip}" '
-            f'networkTSport="{PORT}" networkTSrxEnable="0" networkTStxEnable="1" networkTSProtocol="1" networkTSqlabPatch="1"/>')
+            f'networkTSport="{port}" networkTSrxEnable="0" networkTStxEnable="1" networkTSProtocol="1" networkTSqlabPatch="1"/>')
+
+
+class Closer(threading.Thread):
+    """Takes every connection and closes it."""
+
+    def __init__(self) -> None:
+        super().__init__(daemon=True)
+        self.server = socket.create_server(("127.0.0.1", CLOSER_PORT))
+        self.times: list[float] = []
+        self.start()
+
+    def run(self) -> None:
+        while True:
+            try:
+                client, _ = self.server.accept()
+            except OSError:
+                return
+            self.times.append(time.monotonic())
+            client.close()
 
 
 class Listener:
@@ -116,9 +140,10 @@ def run(exe: Path, root: Path) -> None:
     network = project / "network.xml"
     text = network.read_text(encoding="utf-8")
     assert text.count("</Network>") == 1
-    text = text.replace("</Network>", target(1, "127.0.0.1") + target(2, NOBODY) + "</Network>")
+    text = text.replace("</Network>", target(1, "127.0.0.1") + target(2, NOBODY) + target(3, "localhost", CLOSER_PORT) + "</Network>")
     network.write_text(text, encoding="utf-8")
 
+    closer = Closer()
     app = common.App(exe, common.fixture_wfs(project), ai_enabled=True)
     listener = None
     try:
@@ -173,8 +198,11 @@ def run(exe: Path, root: Path) -> None:
         while not arrived and time.monotonic() < end:
             arrived = any(m.endswith(struct.pack(">iif", 3, 2, -8.5)) for m in listener.messages(0.5))
         report(arrived, "deaf: which carries the next change")
+        tried = [t - closer.times[0] for t in closer.times if t - closer.times[0] < 25.0] if closer.times else []
+        report(3 <= len(tried) <= 9, f"closes: reached by name, and tried less and less often ({len(tried)} times in 25 s)")
         report(app.alive(), "the app is up")
     finally:
+        closer.server.close()
         if listener:
             listener.close()
         app.close()

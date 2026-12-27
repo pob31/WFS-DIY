@@ -694,6 +694,11 @@ MainComponent::MainComponent()
                                                      " load cue still recalls them)");
         }
 
+        oscManager->onQLabExportFailed = [this] (const juce::String& targets)
+        {
+            if (inputsTab != nullptr)
+                inputsTab->showStatusMessage (LOC("snapshot.qlabExportFailed").replace ("{targets}", targets));
+        };
         oscManager->sendToQLab (sequence, [this, cueCount](int /*sentCount*/) {
             if (inputsTab != nullptr)
                 inputsTab->showStatusMessage (
@@ -10067,6 +10072,37 @@ void MainComponent::runChannelListSelfTest()
             reconfig();
         }
 
+        // I4c: switching a cluster to Shared Position is one undo step, the places
+        // of its members included.
+        {
+            using namespace WFSParameterIDs;
+            const auto x = [&vts] (int slot) { return WFSVar::toFloat (vts.getInputParameter (slot, inputPositionX)); };
+            const auto heldClusters = std::make_pair (vts.getInputParameter (0, inputCluster), vts.getInputParameter (1, inputCluster));
+            const auto heldMode = vts.getClusterParameter (9, clusterReferenceMode);
+            const float heldX[] { x (0), x (1) };
+            vts.setClusterParameter (9, clusterReferenceMode, 0);
+            for (const int slot : { 0, 1 })
+            {
+                vts.setInputParameter (slot, inputCluster, 9);
+                vts.setInputParameter (slot, inputPositionX, slot == 0 ? 1.0f : 3.0f);
+            }
+            {
+                WFSValueTreeState::ScopedUndoDomain scope (vts, UndoDomain::Clusters);
+                vts.beginUndoTransaction ("self-test I4c");
+                vts.setClusterParameter (9, clusterReferenceMode, 2);
+            }
+            check(x (0) == x (1), "I4c: Shared Position puts the members on one point");
+            check(vts.getUndoManagerForDomain (UndoDomain::Clusters)->undo(), "I4c: undo");
+            check(x (0) == 1.0f && x (1) == 3.0f, "I4c: they are back where they were");
+            check(WFSVar::toInt (vts.getClusterParameter (9, clusterReferenceMode)) == 0, "I4c: and so is the mode");
+
+            vts.setInputParameter (0, inputCluster, heldClusters.first);
+            vts.setInputParameter (1, inputCluster, heldClusters.second);
+            vts.setClusterParameter (9, clusterReferenceMode, heldMode);
+            for (const int slot : { 0, 1 })
+                vts.setInputParameter (slot, inputPositionX, heldX[slot]);
+        }
+
         // I6: a project's own pair.
         {
             check(fm.exportSystemConfig(F) && fm.exportInputConfig(G), "I6: export a consistent pair");
@@ -12236,6 +12272,34 @@ void MainComponent::runChannelListSelfTest()
                 const auto muted = delays();
                 check(open == muted, "Y2: muting a return on every output leaves its delays where they are");
                 vts.setEffectParameter(0, P::effectMutes, allOff());
+                calc->recalculateMatrix(nullptr);
+
+                // Only the show's own outputs count: the nearest of them plays at
+                // once. The places in the matrix past them stand at the origin,
+                // and the return is put right there.
+                const float heldY = WFSVar::toFloat(vts.getEffectParameter(0, P::effectPositionY));
+                std::vector<juce::var> outY;
+                for (int o = 0; o < liveOutputs; ++o)
+                {
+                    outY.push_back(vts.getOutputParameter(o, P::outputPositionY));
+                    vts.setOutputParameter(o, P::outputPositionY, -5.0f);
+                }
+                vts.setEffectParameter(0, P::effectPositionY, 0.5f);
+                vts.setEffectParameter(0, P::effectMutes, rowMuting(numOutputs));    // on everywhere, those places included
+                const auto near0 = delays();
+                float shortest = 1.0e9f, levelPast = 0.0f;
+                for (int o = 0; o < liveOutputs; ++o)
+                    if (cellOut(firstFx, o) > 0.0f)
+                        shortest = juce::jmin(shortest, near0[(size_t) o]);
+                for (int slot = 0; slot < map.count; ++slot)
+                    for (int o = liveOutputs; o < numOutputs; ++o)
+                        levelPast = juce::jmax(levelPast, cellOut(slot, o));
+                check(shortest == 0.0f, "Y2: in Minimal Latency the nearest of the show's speakers plays at once ("
+                                            + juce::String(shortest, 2) + " ms)");
+                check(levelPast == 0.0f, "Y2: nothing is worked out for outputs the show does not have");
+                for (int o = 0; o < liveOutputs; ++o)
+                    vts.setOutputParameter(o, P::outputPositionY, outY[(size_t) o]);
+                vts.setEffectParameter(0, P::effectPositionY, heldY);
                 calc->recalculateMatrix(nullptr);
             }
 

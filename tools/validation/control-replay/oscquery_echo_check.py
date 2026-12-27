@@ -349,6 +349,23 @@ def main() -> int:
         check(client_m.pushes_for(paths[0])[-1:] == [[-12.0]], "...with their value")
         nameless = [p for p in paths if client_a.pushes_for(p)]
         check(not nameless, f"a client that names no port goes by its address, as before ({nameless})")
+
+        # Different axes of one input at the same moment: each its own sender's
+        # (audit 2026-12-27, network-B7). One process, so some rounds do land in
+        # one batch.
+        x, y = "/wfs/input/7/positionX", "/wfs/input/7/positionY"
+        had = len(client_m.pushes_for(y))
+        for n in range(12):
+            first, second = (qlab, daw) if n % 2 else (daw, qlab)
+            for sender in (first, second):
+                axis = "X" if sender is qlab else "Y"
+                sender.send(f"/wfs/input/position{axis}", [("i", 7), ("f", 3.0 + 0.1 * n)])
+            time.sleep(0.15)
+        time.sleep(0.5)
+        heard = [round(v[0], 2) for v in client_m.pushes_for(x)]
+        lost = [n for n in range(12) if round(3.0 + 0.1 * n, 2) not in heard]
+        check(not lost, f"QLab's X reaches the Master while the Master sends Y (lost rounds {lost})")
+        check(len(client_m.pushes_for(y)) == had, "and the Master's own Y does not come back to it")
         client_m.close()
     finally:
         for c in (client_a, client_b):

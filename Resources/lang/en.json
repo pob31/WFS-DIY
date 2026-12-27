@@ -2830,6 +2830,7 @@
   "snapshot": {
     "qlabNoTarget": "No QLab target configured",
     "qlabExportStarted": "Writing {count} cues to QLab...",
+    "qlabExportFailed": "QLab export failed for {targets}: no reply. The cues may be there without their group.",
     "qlabExportDone": "QLab export complete: {count} cues created",
     "qlabGroupName": "Snapshot \"{name}\"",
     "qlabMemoText": "Run either of the following cues to recall or update this snapshot",

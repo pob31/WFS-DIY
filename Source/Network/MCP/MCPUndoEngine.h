@@ -63,6 +63,8 @@ public:
         moves the record onto the internal redo ring. */
     UndoResult undoLast();
 
+    WFSValueTreeState& getState() { return state; }
+
     /** Targeted undo: reverse the record at `recordIndex` (0 = oldest,
         size-1 = newest), AND any later records in the buffer whose
         `affected_groups` intersect the target's. The chain is reversed in

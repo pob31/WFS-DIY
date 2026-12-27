@@ -482,6 +482,10 @@ private:
     void keepLastOpenOutputs (std::vector<bool>& open, const std::vector<bool>& enabled, int source);
     std::map<int, std::vector<bool>> lastOpenOutputs;   // [render source], recalculateMatrix() only
 
+    // How many of each the matrices hold results for: the show's, not the room
+    // there is for them (numOutputs and numReverbs, which are the strides)
+    int calculatedOutputs = -1, calculatedReverbs = -1;
+
     // Input → Output matrix results [inputIndex * numOutputs + outputIndex]
     std::vector<float> delayTimesMs;
     std::vector<float> levels;

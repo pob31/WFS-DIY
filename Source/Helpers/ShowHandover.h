@@ -8,12 +8,15 @@
 
     For Linux: JUCE finds the running instance there but has no way to tell it
     anything. The first instance holds a lock and looks once a second for a file;
-    a second one that finds the lock taken leaves the file and ends.
+    a second one that finds the lock taken leaves the file and ends. Each account
+    has its own lock: they are all in one folder, and JUCE takes one that belongs
+    to somebody else, which it cannot open, for its own.
 */
 class ShowHandover : private juce::Timer
 {
 public:
-    explicit ShowHandover (const juce::String& name = "WFS-DIY-show-handover") : lock (name), lockName (name) {}
+    explicit ShowHandover (const juce::String& name = "WFS-DIY-show-handover")
+        : lock (name + "-" + juce::File::createLegalFileName (juce::SystemStats::getLogonName())), lockName (name) {}
     ~ShowHandover() override { stopTimer(); }
 
     /** True for the instance that asked first; it stays the first until it ends. */

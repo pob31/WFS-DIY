@@ -500,7 +500,7 @@ bool OSCManager::connectTarget(int targetIndex)
         remoteStates[static_cast<size_t>(targetIndex)].stallNotified = false;
 
     // For TCP, connect() returns at once and timerCallback follows the status
-    // For UDP, connect() is synchronous
+    // For UDP, connect() is synchronous, unless the target is given by name
     if (conn->connect())
     {
         // For UDP, we're connected immediately (except Remote which uses handshake)
@@ -513,22 +513,10 @@ bool OSCManager::connectTarget(int targetIndex)
                 logger.logText("Connecting to Remote target " + juce::String(targetIndex + 1) +
                                " (" + config.ipAddress + ":" + juce::String(config.port) + ")");
             }
+            else if (conn->getStatus() == ConnectionStatus::Connected)
+                udpTargetOpen(targetIndex);
             else
-            {
-                updateTargetStatus(targetIndex, ConnectionStatus::Connected);
-                logger.logText("Connected to target " + juce::String(targetIndex + 1) +
-                               " (" + config.ipAddress + ":" + juce::String(config.port) + ")");
-                DBG("OSCManager::connectTarget - target " << targetIndex << " CONNECTED (UDP)");
-
-                // A Go.dot target learns who WFS-DIY is the moment it is reachable,
-                // in the long form first: the Go.dot now reachable may be another one.
-                if (config.protocol == Protocol::GoDot)
-                {
-                    goDotDeclareSaysBundles = true;
-                    goDotDeclareProbed = false;
-                    declareToGoDot();
-                }
-            }
+                updateTargetStatus(targetIndex, conn->getStatus());     // its name is being looked up
         }
         else
         {
@@ -541,6 +529,23 @@ bool OSCManager::connectTarget(int targetIndex)
         updateTargetStatus(targetIndex, ConnectionStatus::Error);
         DBG("OSCManager::connectTarget - target " << targetIndex << " connection FAILED");
         return false;
+    }
+}
+
+void OSCManager::udpTargetOpen(int targetIndex)
+{
+    const auto& config = targetConfigs[static_cast<size_t>(targetIndex)];
+    updateTargetStatus(targetIndex, ConnectionStatus::Connected);
+    logger.logText("Connected to target " + juce::String(targetIndex + 1) +
+                   " (" + config.ipAddress + ":" + juce::String(config.port) + ")");
+
+    // A Go.dot target learns who WFS-DIY is the moment it is reachable,
+    // in the long form first: the Go.dot now reachable may be another one.
+    if (config.protocol == Protocol::GoDot)
+    {
+        goDotDeclareSaysBundles = true;
+        goDotDeclareProbed = false;
+        declareToGoDot();
     }
 }
 
@@ -728,7 +733,7 @@ bool OSCManager::startTrackingReceiver(int port, const juce::String& pathPattern
 
     if (!trackingReceiver->start(port, pathPattern))
     {
-        logger.logText("Tracking OSC receiver failed to start on port " + juce::String(port));
+        portUnavailable("Tracking (OSC)", port, "UDP");
         trackingReceiver.reset();
         return false;
     }
@@ -791,7 +796,7 @@ bool OSCManager::startPSNReceiver(int port,
 
     if (!psnReceiver->start(port, networkInterface, multicastAddress))
     {
-        logger.logText("PSN tracking receiver failed to start on port " + juce::String(port));
+        portUnavailable("Tracking (PSN)", port, "UDP");
         psnReceiver.reset();
         return false;
     }
@@ -845,7 +850,7 @@ bool OSCManager::startRTTrPReceiver(int port)
 
     if (!rttrpReceiver->start(port))
     {
-        logger.logText("RTTrP tracking receiver failed to start on port " + juce::String(port));
+        portUnavailable("Tracking (RTTrP)", port, "UDP");
         rttrpReceiver.reset();
         return false;
     }
@@ -1594,7 +1599,20 @@ void OSCManager::timerCallback()
                 {
                     if (config.mode == ConnectionMode::TCP)
                         logTCPStatus(i, newStatus);
-                    updateTargetStatus(i, newStatus);
+                    else if (newStatus == ConnectionStatus::Error)
+                        WFSLogger::getInstance().logWarning ("OSC target " + juce::String (i + 1) + ": no address found for \""
+                                                             + config.ipAddress + "\", still trying");
+                    if (config.mode == ConnectionMode::UDP && newStatus == ConnectionStatus::Connected)
+                        udpTargetOpen(i);
+                    else
+                        updateTargetStatus(i, newStatus);
+                }
+                else if (auto& drops = tcpDrops[static_cast<size_t>(i)];
+                         newStatus == ConnectionStatus::Connected && drops.shortOnes > 0 && drops.connectedMs != 0
+                         && juce::Time::getMillisecondCounter() - drops.connectedMs > OSCConnection::lastingMs)
+                {
+                    drops.shortOnes = 0;
+                    logTCPStatus(i, newStatus);     // it lasts after all
                 }
             }
         }
@@ -2035,7 +2053,7 @@ void OSCManager::handleIncomingMessage(const juce::OSCMessage& message,
     }
     else if (OSCMessageRouter::isClusterCumulativeScaleRotationAddress(address))
     {
-        handleClusterCumulativeScaleRotationMessage(message);
+        handleClusterCumulativeScaleRotationMessage(message, senderIP);
     }
     else if (OSCMessageRouter::isClusterLFOAddress(address))
     {
@@ -2075,7 +2093,7 @@ void OSCManager::handleIncomingMessage(const juce::OSCMessage& message,
         {
             auto& remoteState = remoteStates[static_cast<size_t>(targetIndex)];
             remoteState.phase = RemoteConnectionState::Phase::Disconnected;
-            clusterGestures.clear();
+            forgetClusterGesturesOf(targetIndex);
             updateTargetStatus(targetIndex, ConnectionStatus::Connecting);
         }
     }
@@ -2194,6 +2212,21 @@ void OSCManager::handleIncomingMessage(const juce::OSCMessage& message,
                               message[4].getFloat32());
         }
     }
+    else
+        refuseUnknownAddress (address, senderIP, port, transport);
+}
+
+void OSCManager::refuseUnknownAddress (const juce::String& address, const juce::String& senderIP,
+                                       int port, ConnectionMode transport)
+{
+    // Only what is meant for this app: a port can carry others' messages too
+    if (! address.startsWith ("/wfs/") && ! address.startsWith ("/cluster/"))
+        return;
+
+    const juce::String why = address + " is not an address of this app";
+    logger.logRejected (address, senderIP, port, transport, why);
+    logRefusalToSession (address, why);
+    ++parseErrors;
 }
 
 void OSCManager::handleIncomingBundle(const juce::OSCBundle& bundle,
@@ -2266,7 +2299,7 @@ void OSCManager::handleIncomingBundle(const juce::OSCBundle& bundle,
             }
             else if (OSCMessageRouter::isClusterCumulativeScaleRotationAddress(address))
             {
-                handleClusterCumulativeScaleRotationMessage(message);
+                handleClusterCumulativeScaleRotationMessage(message, senderIP);
             }
             else if (OSCMessageRouter::isClusterLFOAddress(address))
             {
@@ -2276,6 +2309,8 @@ void OSCManager::handleIncomingBundle(const juce::OSCBundle& bundle,
             {
                 handleADMOSCMessage(message);
             }
+            else
+                refuseUnknownAddress (address, senderIP, port, transport);
         }
         else if (element.isBundle())
         {
@@ -2682,7 +2717,7 @@ void OSCManager::queuePosition (int channelIndex, int axis, float value, const j
     const juce::ScopedLock sl (pendingParamLock);
     auto& position = openParamBatch->positions[channelIndex];
     position.axes[static_cast<size_t> (axis)] = value;
-    position.origin = originOf (senderIP);
+    position.origins[static_cast<size_t> (axis)] = originOf (senderIP);
 
     if (! openParamBatch->scheduled)
     {
@@ -2735,13 +2770,24 @@ void OSCManager::applyPosition (int channelIndex, const ParamBatch::Position& po
     if (position.axes[2]) v[2] = applyConstraintZ (channelIndex, v[2]);
     applyConstraintDistance (channelIndex, v[0], v[1], v[2]);
 
-    if (oscQueryServer) oscQueryServer->beginIncomingOSC (position.origin);
+    // An axis nobody sent can still move, for the distance limit: everyone is told
+    size_t lastSent = 0;
     for (size_t a = 0; a < 3; ++a)
+    {
+        const bool sent = position.axes[a].has_value();
+        if (sent)
+            lastSent = a;
+        if (sent && oscQueryServer) oscQueryServer->beginIncomingOSC (position.origins[a]);
         state.setInputParameter (channelIndex, ids[a], v[a]);
+        if (sent && oscQueryServer) oscQueryServer->endIncomingOSC();
+    }
 
     if (onRemoteWaypointCapture)
+    {
+        if (oscQueryServer) oscQueryServer->beginIncomingOSC (position.origins[lastSent]);
         onRemoteWaypointCapture (channelIndex, v[0], v[1], v[2]);
-    if (oscQueryServer) oscQueryServer->endIncomingOSC();
+        if (oscQueryServer) oscQueryServer->endIncomingOSC();
+    }
 }
 
 void OSCManager::drainPendingParamUpdates()
@@ -2881,6 +2927,15 @@ void OSCManager::handleStandardOSCMessage(const juce::OSCMessage& message,
                     if (onSnapshotStoreRequested)
                         onSnapshotStoreRequested (snapshotName);
                 });
+        }
+
+        const bool known = address == "/wfs/input/snapshot/load" || address == "/wfs/input/snapshot/store";
+        if (! known || snapshotName.isEmpty())
+        {
+            const juce::String why = known ? address + " needs the name of a snapshot" : address + " is not an address of this app";
+            logger.logRejected (address, senderIP, port, transport, why);
+            logRefusalToSession (address, why);
+            ++parseErrors;
         }
         return;
     }
@@ -3588,7 +3643,7 @@ void OSCManager::handleRemoteInputMessage(const juce::OSCMessage& message,
         case Type::ChannelSelect:
         {
             // Channel selection from Android app - send all params back
-            juce::MessageManager::callAsync([this, channelId = parsed.channelId]()
+            juce::MessageManager::callAsync([this, channelId = parsed.channelId, tablet = findRemoteTargetByIP(senderIP)]()
             {
                 // The tablet addressed this channel by number and the dump we send
                 // back is keyed by it, so the numbering is now externally observed.
@@ -3600,7 +3655,7 @@ void OSCManager::handleRemoteInputMessage(const juce::OSCMessage& message,
                     onRemoteChannelSelect(channelId);
 
                 // Send all parameters for this channel to REMOTE targets
-                sendRemoteChannelDump(channelId);
+                sendRemoteChannelDump(channelId, tablet);
             });
             break;
         }
@@ -4090,26 +4145,36 @@ void OSCManager::handleClusterMoveMessage(const juce::OSCMessage& message)
         return;
     }
 
-    // Store latest values atomically
-    clusterMoveClusterId.store(parsed.clusterId);
-    clusterMoveTargetX.store(parsed.deltaX);
-    clusterMoveTargetY.store(parsed.deltaY);
-    clusterMoveType.store(static_cast<int>(parsed.type));
-
-    // Coalesce: only one callAsync in flight at a time
-    bool expected = false;
-    if (clusterMoveAsyncPending.compare_exchange_strong(expected, true))
+    const auto [waiting, isNew] = pendingClusterMoves.try_emplace(parsed.clusterId,
+                                                                  PendingClusterMove { parsed.type, parsed.deltaX, parsed.deltaY });
+    if (! isNew)
     {
-        juce::MessageManager::callAsync([this]() { applyPendingClusterMove(); });
+        if (parsed.type == OSCMessageRouter::ParsedClusterMoveMessage::Type::PositionXY)
+            waiting->second = { parsed.type, parsed.deltaX, parsed.deltaY };
+        else
+        {
+            waiting->second.x += parsed.deltaX;
+            waiting->second.y += parsed.deltaY;
+        }
     }
+
+    // Coalesce: one callAsync in flight, for all the clusters
+    if (! std::exchange(clusterMoveAsyncPending, true))
+        juce::MessageManager::callAsync([this]()
+        {
+            for (const auto& [clusterId, move] : std::exchange(pendingClusterMoves, {}))
+                applyClusterMove(clusterId, move);
+
+            // Release AFTER all work — prevents callAsync queue buildup
+            clusterMoveAsyncPending = false;
+        });
 }
 
-void OSCManager::applyPendingClusterMove()
+void OSCManager::applyClusterMove(int clusterId, const PendingClusterMove& move)
 {
-    int clusterId = clusterMoveClusterId.load();
-    float targetX = clusterMoveTargetX.load();
-    float targetY = clusterMoveTargetY.load();
-    auto type = static_cast<OSCMessageRouter::ParsedClusterMoveMessage::Type>(clusterMoveType.load());
+    const float targetX = move.x;
+    const float targetY = move.y;
+    const auto type = move.type;
 
     ScopedIncomingProtocol incomingGuard (*this, Protocol::Remote);
     WFSValueTreeState::ScopedUndoDomain scope (state, UndoDomain::Input);
@@ -4151,7 +4216,7 @@ void OSCManager::applyPendingClusterMove()
                 trackedMember = i;
         }
 
-        if (members.empty()) { clusterMoveAsyncPending.store(false); return; }
+        if (members.empty()) return;
 
         if (refMode == 0)
         {
@@ -4238,9 +4303,6 @@ void OSCManager::applyPendingClusterMove()
 
     if (onRemotePositionReceived)
         onRemotePositionReceived();
-
-    // Release AFTER all work — prevents callAsync queue buildup
-    clusterMoveAsyncPending.store(false);
 }
 
 void OSCManager::handleClusterScaleRotationMessage(const juce::OSCMessage& message)
@@ -4398,7 +4460,7 @@ void OSCManager::handleClusterScaleRotationMessage(const juce::OSCMessage& messa
     });
 }
 
-void OSCManager::handleClusterCumulativeScaleRotationMessage(const juce::OSCMessage& message)
+void OSCManager::handleClusterCumulativeScaleRotationMessage(const juce::OSCMessage& message, const juce::String& senderIP)
 {
     auto parsed = OSCMessageRouter::parseClusterCumulativeScaleRotationMessage(message);
     if (!parsed.valid) { DBG("CLUSTER_GESTURE: parse failed"); ++parseErrors; return; }
@@ -4428,6 +4490,7 @@ void OSCManager::handleClusterCumulativeScaleRotationMessage(const juce::OSCMess
     gesture.scale = parsed.cumulativeScale;
     gesture.rotation = parsed.cumulativeRotation;
     gesture.lastMessageMs = now;
+    gesture.fromTarget = findRemoteTargetByIP(senderIP);
     gesture.toApply = true;
 
     // Coalesce: one callAsync in flight, for all the clusters
@@ -4438,6 +4501,14 @@ void OSCManager::handleClusterCumulativeScaleRotationMessage(const juce::OSCMess
             for (int id = 1; id <= 10; ++id)
                 applyClusterGesture(id);
         });
+}
+
+void OSCManager::forgetClusterGesturesOf(int targetIndex)
+{
+    // Another tablet's goes on: started afresh in the middle, what it has
+    // reached so far would be applied a second time.
+    for (auto it = clusterGestures.begin(); it != clusterGestures.end();)
+        it = it->second.fromTarget == targetIndex ? clusterGestures.erase(it) : std::next(it);
 }
 
 void OSCManager::applyClusterGesture(int clusterId)
@@ -4578,6 +4649,12 @@ void OSCManager::handleClusterLFOMessage(const juce::OSCMessage& message)
     if (address.startsWithIgnoreCase("/wfs/cluster/lfo"))
         address = "/wfs/cluster/lfo" + address.substring(16, 17).toUpperCase() + address.substring(17);
 
+    const auto refuse = [this, &address](const juce::String& why)
+    {
+        ++parseErrors;
+        logRefusalToSession(address, why);
+    };
+
     // Handle stop all first (no arguments required)
     if (address.endsWith ("lfoStopAll"))
     {
@@ -4606,7 +4683,7 @@ void OSCManager::handleClusterLFOMessage(const juce::OSCMessage& message)
 
         if (shortFormCluster > 10 || presetNumber < 1 || presetNumber > 16)
         {
-            ++parseErrors;
+            refuse ("clusters go from 1 to 10 and presets from 1 to 16");
             return;
         }
 
@@ -4619,7 +4696,7 @@ void OSCManager::handleClusterLFOMessage(const juce::OSCMessage& message)
 
     if (message.size() < 2)
     {
-        ++parseErrors;
+        refuse (address + " needs a cluster number, then its value");
         return;
     }
 
@@ -4631,7 +4708,7 @@ void OSCManager::handleClusterLFOMessage(const juce::OSCMessage& message)
 
     if (clusterId < 1 || clusterId > 10)
     {
-        ++parseErrors;
+        refuse ("there is no cluster " + juce::String(clusterId) + ", they go from 1 to 10");
         return;
     }
 
@@ -4639,7 +4716,7 @@ void OSCManager::handleClusterLFOMessage(const juce::OSCMessage& message)
     juce::String suffix = address.fromLastOccurrenceOf("/wfs/cluster/lfo", false, true);
     if (suffix.isEmpty())
     {
-        ++parseErrors;
+        refuse (address + " is not an address of this app");
         return;
     }
 
@@ -4659,6 +4736,8 @@ void OSCManager::handleClusterLFOMessage(const juce::OSCMessage& message)
                 state.recallClusterLFOPreset(clusterId, presetIndex);
             });
         }
+        else
+            refuse ("presets go from 1 to 16");
         return;
     }
 
@@ -4693,7 +4772,7 @@ void OSCManager::handleClusterLFOMessage(const juce::OSCMessage& message)
     auto it = paramMap.find(suffix);
     if (it == paramMap.end())
     {
-        ++parseErrors;
+        refuse (address + " is not an address of this app");
         return;
     }
 
@@ -4704,7 +4783,7 @@ void OSCManager::handleClusterLFOMessage(const juce::OSCMessage& message)
         value = message[1].getFloat32();
     else
     {
-        ++parseErrors;
+        refuse (address + " takes a number");
         return;
     }
 
@@ -4875,7 +4954,7 @@ std::vector<juce::OSCMessage> OSCManager::collectRemoteChannelDumpMessages(int c
     return messages;
 }
 
-void OSCManager::sendRemoteChannelDump(int channelId)
+void OSCManager::sendRemoteChannelDump(int channelId, int selectedOnTarget)
 {
     auto messages = collectRemoteChannelDumpMessages(channelId);
     if (messages.empty())
@@ -4884,12 +4963,14 @@ void OSCManager::sendRemoteChannelDump(int channelId)
     // Send the whole per-input dump as a small sequence of OSC bundles (one or two
     // datagrams under MTU each). This bypasses the rate limiter, which previously
     // serialized ~95 messages per input through a 50 Hz coalescing queue (~1.9 s).
-    // Not here: the bundles are paced with sleeps. Of selections made faster than
-    // they can be sent, only the newest is worth sending.
-    const int selection = ++remoteChannelDumpCount;
-    remoteDumpThread.addJob([this, selection, msgs = std::move(messages)]()
+    // Not here: the bundles are paced with sleeps. Of selections made on one tablet
+    // faster than they can be sent, only the newest is worth sending; another
+    // tablet still waits for its own.
+    auto& newest = remoteChannelDumpCount[static_cast<size_t>(selectedOnTarget >= 0 ? selectedOnTarget : MAX_TARGETS)];
+    const int selection = ++newest;
+    remoteDumpThread.addJob([this, &newest, selection, msgs = std::move(messages)]()
     {
-        for (int i = 0; i < MAX_TARGETS && selection == remoteChannelDumpCount; ++i)
+        for (int i = 0; i < MAX_TARGETS && selection == newest; ++i)
         {
             const auto& config = targetConfigs[static_cast<size_t>(i)];
             if (config.protocol == Protocol::Remote && config.txEnabled)
@@ -5163,6 +5244,27 @@ void OSCManager::logTCPStatus(int targetIndex, ConnectionStatus newStatus)
     const auto& config = targetConfigs[static_cast<size_t>(targetIndex)];
     const auto where = "OSC target " + juce::String(targetIndex + 1);
     const auto address = " (" + config.ipAddress + ":" + juce::String(config.port) + ")";
+
+    auto& drops = tcpDrops[static_cast<size_t>(targetIndex)];
+    const auto now = juce::Time::getMillisecondCounter();
+    if (newStatus == ConnectionStatus::Connected && drops.connectedMs == 0)
+    {
+        drops.connectedMs = now;
+        if (drops.shortOnes > 0)
+            return;     // said once it has lasted
+    }
+    else if (newStatus == ConnectionStatus::Disconnected)
+    {
+        const bool lasted = drops.connectedMs != 0 && now - drops.connectedMs > OSCConnection::lastingMs;
+        drops.connectedMs = 0;
+        drops.shortOnes = lasted ? 0 : drops.shortOnes + 1;
+        if (drops.shortOnes == 2)
+            WFSLogger::getInstance().logWarning (where + " takes the connection and closes it at once, still trying" + address);
+        if (drops.shortOnes >= 2)
+            return;
+    }
+    else if (newStatus != ConnectionStatus::Connected)
+        drops = {};
 
     if (newStatus == ConnectionStatus::Connected)
     {
@@ -5529,7 +5631,7 @@ void OSCManager::onRemoteDisconnected(int targetIndex)
     auto& remoteState = remoteStates[static_cast<size_t>(targetIndex)];
     remoteState.phase = RemoteConnectionState::Phase::Disconnected;
     remoteState.pinnedVisChannel = 0;
-    clusterGestures.clear();   // its end would have come from there
+    forgetClusterGesturesOf(targetIndex);   // their end would have come from there
 
     DBG("OSCManager: Remote target " << targetIndex << " disconnected");
 
@@ -6805,11 +6907,25 @@ void OSCManager::sendToQLab (const QLabCueSequence& sequence,
     qlabExportThread.addJob ([this, sequence, qlabTargets, done = std::move (onComplete)]()
     {
         int cues = 0;
+        juce::StringArray failed;
         for (int target : qlabTargets)
-            cues = juce::jmax (cues, exportToQLab (sequence, target, qlabTargets.size() > 1));
+        {
+            const int made = exportToQLab (sequence, target, qlabTargets.size() > 1);
+            cues = juce::jmax (cues, made);
+            if (made == 0)
+                failed.add (targetConfigs[static_cast<size_t> (target)].ipAddress);
+        }
 
-        if (done)
-            juce::MessageManager::callAsync ([done, cues]() { done (cues); });
+        juce::MessageManager::callAsync ([this, done, cues, failed]()
+        {
+            if (! failed.isEmpty())
+            {
+                if (onQLabExportFailed)
+                    onQLabExportFailed (failed.joinIntoString (", "));
+            }
+            else if (done)
+                done (cues);
+        });
     });
 }
 
@@ -6824,7 +6940,9 @@ int OSCManager::exportToQLab (const QLabCueSequence& sequence, int target, bool 
         auto* job = juce::ThreadPoolJob::getCurrentThreadPoolJob();
         return job != nullptr && job->shouldExit();
     };
-    const auto targetIP = targetConfigs[static_cast<size_t> (target)].ipAddress;
+    // As replies name their sender: the field can hold a computer's name
+    const auto targetIPs = checkSender ? HostLookup::addressesOf (targetConfigs[static_cast<size_t> (target)].ipAddress)
+                                       : juce::StringArray();
 
     // --- Set up reply listener on port 53001 ---
     juce::String replyUID;
@@ -6838,10 +6956,10 @@ int OSCManager::exportToQLab (const QLabCueSequence& sequence, int target, bool 
     // and a message is read by spatcore's OSCParser. Declared after the
     // three locals the callback uses; its destructor joins the thread.
     OSCReceiverWithSenderIP replyReceiver;
-    replyReceiver.setRawDataCallback ([&replyUID, &replyLock, &replyEvent, targetIP, checkSender]
+    replyReceiver.setRawDataCallback ([&replyUID, &replyLock, &replyEvent, targetIPs, checkSender]
         (juce::MemoryBlock data, juce::String senderIP, int /*senderPort*/)
     {
-        if (checkSender && senderIP != targetIP)
+        if (checkSender && ! targetIPs.contains (senderIP))
             return;   // another QLab, late
 
         const auto* bytes = static_cast<const char*> (data.getData());
@@ -7523,8 +7641,7 @@ void OSCManager::updateADMOSCListeners()
         }
         else
         {
-            logger.logText ("ADM-OSC: cannot listen on port " + juce::String (port) + " (in use?)");
-            WFSLogger::getInstance().logWarning ("ADM-OSC: cannot listen on UDP port " + juce::String (port) + " - is another program using it?");
+            portUnavailable ("ADM-OSC", port, "UDP");
         }
     }
 }
