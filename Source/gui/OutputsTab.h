@@ -348,6 +348,7 @@ public:
 
     /** Get the currently selected channel (1-based) */
     int getCurrentChannel() const { return currentChannel; }
+    int getCurrentSubTab() const { return subTabBar.getCurrentTabIndex(); }
     juce::TextEditor& getHParallaxEditorForTest() { return hParallaxEditor; }
 
     // Typed-field self-test (re-audit F8): keys and focus cannot be injected

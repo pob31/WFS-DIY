@@ -898,9 +898,9 @@ MainComponent::MainComponent()
             else if (tabIndex == TabIndex::Effects && effectsTab != nullptr)
                 streamDeckManager->syncNavigation (tabIndex, effectsTab->getCurrentSubTab(), effectsTab->getCurrentChannel());
             else if (tabIndex == TabIndex::Outputs && outputsTab != nullptr)
-                streamDeckManager->syncNavigation (tabIndex, 0, outputsTab->getCurrentChannel());
+                streamDeckManager->syncNavigation (tabIndex, outputsTab->getCurrentSubTab(), outputsTab->getCurrentChannel());
             else if (tabIndex == TabIndex::Inputs && inputsTab != nullptr)
-                streamDeckManager->syncNavigation (tabIndex, 0, inputsTab->getCurrentChannel());
+                streamDeckManager->syncNavigation (tabIndex, inputsTab->getCurrentSubTab(), inputsTab->getCurrentChannel());
             else
                 streamDeckManager->setMainTab (tabIndex);
         }
@@ -1959,6 +1959,9 @@ MainComponent::MainComponent()
                 for (int idx : targets)
                 {
                     int current = static_cast<int> (parameters.getInputParam (idx, "inputRotation"));
+                    // Rounded on purpose: a twist under about a third of the travel
+                    // is less than half a degree per tick and turns nothing, so
+                    // pushing the puck does not turn the source along the way.
                     int newRot = current + static_cast<int> (std::round (deltaDeg));
                     while (newRot > 180) newRot -= 360;
                     while (newRot < -179) newRot += 360;
@@ -14950,6 +14953,78 @@ void MainComponent::resizeOutputAttenuation(int numOut, double sampleRate)
     outputEQProcessor.prepare(sampleRate, 0, numOut);
 }
 
+void MainComponent::updateAttenuationTargets()
+{
+    // Update per-output attenuation targets (message thread → audio thread via atomics).
+    // A muted array's outputs target silence here, so the mute rides the same
+    // 50 ms linear ramp as an attenuation change (click-free) and, sitting after
+    // the reverb-return mix, silences WFS and reverb alike.
+    {
+        const auto& arrayMutes = parameters.getValueTreeState().getArrayMutes();
+        const bool anyArrayMuted = arrayMutes.anyMuted();
+        const int n = juce::jmin(numOutputChannels, outputAttenuationTargetsCount);
+        for (int i = 0; i < n; ++i)
+        {
+            float gain = 0.0f;
+            if (! (anyArrayMuted
+                   && arrayMutes.isMuted (WFSVar::toInt (parameters.getOutputParam (i, "outputArray")))))
+            {
+                float dB = (float) parameters.getOutputParam(i, "outputAttenuation");
+                gain = attenuationDbToGain(dB);
+            }
+            outputAttenuationTargets[i].store(gain, std::memory_order_relaxed);
+        }
+    }
+
+    // Update per-reverb return attenuation targets (message thread → audio thread via atomics)
+    {
+        const int numReverbs = parameters.getNumReverbChannels();
+        const int n = juce::jmin(numReverbs, reverbAttenuationTargetsCount);
+        for (int i = 0; i < n; ++i)
+        {
+            float dB = (float) parameters.getReverbParam(i, "reverbAttenuation");
+            reverbAttenuationTargets[i].store(
+                attenuationDbToGain(dB),
+                std::memory_order_relaxed);
+        }
+    }
+}
+
+// Every tick. The biquad short-circuits on no-change, so this is cheap when
+// the user isn't touching the GUI.
+void MainComponent::updateOutputEQ()
+{
+    using namespace WFSParameterIDs;
+    auto& vts = parameters.getValueTreeState();
+
+    OutputEQProcessor::Params eqParams;
+    eqParams.channels.resize(static_cast<size_t>(numOutputChannels));
+
+    for (int c = 0; c < numOutputChannels; ++c)
+    {
+        auto& cp = eqParams.channels[static_cast<size_t>(c)];
+
+        cp.enabled = static_cast<int>(vts.getOutputParameter(c, outputEQenabled)) != 0;
+
+        for (int b = 0; b < OutputEQProcessor::NUM_EQ_BANDS; ++b)
+        {
+            auto band = vts.getOutputEQBand(c, b);
+            auto& bp = cp.bands[static_cast<size_t>(b)];
+
+            if (band.isValid())
+            {
+                bp.shape = static_cast<int>  (band.getProperty(eqShape,     0));
+                bp.freq  = static_cast<float>(band.getProperty(eqFrequency, 1000.0f));
+                bp.gain  = static_cast<float>(band.getProperty(eqGain,      0.0f));
+                bp.q     = static_cast<float>(band.getProperty(eqQ,         0.7f));
+                bp.slope = static_cast<float>(band.getProperty(eqSlope,     0.7f));
+            }
+        }
+    }
+
+    outputEQProcessor.setParameters(eqParams);
+}
+
 void MainComponent::resizeReverbAttenuation(int numReverbs, double sampleRate)
 {
     numReverbs = juce::jmax(0, numReverbs);
@@ -16177,8 +16252,14 @@ void MainComponent::handleProcessingChange(bool enabled)
     // When starting processing, close the audio interface window and stop test signals
     if (processingEnabled)
     {
-        if (audioInterfaceWindow != nullptr && audioInterfaceWindow->isVisible())
-            audioInterfaceWindow->hide();
+        if (audioInterfaceWindow != nullptr)
+        {
+            // Its controls too, or they go on showing a signal that is not there
+            if (auto* content = audioInterfaceWindow->getContent())
+                content->resetAllModes();
+            if (audioInterfaceWindow->isVisible())
+                audioInterfaceWindow->hide();
+        }
 
         if (testSignalGenerator != nullptr)
             testSignalGenerator->reset();
@@ -16299,6 +16380,9 @@ void MainComponent::handleChannelCountChange()
     recomputeRenderSourceCount();  // keep the renderer dimension in lockstep
 
     // Kept by slot, and the slots may hold other channels now
+    if (lightpadManager != nullptr)
+        lightpadManager->assignZones (buildZoneToInputMap());
+    resendRemotePadConfig();
     lastAppliedSamplerSetPosition.clear();
     for (int ch = 0; ch < numInputChannels; ++ch)
         noteSamplerSetPosition (ch);
@@ -17245,6 +17329,7 @@ void MainComponent::handleConfigReloaded (std::function<bool (int slot)> recallL
     WFSLogger::getInstance().logInfo ("Configuration reloaded");
 
     irRecheckPending = true;   // the reverb's IR file, see the 50 Hz push
+    parameters.getValueTreeState().getMqttTagsByNumber();   // an older show's table, before its channels can move
 
     // A LOAD THAT RESHAPES WHAT THE AUDIO CALLBACK READS GOES THROUGH THE ONE
     // STRUCTURAL FUNNEL. The shape is: the input, output and reverb counts;
@@ -17315,18 +17400,7 @@ void MainComponent::handleConfigReloaded (std::function<bool (int slot)> recallL
     // pre-recall mapping while the tree says otherwise.
     resolveLightpadZoneCollisions();
     if (lightpadManager != nullptr)
-    {
-        auto inputs = parameters.getValueTreeState().getInputsState();
-        for (int i = 0; i < inputs.getNumChildren(); ++i)
-        {
-            auto channelSection = inputs.getChild (i).getChildWithName (WFSParameterIDs::Channel);
-            if (! channelSection.isValid())
-                continue;
-            const int zoneId = static_cast<int> (channelSection.getProperty (WFSParameterIDs::lightpadZoneId, -1));
-            if (zoneId >= 0)
-                lightpadManager->assignZoneToInput (zoneId, i);
-        }
-    }
+        lightpadManager->assignZones (buildZoneToInputMap());
     resendRemotePadConfig();
 
     // Drop reposition prompts from the previous session's geometry. Position
@@ -17394,19 +17468,7 @@ void MainComponent::handleConfigReloaded (std::function<bool (int slot)> recallL
             // Push current topology to SystemConfigTab (won't re-fire if already detected)
             if (systemConfigTab)
                 systemConfigTab->updateLightpadLayout (lightpadManager->getPadLayouts());
-            auto inputs = parameters.getValueTreeState().getInputsState();
-            for (int i = 0; i < inputs.getNumChildren(); ++i)
-            {
-                auto ch = inputs.getChild (i);
-                auto channelSection = ch.getChildWithName (WFSParameterIDs::Channel);
-                if (channelSection.isValid())
-                {
-                    int zoneId = static_cast<int> (channelSection.getProperty (
-                        WFSParameterIDs::lightpadZoneId, -1));
-                    if (zoneId >= 0)
-                        lightpadManager->assignZoneToInput (zoneId, i);
-                }
-            }
+            lightpadManager->assignZones (buildZoneToInputMap());
         }
 
         // Re-activate sampler engines for channels with sampler enabled, on
@@ -18926,6 +18988,14 @@ void MainComponent::prepareToPlay (int samplesPerBlockExpected, double sampleRat
 
     // Per-reverb return attenuation smoothers
     resizeReverbAttenuation(parameters.getNumReverbChannels(), sampleRate);
+
+    // Start on the levels and the EQ of the show, not on unity for the first tick
+    updateAttenuationTargets();
+    for (int i = 0; i < outputAttenuationTargetsCount; ++i)
+        outputAttenuationGains[static_cast<size_t>(i)].setCurrentAndTargetValue(outputAttenuationTargets[i].load(std::memory_order_relaxed));
+    for (int i = 0; i < reverbAttenuationTargetsCount; ++i)
+        reverbAttenuationGains[static_cast<size_t>(i)].setCurrentAndTargetValue(reverbAttenuationTargets[i].load(std::memory_order_relaxed));
+    updateOutputEQ();
 }
 
 void MainComponent::getNextAudioBlock (const juce::AudioSourceChannelInfo& bufferToFill)
@@ -19787,39 +19857,7 @@ void MainComponent::timerCallback()
             std::memory_order_relaxed);
     }
 
-    // Update per-output attenuation targets (message thread → audio thread via atomics).
-    // A muted array's outputs target silence here, so the mute rides the same
-    // 50 ms linear ramp as an attenuation change (click-free) and, sitting after
-    // the reverb-return mix, silences WFS and reverb alike.
-    {
-        const auto& arrayMutes = parameters.getValueTreeState().getArrayMutes();
-        const bool anyArrayMuted = arrayMutes.anyMuted();
-        const int n = juce::jmin(numOutputChannels, outputAttenuationTargetsCount);
-        for (int i = 0; i < n; ++i)
-        {
-            float gain = 0.0f;
-            if (! (anyArrayMuted
-                   && arrayMutes.isMuted (WFSVar::toInt (parameters.getOutputParam (i, "outputArray")))))
-            {
-                float dB = (float) parameters.getOutputParam(i, "outputAttenuation");
-                gain = attenuationDbToGain(dB);
-            }
-            outputAttenuationTargets[i].store(gain, std::memory_order_relaxed);
-        }
-    }
-
-    // Update per-reverb return attenuation targets (message thread → audio thread via atomics)
-    {
-        const int numReverbs = parameters.getNumReverbChannels();
-        const int n = juce::jmin(numReverbs, reverbAttenuationTargetsCount);
-        for (int i = 0; i < n; ++i)
-        {
-            float dB = (float) parameters.getReverbParam(i, "reverbAttenuation");
-            reverbAttenuationTargets[i].store(
-                attenuationDbToGain(dB),
-                std::memory_order_relaxed);
-        }
-    }
+    updateAttenuationTargets();
 
     // Debounced auto-save of audio patch to disk (auto-save variant: won't
     // overwrite a project folder's config that hasn't been loaded this session)
@@ -19863,6 +19901,20 @@ void MainComponent::timerCallback()
         if (speedLimiter != nullptr)
         {
             auto& vts = parameters.getValueTreeState();
+
+            // A position still on its way belongs to its channel, not to the slot
+            std::vector<int> cameFrom;
+            if (speedLimiterChannelOrder.moved (speedLimiter->getNumInputs(),
+                                                [&vts] (int i) { return vts.getInputChannelSection (i); },
+                                                cameFrom))
+            {
+                speedLimiter->rearrange (cameFrom);
+
+                auto timestamps = std::exchange (remoteWaypointTimestamps, {});
+                for (size_t i = 0; i < cameFrom.size(); ++i)
+                    if (const auto it = timestamps.find (cameFrom[i]); it != timestamps.end())
+                        remoteWaypointTimestamps[static_cast<int> (i)] = it->second;
+            }
 
             // Update target positions and speed limits from ValueTree
             for (int i = 0; i < numInputChannels; ++i)
@@ -20378,7 +20430,7 @@ void MainComponent::timerCallback()
                 // The atomic null-check above is free and covers the normal
                 // case; the rate limit covers the waiting-for-a-device case.
                 const auto now = juce::Time::getMillisecondCounter();
-                if (now - lastHeadTrackerRebindMs > 500)
+                if (now - lastHeadTrackerRebindMs > headTrackerRetryMs)
                 {
                     lastHeadTrackerRebindMs = now;
                     rebind = headTrackerManager->hasSource(wanted);
@@ -20387,7 +20439,15 @@ void MainComponent::timerCallback()
 
             if (rebind)
             {
+                // Opening a camera that will not open holds the message thread each
+                // time: ask less and less often. Still ask - it may be in use, or
+                // waiting for the operator to allow it.
+                headTrackerRetryMs = wanted != lastAppliedHeadTrackerSource
+                                         ? 500u : juce::jmin(headTrackerRetryMs * 2, juce::uint32 { 16000 });
+
                 headTrackerManager->setActiveSource(wanted);
+                if (headTrackerManager->getActiveSource() != nullptr)
+                    headTrackerRetryMs = 500;
                 binauralProcessor->setHeadOrientationSource(headTrackerManager->getActiveSource());
                 lastAppliedHeadTrackerSource = wanted;
             }
@@ -20858,39 +20918,7 @@ void MainComponent::timerCallback()
             }
         }
 
-        // Push per-output EQ parameters every tick. The biquad short-circuits on
-        // no-change, so this is cheap when the user isn't touching the GUI.
-        {
-            using namespace WFSParameterIDs;
-            auto& vts = parameters.getValueTreeState();
-
-            OutputEQProcessor::Params eqParams;
-            eqParams.channels.resize(static_cast<size_t>(numOutputChannels));
-
-            for (int c = 0; c < numOutputChannels; ++c)
-            {
-                auto& cp = eqParams.channels[static_cast<size_t>(c)];
-
-                cp.enabled = static_cast<int>(vts.getOutputParameter(c, outputEQenabled)) != 0;
-
-                for (int b = 0; b < OutputEQProcessor::NUM_EQ_BANDS; ++b)
-                {
-                    auto band = vts.getOutputEQBand(c, b);
-                    auto& bp = cp.bands[static_cast<size_t>(b)];
-
-                    if (band.isValid())
-                    {
-                        bp.shape = static_cast<int>  (band.getProperty(eqShape,     0));
-                        bp.freq  = static_cast<float>(band.getProperty(eqFrequency, 1000.0f));
-                        bp.gain  = static_cast<float>(band.getProperty(eqGain,      0.0f));
-                        bp.q     = static_cast<float>(band.getProperty(eqQ,         0.7f));
-                        bp.slope = static_cast<float>(band.getProperty(eqSlope,     0.7f));
-                    }
-                }
-            }
-
-            outputEQProcessor.setParameters(eqParams);
-        }
+        updateOutputEQ();
 
         // Check if any LFO is producing movement (used for map repaint and composite delta rate)
         bool anyLFOActive = false;
@@ -20993,11 +21021,6 @@ void MainComponent::timerCallback()
 
     // Parameter smoothing has moved to getNextAudioBlock() so it runs on the
     // ASIO thread and is immune to message-pump throttling when minimized.
-
-    // Repaint to update CPU usage display (every 10 ticks = 50ms)
-    if (windowVisible && processingEnabled && audioEngineStarted
-        && timerTicksSinceLastRandom % 10 == 0)
-        repaint();
 
     // Check for device changes every 200 ticks (once per second) to avoid overhead
     // Only save after device restoration is complete to avoid saving fallback device

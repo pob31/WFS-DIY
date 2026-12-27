@@ -246,6 +246,7 @@ public:
 
         // Sampler subtab (hidden until activated)
         addChildComponent(samplerSubTab);
+        samplerSubTab.onReturnToInput = [this](int channelNumber) { showChannelNow(channelNumber); };
 
         // Effect Sends subtab (always present, always last)
         addChildComponent(effectSendsSubTab);
@@ -606,6 +607,19 @@ public:
     void selectChannel(int channel)
     {
         channelSelector.setSelectedChannelProgrammatically(channel);
+    }
+
+    /** The shown sub-tab, as onSubTabChanged gives it. */
+    int getCurrentSubTab() const { return static_cast<int> (getCurrentSubTabId()); }
+
+    /** The answer to a dialog is for the input it was opened on: show that one
+        again if the tab has moved on. False when it is gone. */
+    bool showChannelNow(int channelNumber)
+    {
+        if (currentChannel != channelNumber
+            && parameters.getValueTreeState().getSlotForChannelNumber(channelNumber) >= 0)
+            selectChannel(channelNumber);
+        return currentChannel == channelNumber;
     }
 
     /** Get the total number of input channels */
@@ -8082,7 +8096,9 @@ private:
                         .replace("{cluster}", juce::String(targetCluster)))
                 .withButton(LOC("inputs.dialogs.trackingConflictContinue"), 1)
                 .withButton(juce::MessageBoxButtonOptions(LOC("common.cancel"), 0).withRole(juce::MessageBoxButtonRole::cancel)),
-            [this, targetCluster, previousCluster](int result) {
+            [this, targetCluster, previousCluster, channel = currentChannel](int result) {
+                if (! showChannelNow(channel))
+                    return;
                 if (result == 1)  // Continue
                 {
                     // Disable tracking on current input
@@ -8173,11 +8189,16 @@ private:
                         .replace("{to}", juce::String(currentChannel)))
                 .withButton(LOC("inputs.dialogs.trackingConflictYes"), 1)
                 .withButton(juce::MessageBoxButtonOptions(LOC("common.cancel"), 0).withRole(juce::MessageBoxButtonRole::cancel)),
-            [this, existingTrackedInput](int result) {
+            [this, existing = parameters.getValueTreeState().getInputChannelNumber(existingTrackedInput),
+             channel = currentChannel](int result) {
+                const int existingTrackedInput = parameters.getValueTreeState().getSlotForChannelNumber(existing);
+                if (! showChannelNow(channel))
+                    return;
                 if (result == 1)  // Yes
                 {
                     // Disable tracking on existing input
-                    parameters.setInputParam(existingTrackedInput, "inputTrackingActive", 0);
+                    if (existingTrackedInput >= 0)
+                        parameters.setInputParam(existingTrackedInput, "inputTrackingActive", 0);
                     // Enable tracking on current input
                     trackingActiveButton.setButtonText(LOC("inputs.toggles.trackingOn"));
                     saveInputParam(WFSParameterIDs::inputTrackingActive, 1);

@@ -1708,17 +1708,9 @@ void WFSCalculationEngine::recalculateMatrix (const float* lsGains)
             // ==========================================
             // MUTING CHECK
             // ==========================================
-            // Skip calculations if this input→output routing is muted
             const bool routingMuted = outIdx >= 0
                                    && outIdx < inputMutesPerOutput.size()
                                    && inputMutesPerOutput[outIdx].getIntValue() != 0;
-            if (routingMuted)
-            {
-                newDelays[matrixIdx] = 0.0f;
-                newLevels[matrixIdx] = 0.0f;
-                newHF[matrixIdx] = 0.0f;
-                continue;
-            }
 
             const Position& speakerPos = localSpeakerPositions[static_cast<size_t> (outIdx)];
             const Position& listenerPos = localListenerPositions[static_cast<size_t> (outIdx)];
@@ -1730,23 +1722,19 @@ void WFSCalculationEngine::recalculateMatrix (const float* lsGains)
             // Note: Uses original inputPos (no height factor applied)
             float angularAtten = calculateAngularAttenuation (inIdx, outIdx, inputPos, speakerPos);
 
-            // If angular attenuation is 0, input is in mute zone - skip further calculations
-            if (angularAtten <= 0.0f)
+            // A silent cell keeps the delay its geometry gives it. At 0 the delay
+            // would glide there while the level fades, and back once it is up
+            // again: a mute then bends the pitch.
+            const bool silent = routingMuted || angularAtten <= 0.0f;
+
+            // A silent output counts neither for the minimal latency search (which
+            // also needs outputMiniLatencyEnable = 1) nor for the common attenuation
+            if (! silent)
             {
-                newDelays[matrixIdx] = 0.0f;
-                newLevels[matrixIdx] = 0.0f;
-                newHF[matrixIdx] = 0.0f;
-                continue;
+                if (outputMiniLatEnable == 1)
+                    validForMinLatency[static_cast<size_t> (outIdx)] = true;
+                validForCommonAtten[static_cast<size_t> (outIdx)] = true;
             }
-
-            // This output is valid for minimal latency search if outputMiniLatencyEnable = 1
-            // (and we've passed mute and angleOff checks)
-            if (outputMiniLatEnable == 1)
-                validForMinLatency[static_cast<size_t> (outIdx)] = true;
-
-            // This output is valid for common attenuation search
-            // (we've passed mute and angleOff checks)
-            validForCommonAtten[static_cast<size_t> (outIdx)] = true;
 
             float outputDistAttenPercent = outputOptionsSection.getProperty (outputDistanceAttenPercent, 100.0f);
             float outputHFdamp = outputPositionSection.getProperty (outputHFdamping, outputHFdampingDefault);
@@ -1778,6 +1766,13 @@ void WFSCalculationEngine::recalculateMatrix (const float* lsGains)
 
             // Store raw delay (will be post-processed after inner loop)
             newDelays[matrixIdx] = delayMs;
+
+            if (silent)
+            {
+                newLevels[matrixIdx] = 0.0f;
+                newHF[matrixIdx] = 0.0f;
+                continue;
+            }
 
             // ==========================================
             // LEVEL CALCULATION (store dB for post-processing)
@@ -1960,10 +1955,6 @@ void WFSCalculationEngine::recalculateMatrix (const float* lsGains)
             {
                 const size_t matrixIdx = static_cast<size_t> (inIdx * numOutputs + outIdx);
 
-                // Skip if muted (level = 0)
-                if (newLevels[matrixIdx] <= 0.0f)
-                    continue;
-
                 // Get output delay latency
                 auto outputChannelSection = valueTreeState.getOutputChannelSection (outIdx);
                 float outputDelayLat = outputChannelSection.getProperty (outputDelayLatency, 0.0f);
@@ -1990,10 +1981,6 @@ void WFSCalculationEngine::recalculateMatrix (const float* lsGains)
                 {
                     const size_t matrixIdx = static_cast<size_t> (inIdx * numOutputs + outIdx);
 
-                    // Skip if muted (level = 0)
-                    if (newLevels[matrixIdx] <= 0.0f)
-                        continue;
-
                     float finalDelay = newDelays[matrixIdx] - minDelay + latencyCompensationMs;
                     newDelays[matrixIdx] = juce::jmax (0.0f, finalDelay);
                 }
@@ -2004,8 +1991,7 @@ void WFSCalculationEngine::recalculateMatrix (const float* lsGains)
                 for (int outIdx = 0; outIdx < numOutputs; ++outIdx)
                 {
                     const size_t matrixIdx = static_cast<size_t> (inIdx * numOutputs + outIdx);
-                    if (newLevels[matrixIdx] > 0.0f)
-                        newDelays[matrixIdx] = juce::jmax (0.0f, newDelays[matrixIdx] + latencyCompensationMs);
+                    newDelays[matrixIdx] = juce::jmax (0.0f, newDelays[matrixIdx] + latencyCompensationMs);
                 }
             }
         }
@@ -2017,10 +2003,7 @@ void WFSCalculationEngine::recalculateMatrix (const float* lsGains)
             for (int outIdx = 0; outIdx < numOutputs; ++outIdx)
             {
                 const size_t matrixIdx = static_cast<size_t> (inIdx * numOutputs + outIdx);
-                if (newLevels[matrixIdx] > 0.0f)
-                {
-                    newDelays[matrixIdx] = juce::jmax (0.0f, newDelays[matrixIdx] + rampOffset);
-                }
+                newDelays[matrixIdx] = juce::jmax (0.0f, newDelays[matrixIdx] + rampOffset);
             }
         }
 
@@ -2182,7 +2165,7 @@ void WFSCalculationEngine::recalculateMatrix (const float* lsGains)
                 const bool routingMuted = outIdx >= 0
                                        && outIdx < inputMutesPerOutput.size()
                                        && inputMutesPerOutput[outIdx].getIntValue() != 0;
-                if (! sliceDesc.active || routingMuted)
+                if (! sliceDesc.active)
                 {
                     newDelays[matrixIdx] = 0.0f;
                     newLevels[matrixIdx] = 0.0f;
@@ -2194,13 +2177,6 @@ void WFSCalculationEngine::recalculateMatrix (const float* lsGains)
                 const Position& listenerPos = localListenerPositions[static_cast<size_t> (outIdx)];
 
                 float angularAtten = calculateAngularAttenuation (inIdx, outIdx, slicePos, speakerPos);
-                if (angularAtten <= 0.0f)
-                {
-                    newDelays[matrixIdx] = 0.0f;
-                    newLevels[matrixIdx] = 0.0f;
-                    newHF[matrixIdx] = 0.0f;
-                    continue;
-                }
 
                 auto outputOptionsSection = valueTreeState.getOutputOptionsSection (outIdx);
                 auto outputPositionSection = valueTreeState.getOutputPositionSection (outIdx);
@@ -2247,6 +2223,14 @@ void WFSCalculationEngine::recalculateMatrix (const float* lsGains)
                     delayMs = juce::jmax (0.0f, delayMs + rampOffset);
 
                 newDelays[matrixIdx] = delayMs;
+
+                // Silent: the delay stays, as in the primary row
+                if (routingMuted || angularAtten <= 0.0f)
+                {
+                    newLevels[matrixIdx] = 0.0f;
+                    newHF[matrixIdx] = 0.0f;
+                    continue;
+                }
 
                 // Level: same law at the slice position, then the shared
                 // common-attenuation terms
@@ -2388,13 +2372,6 @@ void WFSCalculationEngine::recalculateMatrix (const float* lsGains)
 
                 const bool routingMuted = outIdx < p.mutesPerOutput.size()
                                        && p.mutesPerOutput[outIdx].getIntValue() != 0;
-                if (routingMuted)
-                {
-                    newDelays[matrixIdx] = 0.0f;
-                    newLevels[matrixIdx] = 0.0f;
-                    newHF[matrixIdx] = 0.0f;
-                    continue;
-                }
 
                 const Position& speakerPos = localSpeakerPositions[static_cast<size_t> (outIdx)];
                 const Position& listenerPos = localListenerPositions[static_cast<size_t> (outIdx)];
@@ -2407,17 +2384,14 @@ void WFSCalculationEngine::recalculateMatrix (const float* lsGains)
 
                 // Screened by the speaker's facing like any source (-1 = not an input)
                 const float angularAtten = calculateAngularAttenuation (-1, outIdx, returnPos, speakerPos);
-                if (angularAtten <= 0.0f)
-                {
-                    newDelays[matrixIdx] = 0.0f;
-                    newLevels[matrixIdx] = 0.0f;
-                    newHF[matrixIdx] = 0.0f;
-                    continue;
-                }
+                const bool silent = routingMuted || angularAtten <= 0.0f;   // its delay stays, as an input's
 
-                if (outputMiniLatEnable == 1)
-                    validForMinLatency[static_cast<size_t> (outIdx)] = true;
-                validForCommonAtten[static_cast<size_t> (outIdx)] = true;
+                if (! silent)
+                {
+                    if (outputMiniLatEnable == 1)
+                        validForMinLatency[static_cast<size_t> (outIdx)] = true;
+                    validForCommonAtten[static_cast<size_t> (outIdx)] = true;
+                }
 
                 // Distances without a height factor (a return has none)
                 const float returnToSpeaker = distance3D (returnPos, speakerPos);
@@ -2427,6 +2401,13 @@ void WFSCalculationEngine::recalculateMatrix (const float* lsGains)
                 // Delay with parallax, exactly as an input's
                 const float delayMs = ((returnToListener - speakerToListener) / speedOfSound) * 1000.0f;
                 newDelays[matrixIdx] = juce::jmax (0.0f, delayMs);
+
+                if (silent)
+                {
+                    newLevels[matrixIdx] = 0.0f;
+                    newHF[matrixIdx] = 0.0f;
+                    continue;
+                }
 
                 // Level: the return's law scaled by the output's percentage, plus
                 // the return's trim. The distance-only part is kept apart so the
@@ -2466,9 +2447,6 @@ void WFSCalculationEngine::recalculateMatrix (const float* lsGains)
             for (int outIdx = 0; outIdx < numOutputs; ++outIdx)
             {
                 const size_t matrixIdx = static_cast<size_t> (slot * numOutputs + outIdx);
-                if (newLevels[matrixIdx] <= 0.0f)
-                    continue;
-
                 if (p.minimalLatencyMode == 0)
                 {
                     auto outputChannelSection = valueTreeState.getOutputChannelSection (outIdx);

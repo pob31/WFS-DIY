@@ -2010,7 +2010,8 @@ private:
                         c, WFSParameterIDs::clusterReferenceMode));
                     if (mode == 0 || mode == 2) // First input or Shared Position
                     {
-                        auto [px, py, pz] = getInputPosition(clusterInputs[0]);
+                        const int first = parameters.getValueTreeState().getFirstClusterMember(c);
+                        auto [px, py, pz] = getInputPosition(first >= 0 ? first : clusterInputs[0]);
                         refX = px; refY = py; refZ = pz;
                     }
                     else // Barycenter

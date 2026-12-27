@@ -53,9 +53,22 @@ public:
     /** Load cells and current set from data (called from message thread, guarded) */
     void loadCells (const std::vector<SamplerData::SampleCell>& newCells)
     {
-        // Copy cell data atomically (audio thread reads currentBuffer pointer)
-        juce::SpinLock::ScopedLockType lock (cellLock);
-        cells = newCells;
+        // The audio thread waits on this lock: copy before it, free after it
+        auto swapped = newCells;
+        {
+            juce::SpinLock::ScopedLockType lock (cellLock);
+            cells.swap (swapped);
+        }
+
+        // A sample still playing must not be freed by the audio thread when the
+        // note ends: keep the ones taken out until nobody else holds them.
+        for (auto& cell : swapped)
+            if (cell.audioBuffer != nullptr
+                && std::find (retiredBuffers.begin(), retiredBuffers.end(), cell.audioBuffer) == retiredBuffers.end())
+                retiredBuffers.push_back (std::move (cell.audioBuffer));
+        retiredBuffers.erase (std::remove_if (retiredBuffers.begin(), retiredBuffers.end(),
+                                              [] (const auto& buffer) { return buffer.use_count() <= 1; }),
+                              retiredBuffers.end());
     }
 
     /** The numbers of the loaded cells - times, offsets, attenuation - without
@@ -86,8 +99,9 @@ public:
 
     void loadSet (const SamplerData::SamplerSet& newSet)
     {
+        auto swapped = newSet;
         juce::SpinLock::ScopedLockType lock (setLock);
-        currentSet = newSet;
+        std::swap (currentSet, swapped);
     }
 
     /** Get the next cell index from the current set (message thread only) */
@@ -493,6 +507,7 @@ private:
     mutable juce::SpinLock cellLock;
     std::vector<SamplerData::SampleCell> cells;
     std::shared_ptr<juce::AudioBuffer<float>> currentBuffer;
+    std::vector<std::shared_ptr<juce::AudioBuffer<float>>> retiredBuffers;   // message thread
 
     // Set data
     juce::SpinLock setLock;

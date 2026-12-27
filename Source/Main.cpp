@@ -225,13 +225,35 @@ public:
     void anotherInstanceStarted (const juce::String& commandLine) override
     {
         auto folder = parseWfsCommandLine (commandLine);
-        if (folder.isDirectory())
-        {
-            if (auto* mainComp = dynamic_cast<MainComponent*> (mainWindow->getContentComponent()))
-                mainComp->openProjectFromFile (folder);
+        if (! folder.isDirectory())
+            return;
 
-            mainWindow->toFront (true);
+        mainWindow->toFront (true);
+
+        auto open = [folder]
+        {
+            auto* app = dynamic_cast<WFSDIYApplication*> (JUCEApplication::getInstance());
+            if (app != nullptr && app->mainWindow != nullptr)
+                if (auto* mainComp = dynamic_cast<MainComponent*> (app->mainWindow->getContentComponent()))
+                    mainComp->openProjectFromFile (folder);
+        };
+
+        // A double-click in a file browser must not take a running show down
+        auto* mainComp = dynamic_cast<MainComponent*> (mainWindow->getContentComponent());
+        if (mainComp == nullptr || ! mainComp->isProcessingActive())
+        {
+            open();
+            return;
         }
+
+        juce::AlertWindow::showAsync (juce::MessageBoxOptions()
+                                          .withIconType (juce::MessageBoxIconType::WarningIcon)
+                                          .withTitle ("Audio Processing Active")
+                                          .withMessage ("Audio processing is currently running.\n\n"
+                                                        "Open \"" + folder.getFileName() + "\" and replace the show that is playing?")
+                                          .withButton ("Open", 1)
+                                          .withButton (juce::MessageBoxButtonOptions ("Cancel", 0).withRole (juce::MessageBoxButtonRole::cancel)),
+                                      [open] (int result) { if (result == 1) open(); });
     }
 
     //==============================================================================

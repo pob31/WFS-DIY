@@ -497,6 +497,7 @@ private:
     std::unique_ptr<HeadTrackerManager> headTrackerManager;
     juce::String lastAppliedHeadTrackerSource;
     juce::uint32 lastHeadTrackerRebindMs = 0;   // rate-limits the re-bind probe
+    juce::uint32 headTrackerRetryMs = 500;      // grows while the tracker will not open
     bool binauralNoDeviceWarned = false;   // one warning per enable attempt without a device
 
     // Shared input ring buffers (written by audio callback, read by algorithm + reverb thread)
@@ -553,6 +554,7 @@ private:
 
     // Input speed limiter for smooth position movement
     std::unique_ptr<InputSpeedLimiter> speedLimiter;
+    ChannelOrderWatch speedLimiterChannelOrder;
 
     // Gradient map evaluators (one per input channel, bitmap-based O(1) lookup)
     std::vector<std::unique_ptr<GradientMapEvaluator>> gradientMapEvaluators;
@@ -880,6 +882,8 @@ private:
     bool refreshStereoSliceGeometry();
     void resizeOutputAttenuation(int numOut, double sampleRate);
     void resizeReverbAttenuation(int numReverbs, double sampleRate);
+    void updateAttenuationTargets();
+    void updateOutputEQ();
     void stopProcessingForConfigurationChange();
     // Builds sharedInputBuffers + reverbFeedThread and wires the binaural monitor.
     // Called from startAudioEngine() and rebuilt by prepareToPlay() after a device
