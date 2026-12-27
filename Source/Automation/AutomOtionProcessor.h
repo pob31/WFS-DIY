@@ -5,6 +5,7 @@
 #include "../Parameters/WFSParameterIDs.h"
 #include "../Parameters/WFSParameterDefaults.h"
 #include "../Parameters/ParameterDirtyTracker.h"
+#include "../Helpers/ChannelOrderWatch.h"
 #include "../Helpers/CoordinateConverter.h"
 #include "../Network/OSCProtocolTypes.h"
 
@@ -273,12 +274,34 @@ public:
     //==========================================================================
     void process (float deltaTimeSeconds)
     {
+        followReorderedChannels();
+
         for (int i = 0; i < numInputChannels; ++i)
         {
             processInput (i, deltaTimeSeconds);
         }
 
         syncPauseLatches();
+    }
+
+    /** Take every movement to the slot its channel is in now, and drop those of
+        deleted channels: the states are kept by slot, and a step would move
+        whichever channel is there. Each tick looks before it writes. */
+    void followReorderedChannels()
+    {
+        std::vector<int> cameFrom;
+        if (! channelOrder.moved (numInputChannels, family.channelSection, cameFrom))
+            return;
+
+        const auto old = states;
+        for (size_t i = 0; i < states.size(); ++i)
+        {
+            states[i] = cameFrom[i] >= 0 ? old[static_cast<size_t> (cameFrom[i])] : AutomOtionState {};
+
+            // Offset mode: the sink still holds the other channel's last step
+            if (family.writeOffset != nullptr && states[i].state == State::Stopped)
+                family.writeOffset (static_cast<int> (i), 0.0f, 0.0f, 0.0f);
+        }
     }
 
     /** Make every channel's pause latch say what the processor is doing. Every
@@ -323,6 +346,7 @@ public:
         if (inputIndex < 0 || inputIndex >= numInputChannels)
             return false;
 
+        followReorderedChannels();
         auto& state = states[static_cast<size_t> (inputIndex)];
 
         // If movement is already in progress, ignore (must complete before restart)
@@ -524,10 +548,12 @@ public:
             return false;
         }
 
-        // All guards passed — commit the start. Clear the audio trigger flags now so a
-        // pending trigger can't double-fire over this movement.
+        // All guards passed — commit the start. Disarm the audio trigger so it cannot
+        // fire over this movement. It arms again once the movement is over, however
+        // that ends and whatever started it, when the level has dropped.
         state.triggerArmed = false;
-        state.waitingForRearm = false;
+        state.waitingForRearm = true;
+        state.rearmHoldTime = 0.0f;
 
         // Store parameters
         state.duration = duration;
@@ -575,7 +601,10 @@ public:
             return;
 
         auto& state = states[static_cast<size_t> (inputIndex)];
-        if (state.state == State::Playing || state.state == State::Returning)
+
+        // The jump home at the end of a movement is not paused: the 0.1 s fade
+        // around it would hold the source at whatever level it had reached.
+        if (state.state == State::Playing)
         {
             state.state = State::Paused;
         }
@@ -975,14 +1004,13 @@ private:
                     state.triggerArmed = false;
                     state.waitingForRearm = true;
                 }
-                // On a successful start, startMotion already cleared both flags.
             }
         }
 
         // Process return fade sequence (fade out → snap → fade in)
         if (state.state == State::Returning && state.returnPhase != AutomOtionState::ReturnPhase::None)
         {
-            processReturnFade (state, deltaTime, inputIndex, audioTriggerEnabled);
+            processReturnFade (state, deltaTime, inputIndex);
             return;
         }
 
@@ -1031,19 +1059,12 @@ private:
                 state.currentX = state.targetX;
                 state.currentY = state.targetY;
                 state.currentZ = state.targetZ;
-
-                // Set up rearm for audio trigger mode
-                if (audioTriggerEnabled)
-                {
-                    state.waitingForRearm = true;
-                    state.triggerArmed = false;
-                }
             }
         }
     }
 
     /** Process the fade-out → snap → fade-in return sequence */
-    void processReturnFade (AutomOtionState& state, float deltaTime, int inputIndex, bool audioTriggerEnabled)
+    void processReturnFade (AutomOtionState& state, float deltaTime, int inputIndex)
     {
         constexpr float fadeDuration = 0.05f;  // 50ms
 
@@ -1086,12 +1107,6 @@ private:
                     state.state = State::Stopped;
                     state.inReturnPhase = false;
                     state.elapsedTime = 0.0f;
-
-                    if (audioTriggerEnabled)
-                    {
-                        state.waitingForRearm = true;
-                        state.triggerArmed = false;
-                    }
                 }
                 break;
             }
@@ -1279,6 +1294,7 @@ private:
     AutomOtionFamily family;
     int numInputChannels;
     std::vector<AutomOtionState> states;
+    ChannelOrderWatch channelOrder;
     ParameterDirtyTracker* dirtyTracker = nullptr;
     bool writingPauseLatches = false;
 

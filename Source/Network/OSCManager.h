@@ -81,6 +81,10 @@ public:
     // Connection Control
     //==========================================================================
 
+    /** A port of ours that another program holds: what it is for, and its number.
+        Message thread. */
+    std::function<void(const juce::String& what, int port)> onPortUnavailable;
+
     /**
      * Start listening on configured ports.
      */
@@ -848,7 +852,7 @@ private:
     void handleClusterMoveMessage(const juce::OSCMessage& message);
     void handleClusterScaleRotationMessage(const juce::OSCMessage& message);
     void handleClusterCumulativeScaleRotationMessage(const juce::OSCMessage& message);
-    void applyPendingClusterGesture();
+    void applyClusterGesture(int clusterId);
     void handleClusterLFOMessage(const juce::OSCMessage& message);
     void handleADMOSCMessage(const juce::OSCMessage& message);
     /** The position half of the above; message thread only. */
@@ -940,7 +944,14 @@ private:
 
     bool isAllowedIP(const juce::String& senderIP) const;
 
+    /** The sender of the message being dispatched, for the OSCQuery server: its
+        address, and the port it was sent from. Deferred work takes this along. */
+    juce::String originOf(const juce::String& senderIP) const;
+
     void updateTargetStatus(int targetIndex, ConnectionStatus newStatus);
+    int exportToQLab(const QLabCueSequence& sequence, int target, bool checkSender);
+    void portUnavailable(const juce::String& what, int port, const juce::String& transport);
+    void logTCPStatus(int targetIndex, ConnectionStatus newStatus);
 
     // Remote handshake/heartbeat methods
     void sendRemotePing(int targetIndex);
@@ -969,7 +980,7 @@ private:
 
     /** Resend state to one connected Remote target: the given 1-based channel IDs, or
      *  the full state when the list is empty. Collects on the caller thread, sends on a
-     *  detached background thread as paced bundles. */
+     *  background thread as paced bundles. */
     void resendChannelsToRemote(int targetIndex, std::vector<int> channelIds);
 
     /** Post onRemoteVisRefreshRequested(targetIndex, -1) to the message thread.
@@ -1005,6 +1016,13 @@ private:
     // Global config
     GlobalConfig globalConfig;
 
+    // Everything sent to the tablets as paced bundles, one after the other
+    juce::ThreadPool remoteDumpThread { juce::ThreadPoolOptions {}.withThreadName ("Remote dump").withNumberOfThreads (1) };
+    std::array<std::atomic<int>, MAX_TARGETS> remoteResendsWaiting {};
+    juce::ThreadPool qlabExportThread { juce::ThreadPoolOptions {}.withThreadName ("QLab export").withNumberOfThreads (1) };
+    juce::ThreadPool goDotExportThread { juce::ThreadPoolOptions {}.withThreadName ("Go.dot export").withNumberOfThreads (1) };
+    std::atomic<int> remoteChannelDumpCount { 0 };   // the newest channel selection
+
     // Rate limiting
     OSCRateLimiter rateLimiter;
 
@@ -1034,7 +1052,7 @@ private:
         juce::Identifier paramId;
         int channelId;
         juce::var value;
-        juce::String senderIP;
+        juce::String origin;        // originOf the sender
         OSCMessageRouter::ParsedEffectMessage::Kind effectKind
             = OSCMessageRouter::ParsedEffectMessage::Kind::Unknown;
         int subA = 0;   // EQ/Dyn instance, delay tap, or send column (1-based, as sent);
@@ -1081,7 +1099,7 @@ private:
         struct Position
         {
             std::array<std::optional<float>, 3> axes;
-            juce::String senderIP;
+            juce::String origin;
         };
         std::map<int, Position> positions;
 
@@ -1434,20 +1452,22 @@ private:
     };
     ClusterMemberFlushTimer clusterMemberFlushTimer { *this };
 
-    // Cumulative scale+rotation gesture: snapshot + coalesced pending state
-    // Each member's place as the gesture started: relative to the pivot, or, in
-    // a Shared Position cluster, its offset
-    struct ClusterGestureSnapshot
+    /** A tablet's pinch on a cluster: scale and rotation since it began, applied
+        to where the members were then. Message thread. */
+    struct ClusterGesture
     {
+        float scale = 1.0f;
+        float rotation = 0.0f;
+        bool toApply = false;
+        juce::uint32 lastMessageMs = 0;
+
+        // By channel number: relative to the pivot, or, in a Shared Position
+        // cluster, the offset
         bool onOffsets = false;
-        std::vector<std::tuple<int, float, float>> members;
+        std::map<int, std::pair<float, float>> members;
     };
-    std::map<int, ClusterGestureSnapshot> clusterGestureSnapshots;
-    std::atomic<bool> clusterGestureActive { false };
-    std::atomic<bool> clusterGestureAsyncPending { false };
-    std::atomic<int>  clusterGestureClusterId { 0 };
-    std::atomic<float> clusterGestureScale { 1.0f };
-    std::atomic<float> clusterGestureRotation { 0.0f };
+    std::map<int, ClusterGesture> clusterGestures;   // by cluster
+    bool clusterGestureAsyncPending = false;
 
     // Thread safety
     juce::CriticalSection configLock;

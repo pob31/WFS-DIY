@@ -55,6 +55,39 @@ namespace ADMOSCMapping
     };
 
     //==========================================================================
+    // Files from before the front was upstage
+    //==========================================================================
+
+    /** The mappings in a file that has just been read, brought to the present
+        meaning of an azimuth offset so that they do what they did. `node` is
+        the root of any file; one without an ADMOSC section is left alone. */
+    inline void keepAudienceFront (juce::ValueTree node)
+    {
+        if (! node.hasType (ADMOSC))
+        {
+            for (const auto& child : node)
+                keepAudienceFront (child);
+            return;
+        }
+
+        const juce::Identifier marker (PluginAdmMapping::frontMarker);
+        if (node.hasProperty (marker))
+            return;
+
+        for (auto mapping : node)
+        {
+            if (mapping.hasType (ADMPolarMapping))
+                mapping.setProperty (admPolarAzimuthOffset, PluginAdmMapping::offsetFromAudienceFront (
+                    static_cast<float> (static_cast<double> (mapping.getProperty (admPolarAzimuthOffset, 0.0)))), nullptr);
+            else if (mapping.hasType (ADMCartMapping))
+                for (auto axis : mapping)   // Y was inverted unless the file says otherwise
+                    if (static_cast<int> (axis.getProperty (admCartAxisId, 0)) == 1 && ! axis.hasProperty (admCartSignFlip))
+                        axis.setProperty (admCartSignFlip, 1, nullptr);
+        }
+        node.setProperty (marker, PluginAdmMapping::frontUpstage, nullptr);
+    }
+
+    //==========================================================================
     // ValueTree Loaders (app-side only)
     //==========================================================================
 

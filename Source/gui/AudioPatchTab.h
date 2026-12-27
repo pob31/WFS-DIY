@@ -147,6 +147,9 @@ public:
     /** Callback when mode changes (for bidirectional StreamDeck+ sync). */
     std::function<void(PatchMatrixComponent::Mode)> onModeChanged;
 
+    /** The test signal was changed, here or on the deck: its page depends on it. */
+    std::function<void()> onTestSignalTypeChanged;
+
     /** Set the current mode (public for Stream Deck integration). */
     void setMode(PatchMatrixComponent::Mode mode);
 

@@ -267,6 +267,8 @@ public:
             return;
 
         mapEditActive = enabled;
+        if (enabled && ! effectsVisibleOnMap())   // as the button on screen does
+            toggleMapVisibility();
         refreshMapEditButton();
     }
 

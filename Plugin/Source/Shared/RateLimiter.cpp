@@ -97,8 +97,9 @@ namespace wfs::plugin
     {
         std::lock_guard<std::mutex> sl (lock);
         for (auto& [path, perChan] : entries)
-            if (const auto e = perChan.find (channelId); e != perChan.end())
-                e->second.hasLast = false;
+            for (const int key : { channelId, -channelId })   // below 0: the path names the channel
+                if (const auto e = perChan.find (key); e != perChan.end())
+                    e->second.hasLast = false;
         for (auto& [path, e] : triples)
             if (e.channelId == channelId)
                 e.hasLast = false;

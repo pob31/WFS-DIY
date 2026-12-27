@@ -605,7 +605,7 @@ def check_effects(project: Path, failures: list[str]) -> dict:
     master = config.find("Master")
     want("global.linkMode", int(eff_global.get("effectsGlobalLinkMode")), 2)
     want("global.loopGuardCeil", float(eff_global.get("effectsGlobalLoopGuardCeiling")), 3.5)
-    want("global.mapVisible", int(master.get("effectsMapVisible")), 0)
+    want("global.mapVisible", int(master.get("effectsMapVisible")), 1)   # hidden, then shown by editOnMap 1
 
     # -- the count write was accepted while stopped
     count = sum(1 for c in root.find("Effects") if c.tag == "Effect")

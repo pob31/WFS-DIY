@@ -20,6 +20,9 @@ struct SpeakerPosition
  */
 namespace ArrayGeometry
 {
+    /** As an orientation: square to the line, whatever its direction. */
+    inline constexpr float perpendicular = -999.0f;
+
     //==========================================================================
     // Straight Line Arrays
     //==========================================================================
@@ -54,7 +57,7 @@ namespace ArrayGeometry
      * @param endX End X position in meters
      * @param endY End Y position in meters
      * @param z Height in meters
-     * @param orientation Orientation for all speakers in degrees (or -1 for auto-perpendicular)
+     * @param orientation Orientation for all speakers in degrees (or `perpendicular` for square to the line)
      * @return Vector of calculated speaker positions
      */
     std::vector<SpeakerPosition> calculateStraightFromEndpoints(

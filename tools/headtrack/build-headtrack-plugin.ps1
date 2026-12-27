@@ -31,6 +31,11 @@ if ($OpenCVDir -eq "") {
         New-Item -ItemType Directory -Force $cache | Out-Null
         Write-Host "Downloading OpenCV 4.10.0 prebuilt (once, cached in tools/headtrack/.opencv)..."
         Invoke-WebRequest -Uri $url -OutFile $exe -UseBasicParsing
+        # It is about to be run: only the file this was written with
+        if ((Get-FileHash $exe -Algorithm SHA256).Hash -ne "BFF38466091C313DAC21A0B73EEA8278316A89C1D434C6F0B10697E087670168") {
+            Remove-Item $exe
+            throw "The OpenCV download is not the expected file"
+        }
         # The release .exe is a self-extracting archive; -o sets the target, -y overwrites.
         Start-Process -FilePath $exe -ArgumentList "-o`"$cache`" -y" -Wait -NoNewWindow
     }

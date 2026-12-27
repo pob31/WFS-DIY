@@ -193,7 +193,7 @@ def check_menus_store_their_values(c: Checker) -> None:
         c.ok("system_binaural_renderer_set_binaural_output_channel", {"value": channel}, confirm=True)
         c.expect(f"binaural output {channel}", c.get("binauralOutputChannel") == channel, c.get("binauralOutputChannel"))
     for label, stored in (("QLab", 7), ("Godot", 10), ("OSC", 1)):
-        reply = c.ok("network_set_ts_protocol", {"target_id": 1, "protocol": label})
+        reply = c.ok("network_set_ts_protocol", {"target_id": 1, "protocol": label}, confirm=True)
         c.expect(f"target protocol {label}", str(stored) in str(reply.get("after", reply)), reply)
 
 
@@ -299,10 +299,10 @@ def check_group1(c: Checker) -> None:
     sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     sock.bind(("127.0.0.1", TARGET_LISTEN_PORT))
     sock.settimeout(0.5)
-    c.ok("network_set_t_sip", {"target_id": tid, "value": "127.0.0.1"})
-    c.ok("network_set_t_sport", {"target_id": tid, "value": TARGET_LISTEN_PORT})
-    c.ok("network_set_ts_protocol", {"target_id": tid, "protocol": "OSC"})
-    c.ok("network_set_t_stx_enable", {"target_id": tid, "value": "ON"})
+    c.ok("network_set_t_sip", {"target_id": tid, "value": "127.0.0.1"}, confirm=True)
+    c.ok("network_set_t_sport", {"target_id": tid, "value": TARGET_LISTEN_PORT}, confirm=True)
+    c.ok("network_set_ts_protocol", {"target_id": tid, "protocol": "OSC"}, confirm=True)
+    c.ok("network_set_t_stx_enable", {"target_id": tid, "value": "ON"}, confirm=True)
     time.sleep(0.5)
     got = 0
     deadline = time.monotonic() + 4.0
@@ -352,6 +352,21 @@ def check_group1(c: Checker) -> None:
     c.undo()
     m = c.ok("effect_apply_mute_macro", {"effect_id": 1, "macro": "mute_array", "array": 1})
     c.expect("effect mute_array", m.get("muted_outputs") == [1, 2, 3], m)
+    # Silencing a channel everywhere asks first, whichever way it is said; the rest does not
+    before = c.get("inputMutes", 1)
+    for name, args in (("input_apply_mute_macro", {"input_id": 1, "macro": "mute_all"}),
+                       ("input_set_mutes", {"input_id": 1, "value": ",".join(["1"] * 16)}),
+                       ("network_set_t_sip", {"target_id": 1, "value": "127.0.0.1"})):
+        env = c.app.tool(name, args)
+        c.expect(f"{name} {args} asks for confirmation",
+                 bool(common.envelope_result(env).get("tier_enforcement", {}).get("confirmation_token")), env)
+    c.expect("nothing was muted meanwhile", c.get("inputMutes", 1) == before)
+    m = c.ok("input_apply_mute_macro", {"input_id": 1, "macro": "mute_all"}, confirm=True)
+    c.expect("confirmed, mute_all mutes", len(m["muted_outputs"]) > 1, m)
+    m = c.ok("input_apply_mute_macro", {"input_id": 1, "macro": "unmute_all"})
+    c.expect("unmute_all needs no confirmation", m["muted_outputs"] == [], m)
+    c.ok("input_set_mutes", {"input_id": 1, "value": before})
+
     m = c.ok("input_apply_mute_macro", {"input_id": 1, "macro": "mute_odd"})
     c.expect("input mute_odd", m.get("muted_outputs", [])[:3] == [1, 3, 5], m)
     c.undo()

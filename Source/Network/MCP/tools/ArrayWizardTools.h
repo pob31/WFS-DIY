@@ -94,8 +94,10 @@ inline ToolDescriptor describe (WFSValueTreeState& state)
         }
         else if (method == "straight_endpoints")
         {
-            auto sx = get ("start_x"), sy = get ("start_y"), ex = get ("end_x"), ey = get ("end_y"), z = get ("z", 0.0f), o = get ("orientation", -1.0f);
+            auto sx = get ("start_x"), sy = get ("start_y"), ex = get ("end_x"), ey = get ("end_y"), z = get ("z", 0.0f), o = get ("orientation", ArrayGeometry::perpendicular);
             if (! sx || ! sy || ! ex || ! ey || ! z || ! o) return ToolResult::error (code, message);
+            if (! Args::missing (*obj, "orientation") && std::abs (*o) > 180.0f)
+                return ToolResult::error ("out_of_range", "orientation must be -180 to 180 degrees (omit it for perpendicular)");
             positions = ArrayGeometry::calculateStraightFromEndpoints (*count, *sx, *sy, *ex, *ey, *z, *o);
         }
         else if (method == "curved")
@@ -123,6 +125,9 @@ inline ToolDescriptor describe (WFSValueTreeState& state)
         const int n = static_cast<int> (positions.size());
         if (n == 0)
             return ToolResult::error ("invalid_args", "The geometry produced no speaker positions");
+        for (const auto& p : positions)
+            if (! std::isfinite (p.x) || ! std::isfinite (p.y) || ! std::isfinite (p.z) || ! std::isfinite (p.orientation))
+                return ToolResult::error ("out_of_range", "These measures are too large to place speakers with");
         if (*start - 1 + n > numOutputs)
             return ToolResult::error ("out_of_range", juce::String (n) + " speakers from output " + juce::String (*start)
                                                         + " need more than the " + juce::String (numOutputs) + " outputs");
@@ -131,7 +136,8 @@ inline ToolDescriptor describe (WFSValueTreeState& state)
         auto opt = [&] (const char* name, float lo, float hi) -> std::optional<float>
         {
             if (Args::missing (*obj, name)) return std::nullopt;
-            return juce::jlimit (lo, hi, static_cast<float> (static_cast<double> (obj->getProperty (name))));
+            const auto v = Args::number (obj->getProperty (name), name, code, message);
+            return v ? std::optional<float> (static_cast<float> (juce::jlimit<double> (lo, hi, *v))) : std::nullopt;
         };
         const auto hf   = opt ("hf_damping", outputHFdampingMin, outputHFdampingMax);
         const auto hp   = opt ("h_parallax", outputHparallaxMin, outputHparallaxMax);
@@ -139,6 +145,8 @@ inline ToolDescriptor describe (WFSValueTreeState& state)
         const auto dist = opt ("distance_atten_percent", (float) outputDistanceAttenPercentMin, (float) outputDistanceAttenPercentMax);
         const auto lowCut  = opt ("low_cut_hz",  (float) eqFrequencyMin, (float) eqFrequencyMax);
         const auto highCut = opt ("high_cut_hz", (float) eqFrequencyMin, (float) eqFrequencyMax);
+        if (code.isNotEmpty())
+            return ToolResult::error (code, message);
 
         auto* um = state.getUndoManagerForDomain (UndoDomain::Output);
         um->beginNewTransaction ("Array Position Helper (MCP)");
@@ -187,10 +195,10 @@ inline ToolDescriptor describe (WFSValueTreeState& state)
 
             auto s = std::make_unique<juce::DynamicObject>();
             s->setProperty ("output_id", idx + 1);
-            s->setProperty ("x", p.x);
-            s->setProperty ("y", p.y);
-            s->setProperty ("z", p.z);
-            s->setProperty ("orientation", juce::roundToInt (p.orientation));
+            s->setProperty ("x", pos.getProperty (WFSParameterIDs::outputPositionX));   // as stored
+            s->setProperty ("y", pos.getProperty (WFSParameterIDs::outputPositionY));
+            s->setProperty ("z", pos.getProperty (WFSParameterIDs::outputPositionZ));
+            s->setProperty ("orientation", pos.getProperty (WFSParameterIDs::outputOrientation));
             placed.add (juce::var (s.release()));
         }
 

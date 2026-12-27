@@ -3,6 +3,7 @@
 #include <juce_data_structures/juce_data_structures.h>
 #include <juce_core/juce_core.h>
 #include <map>
+#include <memory>
 #include <mutex>
 #include <vector>
 #include "PluginAdmMapping.h"
@@ -46,20 +47,45 @@ namespace wfs::plugin
 
         TargetProfileRegistry();
 
+        // The message thread's side: read, and change through edit().
         const TargetProfile& get (const juce::String& id) const;
-        TargetProfile&       get (const juce::String& id);
-
         const TargetProfile& active() const  { return get (activeId); }
-        TargetProfile&       active()        { return get (activeId); }
-
-        juce::String activeId { kIdWfsDiy };
+        juce::String getActiveId() const     { return activeId; }
         juce::StringArray allIds() const;
+
+        void setActive (const juce::String& id);
+
+        /** Change a profile: `change` gets it, and what it made of it is what is
+            translated from then on. */
+        template <typename Change>
+        void edit (const juce::String& id, Change&& change)
+        {
+            {
+                const std::lock_guard<std::mutex> sl (lock);
+                change (find (id));
+            }
+            publish();
+        }
 
         juce::ValueTree toState() const;
         void            fromState (const juce::ValueTree&);
 
+        /** Any thread, the audio thread included, where automation plays back: the
+            active profile as it stood when it was last changed. It stays whole for
+            as long as it is held, whatever is edited meanwhile. */
+        std::shared_ptr<const TargetProfile> snapshot() const;
+
     private:
+        TargetProfile& find (const juce::String& id);
+        void publish();
+
+        mutable std::mutex lock;      // the two below: hosts save and load from their own threads
         std::map<juce::String, TargetProfile> profiles;
+        juce::String activeId { kIdWfsDiy };
+
+        mutable juce::SpinLock publishedLock;
+        std::shared_ptr<const TargetProfile> published;
+        std::vector<std::shared_ptr<const TargetProfile>> retired;   // freed here, not by the reader
     };
 
     /** One outbound OSC event ready for the transport. */
@@ -67,7 +93,7 @@ namespace wfs::plugin
     {
         bool         isThreeFloat { false };
         juce::String path;
-        int          channelId    { 0 };  // not sent when isThreeFloat: the path names it
+        int          channelId    { 0 };  // not sent when the path names it: with isThreeFloat, or below 0
         float        v1           { 0.0f };
         float        v2           { 0.0f };
         float        v3           { 0.0f };
@@ -105,6 +131,9 @@ namespace wfs::plugin
         void updateCacheXYZ  (int channelId, float x, float y, float z);
         CachedPos getCache   (int channelId);
 
+        static OutEvent oneFloat (const juce::String& addressTemplate, int channelId, float value);
+        static void emitCustomPosition (const TargetProfile& profile, int channelId,
+                                        const CachedPos& pos, std::vector<OutEvent>& out);
         void emitPositionForActive (int channelId, std::vector<OutEvent>& out);
         void emitNonPosition       (const juce::String& paramName, int channelId, float value,
                                     std::vector<OutEvent>& out);

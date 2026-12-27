@@ -7,6 +7,7 @@
   },
   "common": {
     "ok": "OK",
+    "importFailed": "{file} konnte nicht in den Projektordner kopiert werden.",
     "cancel": "Abbrechen",
     "channelDescription": "#{number} „{name}“ ({type})",
     "channelDescriptionUnnamed": "#{number} ({type})",
@@ -605,6 +606,7 @@
       "error": "Fehler: {error}",
       "onlyOneRemote": "Nur eine FERNSTEUERUNG-Verbindung ist erlaubt.",
       "findDeviceSent": "Gerät-Suchen-Befehl gesendet.",
+      "portUnavailable": "{what}: Port {port} konnte nicht geöffnet werden. Möglicherweise verwendet ihn ein anderes Programm.",
       "maxTargetsReached": "Maximale Anzahl von Zielen/Servern erreicht.",
       "passwordEmpty": "Passwort darf nicht leer sein.",
       "oscManagerError": "Fehler: OSC-Manager nicht verfügbar",

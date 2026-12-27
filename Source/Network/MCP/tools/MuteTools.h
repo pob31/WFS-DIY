@@ -182,6 +182,19 @@ inline ToolDescriptor describeSetOutputMute (WFSValueTreeState& state, const juc
 // <family>_apply_mute_macro
 //==============================================================================
 
+/** A whole mute row with nothing left on: "1,1,1". Judged by the text alone, so
+    a short row of ones asks too, though the outputs it leaves out stay on. */
+inline bool isEverythingMuted (const juce::String& row)
+{
+    auto tokens = juce::StringArray::fromTokens (row, ",", "");
+    tokens.trim();
+    tokens.removeEmptyStrings();
+    for (const auto& t : tokens)
+        if (t != "1")
+            return false;
+    return ! tokens.isEmpty();
+}
+
 inline ToolDescriptor describeApplyMuteMacro (WFSValueTreeState& state, const juce::String& kind)
 {
     const auto& f = detail::family (kind);
@@ -192,14 +205,20 @@ inline ToolDescriptor describeApplyMuteMacro (WFSValueTreeState& state, const ju
     d.description = "Apply a mute macro to one " + kind + "'s per-output mutes, as the Mute Macro "
                     "selector of its tab does: mute_all, unmute_all, invert, mute_odd (outputs 1, 3, 5...), "
                     "mute_even (2, 4, 6...), or mute_array / unmute_array for the outputs of one output "
-                    "array (give array 1-10). Returns the muted outputs. Undoable.";
+                    "array (give array 1-10). Returns the muted outputs. Undoable. mute_all silences the channel "
+                    "everywhere, so it asks for confirmation: re-call with the token it returns.";
     auto props = std::make_unique<juce::DynamicObject>();
     props->setProperty (f.idArg, Args::integerArg ("The " + kind + " channel number (1-based).", 1));
     props->setProperty ("macro", Args::enumArg ("The macro to apply.", macros));
     props->setProperty ("array", Args::integerArg ("Output array number (1-10), for mute_array / unmute_array.", 1, 10));
+    props->setProperty ("confirm", Args::confirmArg());
     d.inputSchema   = Args::schemaOf (std::move (props), { f.idArg.toRawUTF8(), "macro" });
     d.modifiesState = true;
     d.tier          = 1;
+    d.tierForArgs   = [] (const juce::var& args)
+    {
+        return args.getProperty ("macro", {}).toString().trim().equalsIgnoreCase ("mute_all") ? 2 : 1;
+    };
     d.handler = [&state, f] (const juce::var& args, ChangeRecord* record) -> ToolResult
     {
         auto* obj = args.getDynamicObject();

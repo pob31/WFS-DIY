@@ -64,6 +64,12 @@ else
     echo "WARN: bridge library not found, skipping." >&2
 fi
 
+LICENCES="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+for stage in "$STAGE_VST3" "$STAGE_AU"; do
+    mkdir -p "$stage/WFS-DIY"
+    cp "$LICENCES/LICENSE" "$LICENCES/THIRD_PARTY_NOTICES.md" "$stage/WFS-DIY/"
+done
+
 if [ -n "${CODESIGN_IDENTITY_APP:-}" ]; then
     echo "Codesigning with: $CODESIGN_IDENTITY_APP"
     find "$STAGE_VST3" "$STAGE_AU" -name "*.vst3" -or -name "*.component" -or -name "*.dylib" 2>/dev/null | while read -r bundle; do

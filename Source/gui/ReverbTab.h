@@ -9,6 +9,8 @@
 #include "../Accessibility/TTSManager.h"
 #include "../Localization/LocalizationManager.h"
 #include "../Helpers/TypedValue.h"
+#include "../Helpers/ImportFailedAlert.h"
+#include "../Sampler/SamplerFileOps.h"
 #include "TypedTextField.h"
 #include "ChannelSelector.h"
 #include "ColorScheme.h"
@@ -914,7 +916,7 @@ private:
         angleOnSlider.setTrackColours (ColorScheme::get().sliderTrackBg, juce::Colour (0xFF4CAF50));  // Green to match dial
         angleOnSlider.onValueChanged = [this] (float v)
         {
-            int degrees = static_cast<int> (v * 179.0f + 1.0f);  // 1-180
+            int degrees = juce::roundToInt (v * 179.0f + 1.0f);  // 1-180
             angleOnValueLabel.setText (juce::String (degrees) + juce::String::fromUTF8 ("\xc2\xb0"), juce::dontSendNotification);
             directionalDial.setAngleOn (degrees);
             saveReverbParam (WFSParameterIDs::reverbAngleOn, degrees);
@@ -947,7 +949,7 @@ private:
         angleOffSlider.setTrackColours (ColorScheme::get().sliderTrackBg, juce::Colour (0xFFE53935));  // Red to match dial
         angleOffSlider.onValueChanged = [this] (float v)
         {
-            int degrees = static_cast<int> (v * 179.0f);  // 0-179
+            int degrees = juce::roundToInt (v * 179.0f);  // 0-179
             angleOffValueLabel.setText (juce::String (degrees) + juce::String::fromUTF8 ("\xc2\xb0"), juce::dontSendNotification);
             directionalDial.setAngleOff (degrees);
             saveReverbParam (WFSParameterIDs::reverbAngleOff, degrees);
@@ -980,7 +982,7 @@ private:
         pitchSlider.setTrackColours (ColorScheme::get().sliderTrackBg, juce::Colour (0xFF26A69A));
         pitchSlider.onValueChanged = [this] (float v)
         {
-            int degrees = static_cast<int> (v * 90.0f);  // -90 to +90 (v is -1 to 1)
+            int degrees = juce::roundToInt (v * 90.0f);  // -90 to +90 (v is -1 to 1)
             pitchValueLabel.setText (juce::String (degrees) + juce::String::fromUTF8 ("\xc2\xb0"), juce::dontSendNotification);
             saveReverbParam (WFSParameterIDs::reverbPitch, degrees);
         };
@@ -1039,7 +1041,7 @@ private:
         distanceAttenEnableSlider.setTrackColours (ColorScheme::get().sliderTrackBg, juce::Colour (0xFF4A90D9));
         distanceAttenEnableSlider.onValueChanged = [this] (float v)
         {
-            int percent = static_cast<int> ((v + 1.0f) * 100.0f);  // 0-200% (v is -1 to 1, center is 100%)
+            int percent = juce::roundToInt ((v + 1.0f) * 100.0f);  // 0-200% (v is -1 to 1, center is 100%)
             distanceAttenEnableValueLabel.setText (juce::String (percent) + "%", juce::dontSendNotification);
             saveReverbParam (WFSParameterIDs::reverbDistanceAttenEnable, percent);
         };
@@ -1137,7 +1139,7 @@ private:
             eqBandFreqSlider[i].setTrackColours (ColorScheme::get().sliderTrackBg, bandColour);
             eqBandFreqSlider[i].onValueChanged = [this, i] (float v)
             {
-                int freq = static_cast<int> (20.0f * std::pow (10.0f, 3.0f * v));
+                int freq = juce::roundToInt (20.0f * std::pow (10.0f, 3.0f * v));
                 eqBandFreqValueLabel[i].setText (formatFrequency (freq), juce::dontSendNotification);
                 saveEQBandParam (i, WFSParameterIDs::reverbPreEQfreq, freq);
             };
@@ -1587,7 +1589,7 @@ private:
         algoDiffusionSlider.setTrackColours (ColorScheme::get().sliderTrackBg, juce::Colour (0xFFE07878));
         algoDiffusionSlider.onValueChanged = [this] (float v)
         {
-            algoDiffusionValueLabel.setText (juce::String (static_cast<int> (v * 100)) + "%", juce::dontSendNotification);
+            algoDiffusionValueLabel.setText (juce::String (juce::roundToInt (v * 100)) + "%", juce::dontSendNotification);
             saveAlgorithmParam (WFSParameterIDs::reverbDiffusion, v);
         };
         algoDiffusionSlider.onGestureStart = [this]() {
@@ -1596,7 +1598,7 @@ private:
         addAndMakeVisible (algoDiffusionSlider);
 
         addAndMakeVisible (algoDiffusionValueLabel);
-        algoDiffusionValueLabel.setText (juce::String (static_cast<int> (WFSParameterDefaults::reverbDiffusionDefault * 100)) + "%", juce::dontSendNotification);
+        algoDiffusionValueLabel.setText (juce::String (juce::roundToInt (WFSParameterDefaults::reverbDiffusionDefault * 100)) + "%", juce::dontSendNotification);
         setupEditableValueLabel (algoDiffusionValueLabel);
 
         // SDN section
@@ -1837,7 +1839,7 @@ private:
             postEqBandFreqSlider[i].setTrackColours (ColorScheme::get().sliderTrackBg, bandColour);
             postEqBandFreqSlider[i].onValueChanged = [this, i] (float v)
             {
-                int freq = static_cast<int> (20.0f * std::pow (10.0f, 3.0f * v));
+                int freq = juce::roundToInt (20.0f * std::pow (10.0f, 3.0f * v));
                 postEqBandFreqValueLabel[i].setText (formatFrequency (freq), juce::dontSendNotification);
                 savePostEQBandParam (i, WFSParameterIDs::reverbPostEQfreq, freq);
             };
@@ -1934,7 +1936,7 @@ private:
 
         commonAttenDial.onValueChanged = [this] (float v)
         {
-            int percent = static_cast<int> (v * 100.0f);  // 0-100%
+            int percent = juce::roundToInt (v * 100.0f);  // 0-100%
             commonAttenValueLabel.setText (juce::String (percent), juce::dontSendNotification);
             saveReverbParam (WFSParameterIDs::reverbCommonAtten, percent);
         };
@@ -3938,6 +3940,7 @@ private:
 
     void loadPostEQParameters()
     {
+        const juce::ScopedValueSetter<bool> loading (isLoadingParameters, true);   // the dials must not write back
         auto& vts = parameters.getValueTreeState();
         auto postEQ = vts.ensureReverbPostEQSection();
         if (!postEQ.isValid())
@@ -4024,6 +4027,7 @@ private:
 
     void loadPreCompParameters()
     {
+        const juce::ScopedValueSetter<bool> loading (isLoadingParameters, true);   // the dials must not write back
         using namespace WFSParameterIDs;
         using namespace WFSParameterDefaults;
         auto& vts = parameters.getValueTreeState();
@@ -4095,6 +4099,7 @@ private:
 
     void loadPostExpParameters()
     {
+        const juce::ScopedValueSetter<bool> loading (isLoadingParameters, true);   // the dials must not write back
         using namespace WFSParameterIDs;
         using namespace WFSParameterDefaults;
         auto& vts = parameters.getValueTreeState();
@@ -4297,7 +4302,7 @@ private:
         // Diffusion
         float diffusion = getFloat (WFSParameterIDs::reverbDiffusion, WFSParameterDefaults::reverbDiffusionDefault);
         algoDiffusionSlider.setValue (juce::jlimit (0.0f, 1.0f, diffusion));
-        algoDiffusionValueLabel.setText (juce::String (static_cast<int> (diffusion * 100)) + "%", juce::dontSendNotification);
+        algoDiffusionValueLabel.setText (juce::String (juce::roundToInt (diffusion * 100)) + "%", juce::dontSendNotification);
 
         // SDN Scale
         float sdnScale = getFloat (WFSParameterIDs::reverbSDNscale, WFSParameterDefaults::reverbSDNscaleDefault);
@@ -4521,21 +4526,23 @@ private:
                 auto irFolder = fm.getIRFolder();
                 irFolder.createDirectory();
 
-                auto destFile = irFolder.getChildFile (result.getFileName());
-
-                // If file already exists, just select it
-                if (!destFile.existsAsFile())
-                    result.copyFileTo (destFile);
+                const auto imported = SamplerFileOps::importSampleToProject (result, irFolder);
+                if (imported.isEmpty())
+                {
+                    showImportFailed (result, irFolder, this);
+                    refreshIRFileList();
+                    return;
+                }
 
                 // Save the filename and refresh
-                saveAlgorithmParam (WFSParameterIDs::reverbIRfile, destFile.getFileName());
+                saveAlgorithmParam (WFSParameterIDs::reverbIRfile, imported);
                 saveAlgorithmParam (WFSParameterIDs::reverbIRtrim, 0.0f);
                 refreshIRFileList();
-                updateIRSliderRanges (destFile.getFileName());
+                updateIRSliderRanges (imported);
                 algoIRTrimSlider.setValue (0.0f);
                 algoIRTrimValueLabel.setText ("0.0 ms", juce::dontSendNotification);
                 showStatusMessage (LOC("reverbs.algorithm.irImportSuccess")
-                    .replace ("{file}", destFile.getFileName()));
+                    .replace ("{file}", imported));
             });
     }
 

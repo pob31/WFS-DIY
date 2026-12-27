@@ -35,6 +35,7 @@ class SamplerSubTab : public juce::Component,
 public:
     /** Callback fired when sampler data changes (wired in MainComponent) */
     std::function<void()> onSamplerDataChanged;
+    std::function<void (int channelNumber)> onReturnToInput;   // show that input again, now
 
     /** A cell's time, offset or attenuation was edited: its audio is the same. */
     std::function<void()> onCellValuesChanged;
@@ -174,6 +175,7 @@ public:
         setNameEditor.onReturnKey = [this] { onSetNameChanged(); setNameEditor.giveAwayKeyboardFocus(); };
         setNameEditor.onFocusLost = [this] { onSetNameChanged(); };
         setNameEditor.onEscapeKey = [this] {
+            renamedSet = -1;   // closing the box is not a rename
             if (activeSetIndex >= 0 && activeSetIndex < static_cast<int> (sets.size()))
                 setNameEditor.setText (sets[static_cast<size_t> (activeSetIndex)].name, false);
             setNameEditor.giveAwayKeyboardFocus();
@@ -443,6 +445,10 @@ public:
             repaint();
             return;
         }
+
+        // What is typed in the panel belongs to the cells selected so far. The boxes
+        // are about to show another cell, and only say they lost focus afterwards.
+        commitCellEdits();
 
         if (e.mods.isShiftDown())
         {
@@ -1041,6 +1047,8 @@ private:
             cellOffsetEditors[0].setText (juce::String (cell.offsetX, 1), false);
             cellOffsetEditors[1].setText (juce::String (cell.offsetY, 1), false);
             cellOffsetEditors[2].setText (juce::String (cell.offsetZ, 1), false);
+            for (auto& editor : cellOffsetEditors)
+                typedEdits.forget (editor);
             if (cellAttenSlider)   cellAttenSlider->setValue (cell.attenuation);
         }
 
@@ -1167,6 +1175,20 @@ private:
         onSetParamChanged (ids[axis], val);
     }
 
+    void commitCellEdits()
+    {
+        if (isLoadingData || selectedCells.empty())
+            return;
+
+        for (int axis = 0; axis < 3; ++axis)
+            onOffsetEditorChanged (axis);
+
+        const int idx = selectedCells[0];
+        if (cellNameEditor.hasKeyboardFocus (true) && idx >= 0 && idx < static_cast<int> (cells.size())
+            && cellNameEditor.getText() != cells[static_cast<size_t> (idx)].name)
+            onCellNameChanged();
+    }
+
     void onCellParamChanged (const juce::Identifier& paramId, float value)
     {
         if (isLoadingData || selectedCells.empty()) return;
@@ -1190,9 +1212,24 @@ private:
             onCellValuesChanged();
     }
 
+    /** A file dialog leaves time to go to another input - from the Space Mouse, the
+        deck or the tablet, and with the mouse on Linux. What was chosen is for the
+        input the dialog was opened on: go back to it, or drop the choice when it is
+        gone. */
+    bool returnToInput (int channelNumber)
+    {
+        const int slot = parameters.getValueTreeState().getSlotForChannelNumber (channelNumber);
+        if (slot < 0)
+            return false;
+        if (slot != currentChannel && onReturnToInput)
+            onReturnToInput (channelNumber);
+        return slot == currentChannel;
+    }
+
     void onLoadCell()
     {
         if (selectedCells.empty()) return;
+        const int channelNumber = parameters.getValueTreeState().getInputChannelNumber (currentChannel);
 
         // Snapshot selection — an async reload (e.g. from ValueTree listener)
         // could clear selectedCells before the file-chooser callback runs.
@@ -1203,10 +1240,10 @@ private:
             LOC ("sampler.cell.loadTitle"), lastFolder, "*.wav;*.aiff;*.flac;*.ogg");
 
         fileChooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
-            [this, savedSelection] (const juce::FileChooser& fc)
+            [this, savedSelection, channelNumber] (const juce::FileChooser& fc)
             {
                 auto result = fc.getResult();
-                if (! result.existsAsFile()) return;
+                if (! result.existsAsFile() || ! returnToInput (channelNumber)) return;
 
                 AppSettings::setLastFolder ("lastSampleFolder", result.getParentDirectory());
 
@@ -1404,6 +1441,8 @@ private:
     void onRenameSet()
     {
         if (activeSetIndex < 0) return;
+        renamedSet = activeSetIndex;
+        renamedTree = samplerTree;
         setNameEditor.setVisible (true);
         setNameEditor.setText (sets[static_cast<size_t> (activeSetIndex)].name);
         setNameEditor.grabKeyboardFocus();
@@ -1411,10 +1450,15 @@ private:
 
     void onSetNameChanged()
     {
-        if (activeSetIndex < 0 || activeSetIndex >= static_cast<int> (sets.size())) return;
-        sets[static_cast<size_t> (activeSetIndex)].name = setNameEditor.getText();
+        // The set whose Rename was pressed: a cue can make another one active, or
+        // the tab can go to another input, before the box closes
+        const int set = std::exchange (renamedSet, -1);
+        const bool sameInput = std::exchange (renamedTree, {}) == samplerTree;
+        const auto name = setNameEditor.getText();
         setNameEditor.setVisible (false);
-        saveSetToValueTree (activeSetIndex);
+        if (set < 0 || ! sameInput || set >= static_cast<int> (sets.size())) return;
+        sets[static_cast<size_t> (set)].name = name;
+        saveSetToValueTree (set);
         loadFromValueTree();
         notifyDataChanged();
     }
@@ -1628,15 +1672,16 @@ private:
 
     void onImport()
     {
+        const int channelNumber = parameters.getValueTreeState().getInputChannelNumber (currentChannel);
         auto lastFolder = AppSettings::getLastFolder ("lastSampleFolder");
         fileChooser = std::make_unique<juce::FileChooser> (
             LOC ("sampler.importTitle"), lastFolder, "*.xml");
 
         fileChooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
-            [this] (const juce::FileChooser& fc)
+            [this, channelNumber] (const juce::FileChooser& fc)
             {
                 auto result = fc.getResult();
-                if (! result.existsAsFile()) return;
+                if (! result.existsAsFile() || ! returnToInput (channelNumber)) return;
 
                 AppSettings::setLastFolder ("lastSampleFolder", result.getParentDirectory());
 
@@ -1867,6 +1912,8 @@ private:
     LongPressButton deleteSetButton;
     juce::TextButton renameSetButton;
     juce::TextEditor setNameEditor;
+    int renamedSet = -1;                   // while setNameEditor is open
+    juce::ValueTree renamedTree;           // of its input
     juce::TextButton playModeButton;
     juce::TextButton qlabSetButton;
 

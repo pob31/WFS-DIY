@@ -38,6 +38,8 @@ namespace
 
     VariantConfig admPolar()     { return variant ("adm-polar", AddressingScheme::AdmOsc, "admAzimuth", "admElevation", "admDistance", 180.0f); }
 
+    VariantConfig cylindrical()  { return variant ("cylindrical", AddressingScheme::NativeWFS, "positionR", "positionTheta", "positionZ", 180.0f); }
+
     void setParam (TrackProcessor& t, const char* id, float value)
     {
         auto* p = t.getState().getParameter (id);
@@ -121,6 +123,11 @@ namespace
                 listening.insert (json["DATA"].toString());
                 client = id;
             }
+            else if (json["COMMAND"].toString() == "OSC_SOURCE")
+            {
+                sourcePort = json["DATA"].toString().getIntValue();
+                toldBeforeListening = listening.empty();
+            }
         }
 
         void oscMessageReceived (const juce::OSCMessage& m) override
@@ -135,6 +142,8 @@ namespace
                 values["/wfs/input/" + juce::String (m[0].getInt32())
                        + address.fromFirstOccurrenceOf ("/wfs/input", false, false)] = m[1].getFloat32();
             }
+            else if (m.size() == 1 && m[0].isFloat32())
+                received.push_back ({ address, m[0].getFloat32() });
             else if (m.size() == 3)
             {
                 received.push_back ({ address, m[0].getFloat32() });
@@ -201,7 +210,8 @@ namespace
         }
 
         static constexpr int httpPort = 45641, oscPort = 45642;
-        std::atomic<int> delayMs { 0 }, requests { 0 };
+        std::atomic<int> delayMs { 0 }, requests { 0 }, sourcePort { 0 };
+        std::atomic<bool> toldBeforeListening { false };
 
     private:
         juce::String describe (const juce::String& path)
@@ -334,7 +344,7 @@ namespace
         setParam (track, "attenuation", -20.0f);
         setParam (track, "attenuation", -10.0f);
         pump (300);
-        check (app.count (atten) <= 4, "a repeat of what the app has is still dropped");
+        check (app.count (atten) == 2, "a repeat of what the app has is still dropped");
 
         master.disconnectFromApp();
         app.change ("/wfs/input/1/attenuation", -30.0f);
@@ -418,6 +428,118 @@ namespace
         check (std::abs (getParam (polar, "admAzimuth") - 40.0f) < 0.01f, "an input without a mapping moves nothing");
     }
 
+    /** The Master names the port its OSC leaves from, which is how the app knows
+        our changes from QLab's on the same computer. */
+    void sourcePort()
+    {
+        std::cout << "The port we send from" << std::endl;
+        FakeApp app;
+        MasterProcessor master;
+        TrackProcessor track (cartesian());
+        master.prepareToPlay (48000.0, 512);
+        track.prepareToPlay (48000.0, 512);
+        check (connect (master), "connects");
+        check (eventually ([&] { return app.sourcePort.load() > 0; }), "the app is told");
+        check (app.toldBeforeListening, "before anything is subscribed to");
+
+        pump (300);
+        setParam (track, "attenuation", -21.0f);
+        check (eventually ([&] { return std::abs (app.last ("/wfs/input/attenuation 1") + 21.0f) < 0.1f; }), "messages arrive");
+        master.disconnectFromApp();
+        app.sourcePort = 0;
+        check (connect (master) && eventually ([&] { return app.sourcePort.load() > 0; }), "told again on reconnecting");
+
+        // A plain socket in the app's place sees where a message really comes from
+        master.disconnectFromApp();
+        app.sourcePort = 0;
+        juce::DatagramSocket ear;
+        check (ear.bindToPort (0) && master.connectToApp ("127.0.0.1", ear.getBoundPort(), FakeApp::httpPort, 45643), "connects to a plain socket");
+        pump (300);
+        setParam (track, "attenuation", -22.0f);
+        juce::String from;
+        int port = 0;
+        char bytes[512];
+        check (eventually ([&] { return ear.waitUntilReady (true, 0) == 1 && ear.read (bytes, sizeof (bytes), false, from, port) > 0; }), "a message comes in");
+        check (port > 0 && port == app.sourcePort.load(), "from the port the app was told (" + juce::String (port) + ", told " + juce::String (app.sourcePort.load()) + ")");
+    }
+
+    /** Azimuth 0 is upstage, as in the app; a session saved when it was the
+        audience goes on that way, and keeps saying so when saved again. */
+    void azimuthZero()
+    {
+        std::cout << "Azimuth 0" << std::endl;
+        FakeApp app;
+        MasterProcessor master;
+        master.prepareToPlay (48000.0, 512);
+
+        juce::MemoryBlock session;
+        for (const bool old : { false, true })
+        {
+            TrackProcessor track (cylindrical());
+            if (old)
+                track.setStateInformation (session.getData(), (int) session.getSize());
+            track.prepareToPlay (48000.0, 512);
+            if (! old)
+                check (connect (master), "connects");
+
+            pump (300);
+            setParam (track, "positionR", 5.0f);
+            setParam (track, "positionTheta", 0.0f);
+            pump (300);
+            setParam (track, "positionR", 4.0f);
+            check (eventually ([&] { return std::abs (app.last ("/wfs/input/positionY 1") - (old ? -4.0f : 4.0f)) < 0.01f; }, 1500),
+                   old ? "a session of 0.0.12 or before: 0 degrees towards the audience" : "0 degrees is upstage");
+
+            // Saved again it says which one it is; saved by 0.0.12 it did not
+            juce::MemoryBlock saved;
+            track.getStateInformation (saved);
+            auto xml = juce::AudioProcessor::getXmlFromBinary (saved.getData(), (int) saved.getSize());
+            check (xml != nullptr && xml->getStringAttribute ("azimuthZero") == (old ? "audience" : "upstage"), "and the session says so");
+            xml->removeAttribute ("azimuthZero");
+            juce::AudioProcessor::copyXmlToBinary (*xml, session);
+        }
+    }
+
+    /** ADM's front is upstage and its left is -X, sent as xyz or as aed. What was
+        saved when the front was the audience keeps doing what it did. */
+    void admFront()
+    {
+        std::cout << "ADM's front" << std::endl;
+        const auto lands = [] (PluginAdmMapping::Vec3 a, float x, float y) { return std::abs (a.x - x) < 0.01f && std::abs (a.y - y) < 0.01f; };
+
+        TargetProfileRegistry fresh;
+        const auto& profile = fresh.get (TargetProfileRegistry::kIdAdmOsc);
+        check (lands (PluginAdmMapping::applyCartesianMapping (-0.25f, 0.5f, 0.0f, profile.admCart), -2.5f, 5.0f), "xyz: front left is upstage, -X");
+        check (lands (PluginAdmMapping::applyPolarMapping (45.0f, 0.0f, 0.5f, profile.admPolar), -3.5355f, 3.5355f), "aed: so it is");
+
+        // As 0.0.12 saved it: Y inverted, no marker
+        auto old = fresh.toState();
+        old.removeProperty (PluginAdmMapping::frontMarker, nullptr);
+        for (auto child : old)
+        {
+            child.getChildWithName ("AdmCart").getChild (1).setProperty ("signFlip", 1, nullptr);
+            child.getChildWithName ("AdmPolar").setProperty ("azimuthOffset", 20.0f, nullptr);
+        }
+        TargetProfileRegistry loaded, again;
+        loaded.fromState (old);
+        again.fromState (loaded.toState());
+        for (const auto* registry : { &loaded, &again })
+        {
+            const auto& was = registry->get (TargetProfileRegistry::kIdAdmOsc);
+            bool same = lands (PluginAdmMapping::applyCartesianMapping (-0.25f, 0.5f, 0.0f, was.admCart), -2.5f, -5.0f);
+            for (float az = -180.0f; az <= 180.0f; az += 15.0f)
+            {
+                const float then = juce::degreesToRadians (180.0f - (az + 20.0f));
+                const auto now = PluginAdmMapping::applyPolarMapping (az, 0.0f, 0.5f, was.admPolar);
+                float a = 0.0f, e = 0.0f, d = 0.0f;
+                PluginAdmMapping::inversePolarMapping (now.x, now.y, now.z, was.admPolar, a, e, d);
+                same = same && lands (now, 5.0f * std::sin (then), 5.0f * std::cos (then))
+                            && std::abs (std::remainder (a - az, 360.0f)) < 0.01f;
+            }
+            check (same, registry == &loaded ? "a project of 0.0.12 lands where it did, and reads back" : "also once saved again");
+        }
+    }
+
     void admOscProfile()
     {
         std::cout << "The ADM-OSC profile" << std::endl;
@@ -427,16 +549,22 @@ namespace
 
         // A project saved by 0.0.11 or before: every axis reading X
         auto& registry = master.getProfileRegistry();
-        for (auto& axis : registry.get (TargetProfileRegistry::kIdAdmOsc).admCart.axes)
+        registry.edit (TargetProfileRegistry::kIdAdmOsc, [] (TargetProfile& p)
         {
-            axis.axisSwap = 0;
-            axis.signFlip = false;
-        }
+            for (auto& axis : p.admCart.axes)
+            {
+                axis.axisSwap = 0;
+                axis.signFlip = false;
+            }
+        });
         juce::MemoryBlock saved;
         master.getStateInformation (saved);
+        auto xml = juce::AudioProcessor::getXmlFromBinary (saved.getData(), (int) saved.getSize());
+        xml->getChildByName ("TargetProfileState")->removeAttribute (PluginAdmMapping::frontMarker);
+        juce::AudioProcessor::copyXmlToBinary (*xml, saved);
         master.setStateInformation (saved.getData(), (int) saved.getSize());
 
-        registry.activeId = TargetProfileRegistry::kIdAdmOsc;
+        registry.setActive (TargetProfileRegistry::kIdAdmOsc);
         master.prepareToPlay (48000.0, 512);
         track.prepareToPlay (48000.0, 512);
         connect (master);
@@ -444,7 +572,7 @@ namespace
         setParam (track, "positionY", 2.0f);
         setParam (track, "positionZ", 3.0f);
         const juce::String xyz = "/adm/obj/1/xyz";
-        check (eventually ([&] { return app.tripleIs (xyz, 0.1f, -0.2f, 0.3f); }, 1500), "sends each axis on its own, Y towards the audience");
+        check (eventually ([&] { return app.tripleIs (xyz, 0.1f, -0.2f, 0.3f); }, 1500), "an old project sends each axis on its own, Y towards the audience as before");
 
         // The half-widths are what is typed: 5 m is the edge of the field
         {
@@ -482,6 +610,35 @@ namespace
         setParam (track, "positionX", 9.9f);
         pump (100);
         check (app.count (xyz) == still, "a move away and back within a tick sends nothing");
+    }
+
+    void customProfile()
+    {
+        std::cout << "The Custom profile" << std::endl;
+        FakeApp app;
+        MasterProcessor master;
+        TrackProcessor track (cartesian());
+        auto& registry = master.getProfileRegistry();
+        registry.edit (TargetProfileRegistry::kIdCustom, [] (TargetProfile& p)
+        {
+            p.paramAddressMap["positionXYZ"] = "/src/{id}/xyz";
+            p.paramAddressMap["attenuation"] = "/src/{id}/gain";
+            p.paramAddressMap["rotation"]    = "/src/rotation";
+        });
+        registry.setActive (TargetProfileRegistry::kIdCustom);
+        master.prepareToPlay (48000.0, 512);
+        track.prepareToPlay (48000.0, 512);
+        connect (master);
+        setParam (track, "positionX", 1.0f);
+        setParam (track, "positionY", 2.0f);
+        setParam (track, "positionZ", 3.0f);
+        setParam (track, "attenuation", -6.0f);
+        setParam (track, "rotation", 45.0f);
+        check (eventually ([&] { return app.tripleIs ("/src/1/xyz", 1.0f, 2.0f, 3.0f); }, 1500), "sends the position to the row that has an address, in metres");
+        pump (200);
+        check (app.count ("/wfs/input/positionX 1") == 0, "and nowhere else");
+        check (std::abs (app.last ("/src/1/gain") + 6.0f) < 0.05f, "a channel named in the address is not sent before the value");
+        check (std::abs (app.last ("/src/rotation 1") - 45.0f) < 0.05f, "one that is not, is");
     }
 
     void masterState()
@@ -663,10 +820,14 @@ int main (int argc, char** argv)
 
     initialValues();
     secondTrack();
+    azimuthZero();
+    sourcePort();
     returnToSentValue();
     admReturn();
     admStart();
+    admFront();
     admOscProfile();
+    customProfile();
     masterState();
     switchedOff();
     slowApp();

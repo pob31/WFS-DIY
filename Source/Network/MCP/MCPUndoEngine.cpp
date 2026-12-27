@@ -2,6 +2,7 @@
 #include "MCPParameterRegistry.h"
 #include "MCPGenericDispatch.h"
 #include "MCPEffectWrites.h"
+#include "MCPNodeChanges.h"
 #include "../OSCProtocolTypes.h"
 #include "../../Parameters/WFSValueTreeState.h"
 #include <optional>
@@ -57,16 +58,7 @@ namespace
         return displayId - 1;
     }
 
-    /** Detect EQ-band records by group name. The Phase 2 generic dispatcher
-        emits group_name = "EQ" for output-EQ tools; the band index is in
-        the original tool arguments under the `band` key (1-based). */
-    bool isEqBandRecord (const ChangeRecord& record)
-    {
-        if (record.affectedGroups.empty())
-            return false;
-        return record.affectedGroups.front().groupName == "EQ";
-    }
-
+    /** The `band` argument of an EQ tool, from 0; -1 when it has none. */
     int extractBandIndex (const ChangeRecord& record)
     {
         if (! record.arguments.isObject())
@@ -93,17 +85,83 @@ namespace
         return a == b;
     }
 
-    /** True if any (channel_id, group_name) pair appears in both records.
-        Phase 5a's dependency rule: a later record "depends on" an earlier
-        one when they share a parameter group on the same channel — so
-        undoing the earlier one rolls back the entire trajectory for that
-        group. */
+    /** One value a record wrote: where it is stored, and what it became. */
+    struct Target
+    {
+        juce::ValueTree node;
+        juce::Identifier param;
+        juce::var after;
+
+        bool isSamePlace (const Target& other) const { return node == other.node && param == other.param; }
+    };
+
+    std::vector<Target> targetsOf (const ChangeRecord& record, WFSValueTreeState& state)
+    {
+        std::vector<Target> targets;
+        const auto add = [&] (const juce::ValueTree& node, int channelIndex, int bandIndex, const juce::var& payload)
+        {
+            if (auto* obj = payload.getDynamicObject())
+                for (const auto& p : obj->getProperties())
+                {
+                    const auto family = MCPEqBand::familyOf (p.name);
+                    auto where = node.isValid() ? node
+                               : family != MCPEqBand::Family::None ? MCPEqBand::node (state, family, channelIndex, bandIndex)
+                                                                   : state.findParameterNode (p.name, channelIndex);
+                    if (where.isValid())
+                        targets.push_back ({ where, p.name, p.value });
+                }
+        };
+
+        for (const auto& sw : record.subWrites)
+            add (sw.node, sw.channelNumber > 0 ? state.getSlotForChannelNumber (sw.channelNumber) : sw.channelIndex,
+                 sw.bandIndex, sw.afterState);
+
+        if (record.subWrites.empty() && record.undoable)
+        {
+            const auto slot = resolveChannelIndex (record, state, record.afterState.getDynamicObject());
+            if (slot.has_value())
+                add ({}, *slot, extractBandIndex (record), record.afterState);
+        }
+        return targets;
+    }
+
+    /** What tells one stored value from all others, as long as it exists. */
+    juce::String placeKey (juce::ValueTree node, const juce::Identifier& param)
+    {
+        juce::String key = param.toString();
+        for (auto parent = node.getParent(); parent.isValid(); node = parent, parent = node.getParent())
+            key << "|" << (node.hasProperty (WFSParameterIDs::id) ? node.getType().toString() + node.getProperty (WFSParameterIDs::id).toString()
+                                                                  : juce::String (parent.indexOf (node)));
+        return key;
+    }
+
+    /** Phase 5a's dependency rule: a later record "depends on" an earlier one
+        when they wrote to the same stored value, or share a parameter group on
+        the same channel - so undoing the earlier one rolls back the entire
+        trajectory. The group alone missed what a record writes outside it: one
+        row for all of an effect's sends, a whole array of speakers. */
+    bool dependsOn (const ChangeRecord& later, const std::vector<Target>& earlierTargets,
+                    const ChangeRecord& earlier, WFSValueTreeState& state);
+
     bool groupsIntersect (const ChangeRecord& a, const ChangeRecord& b)
     {
         for (const auto& ga : a.affectedGroups)
             for (const auto& gb : b.affectedGroups)
                 if (ga.channelId == gb.channelId && ga.groupName == gb.groupName)
                     return true;
+        return false;
+    }
+
+    bool dependsOn (const ChangeRecord& later, const std::vector<Target>& earlierTargets,
+                    const ChangeRecord& earlier, WFSValueTreeState& state)
+    {
+        if (groupsIntersect (earlier, later))
+            return true;
+
+        for (const auto& target : targetsOf (later, state))
+            if (std::any_of (earlierTargets.begin(), earlierTargets.end(),
+                             [&target] (const Target& t) { return t.isSamePlace (target); }))
+                return true;
         return false;
     }
 }
@@ -184,6 +242,14 @@ void MCPUndoEngine::valueTreePropertyChanged (juce::ValueTree& treeWhoseProperty
     if (property == WFSParameterIDs::id && treeWhosePropertyChanged.hasType (WFSParameterIDs::Input))
         forgetRecordsOf (WFSParameterIDs::Inputs);
 
+    // Thousands of writes a second while sources move, and nearly all of them
+    // are of nothing an assistant ever touched
+    {
+        const juce::ScopedLock sl (lastWriterLock);
+        if (recordedParameters.count (property.toString()) == 0)
+            return;
+    }
+
     const auto origin = getCurrentOriginTag();
     const auto now = juce::Time::getCurrentTime();
     const auto newValue = treeWhosePropertyChanged.getProperty (property);
@@ -192,7 +258,7 @@ void MCPUndoEngine::valueTreePropertyChanged (juce::ValueTree& treeWhoseProperty
     // Update the last-writer cache (for staleness detection on undo).
     {
         const juce::ScopedLock sl (lastWriterLock);
-        lastWriterByParamId[paramName] = LastWriter { origin, now, newValue };
+        lastWriterByPlace[placeKey (treeWhosePropertyChanged, property)] = LastWriter { origin, now, newValue };
     }
 
     // Phase 5b Block 3: cross-actor notifications. When a non-MCP write
@@ -217,8 +283,14 @@ void MCPUndoEngine::valueTreePropertyChanged (juce::ValueTree& treeWhoseProperty
         {
             if (rec.affectedParameters.contains (paramName))
             {
-                if (auto* afterObj = rec.afterState.isObject() ? rec.afterState.getDynamicObject() : nullptr)
-                    aiValue = afterObj->getProperty (juce::Identifier (paramName));
+                // The same parameter of another channel is not the AI's
+                const auto targets = targetsOf (rec, state);
+                const auto target = std::find_if (targets.begin(), targets.end(), [&] (const Target& t)
+                                                  { return t.isSamePlace ({ treeWhosePropertyChanged, property, {} }); });
+                if (target == targets.end())
+                    return true;
+
+                aiValue = target->after;
                 if (! rec.affectedGroups.empty())
                     channelId = rec.affectedGroups.front().channelId;
                 activeRecordTimestamp = rec.timestamp;
@@ -310,21 +382,17 @@ juce::Array<juce::var> MCPUndoEngine::drainPendingNotifications()
 
 UndoResult MCPUndoEngine::checkStalenessOrEmpty (const ChangeRecord& record) const
 {
-    // No after-state means we can't compare current vs AI value.
-    auto* afterObj = record.afterState.isObject() ? record.afterState.getDynamicObject() : nullptr;
-    if (afterObj == nullptr)
-        return UndoResult::fail ({}, {});  // empty errorCode → "no staleness, proceed"
-
     juce::Array<juce::var> drifts;
 
     {
         const juce::ScopedLock sl (lastWriterLock);
 
-        for (const auto& paramName : record.affectedParameters)
+        for (const auto& target : targetsOf (record, state))
         {
-            auto it = lastWriterByParamId.find (paramName);
-            if (it == lastWriterByParamId.end())
-                continue;  // never seen a write for this param
+            const auto paramName = target.param.toString();
+            auto it = lastWriterByPlace.find (placeKey (target.node, target.param));
+            if (it == lastWriterByPlace.end())
+                continue;  // never seen a write for this value
 
             const LastWriter& lw = it->second;
 
@@ -339,8 +407,7 @@ UndoResult MCPUndoEngine::checkStalenessOrEmpty (const ChangeRecord& record) con
             // the operator dragged but coincidentally landed on the AI's value
             // — not stale per the design doc. Loose-numeric equality so
             // var(1) and var(1.0) are treated as equal.
-            const juce::Identifier paramId (paramName);
-            const juce::var aiValue = afterObj->getProperty (paramId);
+            const juce::var& aiValue = target.after;
             if (varEqualsLoose (lw.value, aiValue))
                 continue;
 
@@ -468,6 +535,7 @@ juce::Array<int> MCPUndoEngine::previewUndo (int recordIndex) const
     if (! target.undoable)
         return indices;
 
+    const auto targets = targetsOf (target, state);
     indices.add (recordIndex);
     for (int i = recordIndex + 1; i < total; ++i)
     {
@@ -475,7 +543,7 @@ juce::Array<int> MCPUndoEngine::previewUndo (int recordIndex) const
         // Non-undoable records never join a chain either — they have no
         // affected parameters to restore, and dragging one along would
         // remove it from the history for nothing.
-        if (undoRing.peekAt (i, later) && later.undoable && groupsIntersect (target, later))
+        if (undoRing.peekAt (i, later) && later.undoable && dependsOn (later, targets, target, state))
             indices.add (i);
     }
 
@@ -671,6 +739,13 @@ UndoResult MCPUndoEngine::redoLast()
 
 void MCPUndoEngine::onNewStateModifyingRecord()
 {
+    if (ChangeRecord newest; undoRing.peekAt (undoRing.size() - 1, newest))
+    {
+        const juce::ScopedLock sl (lastWriterLock);
+        for (const auto& name : newest.affectedParameters)
+            recordedParameters.insert (name);
+    }
+
     redoRing->clear();
 }
 
@@ -727,8 +802,13 @@ juce::String MCPUndoEngine::writePayloadHere (const ChangeRecord& record,
             const juce::Identifier paramId = props.getName (i);
             const juce::var value = props.getValueAt (i);
 
-            if (bandIndex >= 0 && channelIndex >= 0)
-                state.setOutputEQBandParameterWithArrayPropagation (channelIndex, bandIndex, paramId, value);
+            if (const auto family = MCPEqBand::familyOf (paramId); family != MCPEqBand::Family::None)
+            {
+                // This band alone: what Apply to Array moved has its own sub-writes
+                if (! MCPEqBand::node (state, family, channelIndex, bandIndex).isValid())
+                    return "that EQ band no longer exists";
+                MCPEqBand::write (state, family, channelIndex, bandIndex, paramId, value, true);
+            }
             else if (MCPEffect::isChannelParameter (paramId))
             {
                 // The route the write took (MCPEffectWrites.h): undoing a
@@ -745,6 +825,31 @@ juce::String MCPUndoEngine::writePayloadHere (const ChangeRecord& record,
             }
             else
                 state.setParameter (paramId, value, channelIndex);
+        }
+        return {};
+    };
+
+    // A write on a node goes back as it was, in the undo history of its tab
+    auto applyToNode = [this] (juce::ValueTree node, juce::DynamicObject* payloadObj) -> juce::String
+    {
+        if (payloadObj == nullptr)
+            return "payload is not an object";
+
+        auto root = node;
+        while (root.getParent().isValid() && ! root.hasType (WFSParameterIDs::Effect) && ! root.hasType (WFSParameterIDs::Output)
+               && ! root.hasType (WFSParameterIDs::Input))
+            root = root.getParent();
+        const auto domain = root.hasType (WFSParameterIDs::Effect) ? UndoDomain::Effects
+                          : root.hasType (WFSParameterIDs::Output) ? UndoDomain::Output
+                          : root.hasType (WFSParameterIDs::Input)  ? UndoDomain::Input : UndoDomain::Reverb;
+        WFSValueTreeState::ScopedUndoDomain scope (state, domain);
+
+        for (const auto& p : payloadObj->getProperties())
+        {
+            if (p.value.isVoid())
+                node.removeProperty (p.name, state.getActiveUndoManager());
+            else
+                state.writeSubTreeProperty (node, p.name, p.value, state.getActiveUndoManager());
         }
         return {};
     };
@@ -791,7 +896,8 @@ juce::String MCPUndoEngine::writePayloadHere (const ChangeRecord& record,
                     const auto& sw = record.subWrites[(size_t) i];
                     auto* payloadObj = sw.beforeState.isObject()
                                          ? sw.beforeState.getDynamicObject() : nullptr;
-                    const auto err = applyOne (indices[(size_t) i], sw.bandIndex, payloadObj);
+                    const auto err = sw.node.isValid() ? applyToNode (sw.node, payloadObj)
+                                                         : applyOne (indices[(size_t) i], sw.bandIndex, payloadObj);
                     if (err.isNotEmpty())
                         return "Sub-write " + juce::String (i) + " (undo): " + err;
                 }
@@ -803,7 +909,8 @@ juce::String MCPUndoEngine::writePayloadHere (const ChangeRecord& record,
                     const auto& sw = record.subWrites[(size_t) i];
                     auto* payloadObj = sw.afterState.isObject()
                                          ? sw.afterState.getDynamicObject() : nullptr;
-                    const auto err = applyOne (indices[(size_t) i], sw.bandIndex, payloadObj);
+                    const auto err = sw.node.isValid() ? applyToNode (sw.node, payloadObj)
+                                                         : applyOne (indices[(size_t) i], sw.bandIndex, payloadObj);
                     if (err.isNotEmpty())
                         return "Sub-write " + juce::String (i) + " (redo): " + err;
                 }
@@ -835,8 +942,7 @@ juce::String MCPUndoEngine::writePayloadHere (const ChangeRecord& record,
         if (! channelIndex.has_value())
             return "Input channel " + juce::String (recordChannelId) + " is no longer live";
 
-        const bool isEqBand = isEqBandRecord (record);
-        const int bandIndex = isEqBand ? extractBandIndex (record) : -1;
+        const int bandIndex = extractBandIndex (record);
 
         return applyOne (*channelIndex, bandIndex, payloadObj);
     }

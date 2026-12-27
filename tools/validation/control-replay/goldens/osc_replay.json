@@ -29,7 +29,7 @@
   "fx2.sendOns.width": 64,
   "global.linkMode": 2,
   "global.loopGuardCeil": 3.5,
-  "global.mapVisible": 0,
+  "global.mapVisible": 1,
   "global.maxDelaySeconds.afterText": "5",
   "global.workerThreads.afterText": "3",
   "input1.positionX": [

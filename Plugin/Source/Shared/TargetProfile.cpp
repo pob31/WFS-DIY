@@ -1,4 +1,6 @@
 #include "TargetProfile.h"
+#include <algorithm>
+#include <utility>
 
 namespace wfs::plugin
 {
@@ -35,14 +37,15 @@ namespace wfs::plugin
         const juce::Identifier idMapKey             ("key");
         const juce::Identifier idMapValue           ("value");
 
-        /** Each axis from its own, and Y mirrored: ADM's front is the audience,
-            WFS-DIY's +Y is upstage. The mapping the app gives a new project. */
-        void setDefaultAxes (PluginAdmMapping::CartesianMappingConfig& cfg)
+        /** Each axis from its own: ADM's front is upstage, WFS-DIY's +Y. The
+            mapping the app gives a new project. Up to 0.0.12 the front was the
+            audience, and Y inverted. */
+        void setDefaultAxes (PluginAdmMapping::CartesianMappingConfig& cfg, bool frontIsAudience = false)
         {
             for (int a = 0; a < 3; ++a)
             {
                 cfg.axes[a].axisSwap = a;
-                cfg.axes[a].signFlip = (a == 1);
+                cfg.axes[a].signFlip = frontIsAudience && a == 1;
             }
         }
 
@@ -127,7 +130,7 @@ namespace wfs::plugin
             parent.appendChild (node, nullptr);
         }
 
-        void cartCfgFromTree (PluginAdmMapping::CartesianMappingConfig& cfg, const juce::ValueTree& parent)
+        void cartCfgFromTree (PluginAdmMapping::CartesianMappingConfig& cfg, const juce::ValueTree& parent, bool frontIsAudience)
         {
             const auto node = parent.getChildWithName (idAdmCart);
             if (! node.isValid()) return;
@@ -150,7 +153,7 @@ namespace wfs::plugin
             // Up to 0.0.11 all three axes were stored as reading ADM X, with no
             // way to choose that, so it was never meant.
             if (cfg.axes[0].axisSwap == 0 && cfg.axes[1].axisSwap == 0 && cfg.axes[2].axisSwap == 0)
-                setDefaultAxes (cfg);
+                setDefaultAxes (cfg, frontIsAudience);
         }
 
         void polarCfgToTree (const PluginAdmMapping::PolarMappingConfig& cfg, juce::ValueTree& parent)
@@ -166,11 +169,13 @@ namespace wfs::plugin
             parent.appendChild (node, nullptr);
         }
 
-        void polarCfgFromTree (PluginAdmMapping::PolarMappingConfig& cfg, const juce::ValueTree& parent)
+        void polarCfgFromTree (PluginAdmMapping::PolarMappingConfig& cfg, const juce::ValueTree& parent, bool frontIsAudience)
         {
             const auto node = parent.getChildWithName (idAdmPolar);
             if (! node.isValid()) return;
             cfg.azimuthOffset  = static_cast<float> (node.getProperty (idAzimuthOffset, 0.0f));
+            if (frontIsAudience)
+                cfg.azimuthOffset = PluginAdmMapping::offsetFromAudienceFront (cfg.azimuthOffset);
             cfg.azimuthFlip    = static_cast<int>   (node.getProperty (idAzimuthFlip, 0)) != 0;
             cfg.elevationFlip  = static_cast<int>   (node.getProperty (idElevationFlip, 0)) != 0;
             cfg.distBreakpoint = static_cast<float> (node.getProperty (idDistBreakpoint, 0.5f));
@@ -220,13 +225,13 @@ namespace wfs::plugin
             return node;
         }
 
-        void profileFromTree (TargetProfile& p, const juce::ValueTree& node)
+        void profileFromTree (TargetProfile& p, const juce::ValueTree& node, bool frontIsAudience)
         {
             p.admEchoEnabled = static_cast<int> (node.getProperty (idAdmEchoEnabled, p.admEchoEnabled ? 1 : 0)) != 0;
             const juce::String ct = node.getProperty (idCoordTarget, coordTargetToString (p.coordTarget)).toString();
             p.coordTarget = coordTargetFromString (ct);
-            cartCfgFromTree (p.admCart, node);
-            polarCfgFromTree (p.admPolar, node);
+            cartCfgFromTree (p.admCart, node, frontIsAudience);
+            polarCfgFromTree (p.admPolar, node, frontIsAudience);
             mapFromTree (p.paramAddressMap, node);
         }
     }
@@ -240,6 +245,7 @@ namespace wfs::plugin
         profiles[kIdWfsDiy] = makeWfsDiy();
         profiles[kIdAdmOsc] = makeAdmOsc();
         profiles[kIdCustom] = makeCustom();
+        publish();
     }
 
     const TargetProfile& TargetProfileRegistry::get (const juce::String& id) const
@@ -250,12 +256,38 @@ namespace wfs::plugin
         return profiles.find (kIdWfsDiy)->second;
     }
 
-    TargetProfile& TargetProfileRegistry::get (const juce::String& id)
+    TargetProfile& TargetProfileRegistry::find (const juce::String& id)
     {
-        auto it = profiles.find (id);
-        if (it != profiles.end())
-            return it->second;
-        return profiles.find (kIdWfsDiy)->second;
+        return const_cast<TargetProfile&> (std::as_const (*this).get (id));
+    }
+
+    void TargetProfileRegistry::setActive (const juce::String& id)
+    {
+        {
+            const std::lock_guard<std::mutex> sl (lock);
+            activeId = id;
+        }
+        publish();
+    }
+
+    void TargetProfileRegistry::publish()
+    {
+        const std::lock_guard<std::mutex> sl (lock);
+        std::shared_ptr<const TargetProfile> next = std::make_shared<TargetProfile> (active());
+        {
+            const juce::SpinLock::ScopedLockType pl (publishedLock);
+            published.swap (next);
+        }
+        retired.push_back (std::move (next));
+        retired.erase (std::remove_if (retired.begin(), retired.end(),
+                                       [] (const auto& p) { return p.use_count() <= 1; }),
+                       retired.end());
+    }
+
+    std::shared_ptr<const TargetProfile> TargetProfileRegistry::snapshot() const
+    {
+        const juce::SpinLock::ScopedLockType pl (publishedLock);
+        return published;
     }
 
     juce::StringArray TargetProfileRegistry::allIds() const
@@ -265,8 +297,10 @@ namespace wfs::plugin
 
     juce::ValueTree TargetProfileRegistry::toState() const
     {
+        const std::lock_guard<std::mutex> sl (lock);
         juce::ValueTree root (idTargetProfileState);
         root.setProperty (idActiveProfile, activeId, nullptr);
+        root.setProperty (PluginAdmMapping::frontMarker, PluginAdmMapping::frontUpstage, nullptr);
         for (const auto& id : allIds())
         {
             const auto it = profiles.find (id);
@@ -280,6 +314,9 @@ namespace wfs::plugin
     {
         if (! root.isValid() || root.getType() != idTargetProfileState)
             return;
+        {
+        const std::lock_guard<std::mutex> sl (lock);
+        const bool frontIsAudience = ! root.hasProperty (PluginAdmMapping::frontMarker);   // saved by 0.0.12 or before
         const juce::String storedActive = root.getProperty (idActiveProfile).toString();
         if (storedActive.isNotEmpty())
             activeId = storedActive;
@@ -290,8 +327,10 @@ namespace wfs::plugin
             const juce::String id = child.getProperty (idProfileId).toString();
             auto it = profiles.find (id);
             if (it == profiles.end()) continue;
-            profileFromTree (it->second, child);
+            profileFromTree (it->second, child, frontIsAudience);
         }
+        }
+        publish();
     }
 
     //==========================================================================
@@ -349,9 +388,43 @@ namespace wfs::plugin
                    .replace ("{ch}", juce::String (channelId));
     }
 
+    OutEvent TargetProfileTranslator::oneFloat (const juce::String& tmpl, int channelId, float value)
+    {
+        // A channel named in the address is not sent again in front of the value
+        const auto path = substituteId (tmpl, channelId);
+        return { false, path, path == tmpl ? channelId : -channelId, value, 0, 0 };
+    }
+
+    void TargetProfileTranslator::emitCustomPosition (const TargetProfile& profile, int channelId,
+                                                      const CachedPos& pos, std::vector<OutEvent>& out)
+    {
+        // The rows that have an address, whichever they are: another program's
+        // addresses are nobody's to guess.
+        const auto address = [&] (const char* key)
+        {
+            const auto it = profile.paramAddressMap.find (key);
+            return it != profile.paramAddressMap.end() ? it->second : juce::String();
+        };
+
+        if (const auto xyz = address ("positionXYZ"); xyz.isNotEmpty())   // metres, as the single axes
+            out.push_back ({ true, substituteId (xyz, channelId), channelId, pos.x, pos.y, pos.z });
+        if (const auto aed = address ("positionAed"); aed.isNotEmpty())
+        {
+            float azimuth = 0.0f, elevation = 0.0f, distance = 0.0f;
+            PluginAdmMapping::inversePolarMapping (pos.x, pos.y, pos.z, profile.admPolar, azimuth, elevation, distance);
+            out.push_back ({ true, substituteId (aed, channelId), channelId, azimuth, elevation, distance });
+        }
+
+        const std::pair<const char*, float> axes[] = { { "positionX", pos.x }, { "positionY", pos.y }, { "positionZ", pos.z } };
+        for (const auto& [key, value] : axes)
+            if (const auto one = address (key); one.isNotEmpty())
+                out.push_back (oneFloat (one, channelId, value));
+    }
+
     void TargetProfileTranslator::emitPositionForActive (int channelId, std::vector<OutEvent>& out)
     {
-        const auto& profile = registry.active();
+        const auto held = registry.snapshot();
+        const auto& profile = *held;
         const auto pos = getCache (channelId);
         if (! pos.valid) return;
 
@@ -359,22 +432,14 @@ namespace wfs::plugin
         {
             case CoordTarget::WfsCartMeters:
             {
-                // Per-axis 1f. WFS-DIY profile path: emit the standard /wfs/input/positionX|Y|Z.
-                // Custom profile path: look up address templates if present, else fall back to standard.
-                const bool isCustom = (profile.id == TargetProfileRegistry::kIdCustom);
-                auto pickPath = [&] (const juce::String& reservedKey, const juce::String& fallback) -> juce::String
+                if (profile.id == TargetProfileRegistry::kIdCustom)
                 {
-                    if (isCustom)
-                    {
-                        auto it = profile.paramAddressMap.find (reservedKey);
-                        if (it != profile.paramAddressMap.end() && it->second.isNotEmpty())
-                            return substituteId (it->second, channelId);
-                    }
-                    return fallback;
-                };
-                out.push_back ({ false, pickPath ("positionX", "/wfs/input/positionX"), channelId, pos.x, 0, 0 });
-                out.push_back ({ false, pickPath ("positionY", "/wfs/input/positionY"), channelId, pos.y, 0, 0 });
-                out.push_back ({ false, pickPath ("positionZ", "/wfs/input/positionZ"), channelId, pos.z, 0, 0 });
+                    emitCustomPosition (profile, channelId, pos, out);
+                    return;
+                }
+                out.push_back ({ false, "/wfs/input/positionX", channelId, pos.x, 0, 0 });
+                out.push_back ({ false, "/wfs/input/positionY", channelId, pos.y, 0, 0 });
+                out.push_back ({ false, "/wfs/input/positionZ", channelId, pos.z, 0, 0 });
                 return;
             }
 
@@ -427,7 +492,8 @@ namespace wfs::plugin
     void TargetProfileTranslator::emitNonPosition (const juce::String& paramName, int channelId,
                                                     float value, std::vector<OutEvent>& out)
     {
-        const auto& profile = registry.active();
+        const auto held = registry.snapshot();
+        const auto& profile = *held;
 
         if (profile.id == TargetProfileRegistry::kIdWfsDiy)
         {
@@ -440,7 +506,7 @@ namespace wfs::plugin
         auto it = profile.paramAddressMap.find (paramName);
         if (it == profile.paramAddressMap.end() || it->second.isEmpty())
             return;
-        out.push_back ({ false, substituteId (it->second, channelId), channelId, value, 0, 0 });
+        out.push_back (oneFloat (it->second, channelId, value));
     }
 
     void TargetProfileTranslator::translate1f (const juce::String& path, int channelId, float value,
@@ -449,7 +515,7 @@ namespace wfs::plugin
         if (! path.startsWith ("/wfs/input/"))
         {
             // Unknown family; pass through only on WFS-DIY.
-            if (registry.activeId == TargetProfileRegistry::kIdWfsDiy)
+            if (registry.snapshot()->id == TargetProfileRegistry::kIdWfsDiy)
                 out.push_back ({ false, path, channelId, value, 0, 0 });
             return;
         }
@@ -473,7 +539,7 @@ namespace wfs::plugin
         // Expected: /adm/obj/<id>/xyz or /aed
         if (! path.startsWith ("/adm/obj/"))
         {
-            if (registry.activeId == TargetProfileRegistry::kIdWfsDiy)
+            if (registry.snapshot()->id == TargetProfileRegistry::kIdWfsDiy)
                 out.push_back ({ true, path, 0, v1, v2, v3 });
             return;
         }
@@ -490,14 +556,15 @@ namespace wfs::plugin
 
         // The app applies the mapping assigned to the input, which only it knows:
         // ADM goes to it as it is.
-        if (registry.activeId == TargetProfileRegistry::kIdWfsDiy)
+        if (registry.snapshot()->id == TargetProfileRegistry::kIdWfsDiy)
         {
             out.push_back ({ true, path, channelId, v1, v2, v3 });
             return;
         }
 
         // Another target: through metres, with the active profile's mapping
-        const auto& profile = registry.active();
+        const auto held = registry.snapshot();
+        const auto& profile = *held;
         if (suffix == "xyz")
         {
             const auto cart = PluginAdmMapping::applyCartesianMapping (v1, v2, v3, profile.admCart);

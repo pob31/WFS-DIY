@@ -232,8 +232,17 @@ void MCPOSCQueryAuditor::run()
     // app can STORE the parameter: a node can be published and the write still
     // dropped, which is exactly how a quarter of this surface went inert. Shared
     // with the WFS_TEST_MCP_SURFACE self-test so the two cannot disagree.
-    const auto surface = SurfaceAudit::run (generated, valueTreeState);
+    // On the message thread: it reads the whole state, and asking for a
+    // cluster's node can create one.
+    juce::MessageManager::callAsync ([&log = mcpLogger, &state = valueTreeState, generated, alive = std::weak_ptr<bool> (alive)]
+    {
+        if (! alive.expired())
+            reportSurface (log, SurfaceAudit::run (generated, state));
+    });
+}
 
+void MCPOSCQueryAuditor::reportSurface (MCPLogger& mcpLogger, const SurfaceAudit::Result& surface)
+{
     int loggedDead = 0;
     for (const auto& line : surface.deadDetails)
     {

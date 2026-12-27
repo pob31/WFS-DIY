@@ -1,6 +1,8 @@
 # CI / Release automation (GitHub Actions)
 
-Two workflows under `.github/workflows/`:
+The workflows under `.github/workflows/`: `ci.yml` and `release.yml` for the app,
+`plugins-ci.yml` and `plugins-release.yml` for the DAW plugins, and
+`headtrack-plugin.yml` for the webcam head tracker. The first two:
 
 - **`ci.yml`** — on every push / PR to `main`: a Debug build on macOS, Windows and
   Linux so a broken build is caught immediately. No secrets, no packaging.
@@ -25,13 +27,13 @@ CI env vars are absent).
 
 ## One-time setup: secrets
 
-Create a protected environment named **`release`** (repo → Settings →
-Environments → New environment → `release`; optionally add required reviewers),
+Create a protected environment named **`WFS-DIY`** (repo → Settings →
+Environments → New environment → `WFS-DIY`; optionally add required reviewers),
 then add these **5 secrets** to that environment:
 
 | Secret | What it is |
 |---|---|
-| `MACOS_CERT_P12_BASE64` | Your "Developer ID Application" cert **+ private key**, exported as `.p12`, base64-encoded |
+| `MACOS_CERT_P12_BASE64` | Your "Developer ID Application" **and** "Developer ID Installer" certs, each **+ private key**, exported together as one `.p12`, base64-encoded. The plugins' `.pkg` needs the second one |
 | `MACOS_CERT_PASSWORD` | The password you set when exporting the `.p12` |
 | `NOTARY_API_KEY_BASE64` | App Store Connect API key (`AuthKey_XXXX.p8`), base64-encoded |
 | `NOTARY_API_KEY_ID` | The key's **Key ID** (e.g. `ABCD1234EF`) |
@@ -43,7 +45,7 @@ then add these **5 secrets** to that environment:
 ### Generating the certificate `.p12`
 1. Keychain Access → **login** keychain → Certificates.
 2. Right-click **"Developer ID Application: Pierre-Olivier Boulant (TVYU3CS2N7)"**,
-   expand it, select **both** the certificate **and** its private key → **Export 2 items…** → `.p12`, set a password.
+   expand it, select **both** the certificate **and** its private key; add **"Developer ID Installer: …"** and its key the same way → **Export 4 items…** → `.p12`, set a password.
 3. Encode for the secret:
    ```bash
    base64 -i DeveloperID.p12 | pbcopy   # paste into MACOS_CERT_P12_BASE64

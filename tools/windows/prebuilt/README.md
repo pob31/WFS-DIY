@@ -18,7 +18,8 @@ ROCm 7.1 clang++ against the MSVC dynamic UCRT. Adds the **node-parallel SDN por
 (`c12f3b6`) and the **`WFS_SDN_TRACE` mapping log** (`3da516a`) over the previous
 snapshot; still carries the SDN N-invariant output gain (`c7dad5c`) and the GPU
 host-path work (M1 blocking event waits, M2 upload diet, M3 GpuHostWorkPool).
-Update this line whenever you recommit the DLL.
+Update this line whenever you recommit the DLL, and `wfs_hip.dll.sha256` with it
+(`(Get-FileHash wfs_hip.dll).Hash`): the release refuses a DLL that does not match.
 
 Validated on gfx1103 (Radeon 780M) / ROCm 7.1 the same day: `test-gpu-plugin.exe`
 7/7 PASS exit 0, SDN peak `0.0633` matching the Linux gfx1103 reference, and both

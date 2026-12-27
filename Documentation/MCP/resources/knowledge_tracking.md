@@ -83,13 +83,7 @@ A practical rule: a clear 2 cm physical gap around the antenna of an RF tag impr
 
 ## Per-input tracking assignment
 
-Each input channel can be controlled by **one or two tags**. When two tags are assigned, the average of their positions is used.
-
-Why two tags?
-
-- **Redundancy** — if one tag has poor signal momentarily, the other provides position data.
-- **Body center estimation** — placing one tag at the front and one at the back of a performer averages to roughly their body center, which is a more stable position than either tag alone.
-- **Pair tracking** — for dancers in close partnership where the WFS source represents both.
+Each input channel follows **one tag**, by its tracking ID.
 
 A single tag can be associated with multiple input channels — useful when a single performer drives several audio inputs (a singer with a wireless mic and a guitar pickup, for example).
 

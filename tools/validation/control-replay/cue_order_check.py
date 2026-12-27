@@ -80,12 +80,25 @@ def main() -> int:
             for packet in packets:
                 osc.send_raw(packet)
 
+    markers = iter(range(1, 10_000))
+
+    def settle() -> None:
+        """Until the app has taken all that was sent. A marker sent now is applied
+        after it, so this hides no wrong order; a fixed wait was at times shorter
+        than the app was busy, and read the state from before the messages."""
+        want = -0.5 * (next(markers) % 100)
+        fire(False, level(5, want))
+        end = time.monotonic() + 3.0
+        while abs(read("/wfs/input/5/attenuation") - want) > 0.01 and time.monotonic() < end:
+            time.sleep(0.02)
+
     def put(*messages: tuple[str, list], wait: float = 0.25) -> None:
         """One at a time, each in a tick of its own."""
         for message in messages:
             fire(False, message)
             time.sleep(0.05)
         time.sleep(wait)
+        settle()
 
     def level(channel: int, db: float, seconds: float | None = None) -> tuple[str, list]:
         return "/wfs/input/attenuation", [("i", channel), ("f", db)] + ([("f", seconds)] if seconds else [])
@@ -110,22 +123,31 @@ def main() -> int:
                 put(level(1, -10.0), level(3, -10.0), ("/wfs/input/snapshot/store", [("s", scene)]), wait=0.8)
                 put(level(1, -20.0), level(3, -20.0))
                 fire(as_bundle, level(1, -6.0), ("/wfs/input/snapshot/load", [("s", scene)]), level(3, -60.0))
-                time.sleep(0.8)
+                time.sleep(0.5)
+                settle()
                 check(f"{how}: a level sent after a snapshot load stays", read("/wfs/input/3/attenuation"), -60.0)
                 check(f"{how}: ...and the snapshot replaced the one before it", read("/wfs/input/1/attenuation"), -10.0)
 
                 put(level(3, -20.0))
                 fire(as_bundle, level(3, -12.0), ("/wfs/input/snapshot/store", [("s", scene + " stored")]), level(3, -50.0))
-                time.sleep(0.8)
+                time.sleep(0.5)
+                settle()
                 check(f"{how}: a level sent after a store is the live one", read("/wfs/input/3/attenuation"), -50.0)
                 put(("/wfs/input/snapshot/load", [("s", scene + " stored")]), wait=0.8)
                 check(f"{how}: ...and the one before it is the stored one", read("/wfs/input/3/attenuation"), -12.0)
 
                 put(level(1, -10.0))
+                fired = time.monotonic()
                 fire(as_bundle, level(1, -60.0), level(1, 0.0, 1.0))
-                time.sleep(0.25)
+                # The first value that is not the old one: a fade from -60 passes below
+                # -10 dB, one from -10 dB never does. When it shows up is not the point,
+                # and a busy computer can answer a read before it takes the message.
                 start = read("/wfs/input/1/attenuation")
-                check(f"{how}: a fade starts from the level set just before it", start, -48.0, 11.0)
+                while start == -10.0 and time.monotonic() - fired < 0.8:
+                    time.sleep(0.02)
+                    start = read("/wfs/input/1/attenuation")
+                print(f"[order]       {how}: first seen after {1000 * (time.monotonic() - fired):.0f} ms, at {start:.1f} dB")
+                check(f"{how}: a fade starts from the level set just before it", start, -40.0, 20.5)
                 time.sleep(1.2)
                 check(f"{how}: ...and arrives", read("/wfs/input/1/attenuation"), 0.0)
 
@@ -134,31 +156,31 @@ def main() -> int:
                     ("/wfs/input/positionX", [("i", 2), ("f", 0.0)]), ("/wfs/input/positionY", [("i", 2), ("f", 3.0)]),
                     ("/wfs/input/constraintDistance", [("i", 2), ("i", 1)]))
                 fire(as_bundle, ("/wfs/input/positionX", [("i", 2), ("f", 3.0)]), ("/wfs/input/positionY", [("i", 2), ("f", 0.0)]))
-                time.sleep(0.3)
+                settle()
                 check(f"{how}: X and Y under a distance limit land where they say, X", read("/wfs/input/2/positionX"), 3.0)
                 check(f"{how}: ...and Y", read("/wfs/input/2/positionY"), 0.0)
 
                 put(effect("modMode", ("i", 0)), effect("modDelay", ("f", 9.0)))
                 fire(as_bundle, effect("modMode", ("i", 1)), effect("modDelay", ("f", 5.0)))
-                time.sleep(0.3)
+                settle()
                 check(f"{how}: a flanger keeps the delay sent with it", effect_value(app, "effectModDelay"), 5.0)
 
                 put(effect("delayTapMode", ("i", 0)), effect("delayTapTime", ("i", 2), ("f", 300.0)))
                 fire(as_bundle, effect("delayTapMode", ("i", 1)), effect("delayTapTime", ("i", 2), ("f", 480.0)))
-                time.sleep(0.3)
+                settle()
                 check(f"{how}: a delay sent its pattern and a tap time plays the pattern", effect_value(app, "effectDelayTapMode"), 1.0)
 
                 put(level(1, -10.0))
                 step = ("/remoteInput/attenuation", [("i", 1), ("s", "dec"), ("f", 1.0)])
                 fire(as_bundle, step, step, step, step)
-                time.sleep(0.3)
+                settle()
                 check(f"{how}: four steps of -1 dB add up", read("/wfs/input/1/attenuation"), -14.0)
 
                 for family in ("input", "reverb", "effect"):
                     macro = f"/wfs/{family}/muteMacro"
                     put((macro, [("i", 1), ("i", 2)]))
                     fire(as_bundle, (macro, [("i", 1), ("i", 1)]), (macro, [("i", 1), ("i", 3)]), (macro, [("i", 1), ("i", 3)]))
-                    time.sleep(0.3)
+                    settle()
                     check(f"{how}: {family}: mute all, inverted twice, is all muted", muted(app, family, True), outputs)
                     put((macro, [("i", 1), ("i", 4)]))
                     check(f"{how}: {family}: mute odd", muted(app, family, False), (outputs + 1) // 2)

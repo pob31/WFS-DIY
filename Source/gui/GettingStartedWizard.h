@@ -514,14 +514,14 @@ public:
         auto* cardPtr = card.release();
 
         // Use MessageManager::callAsync for safe cleanup (same pattern as ChannelSelectorOverlay)
-        juce::MessageManager::callAsync([this, overlayPtr, cardPtr]()
+        juce::MessageManager::callAsync([this, overlayPtr, cardPtr, stillHere = std::weak_ptr<bool>(alive)]()
         {
-            parent.removeChildComponent(overlayPtr);
-            parent.removeChildComponent(cardPtr);
+            // Deleting a component takes it out of its parent; opening the
+            // wizard again may have replaced this one meanwhile
             delete overlayPtr;
             delete cardPtr;
 
-            if (onWizardClosed)
+            if (! stillHere.expired() && onWizardClosed)
                 onWizardClosed();
         });
     }
@@ -604,6 +604,7 @@ public:
 
 private:
     juce::Component& parent;
+    std::shared_ptr<bool> alive = std::make_shared<bool>(true);   // for what is posted to the message thread
     std::function<void(int)> switchTab;
     std::unique_ptr<WizardSpotlightOverlay> overlay;
     std::unique_ptr<WizardInstructionCard> card;
@@ -665,8 +666,10 @@ private:
             step.onEnter();
 
         // Update spotlight — use callAsync so the tab switch/layout has time to complete
-        juce::MessageManager::callAsync([this]()
+        juce::MessageManager::callAsync([this, stillHere = std::weak_ptr<bool>(alive)]()
         {
+            if (stillHere.expired())
+                return;
             if (!overlay || !card || currentStepIndex < 0 || currentStepIndex >= (int)steps.size())
                 return;
 

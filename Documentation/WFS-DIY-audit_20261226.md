@@ -18,12 +18,37 @@ Security findings are not in this file. They are reported to the maintainer sepa
 
 ### Status: what has been fixed since
 
-Every High and every Medium finding of this report, and these from section 5: network-R23, network-R25, plugin-R9 and state-R8. Of section 6, gui-N8 and build-N4. The rest of sections 5 and 6 is open. Two fixes differ from the one proposed:
+Every High and every Medium finding of this report, and these from section 5: network-R23, network-R25, plugin-R9 and state-R8. Of section 6, gui-N8 and build-N4. Released in beta75.
+
+Since then, on the branch `fix/audit-older-mediums`:
+
+- **Section 6:** every Medium. For s5-mcp-3, an assistant now confirms before mute-all and before a change of network target; a large EQ boost still applies at once, and nothing is rate-limited.
+- **Section 5:** everything except gui-R33.
+- **Section 6, Lows:** everything except the rows below.
+- **gui-R33 is intended:** the dead zone keeps a push of the Space Mouse from turning the input as well.
+
+Still open:
+
+| Item | Why |
+|---|---|
+| state-N10 | Only for shows from the first builds; running those migrations on every load is the larger risk. |
+| s5-audio-7 | The LFO's timer runs whatever tab is shown; moving it changes nothing that is heard. |
+| build-N8, s5-build-6 to 9, 15 to 18, s5-network-7 | Upkeep: documentation figures, more CI, large files, unused code and OpenSSL libraries. |
+| s5-build-10 | The packages have the licence and the notices; the full AGPL, BSD and Apache texts are still links. |
+
+These fixes differ from the one proposed:
 
 | Item | Note |
 |---|---|
 | audio-R3 | The height factor is left out on both paths instead of applied to both: the reflection's level was already worked out that way. |
 | network-R19 | The three addresses apply the macro instead of being removed. Exported cues leave it out: they send the mutes themselves. |
+| network-N20 | New DAW sessions count the azimuth from upstage as the app does. Older ones keep counting from the audience: their automation cannot be rewritten. |
+| gui-R47 | `/wfs/effect/editOnMap 1` now also shows the returns on the Map. |
+| state-R6 | The two descriptions are corrected: the highest number is given again once it is free. |
+| plugin-R8 | The Master names the port it sends from (OSC Query command `OSC_SOURCE`), and the app holds a change back only from the client whose port sent it. |
+| s5-state-5 | A save keeps the last 24 hours, the newest 50 and the last of each of the newest 50 days, and complete sets whole. |
+| s5-audio-12 | A block that does not divide by the ratio runs the reverb at the device's rate. |
+| audio-R16 | The fix for AMD needs `wfs_hip.dll` rebuilt on an AMD machine; the one in the repository is older. |
 
 Not tried yet: two-finger scrolling on the patch matrix (gui-R17), the plugins in a DAW, real trackers, and listening to the reverb and send changes.
 

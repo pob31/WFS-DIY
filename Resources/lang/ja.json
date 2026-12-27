@@ -7,6 +7,7 @@
   },
   "common": {
     "ok": "OK",
+    "importFailed": "{file} をプロジェクトフォルダーにコピーできませんでした。",
     "cancel": "キャンセル",
     "channelDescription": "#{number}「{name}」({type})",
     "channelDescriptionUnnamed": "#{number}（{type}）",
@@ -307,6 +308,7 @@
       "error": "エラー: {error}",
       "onlyOneRemote": "リモート接続は1つのみ許可されています。",
       "findDeviceSent": "デバイス検索コマンドを送信しました。",
+      "portUnavailable": "{what}: ポート {port} を開けませんでした。別のプログラムが使用している可能性があります。",
       "maxTargetsReached": "ターゲット/サーバーの最大数に達しました。",
       "passwordEmpty": "パスワードを空にすることはできません。",
       "oscManagerError": "エラー: OSCマネージャーが利用できません",

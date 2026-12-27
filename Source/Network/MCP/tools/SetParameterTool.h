@@ -4,6 +4,7 @@
 #include "../MCPCompat.h"
 #include "../MCPParameterRegistry.h"
 #include "../MCPEffectWrites.h"
+#include "../MCPNodeChanges.h"
 #include "../MCPOutputWrites.h"
 #include "../MCPParameterValidation.h"
 #include "../../OSCParameterBounds.h"
@@ -243,17 +244,17 @@ inline ToolResult set (WFSValueTreeState& state, const juce::var& args, ChangeRe
                                                   + variable + "'");
     }
 
-    int bandIndex = -1;
-    bool isEqBand = false;
-    if (obj->hasProperty ("band"))
-    {
-        isEqBand = true;
-        bandIndex = static_cast<int> (obj->getProperty ("band")) - 1;
-        if (bandIndex < 0)
-            return ToolResult::error ("invalid_args", "band out of range");
-    }
-
     const juce::Identifier paramId (variable);
+
+    const auto eqFamily = MCPEqBand::familyOf (paramId);
+    const bool isEqBand = eqFamily != MCPEqBand::Family::None;
+    const int band = obj->hasProperty ("band") ? static_cast<int> (obj->getProperty ("band")) : 0;
+    const int bandIndex = band - 1;
+    if (const auto why = MCPEqBand::refuse (state, paramId, channelIndex, obj->hasProperty ("band") && band == 0 ? -1 : band);
+        why.isNotEmpty())
+        return ToolResult::error ("invalid_args", why);
+    if (const auto why = MCPValue::toStored (state, paramId, channelIndex, value); why.isNotEmpty())
+        return ToolResult::error ("invalid_args", why);
 
     // Range gate: reuse the OSC ingress bounds table so the escape-hatch
     // can't bypass the safety policy applied to the OSC path. Params with
@@ -281,29 +282,6 @@ inline ToolResult set (WFSValueTreeState& state, const juce::var& args, ChangeRe
         }
     }
 
-    // Resolve EQ-band family from the variable name. The schema has no
-    // hint, so we infer from the param prefix the same way the auto-
-    // generated dispatcher does. Output EQ uses array-propagation;
-    // reverb pre-EQ is per-channel; reverb post-EQ is global.
-    enum class EqFamily { Output, ReverbPre, ReverbPost };
-    auto eqFamily = [&]() -> EqFamily
-    {
-        if (variable.startsWith ("reverbPostEQ")) return EqFamily::ReverbPost;
-        if (variable.startsWith ("reverbPreEQ"))  return EqFamily::ReverbPre;
-        return EqFamily::Output;
-    }();
-
-    auto getBandTree = [&]() -> juce::ValueTree
-    {
-        switch (eqFamily)
-        {
-            case EqFamily::ReverbPost: return state.getReverbPostEQBand (bandIndex);
-            case EqFamily::ReverbPre:  return state.getReverbEQBand (channelIndex, bandIndex);
-            case EqFamily::Output:
-            default:                   return state.getOutputEQBand (channelIndex, bandIndex);
-        }
-    };
-
     // Refuse before writing. This tool already returns honest before/after, so a
     // dropped write shows as null/null — visible, but only to someone looking, and
     // indistinguishable from "the parameter exists but was unset". Say it outright.
@@ -316,30 +294,19 @@ inline ToolResult set (WFSValueTreeState& state, const juce::var& args, ChangeRe
                                       "not a bad argument - please report it.");
     }
 
-    juce::var beforeValue;
-    if (isEqBand)
+    const auto readBack = [&]() -> juce::var
     {
-        auto bandTree = getBandTree();
-        if (bandTree.isValid())
-            beforeValue = bandTree.getProperty (paramId);
-    }
-    else
-    {
-        beforeValue = state.getParameter (paramId, channelIndex);
-    }
+        return isEqBand ? MCPEqBand::node (state, eqFamily, channelIndex, bandIndex).getProperty (paramId)
+                        : state.getParameter (paramId, channelIndex);
+    };
+    const juce::var beforeValue = readBack();
 
+    // An EQ band and an effect value can take others with them
+    MCPNodeChanges changes;
     if (isEqBand)
     {
-        if (eqFamily == EqFamily::Output)
-        {
-            state.setOutputEQBandParameterWithArrayPropagation (channelIndex, bandIndex, paramId, value);
-        }
-        else
-        {
-            auto bandTree = getBandTree();
-            if (bandTree.isValid())
-                bandTree.setProperty (paramId, value, state.getActiveUndoManager());
-        }
+        MCPEqBand::watch (changes, state, eqFamily, channelIndex, bandIndex);
+        MCPEqBand::write (state, eqFamily, channelIndex, bandIndex, paramId, value, MCPOutput::readBypass (args));
     }
     else
     {
@@ -349,26 +316,22 @@ inline ToolResult set (WFSValueTreeState& state, const juce::var& args, ChangeRe
             // Apply to Array, as the Outputs tab; one sub-write per output moved.
             MCPOutput::write (state, channelIndex, paramId, value, MCPOutput::readBypass (args), record);
         else
+        {
+            if (MCPEffect::isChannelParameter (paramId))
+                changes.watch (state.getEffectState (channelIndex));
+
             // Effect values the OSC way (reverb presets, Custom flip); the rest
             // through setParameter as before.
             MCPEffect::routeWrite (state, paramId, value, channelIndex);
+        }
     }
+    changes.addTo (record);
 
-    juce::var afterValue;
-    if (isEqBand)
-    {
-        auto bandTree = getBandTree();
-        if (bandTree.isValid())
-            afterValue = bandTree.getProperty (paramId);
-    }
-    else
-    {
-        afterValue = state.getParameter (paramId, channelIndex);
-    }
+    const juce::var afterValue = readBack();
 
     if (record != nullptr)
     {
-        record->affectedParameters.add (variable);
+        record->affectedParameters.addIfNotAlreadyThere (variable);
         record->affectedGroups.push_back ({ displayId, juce::String ("escape_hatch") });
 
         auto before = std::make_unique<juce::DynamicObject>();
@@ -384,7 +347,7 @@ inline ToolResult set (WFSValueTreeState& state, const juce::var& args, ChangeRe
             desc += " for channel " + juce::String (displayId);
         if (isEqBand)
             desc += " band " + juce::String (bandIndex + 1);
-        desc += " to " + value.toString() + " (via wfs.set_parameter escape-hatch)";
+        desc += " to " + MCPValue::toClient (state, paramId, value).toString() + " (via wfs.set_parameter escape-hatch)";
         record->operatorDescription = desc;
     }
 
@@ -396,8 +359,8 @@ inline ToolResult set (WFSValueTreeState& state, const juce::var& args, ChangeRe
         result->setProperty ("channel_id", displayId);
     if (isEqBand)
         result->setProperty ("band", bandIndex + 1);
-    result->setProperty ("before", beforeValue);
-    result->setProperty ("after", afterValue);
+    result->setProperty ("before", MCPValue::toClient (state, paramId, beforeValue));
+    result->setProperty ("after", MCPValue::toClient (state, paramId, afterValue));
     return ToolResult::ok (juce::var (result.release()));
 }
 

@@ -111,6 +111,7 @@ public:
     {
         if (latencySamples < 0)
         {
+            lastLatencySamples = -1;
             latencyLabel.setText (LOC ("effects.chain.latencyIdle"), juce::dontSendNotification);
         }
         else if (latencySamples != lastLatencySamples)

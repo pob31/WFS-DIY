@@ -49,6 +49,8 @@ echo "==> Staging $STAGE_NAME"
 mkdir -p "$OUTPUT_DIR"
 rm -rf "$STAGE_DIR"
 mkdir -p "$STAGE_DIR/VST3" "$STAGE_DIR/LV2" "$STAGE_DIR/Standalone"
+LICENCES="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+cp "$LICENCES/LICENSE" "$LICENCES/THIRD_PARTY_NOTICES.md" "$STAGE_DIR/"
 
 # Collect bundles. The CMake build produces them under
 # WFSPlugin*_artefacts/Release/{VST3,LV2,Standalone}/.
@@ -141,7 +143,10 @@ for bundle in "$HERE"/LV2/*.lv2; do
     $SUDO rm -rf "$LV2_DIR/$name"
     $SUDO cp -R "$bundle" "$LV2_DIR/"
 done
-$SUDO install -m 0755 "$HERE/LV2/libWFS-DIY-PluginBridge.so" "$LV2_DIR/libWFS-DIY-PluginBridge.so"
+# The same file as the VST3s': with a copy of its own, an LV2 Track never met a
+# VST3 Master.
+$SUDO rm -f "$LV2_DIR/libWFS-DIY-PluginBridge.so"
+$SUDO ln -s "$VST3_DIR/libWFS-DIY-PluginBridge.so" "$LV2_DIR/libWFS-DIY-PluginBridge.so"
 
 # Standalone binaries (optional; useful for quick testing without a host).
 for sa in "$HERE"/Standalone/WFS-DIY*; do

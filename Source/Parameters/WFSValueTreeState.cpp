@@ -1,5 +1,6 @@
 #include "WFSValueTreeState.h"
 #include "../Network/OSCParameterBounds.h"
+#include "../Shared/PluginAdmMapping.h"
 #include "../Helpers/CoordinateConverter.h"
 #include "../WFSLogger.h"
 #include "../Sampler/SamplerData.h"
@@ -582,15 +583,13 @@ void WFSValueTreeState::recallClusterLFOPreset (int clusterId, int presetIndex)
             propId == clusterLFOshapeRot || propId == clusterLFOshapeScale)
             continue;
         if (preset.hasProperty (propId))
-            lfoSection.setProperty (propId, preset.getProperty (propId), nullptr);
+            writeSubTreeProperty (lfoSection, propId, preset.getProperty (propId), nullptr);
     }
 
     // Then apply shapes (triggers fade dip if shape changed)
-    lfoSection.setProperty (clusterLFOshapeX,     preset.getProperty (clusterLFOshapeX), nullptr);
-    lfoSection.setProperty (clusterLFOshapeY,     preset.getProperty (clusterLFOshapeY), nullptr);
-    lfoSection.setProperty (clusterLFOshapeZ,     preset.getProperty (clusterLFOshapeZ), nullptr);
-    lfoSection.setProperty (clusterLFOshapeRot,   preset.getProperty (clusterLFOshapeRot), nullptr);
-    lfoSection.setProperty (clusterLFOshapeScale, preset.getProperty (clusterLFOshapeScale), nullptr);
+    for (const auto& propId : { clusterLFOshapeX, clusterLFOshapeY, clusterLFOshapeZ, clusterLFOshapeRot, clusterLFOshapeScale })
+        if (preset.hasProperty (propId))
+            writeSubTreeProperty (lfoSection, propId, preset.getProperty (propId), nullptr);
 }
 
 juce::ValueTree WFSValueTreeState::getInputsState()
@@ -3413,6 +3412,33 @@ int WFSValueTreeState::getNextChannelNumber() const
     return getHighestChannelNumber() + 1;
 }
 
+juce::StringArray WFSValueTreeState::getMqttTagsByNumber()
+{
+    auto tracking = getTrackingState();
+    auto tags = juce::StringArray::fromTokens (tracking.getProperty (trackingMqttTagIds).toString(), ",", "");
+    tags.trim();
+    if (! tracking.isValid() || tags.joinIntoString ("").isEmpty()
+        || static_cast<int> (tracking.getProperty (trackingMqttTagsByNumber, 0)) != 0)
+        return tags;
+
+    juce::StringArray byNumber;
+    for (int slot = 0; slot < tags.size(); ++slot)
+    {
+        if (tags[slot].isEmpty())
+            continue;
+
+        // A slot without a channel yet: the number it would get
+        const int number = slot < getNumInputChannels() ? getInputChannelNumber (slot) : slot + 1;
+        while (byNumber.size() < number)
+            byNumber.add ({});
+        byNumber.set (number - 1, tags[slot]);
+    }
+
+    tracking.setProperty (trackingMqttTagIds, byNumber.joinIntoString (","), nullptr);
+    tracking.setProperty (trackingMqttTagsByNumber, 1, nullptr);
+    return byNumber;
+}
+
 void WFSValueTreeState::stampChannelTypesFromLegacySplit (juce::UndoManager* um, int stereoCountOverride)
 {
     // Migration-only: stamps the pre-rework tail split ("the LAST N channels
@@ -5203,9 +5229,9 @@ void WFSValueTreeState::scaleAllInputPositions (float oldW, float oldD, float ol
         if (oldH > 0.0f)
             z = newMinZ + ((z - oldMinZ) / oldH) * newH;
 
-        pos.setProperty (inputPositionX, x, getActiveUndoManager());
-        pos.setProperty (inputPositionY, y, getActiveUndoManager());
-        pos.setProperty (inputPositionZ, z, getActiveUndoManager());
+        writeSubTreeProperty (pos, inputPositionX, x, getActiveUndoManager());
+        writeSubTreeProperty (pos, inputPositionY, y, getActiveUndoManager());
+        writeSubTreeProperty (pos, inputPositionZ, z, getActiveUndoManager());
     }
 }
 
@@ -5247,9 +5273,9 @@ void WFSValueTreeState::fitAllInputPositionsToStage()
         float cz = juce::jlimit (minZ, maxZ, z);
 
         // Only write if changed (avoid unnecessary undo entries)
-        if (cx != x) pos.setProperty (inputPositionX, cx, getActiveUndoManager());
-        if (cy != y) pos.setProperty (inputPositionY, cy, getActiveUndoManager());
-        if (cz != z) pos.setProperty (inputPositionZ, cz, getActiveUndoManager());
+        if (cx != x) writeSubTreeProperty (pos, inputPositionX, cx, getActiveUndoManager());
+        if (cy != y) writeSubTreeProperty (pos, inputPositionY, cy, getActiveUndoManager());
+        if (cz != z) writeSubTreeProperty (pos, inputPositionZ, cz, getActiveUndoManager());
     }
 }
 
@@ -5264,9 +5290,9 @@ void WFSValueTreeState::shiftAllInputPositions (float dx, float dy, float dz)
     {
         auto pos = inputs.getChild (i).getChildWithName (Position);
         if (! pos.isValid()) continue;
-        pos.setProperty (inputPositionX, static_cast<float> (pos.getProperty (inputPositionX)) + dx, getActiveUndoManager());
-        pos.setProperty (inputPositionY, static_cast<float> (pos.getProperty (inputPositionY)) + dy, getActiveUndoManager());
-        pos.setProperty (inputPositionZ, static_cast<float> (pos.getProperty (inputPositionZ)) + dz, getActiveUndoManager());
+        writeSubTreeProperty (pos, inputPositionX, static_cast<float> (pos.getProperty (inputPositionX)) + dx, getActiveUndoManager());
+        writeSubTreeProperty (pos, inputPositionY, static_cast<float> (pos.getProperty (inputPositionY)) + dy, getActiveUndoManager());
+        writeSubTreeProperty (pos, inputPositionZ, static_cast<float> (pos.getProperty (inputPositionZ)) + dz, getActiveUndoManager());
     }
 }
 
@@ -5281,9 +5307,9 @@ void WFSValueTreeState::shiftAllOutputPositions (float dx, float dy, float dz)
     {
         auto pos = outputs.getChild (i).getChildWithName (Position);
         if (! pos.isValid()) continue;
-        pos.setProperty (outputPositionX, static_cast<float> (pos.getProperty (outputPositionX)) + dx, getActiveUndoManager());
-        pos.setProperty (outputPositionY, static_cast<float> (pos.getProperty (outputPositionY)) + dy, getActiveUndoManager());
-        pos.setProperty (outputPositionZ, static_cast<float> (pos.getProperty (outputPositionZ)) + dz, getActiveUndoManager());
+        writeSubTreeProperty (pos, outputPositionX, static_cast<float> (pos.getProperty (outputPositionX)) + dx, getActiveUndoManager());
+        writeSubTreeProperty (pos, outputPositionY, static_cast<float> (pos.getProperty (outputPositionY)) + dy, getActiveUndoManager());
+        writeSubTreeProperty (pos, outputPositionZ, static_cast<float> (pos.getProperty (outputPositionZ)) + dz, getActiveUndoManager());
     }
 }
 
@@ -5300,9 +5326,9 @@ void WFSValueTreeState::shiftAllReverbPositions (float dx, float dy, float dz)
         if (child.getType() != Reverb) continue;  // Skip ReverbAlgorithm
         auto pos = child.getChildWithName (Position);
         if (! pos.isValid()) continue;
-        pos.setProperty (reverbPositionX, static_cast<float> (pos.getProperty (reverbPositionX)) + dx, getActiveUndoManager());
-        pos.setProperty (reverbPositionY, static_cast<float> (pos.getProperty (reverbPositionY)) + dy, getActiveUndoManager());
-        pos.setProperty (reverbPositionZ, static_cast<float> (pos.getProperty (reverbPositionZ)) + dz, getActiveUndoManager());
+        writeSubTreeProperty (pos, reverbPositionX, static_cast<float> (pos.getProperty (reverbPositionX)) + dx, getActiveUndoManager());
+        writeSubTreeProperty (pos, reverbPositionY, static_cast<float> (pos.getProperty (reverbPositionY)) + dy, getActiveUndoManager());
+        writeSubTreeProperty (pos, reverbPositionZ, static_cast<float> (pos.getProperty (reverbPositionZ)) + dz, getActiveUndoManager());
     }
 }
 
@@ -5809,6 +5835,13 @@ int WFSValueTreeState::resolveChannelIndex (const juce::ValueTree& changedNode) 
 void WFSValueTreeState::handlePostWrite (juce::ValueTree& changedNode, const juce::Identifier& property,
                                          const juce::var& value, int channelIndex)
 {
+    if (clusterRulesDeferred > 0)
+    {
+        if ((property == inputTrackingActive || property == inputCluster) && channelIndex >= 0)
+            clusterRuleInputs.push_back (channelIndex);
+        return;
+    }
+
     // Enforce tracking constraint: only one tracked input per cluster
     // This catches changes from OSC, file loading, and any other source
     if (property == inputTrackingActive && channelIndex >= 0)
@@ -6184,7 +6217,11 @@ void WFSValueTreeState::createADMOSCSection (juce::ValueTree& config)
 {
     juce::ValueTree admosc (ADMOSC);
 
-    // Create 4 Cartesian mappings
+    // ADM's front is upstage. A file without this had it at the audience, and
+    // is converted as it is read (ADMOSCMapping::keepAudienceFront).
+    admosc.setProperty (PluginAdmMapping::frontMarker, PluginAdmMapping::frontUpstage, nullptr);
+
+    // Create 4 Cartesian mappings. X, Y and Z are ADM's own
     for (int m = 0; m < admCartMappingCount; ++m)
     {
         juce::ValueTree mapping (ADMCartMapping);
@@ -6196,11 +6233,7 @@ void WFSValueTreeState::createADMOSCSection (juce::ValueTree& config)
             axis.setProperty (admCartAxisId,        a, nullptr);
             axis.setProperty (admCartAxisSwap,      a, nullptr);  // identity: X→X, Y→Y, Z→Z
 
-            // ADM-OSC y=forward vs WFS y=upstage are opposite conventions,
-            // so the Y axis needs a sign flip by default to get audience-side
-            // sources to land on the audience side of the stage.
-            const int signFlip = (a == 1) ? 1 : admCartSignFlipDefault;
-            axis.setProperty (admCartSignFlip,      signFlip, nullptr);
+            axis.setProperty (admCartSignFlip,      admCartSignFlipDefault, nullptr);
             axis.setProperty (admCartCenterOffset,  admCartCenterOffsetDefault, nullptr);
             axis.setProperty (admCartBreakpoint,    admCartBreakpointDefault, nullptr);
             axis.setProperty (admCartPosInnerWidth, admCartWidthDefault, nullptr);
@@ -7926,6 +7959,15 @@ juce::ValueTree WFSValueTreeState::getTreeForParameter (const juce::Identifier& 
     }
 }
 
+void WFSValueTreeState::runDeferredClusterRules()
+{
+    const auto written = std::exchange (clusterRuleInputs, {});
+    for (int slot : written)
+        enforceClusterTrackingConstraint (slot);   // does nothing for one that is not tracked
+
+    enforceAllSharedClusterInvariants();
+}
+
 void WFSValueTreeState::enforceClusterTrackingConstraint (int changedInputIndex)
 {
     // Get tracking state for the changed input
@@ -8065,6 +8107,12 @@ void WFSValueTreeState::propagateSharedClusterPosition (int sourceInputIndex, ju
         if (static_cast<float> (pos.getProperty (inputPositionZ)) != z)
             pos.setProperty (inputPositionZ, z, undoManager);
     }
+}
+
+int WFSValueTreeState::getFirstClusterMember (int clusterIndex)
+{
+    return findFirstOrderedClusterMember (getInputsState(), inputCluster, Position,
+                                          getClusterParameter (clusterIndex, clusterInputOrder).toString(), clusterIndex);
 }
 
 void WFSValueTreeState::enforceSharedClusterInvariant (int clusterIndex)

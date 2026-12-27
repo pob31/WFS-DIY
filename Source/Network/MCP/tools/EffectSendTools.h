@@ -158,6 +158,7 @@ inline juce::var buildSetLevelSchema()
     props->setProperty ("input_id",  detail::integerArg ("Input channel number (1-based, permanent).", 1));
     props->setProperty ("effect_id", detail::integerArg ("Effect channel number (1-based).", 1));
     props->setProperty ("level_db",  juce::var (level.release()));
+    props->setProperty ("confirm",   Args::confirmArg());
     return detail::schemaOf (std::move (props), { "input_id", "effect_id", "level_db" });
 }
 

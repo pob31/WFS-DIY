@@ -410,6 +410,8 @@ OutputPatchTab::OutputPatchTab(WFSValueTreeState& valueTreeState,
         updateTestControlsEnabledState();
         updateFrequencyVisibility();
         applyTestSettings();
+        if (onTestSignalTypeChanged)
+            onTestSignalTypeChanged();
     };
 
     addChildComponent(holdButton);
@@ -858,7 +860,12 @@ void OutputPatchTab::syncTestControlsFromGenerator()
         // handled explicitly so a new signal type cannot drift in silently.
         case TestSignalGenerator::SignalType::SpeakerId:  break;
     }
-    signalTypeCombo.setSelectedId(comboId, juce::dontSendNotification);
+    if (signalTypeCombo.getSelectedId() != comboId)
+    {
+        signalTypeCombo.setSelectedId(comboId, juce::dontSendNotification);
+        if (onTestSignalTypeChanged)
+            onTestSignalTypeChanged();
+    }
 
     // Sync level slider
     levelSlider.setValue(dbToSliderValue(testSignalGenerator->getLevelDb()));

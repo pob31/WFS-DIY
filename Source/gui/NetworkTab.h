@@ -1074,7 +1074,7 @@ public:
 
             // Check if near the azimuth offset line endpoint
             float azRad = juce::degreesToRadians (cfg.azimuthOffset);
-            float lineEndX = cx + maxR * std::sin (azRad);
+            float lineEndX = cx - maxR * std::sin (azRad);
             float lineEndY = cy - maxR * std::cos (azRad);
             if (pos.getDistanceFrom ({ lineEndX, lineEndY }) <= hitRadius * 1.5f)
             {
@@ -1148,7 +1148,7 @@ public:
             float cy = ca.getCentreY();
             float dx = e.position.x - cx;
             float dy = -(e.position.y - cy);  // flip Y for math
-            float angle = juce::radiansToDegrees (std::atan2 (dx, dy));
+            float angle = juce::radiansToDegrees (std::atan2 (-dx, dy));   // positive is left, as in ADM
             cfg.azimuthOffset = juce::jlimit (-180.0f, 180.0f, angle);
             repaint();
             if (onAzOffsetChanged)
@@ -1207,7 +1207,7 @@ public:
             float cy = ca.getCentreY();
             float maxR = juce::jmin (ca.getWidth(), ca.getHeight()) * 0.5f - 8.0f;
             float azRad = juce::degreesToRadians (cfg.azimuthOffset);
-            float lineEndX = cx + maxR * std::sin (azRad);
+            float lineEndX = cx - maxR * std::sin (azRad);
             float lineEndY = cy - maxR * std::cos (azRad);
             if (pos.getDistanceFrom ({ lineEndX, lineEndY }) <= hitRadius * 1.5f)
             {
@@ -1634,17 +1634,17 @@ private:
         g.drawVerticalLine ((int) cx, ca.getY(), ca.getBottom());
         g.drawHorizontalLine ((int) cy, ca.getX(), ca.getRight());
 
-        // Cardinal labels
+        // Cardinal labels, the stage as on the Map
         g.setFont (11.0f);
         g.setColour (juce::Colour (0xff888888));
-        g.drawText ("Front", (int) cx - 20, (int) ca.getBottom() - 14, 40, 14, juce::Justification::centred);
-        g.drawText ("Back",  (int) cx - 20, (int) ca.getY(), 40, 14, juce::Justification::centred);
+        g.drawText ("Audience", (int) cx - 72, (int) ca.getBottom() - 14, 64, 14, juce::Justification::centredRight);
+        g.drawText ("Upstage",  (int) cx - 72, (int) ca.getY(), 64, 14, juce::Justification::centredRight);
         g.drawText ("L", (int) ca.getX(), (int) cy - 7, 14, 14, juce::Justification::centred);
         g.drawText ("R", (int) ca.getRight() - 14, (int) cy - 7, 14, 14, juce::Justification::centred);
 
-        // Azimuth offset line
+        // Azimuth offset line: where an ADM azimuth of 0 goes
         float azRad = juce::degreesToRadians (cfg.azimuthOffset);
-        float lineEndX = cx + maxR * std::sin (azRad);
+        float lineEndX = cx - maxR * std::sin (azRad);
         float lineEndY = cy - maxR * std::cos (azRad);
 
         g.setColour (juce::Colour (0xff4fc3f7));
@@ -2653,6 +2653,9 @@ public:
         return { &networkHelpButton, &trackingHelpButton, &admOscHelpButton, &mcpHelpButton };
     }
 
+    /** Show one ADM mapping in the panel: 0-3 Cartesian, 4-7 polar. */
+    void showAdmMapping (int mapping) { admMappingSelector.setSelectedId (mapping + 1, juce::sendNotificationSync); }
+
 private:
     WfsParameters& parameters;
     juce::ValueTree configTree;  // Store for safe listener removal in destructor
@@ -2941,7 +2944,7 @@ private:
                 auto axisNode = findAxisNode(mappingNode, a);
                 if (!axisNode.isValid()) continue;
                 axisNode.setProperty(WFSParameterIDs::admCartAxisSwap, a, um);
-                axisNode.setProperty(WFSParameterIDs::admCartSignFlip, 0, um);
+                axisNode.setProperty(WFSParameterIDs::admCartSignFlip, WFSParameterDefaults::admCartSignFlipDefault, um);
                 axisNode.setProperty(WFSParameterIDs::admCartCenterOffset, 0.0f, um);
                 axisNode.setProperty(WFSParameterIDs::admCartBreakpoint, WFSParameterDefaults::admCartBreakpointDefault, um);
                 axisNode.setProperty(WFSParameterIDs::admCartPosInnerWidth, WFSParameterDefaults::admCartWidthDefault, um);
@@ -3050,30 +3053,6 @@ private:
             int newProtocol = trackingProtocolSelector.getSelectedId() - 1;
             int globalEnabled = static_cast<int>(parameters.getConfigParam("trackingEnabled"));
 
-            // Auto-fill default port based on protocol selection
-            // OSC (ID 2) = 5000, PSN (ID 3) = 56565, RTTrP (ID 4) = 24220
-            int protocolId = trackingProtocolSelector.getSelectedId();
-            if (protocolId == 2)  // OSC
-            {
-                trackingPortEditor.setText("5000", juce::dontSendNotification);
-                parameters.setConfigParam("trackingPort", 5000);
-            }
-            else if (protocolId == 3)  // PSN
-            {
-                trackingPortEditor.setText("56565", juce::dontSendNotification);
-                parameters.setConfigParam("trackingPort", 56565);
-            }
-            else if (protocolId == 4)  // RTTrP
-            {
-                trackingPortEditor.setText("24220", juce::dontSendNotification);
-                parameters.setConfigParam("trackingPort", 24220);
-            }
-            else if (protocolId == 5)  // MQTT
-            {
-                trackingPortEditor.setText("1883", juce::dontSendNotification);
-                parameters.setConfigParam("trackingPort", 1883);
-            }
-
             // If enabling protocol while global tracking is on, check for conflicts
             if (newProtocol != 0 && globalEnabled != 0)
             {
@@ -3081,10 +3060,8 @@ private:
             }
             else
             {
-                parameters.setConfigParam("trackingProtocol", newProtocol);
+                applySelectedTrackingProtocol();
             }
-            // Update appearance (show/hide OSC path based on protocol)
-            updateTrackingAppearance();
             // TTS: Announce selection change
             TTSManager::getInstance().announceValueChange(LOC("network.labels.protocol"), trackingProtocolSelector.getText());
         };
@@ -3420,6 +3397,7 @@ private:
 
         if (anyRxEnabled && !oscManager->isListening())
         {
+            showUnavailablePorts();
             oscManager->startListening();
         }
     }
@@ -4397,36 +4375,51 @@ private:
             juce::OwnedArray<juce::TextEditor> editors;
             juce::TextButton okButton { "OK" };
 
-            TagIdPanel (int numSlots)
+            explicit TagIdPanel (const juce::StringArray& channels)
             {
-                const int editorH = 21;
-                const int panelH = numSlots * editorH + 45;
-                setSize (300, panelH);
+                const int editorH = 21, columnW = 290, rowsPerColumn = 32;
+                const int numSlots = channels.size();
+                const int columns = juce::jmax (1, (numSlots + rowsPerColumn - 1) / rowsPerColumn);
+                const int panelH = juce::jmin (numSlots, rowsPerColumn) * editorH + 45;
+                setSize (columns * columnW + 10, panelH);
 
                 for (int i = 0; i < numSlots; ++i)
                 {
                     auto* label = labels.add (new juce::Label());
-                    label->setText (juce::String (i + 1) + ":", juce::dontSendNotification);
-                    label->setBounds (10, 5 + i * editorH, 30, 20);
+                    const int x = (i / rowsPerColumn) * columnW, y = 5 + (i % rowsPerColumn) * editorH;
+                    label->setText (channels[i], juce::dontSendNotification);
+                    label->setBounds (x + 10, y, 170, 20);
                     addAndMakeVisible (label);
 
                     auto* editor = editors.add (new juce::TextEditor());
                     editor->setInputRestrictions (8, "0123456789abcdefABCDEF");
-                    editor->setBounds (42, 5 + i * editorH, 240, 20);
+                    editor->setBounds (x + 184, y, 100, 20);
                     addAndMakeVisible (editor);
                 }
 
-                okButton.setBounds (110, panelH - 35, 80, 28);
+                okButton.setBounds (getWidth() / 2 - 40, panelH - 35, 80, 28);
                 addAndMakeVisible (okButton);
             }
         };
 
-        auto* panel = new TagIdPanel (32);
+        // One row per input, in the order of the list. The tag belongs to the
+        // channel, by its number, and goes along when the list is reordered.
+        auto& vts = parameters.getValueTreeState();
+        std::vector<int> numbers;
+        juce::StringArray rows;
+        for (int slot = 0; slot < vts.getNumInputChannels(); ++slot)
+        {
+            numbers.push_back (vts.getInputChannelNumber (slot));
+            rows.add (juce::String (numbers.back()) + ": "
+                      + vts.getInputParameter (slot, WFSParameterIDs::inputName).toString());
+        }
+
+        auto* panel = new TagIdPanel (rows);
 
         // The show's table, whether or not tracking runs
-        const auto stored = juce::StringArray::fromTokens (parameters.getConfigParam ("trackingMqttTagIds").toString(), ",", "");
-        for (int i = 0; i < 32; ++i)
-            panel->editors[i]->setText (stored[i].trim(), juce::dontSendNotification);
+        const auto stored = vts.getMqttTagsByNumber();
+        for (int i = 0; i < panel->editors.size(); ++i)
+            panel->editors[i]->setText (stored[numbers[static_cast<size_t> (i)] - 1], juce::dontSendNotification);
 
         // Keep a raw pointer to read editors from callback (panel is owned by dialog)
         auto* panelPtr = panel;
@@ -4452,16 +4445,24 @@ private:
             // Save tag IDs when dialog closes (callback fires before dialog is destroyed)
             juce::ModalComponentManager::getInstance()->attachCallback (
                 dialog,
-                juce::ModalCallbackFunction::create ([this, panelPtr] (int result)
+                juce::ModalCallbackFunction::create ([this, panelPtr, numbers] (int result)
                 {
                     if (result != 1)
                         return;   // Escape or the close button: nothing to keep
 
-                    juce::StringArray ids;
-                    for (auto* editor : panelPtr->editors)
-                        ids.add (editor->getText().trim().toUpperCase());
+                    auto& state = parameters.getValueTreeState();
+                    auto ids = state.getMqttTagsByNumber();
+                    for (int i = 0; i < panelPtr->editors.size(); ++i)
+                    {
+                        const int number = numbers[static_cast<size_t> (i)];
+                        while (ids.size() < number)
+                            ids.add ({});
+                        ids.set (number - 1, panelPtr->editors[i]->getText().trim().toUpperCase());
+                    }
 
+                    state.markChannelNumbersUserOwned ("MQTT tags");
                     parameters.setConfigParam ("trackingMqttTagIds", ids.joinIntoString (","));
+                    state.getTrackingState().setProperty (WFSParameterIDs::trackingMqttTagsByNumber, 1, nullptr);
                     if (oscManager != nullptr)
                         oscManager->loadMQTTMapping();
                 }));
@@ -4605,6 +4606,19 @@ private:
             else if (property == WFSParameterIDs::networkRxTCPport)
                 tcpPortEditor.setText(juce::String((int)parameters.getConfigParam(WFSParameterIDs::networkRxTCPport.toString())), false);
         }
+
+        // The graphs draw a copy: an undo has to reach it. Not under a drag, which
+        // writes the tree itself.
+        for (auto node = tree; node.isValid(); node = node.getParent())
+            if (node.hasType (WFSParameterIDs::ADMOSC))
+            {
+                juce::MessageManager::callAsync ([safe = juce::Component::SafePointer<NetworkTab> (this)]
+                {
+                    if (safe != nullptr && ! safe->admMappingGraph.isMouseButtonDown() && ! safe->admPolarGraph.isMouseButtonDown())
+                        safe->loadAdmMappingToUI();
+                });
+                break;
+            }
 
         noteExternalNetworkWrite (tree, property);
     }
@@ -5902,11 +5916,22 @@ private:
                                   oscQueryEnableButton.getToggleState() ? 1 : 0);
     }
 
+    void showUnavailablePorts()
+    {
+        oscManager->onPortUnavailable = [safe = juce::Component::SafePointer<NetworkTab>(this)](const juce::String& what, int port)
+        {
+            if (safe != nullptr && safe->statusBar != nullptr)
+                safe->statusBar->showTemporaryMessage(LOC("network.messages.portUnavailable")
+                                                          .replace("{what}", what).replace("{port}", juce::String(port)), 8000);
+        };
+    }
+
     void updateOSCQueryServer()
     {
         if (oscManager == nullptr)
             return;
 
+        showUnavailablePorts();
         bool enabled = oscQueryEnableButton.getToggleState();
         const int httpPort = storedOscQueryPort();
 
@@ -6011,7 +6036,7 @@ private:
                     row.protocolSelector.setSelectedId((int)child.getProperty(WFSParameterIDs::networkTSProtocol, 0) + 1, juce::dontSendNotification);
 
                     int qlabPatch = (int)child.getProperty(WFSParameterIDs::networkTSqlabPatch, 1);
-                    row.qlabPatchEditor.setText(juce::String(juce::jlimit(1, 16, qlabPatch)), false);
+                    row.qlabPatchEditor.setText(juce::String(juce::jlimit(1, 99, qlabPatch)), false);
                 }
             }
         }
@@ -6028,6 +6053,38 @@ private:
      * show a warning and keep only the first one, disabling the others.
      * @param fromProtocolChange true if called from protocol selector change
      */
+    /** The protocol in the menu becomes the show's: its usual port, and its
+        receiver. Not before the operator has answered the conflict dialog. */
+    void applySelectedTrackingProtocol()
+    {
+        // Auto-fill default port based on protocol selection
+        // OSC (ID 2) = 5000, PSN (ID 3) = 56565, RTTrP (ID 4) = 24220
+        int protocolId = trackingProtocolSelector.getSelectedId();
+        if (protocolId == 2)  // OSC
+        {
+            trackingPortEditor.setText("5000", juce::dontSendNotification);
+            parameters.setConfigParam("trackingPort", 5000);
+        }
+        else if (protocolId == 3)  // PSN
+        {
+            trackingPortEditor.setText("56565", juce::dontSendNotification);
+            parameters.setConfigParam("trackingPort", 56565);
+        }
+        else if (protocolId == 4)  // RTTrP
+        {
+            trackingPortEditor.setText("24220", juce::dontSendNotification);
+            parameters.setConfigParam("trackingPort", 24220);
+        }
+        else if (protocolId == 5)  // MQTT
+        {
+            trackingPortEditor.setText("1883", juce::dontSendNotification);
+            parameters.setConfigParam("trackingPort", 1883);
+        }
+
+        parameters.setConfigParam("trackingProtocol", protocolId - 1);
+        updateTrackingAppearance();   // shows its settings, and starts what the menu says
+    }
+
     void checkGlobalTrackingConstraintAsync(bool fromProtocolChange = false)
     {
         int protocolEnabled = fromProtocolChange ?
@@ -6075,7 +6132,7 @@ private:
             // No conflicts, proceed with enabling
             if (fromProtocolChange)
             {
-                parameters.setConfigParam("trackingProtocol", trackingProtocolSelector.getSelectedId() - 1);
+                applySelectedTrackingProtocol();
             }
             else
             {
@@ -6128,7 +6185,7 @@ private:
                     // Now enable global tracking or protocol
                     if (fromProtocolChange)
                     {
-                        parameters.setConfigParam("trackingProtocol", trackingProtocolSelector.getSelectedId() - 1);
+                        applySelectedTrackingProtocol();
                     }
                     else
                     {
@@ -6142,8 +6199,9 @@ private:
                     // Revert the toggle/selector
                     if (fromProtocolChange)
                     {
-                        // Revert to DISABLED
-                        trackingProtocolSelector.setSelectedId(1, juce::dontSendNotification);
+                        // Back to the show's protocol, which is still running
+                        trackingProtocolSelector.setSelectedId(static_cast<int>(parameters.getConfigParam("trackingProtocol")) + 1,
+                                                               juce::dontSendNotification);
                     }
                     else
                     {

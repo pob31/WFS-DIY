@@ -6,6 +6,7 @@
 #include "../../../Parameters/WFSParameterIDs.h"
 #include "../../../Parameters/VarCoercion.h"
 #include "../../../GradientMap/GradientMapData.h"
+#include "../../../MapShapes/MapShapeData.h"
 #include "InputTools.h"
 #include "ToolArgs.h"
 
@@ -229,14 +230,21 @@ inline ToolDescriptor describeAdd (WFSValueTreeState& state, const std::function
             const auto* arr = obj->getProperty ("points").getArray();
             if (arr == nullptr || arr->size() < 3)
                 return ToolResult::error ("invalid_args", "A polygon needs points: at least 3 [x, y] pairs");
+            if (arr->size() > MapDrawing::maxVertices)
+                return ToolResult::error ("out_of_range", "A polygon takes at most " + juce::String (MapDrawing::maxVertices) + " points");
             std::vector<juce::Point<float>> pts;
             for (const auto& p : *arr)
             {
                 const auto* pair = p.getArray();
                 if (pair == nullptr || pair->size() != 2)
                     return ToolResult::error ("invalid_args", "Each point must be [x, y]");
-                pts.push_back ({ static_cast<float> (static_cast<double> (pair->getReference (0))),
-                                 static_cast<float> (static_cast<double> (pair->getReference (1))) });
+                const auto px = Args::number (pair->getReference (0), "points", code, message);
+                const auto py = px ? Args::number (pair->getReference (1), "points", code, message) : std::nullopt;
+                if (! px || ! py)
+                    return ToolResult::error (code, message);
+                if (std::abs (*px) > 50.0 || std::abs (*py) > 50.0)
+                    return ToolResult::error ("out_of_range", "Points are in metres, -50 to 50");
+                pts.push_back ({ static_cast<float> (*px), static_cast<float> (*py) });
             }
             juce::Point<float> c;
             for (auto& p : pts) c += p;

@@ -1,6 +1,6 @@
 {
   "schema_version": "1.0",
-  "input_hash": "a89e29c50fb236dce137d6337bf504110ccce0881ef41947a0d7ae625098b545",
+  "input_hash": "58655f1d973867977b98a0e4a51bdb0e9ffeb11815b22dbb42cf28e76e3a1a85",
   "source_csvs": [
     "WFS-UI_config.csv",
     "WFS-UI_input.csv",
@@ -41,7 +41,7 @@
       "domains": [
         "wfs_synthesis"
       ],
-      "internal_osc_path": "/wfs/cluster/inputOrder",
+      "internal_osc_path": "",
       "internal_variable": "clusterInputOrder"
     },
     {
@@ -78,7 +78,7 @@
       "domains": [
         "wfs_synthesis"
       ],
-      "internal_osc_path": "/wfs/cluster/inputsVisible",
+      "internal_osc_path": "",
       "internal_variable": "clusterInputsVisible"
     },
     {
@@ -113,7 +113,7 @@
       "domains": [
         "wfs_synthesis"
       ],
-      "internal_osc_path": "/wfs/cluster/LFOamplitudeRot",
+      "internal_osc_path": "/wfs/cluster/lfoAmplitudeRot",
       "internal_variable": "clusterLFOamplitudeRot"
     },
     {
@@ -148,7 +148,7 @@
       "domains": [
         "wfs_synthesis"
       ],
-      "internal_osc_path": "/wfs/cluster/LFOamplitudeScale",
+      "internal_osc_path": "/wfs/cluster/lfoAmplitudeScale",
       "internal_variable": "clusterLFOamplitudeScale"
     },
     {
@@ -183,7 +183,7 @@
       "domains": [
         "wfs_synthesis"
       ],
-      "internal_osc_path": "/wfs/cluster/LFOamplitudeX",
+      "internal_osc_path": "/wfs/cluster/lfoAmplitudeX",
       "internal_variable": "clusterLFOamplitudeX"
     },
     {
@@ -218,7 +218,7 @@
       "domains": [
         "wfs_synthesis"
       ],
-      "internal_osc_path": "/wfs/cluster/LFOamplitudeY",
+      "internal_osc_path": "/wfs/cluster/lfoAmplitudeY",
       "internal_variable": "clusterLFOamplitudeY"
     },
     {
@@ -253,7 +253,7 @@
       "domains": [
         "wfs_synthesis"
       ],
-      "internal_osc_path": "/wfs/cluster/LFOamplitudeZ",
+      "internal_osc_path": "/wfs/cluster/lfoAmplitudeZ",
       "internal_variable": "clusterLFOamplitudeZ"
     },
     {
@@ -288,7 +288,7 @@
       "domains": [
         "wfs_synthesis"
       ],
-      "internal_osc_path": "/wfs/cluster/LFOperiod",
+      "internal_osc_path": "/wfs/cluster/lfoPeriod",
       "internal_variable": "clusterLFOperiod"
     },
     {
@@ -323,7 +323,7 @@
       "domains": [
         "wfs_synthesis"
       ],
-      "internal_osc_path": "/wfs/cluster/LFOphase",
+      "internal_osc_path": "/wfs/cluster/lfoPhase",
       "internal_variable": "clusterLFOphase"
     },
     {
@@ -358,7 +358,7 @@
       "domains": [
         "wfs_synthesis"
       ],
-      "internal_osc_path": "/wfs/cluster/LFOphaseRot",
+      "internal_osc_path": "/wfs/cluster/lfoPhaseRot",
       "internal_variable": "clusterLFOphaseRot"
     },
     {
@@ -393,7 +393,7 @@
       "domains": [
         "wfs_synthesis"
       ],
-      "internal_osc_path": "/wfs/cluster/LFOphaseScale",
+      "internal_osc_path": "/wfs/cluster/lfoPhaseScale",
       "internal_variable": "clusterLFOphaseScale"
     },
     {
@@ -428,7 +428,7 @@
       "domains": [
         "wfs_synthesis"
       ],
-      "internal_osc_path": "/wfs/cluster/LFOphaseX",
+      "internal_osc_path": "/wfs/cluster/lfoPhaseX",
       "internal_variable": "clusterLFOphaseX"
     },
     {
@@ -463,7 +463,7 @@
       "domains": [
         "wfs_synthesis"
       ],
-      "internal_osc_path": "/wfs/cluster/LFOphaseY",
+      "internal_osc_path": "/wfs/cluster/lfoPhaseY",
       "internal_variable": "clusterLFOphaseY"
     },
     {
@@ -498,7 +498,7 @@
       "domains": [
         "wfs_synthesis"
       ],
-      "internal_osc_path": "/wfs/cluster/LFOphaseZ",
+      "internal_osc_path": "/wfs/cluster/lfoPhaseZ",
       "internal_variable": "clusterLFOphaseZ"
     },
     {
@@ -533,7 +533,7 @@
       "domains": [
         "wfs_synthesis"
       ],
-      "internal_osc_path": "/wfs/cluster/LFOrateRot",
+      "internal_osc_path": "/wfs/cluster/lfoRateRot",
       "internal_variable": "clusterLFOrateRot"
     },
     {
@@ -568,7 +568,7 @@
       "domains": [
         "wfs_synthesis"
       ],
-      "internal_osc_path": "/wfs/cluster/LFOrateScale",
+      "internal_osc_path": "/wfs/cluster/lfoRateScale",
       "internal_variable": "clusterLFOrateScale"
     },
     {
@@ -603,7 +603,7 @@
       "domains": [
         "wfs_synthesis"
       ],
-      "internal_osc_path": "/wfs/cluster/LFOrateX",
+      "internal_osc_path": "/wfs/cluster/lfoRateX",
       "internal_variable": "clusterLFOrateX"
     },
     {
@@ -638,7 +638,7 @@
       "domains": [
         "wfs_synthesis"
       ],
-      "internal_osc_path": "/wfs/cluster/LFOrateY",
+      "internal_osc_path": "/wfs/cluster/lfoRateY",
       "internal_variable": "clusterLFOrateY"
     },
     {
@@ -673,7 +673,7 @@
       "domains": [
         "wfs_synthesis"
       ],
-      "internal_osc_path": "/wfs/cluster/LFOrateZ",
+      "internal_osc_path": "/wfs/cluster/lfoRateZ",
       "internal_variable": "clusterLFOrateZ"
     },
     {
@@ -717,7 +717,7 @@
       "domains": [
         "wfs_synthesis"
       ],
-      "internal_osc_path": "/wfs/cluster/LFOshapeRot",
+      "internal_osc_path": "/wfs/cluster/lfoShapeRot",
       "internal_variable": "clusterLFOshapeRot",
       "enum_string_to_int": {
         "Off": 0,
@@ -773,7 +773,7 @@
       "domains": [
         "wfs_synthesis"
       ],
-      "internal_osc_path": "/wfs/cluster/LFOshapeScale",
+      "internal_osc_path": "/wfs/cluster/lfoShapeScale",
       "internal_variable": "clusterLFOshapeScale",
       "enum_string_to_int": {
         "Off": 0,
@@ -829,7 +829,7 @@
       "domains": [
         "wfs_synthesis"
       ],
-      "internal_osc_path": "/wfs/cluster/LFOshapeX",
+      "internal_osc_path": "/wfs/cluster/lfoShapeX",
       "internal_variable": "clusterLFOshapeX",
       "enum_string_to_int": {
         "Off": 0,
@@ -885,7 +885,7 @@
       "domains": [
         "wfs_synthesis"
       ],
-      "internal_osc_path": "/wfs/cluster/LFOshapeY",
+      "internal_osc_path": "/wfs/cluster/lfoShapeY",
       "internal_variable": "clusterLFOshapeY",
       "enum_string_to_int": {
         "Off": 0,
@@ -941,7 +941,7 @@
       "domains": [
         "wfs_synthesis"
       ],
-      "internal_osc_path": "/wfs/cluster/LFOshapeZ",
+      "internal_osc_path": "/wfs/cluster/lfoShapeZ",
       "internal_variable": "clusterLFOshapeZ",
       "enum_string_to_int": {
         "Off": 0,
@@ -991,7 +991,7 @@
       "domains": [
         "wfs_synthesis"
       ],
-      "internal_osc_path": "/wfs/cluster/referenceMode",
+      "internal_osc_path": "",
       "internal_variable": "clusterReferenceMode",
       "enum_string_to_int": {
         "FirstInput": 0,
@@ -1339,7 +1339,7 @@
     },
     {
       "name": "effect_automotion_set_otomo_theta",
-      "description": "Angle from Audience Direction. Unrestricted for Path Rotations. Value in °. Use `session_get_state()` first if unsure which channels exist.",
+      "description": "Azimuth of the destination seen from the stage origin: 0 = upstage (+Y), 90 = stage right (+X), 180 = towards the audience (-Y), -90 = stage left (-X). When relative, degrees added to the starting azimuth. Unrestricted for Path Rotations. Value in °. Use `session_get_state()` first if unsure which channels exist.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -8700,7 +8700,7 @@
     },
     {
       "name": "input_automotion_set_otomo_theta",
-      "description": "Angle from Audience Direction. Unrestricted for Path Rotations. Value in °. Use `session_get_state()` first if unsure which channels exist.",
+      "description": "Azimuth of the destination seen from the stage origin: 0 = upstage (+Y), 90 = stage right (+X), 180 = towards the audience (-Y), -90 = stage left (-X). When relative, degrees added to the starting azimuth. Unrestricted for Path Rotations. Value in °. Use `session_get_state()` first if unsure which channels exist.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -9416,7 +9416,7 @@
             "minimum": 0,
             "maximum": 100,
             "description": "Diffusion %.",
-            "default": 20
+            "default": 40
           }
         },
         "required": [
@@ -11953,7 +11953,7 @@
         "wfs_synthesis",
         "routing"
       ],
-      "internal_osc_path": "/wfs/input/samplerActiveSet",
+      "internal_osc_path": "/wfs/input/samplerSet",
       "internal_variable": "inputSamplerActiveSet"
     },
     {
@@ -13781,7 +13781,7 @@
     },
     {
       "name": "network_adm_osc_set_azimuth_offset",
-      "description": "ADM-OSC azimuth offset in degrees, added to the incoming `azimuth` value before mapping to WFS coordinates. Range -180 to 180. The WFS-DIY internal convention is 0 = audience, +90 = stage right (+X), positive = counter-clockwise from above; use this offset to align with senders that use a different zero. Value in degrees.",
+      "description": "ADM-OSC azimuth offset in degrees, added to the incoming `azimuth` value before mapping to WFS coordinates. Range -180 to 180. With no offset an ADM azimuth of 0 (front) lands upstage (+Y), +90 (left) at -X and -90 (right) at +X: positive = counter-clockwise from above. 180 puts the front at the audience, as shows from beta75 and before have it; use this offset to align with senders that use a different zero. Value in degrees.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -14484,7 +14484,7 @@
     },
     {
       "name": "network_set_t_sdata_mode",
-      "description": "Select UDP or TCP data transmission. Enum: UDP ; TCP.",
+      "description": "Select UDP or TCP data transmission. Enum: UDP ; TCP. [TIER 2: needs a confirm-token round trip OR an open Tier-2 auto-confirm / safety-gate window.]",
       "parameters": {
         "type": "object",
         "properties": {
@@ -14502,6 +14502,10 @@
             ],
             "description": "Target/Server Data Mode (enum).",
             "default": "UDP"
+          },
+          "confirm": {
+            "type": "string",
+            "description": "Tier-2/3 confirm token: the first call returns tier_enforcement.confirmation_token; re-call with confirm set to it within 30 s. Omit on the first call."
           }
         },
         "required": [
@@ -14509,7 +14513,7 @@
           "mode"
         ]
       },
-      "tier": 1,
+      "tier": 2,
       "csv_section": "Network",
       "group_key": "network",
       "supports_relative": false,
@@ -14522,7 +14526,7 @@
     },
     {
       "name": "network_set_t_sip",
-      "description": "IP Address of the Target (use 127.0.0.1 for local host).",
+      "description": "IP Address of the Target (use 127.0.0.1 for local host). [TIER 2: needs a confirm-token round trip OR an open Tier-2 auto-confirm / safety-gate window.]",
       "parameters": {
         "type": "object",
         "properties": {
@@ -14537,6 +14541,10 @@
             "pattern": "^\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}$",
             "description": "Target/Server IPv4.",
             "default": "127.0.0.1"
+          },
+          "confirm": {
+            "type": "string",
+            "description": "Tier-2/3 confirm token: the first call returns tier_enforcement.confirmation_token; re-call with confirm set to it within 30 s. Omit on the first call."
           }
         },
         "required": [
@@ -14544,7 +14552,7 @@
           "value"
         ]
       },
-      "tier": 1,
+      "tier": 2,
       "csv_section": "Network",
       "group_key": "network",
       "supports_relative": false,
@@ -14589,7 +14597,7 @@
     },
     {
       "name": "network_set_t_sport",
-      "description": "Transmit Port for this Target. Value in Port.",
+      "description": "Transmit Port for this Target. Value in Port. [TIER 2: needs a confirm-token round trip OR an open Tier-2 auto-confirm / safety-gate window.]",
       "parameters": {
         "type": "object",
         "properties": {
@@ -14605,6 +14613,10 @@
             "maximum": 65535,
             "description": "Target/Server Tx Port Port.",
             "default": 9000
+          },
+          "confirm": {
+            "type": "string",
+            "description": "Tier-2/3 confirm token: the first call returns tier_enforcement.confirmation_token; re-call with confirm set to it within 30 s. Omit on the first call."
           }
         },
         "required": [
@@ -14612,7 +14624,7 @@
           "value"
         ]
       },
-      "tier": 1,
+      "tier": 2,
       "csv_section": "Network",
       "group_key": "network",
       "supports_relative": false,
@@ -14637,7 +14649,7 @@
           "value": {
             "type": "integer",
             "minimum": 1,
-            "maximum": 16,
+            "maximum": 99,
             "description": "Target/Server QLab Patch.",
             "default": 1
           }
@@ -14659,7 +14671,7 @@
     },
     {
       "name": "network_set_t_srx_enable",
-      "description": "Enable or Disable Data Reception. Enum: OFF ; ON.",
+      "description": "Enable or Disable Data Reception. Enum: OFF ; ON. [TIER 2: needs a confirm-token round trip OR an open Tier-2 auto-confirm / safety-gate window.]",
       "parameters": {
         "type": "object",
         "properties": {
@@ -14677,6 +14689,10 @@
             ],
             "description": "Target/Server Rx Enable (enum).",
             "default": "OFF"
+          },
+          "confirm": {
+            "type": "string",
+            "description": "Tier-2/3 confirm token: the first call returns tier_enforcement.confirmation_token; re-call with confirm set to it within 30 s. Omit on the first call."
           }
         },
         "required": [
@@ -14684,7 +14700,7 @@
           "value"
         ]
       },
-      "tier": 1,
+      "tier": 2,
       "csv_section": "Network",
       "group_key": "network",
       "supports_relative": false,
@@ -14696,7 +14712,7 @@
     },
     {
       "name": "network_set_t_stx_enable",
-      "description": "Enable or Disable Data Transmission. Enum: OFF ; ON.",
+      "description": "Enable or Disable Data Transmission. Enum: OFF ; ON. [TIER 2: needs a confirm-token round trip OR an open Tier-2 auto-confirm / safety-gate window.]",
       "parameters": {
         "type": "object",
         "properties": {
@@ -14714,6 +14730,10 @@
             ],
             "description": "Target/Server Tx Enable (enum).",
             "default": "OFF"
+          },
+          "confirm": {
+            "type": "string",
+            "description": "Tier-2/3 confirm token: the first call returns tier_enforcement.confirmation_token; re-call with confirm set to it within 30 s. Omit on the first call."
           }
         },
         "required": [
@@ -14721,7 +14741,7 @@
           "value"
         ]
       },
-      "tier": 1,
+      "tier": 2,
       "csv_section": "Network",
       "group_key": "network",
       "supports_relative": false,
@@ -14733,7 +14753,7 @@
     },
     {
       "name": "network_set_ts_protocol",
-      "description": "Select the Protocol: DISABLED, OSC, REMOTE, ADM-OSC, QLab or Go.dot. Enum: DISABLED (0) ; OSC (1) ; Remote (2) ; ADM-OSC (3) ; QLab (7) ; Go.dot (10).",
+      "description": "Select the Protocol: DISABLED, OSC, REMOTE, ADM-OSC, QLab or Go.dot. Enum: DISABLED (0) ; OSC (1) ; Remote (2) ; ADM-OSC (3) ; QLab (7) ; Go.dot (10). [TIER 2: needs a confirm-token round trip OR an open Tier-2 auto-confirm / safety-gate window.]",
       "parameters": {
         "type": "object",
         "properties": {
@@ -14755,6 +14775,10 @@
             ],
             "description": "Target/Server Protocol (enum).",
             "default": "DISABLED"
+          },
+          "confirm": {
+            "type": "string",
+            "description": "Tier-2/3 confirm token: the first call returns tier_enforcement.confirmation_token; re-call with confirm set to it within 30 s. Omit on the first call."
           }
         },
         "required": [
@@ -14762,7 +14786,7 @@
           "protocol"
         ]
       },
-      "tier": 1,
+      "tier": 2,
       "csv_section": "Network",
       "group_key": "network",
       "supports_relative": false,
@@ -14907,20 +14931,24 @@
     },
     {
       "name": "network_tracking_set_mqtt_host",
-      "description": "MQTT broker hostname or IP.",
+      "description": "MQTT broker hostname or IP. [TIER 2: needs a confirm-token round trip OR an open Tier-2 auto-confirm / safety-gate window.]",
       "parameters": {
         "type": "object",
         "properties": {
           "value": {
             "type": "string",
             "description": "Tracking MQTT Host."
+          },
+          "confirm": {
+            "type": "string",
+            "description": "Tier-2/3 confirm token: the first call returns tier_enforcement.confirmation_token; re-call with confirm set to it within 30 s. Omit on the first call."
           }
         },
         "required": [
           "value"
         ]
       },
-      "tier": 1,
+      "tier": 2,
       "csv_section": "Tracking",
       "group_key": "network_tracking",
       "supports_relative": false,
@@ -15564,7 +15592,7 @@
       "domains": [
         "wfs_synthesis"
       ],
-      "internal_osc_path": "/wfs/output/Eqfreq",
+      "internal_osc_path": "/wfs/output/EQfreq",
       "internal_variable": "eqFrequency"
     },
     {
@@ -15653,7 +15681,7 @@
     },
     {
       "name": "output_eq_set_shape",
-      "description": "Select the EQ Mode for Band <Band ID> of the Output Channel. (changes may affect the rest of the array). Enum: Low Cut (1) ; Low Shelf (2) ; Peak/Notch (3) ; Band Pass (4) ; High Shelf (5) ; High Cut (6) ; All Pass (7). Use `session_get_state()` first if unsure which channels exist.",
+      "description": "Select the EQ Mode for Band <Band ID> of the Output Channel. (changes may affect the rest of the array). Enum: OFF (0) ; Low Cut (1) ; Low Shelf (2) ; Peak/Notch (3) ; Band Pass (4) ; High Shelf (5) ; High Cut (6) ; All Pass (7). Use `session_get_state()` first if unsure which channels exist.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -15672,6 +15700,7 @@
           "shape": {
             "type": "string",
             "enum": [
+              "OFF",
               "LowCut",
               "LowShelf",
               "PeakNotch",
@@ -15699,6 +15728,7 @@
       "internal_osc_path": "/wfs/output/EQshape",
       "internal_variable": "eqShape",
       "enum_string_to_int": {
+        "OFF": 0,
         "LowCut": 1,
         "LowShelf": 2,
         "PeakNotch": 3,
@@ -17746,7 +17776,7 @@
     },
     {
       "name": "reverb_post_processing_eq_set_post_eq_shape",
-      "description": "Post-EQ Band <Band ID> filter shape. Enum: Low Cut (1) ; Low Shelf (2) ; Peak/Notch (3) ; Band Pass (6) ; High Shelf (4) ; High Cut (5). Use `session_get_state()` first if unsure which channels exist.",
+      "description": "Post-EQ Band <Band ID> filter shape. Enum: OFF (0) ; Low Cut (1) ; Low Shelf (2) ; Peak/Notch (3) ; Band Pass (6) ; High Shelf (4) ; High Cut (5). Use `session_get_state()` first if unsure which channels exist.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -17765,6 +17795,7 @@
           "shape": {
             "type": "string",
             "enum": [
+              "OFF",
               "LowCut",
               "LowShelf",
               "PeakNotch",
@@ -17791,6 +17822,7 @@
       "internal_osc_path": "/wfs/config/reverb/postEQshape",
       "internal_variable": "reverbPostEQshape",
       "enum_string_to_int": {
+        "OFF": 0,
         "LowCut": 1,
         "LowShelf": 2,
         "PeakNotch": 3,
@@ -18368,7 +18400,7 @@
     },
     {
       "name": "reverb_pre_processing_eq_set_pre_eq_shape",
-      "description": "Select the EQ Mode for Band <Band ID> of the Reverb Channel. Enum: Low Cut (1) ; Low Shelf (2) ; Peak/Notch (3) ; Band Pass (6) ; High Shelf (4) ; High Cut (5). Use `session_get_state()` first if unsure which channels exist.",
+      "description": "Select the EQ Mode for Band <Band ID> of the Reverb Channel. Enum: OFF (0) ; Low Cut (1) ; Low Shelf (2) ; Peak/Notch (3) ; Band Pass (6) ; High Shelf (4) ; High Cut (5). Use `session_get_state()` first if unsure which channels exist.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -18387,6 +18419,7 @@
           "shape": {
             "type": "string",
             "enum": [
+              "OFF",
               "LowCut",
               "LowShelf",
               "PeakNotch",
@@ -18413,6 +18446,7 @@
       "internal_osc_path": "/wfs/reverb/preEQshape",
       "internal_variable": "reverbPreEQshape",
       "enum_string_to_int": {
+        "OFF": 0,
         "LowCut": 1,
         "LowShelf": 2,
         "PeakNotch": 3,
@@ -19106,8 +19140,8 @@
         "properties": {
           "value": {
             "type": "integer",
-            "minimum": 0,
-            "maximum": 64,
+            "minimum": 1,
+            "maximum": 128,
             "description": "Output Channels.",
             "default": 16
           },
@@ -19140,7 +19174,7 @@
           "value": {
             "type": "integer",
             "minimum": 0,
-            "maximum": 16,
+            "maximum": 32,
             "description": "Reverb Channels.",
             "default": 0
           },

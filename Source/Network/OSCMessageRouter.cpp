@@ -1011,7 +1011,7 @@ bool OSCMessageRouter::isClusterCumulativeScaleRotationAddress(const juce::Strin
 
 bool OSCMessageRouter::isClusterLFOAddress(const juce::String& address)
 {
-    return address.startsWith("/wfs/cluster/lfo") || clusterOfPresetRecallShortForm(address) > 0;
+    return address.startsWithIgnoreCase("/wfs/cluster/lfo") || clusterOfPresetRecallShortForm(address) > 0;
 }
 
 int OSCMessageRouter::clusterOfPresetRecallShortForm(const juce::String& address)
@@ -1325,6 +1325,16 @@ namespace
 // Message Parsing
 //==============================================================================
 
+namespace
+{
+    // Counted and dropped without a word, a misspelt name in a cue looked received
+    juce::String notUnderstood (const juce::String& address, const juce::Identifier& paramId)
+    {
+        return paramId.isValid() ? address + " needs a channel number, then its value"
+                                 : address + " is not an address of this app";
+    }
+}
+
 OSCMessageRouter::ParsedInputMessage OSCMessageRouter::parseInputMessage(const juce::OSCMessage& message)
 {
     ParsedInputMessage result;
@@ -1438,6 +1448,8 @@ OSCMessageRouter::ParsedInputMessage OSCMessageRouter::parseInputMessage(const j
         result.valid = true;
     }
 
+    if (! result.valid && result.invalidReason.isEmpty())
+        result.invalidReason = notUnderstood (address, result.paramId);
     return result;
 }
 
@@ -1614,6 +1626,8 @@ OSCMessageRouter::ParsedOutputMessage OSCMessageRouter::parseOutputMessage(const
         result.valid = true;
     }
 
+    if (! result.valid && result.invalidReason.isEmpty())
+        result.invalidReason = notUnderstood (address, result.paramId);
     return result;
 }
 
@@ -1711,6 +1725,8 @@ OSCMessageRouter::ParsedReverbMessage OSCMessageRouter::parseReverbMessage(const
         result.valid = true;
     }
 
+    if (! result.valid && result.invalidReason.isEmpty())
+        result.invalidReason = notUnderstood (address, result.paramId);
     return result;
 }
 
@@ -2190,12 +2206,34 @@ OSCMessageRouter::ParsedConfigMessage OSCMessageRouter::parseConfigMessage(const
 
     result.paramId = getConfigParamId(address);
     if (!result.paramId.isValid())
+    {
+        result.invalidReason = notUnderstood (address, result.paramId);
         return result;
+    }
 
     // Config messages have format: /wfs/config/... <value>
     // No channel ID - just a single value
     if (message.size() < 1)
         return result;
+
+    // But the reverb post-EQ has four bands: .../postEQgain <band> <value>
+    const bool perBand = result.paramId == WFSParameterIDs::reverbPostEQshape
+                      || result.paramId == WFSParameterIDs::reverbPostEQfreq
+                      || result.paramId == WFSParameterIDs::reverbPostEQgain
+                      || result.paramId == WFSParameterIDs::reverbPostEQq
+                      || result.paramId == WFSParameterIDs::reverbPostEQslope;
+    if (perBand)
+    {
+        const float band = message.size() >= 2 ? extractFloatLenient (message[0]) : 0.0f;
+        result.bandIndex = static_cast<int> (band);
+        if (band != std::floor (band) || band < 1.0f || band > static_cast<float> (WFSParameterDefaults::numReverbPostEQBands))
+        {
+            result.invalidReason = result.paramId.toString() + " takes a band, 1 to "
+                                 + juce::String (WFSParameterDefaults::numReverbPostEQBands) + ", then the value";
+            return result;
+        }
+    }
+    const auto& argument = message[perBand ? 1 : 0];
 
     //--------------------------------------------------------------------------
     // A NON-NUMERIC STRING AT A NUMERIC CONFIG PARAMETER IS REFUSED, not stored.
@@ -2213,13 +2251,13 @@ OSCMessageRouter::ParsedConfigMessage OSCMessageRouter::parseConfigMessage(const
     // needs - QLab types its unquoted arguments as strings, which is why "3" must
     // still work - and rejects anything else with a reason.
     //--------------------------------------------------------------------------
-    if (message[0].isInt32())
-        result.value = extractInt(message[0]);
-    else if (message[0].isFloat32())
-        result.value = extractFloat(message[0]);
-    else if (message[0].isString())
+    if (argument.isInt32())
+        result.value = extractInt(argument);
+    else if (argument.isFloat32())
+        result.value = extractFloat(argument);
+    else if (argument.isString())
     {
-        const juce::String s = message[0].getString();
+        const juce::String s = argument.getString();
 
         if (configParamTakesText (result.paramId))
         {

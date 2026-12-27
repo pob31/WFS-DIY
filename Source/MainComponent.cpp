@@ -68,6 +68,11 @@ namespace
         if (candidate.existsAsFile())
             return candidate;
 
+        // Linux dev: exe at Builds/LinuxMakefile/build/
+        candidate = exeDir.getChildFile ("../../../Source/Network/MCP/generated_tools.json");
+        if (candidate.existsAsFile())
+            return candidate;
+
         // macOS dev: exe at Builds/MacOSX/build/Debug/WFS-DIY.app/Contents/MacOS/
         return exeDir.getParentDirectory()   // Contents
                      .getParentDirectory()   // .app
@@ -139,6 +144,12 @@ MainComponent::MainComponent()
                                  .getParentDirectory()  // Builds
                                  .getParentDirectory(); // Project root
         resourceDir = projectRoot.getChildFile("Resources");
+    }
+
+    if (!resourceDir.getChildFile("lang/en.json").existsAsFile())
+    {
+        // Linux dev path: exe is at Builds/LinuxMakefile/build/
+        resourceDir = exeDir.getChildFile("../../../Resources");
     }
 
     if (!resourceDir.getChildFile("lang/en.json").existsAsFile())
@@ -898,9 +909,9 @@ MainComponent::MainComponent()
             else if (tabIndex == TabIndex::Effects && effectsTab != nullptr)
                 streamDeckManager->syncNavigation (tabIndex, effectsTab->getCurrentSubTab(), effectsTab->getCurrentChannel());
             else if (tabIndex == TabIndex::Outputs && outputsTab != nullptr)
-                streamDeckManager->syncNavigation (tabIndex, 0, outputsTab->getCurrentChannel());
+                streamDeckManager->syncNavigation (tabIndex, outputsTab->getCurrentSubTab(), outputsTab->getCurrentChannel());
             else if (tabIndex == TabIndex::Inputs && inputsTab != nullptr)
-                streamDeckManager->syncNavigation (tabIndex, 0, inputsTab->getCurrentChannel());
+                streamDeckManager->syncNavigation (tabIndex, inputsTab->getCurrentSubTab(), inputsTab->getCurrentChannel());
             else
                 streamDeckManager->setMainTab (tabIndex);
         }
@@ -1024,6 +1035,11 @@ MainComponent::MainComponent()
                                      .getParentDirectory()  // Builds
                                      .getParentDirectory(); // Project root
             knowledgeResourcesDir = projectRoot.getChildFile("Documentation/MCP/resources");
+        }
+        if (! knowledgeResourcesDir.isDirectory())
+        {
+            // Linux dev: project root is 3 levels up from Builds/LinuxMakefile/build
+            knowledgeResourcesDir = exeDir.getChildFile("../../../Documentation/MCP/resources");
         }
         if (! knowledgeResourcesDir.isDirectory())
         {
@@ -1511,6 +1527,7 @@ MainComponent::MainComponent()
             if (effectsHost != nullptr)
                 effectsHost->requestClear (fx);
         };
+        effectsEditOnMapDeckState = effectsEditOnMapState;
         effectsTab->onMapEditChanged = [this, effectsEditOnMapState] (bool enabled)
         {
             if (mapTab)
@@ -1959,6 +1976,9 @@ MainComponent::MainComponent()
                 for (int idx : targets)
                 {
                     int current = static_cast<int> (parameters.getInputParam (idx, "inputRotation"));
+                    // Rounded on purpose: a twist under about a third of the travel
+                    // is less than half a degree per tick and turns nothing, so
+                    // pushing the puck does not turn the source along the way.
                     int newRot = current + static_cast<int> (std::round (deltaDeg));
                     while (newRot > 180) newRot -= 360;
                     while (newRot < -179) newRot += 360;
@@ -2839,6 +2859,8 @@ MainComponent::MainComponent()
         juce::MessageManager::callAsync ([this, enabled] {
             if (effectsTab) effectsTab->setEditOnMapFromExternal (enabled);
             if (mapTab) mapTab->setEffectEditMode (enabled);
+            if (auto deckState = effectsEditOnMapDeckState.lock())
+                *deckState = enabled;
         });
     };
     oscManager->onEffectClear = [this] (int effectIdOrMinusOne) {
@@ -3416,6 +3438,14 @@ void MainComponent::renderUiSnapshots (const juce::File& dir)
     for (int i = 0; i < tabbedComponent.getNumTabs(); ++i)
         if (auto* content = tabbedComponent.getTabContentComponent (i))
             save (*content, "tab-" + juce::String (i) + "-" + tabbedComponent.getTabNames()[i]);
+
+    // The Network tab again with a polar ADM mapping in its panel.
+    if (networkTab != nullptr && networkTab->getWidth() > 0)
+    {
+        networkTab->showAdmMapping (4);
+        save (*networkTab, "network-adm-polar");
+        networkTab->showAdmMapping (0);
+    }
 
     // The Map again with its draw-tools panel open (shape edit mode), then closed.
     if (mapTab != nullptr && mapTab->getWidth() > 0)
@@ -4822,6 +4852,38 @@ void MainComponent::runValueGatesSelfTest()
                        + juce::String (atDefault, 3) + " and " + juce::String (doubled, 3) + ")");
         }
 
+        // s5-audio-9: a file recorded at another rate than the device's
+        {
+            constexpr double fileRate = 44100.0;
+            auto tone = std::make_shared<juce::AudioBuffer<float>> (1, 22050);     // half a second of 441 Hz
+            for (int i = 0; i < tone->getNumSamples(); ++i)
+                tone->setSample (0, i, static_cast<float> (std::sin (juce::MathConstants<double>::twoPi * 441.0 * i / fileRate)));
+
+            SamplerEngine e;
+            e.prepare (48000.0, 480);
+            auto cell = makeCell (tone->getNumSamples(), 0.0f, 0.0f, 0.0f, 0.0f, 0.0f);
+            cell.audioBuffer = tone;
+            cell.sampleRate = fileRate;
+            e.loadCells ({ cell });
+            e.loadSet (plainSet);
+            e.pushEvent (touch (Touch::NoteOn));
+
+            std::vector<float> played (28800, 0.0f);
+            for (int start = 0; start < static_cast<int> (played.size()); start += 480)
+                e.processBlock (played.data() + start, 480);
+            int length = static_cast<int> (played.size());
+            while (length > 0 && played[static_cast<size_t> (length - 1)] == 0.0f)
+                --length;
+            double worst = 0.0;
+            const double gain = *std::max_element (played.begin(), played.end());
+            for (int i = 100; i < 23900; ++i)
+                worst = juce::jmax (worst, std::abs (played[static_cast<size_t> (i)]
+                                                     - gain * std::sin (juce::MathConstants<double>::twoPi * 441.0 * i / 48000.0)));
+            check (std::abs (length - 24000) <= 2 && gain > 0.1 && worst < 0.002 * gain,
+                   "s5-audio-9: a 44.1 kHz sample keeps its pitch and length on a 48 kHz device (" + juce::String (length)
+                       + " samples, error " + juce::String (worst / gain, 5) + ")");
+        }
+
         // Section 5: what reaches the engine is bounded, whatever was stored.
         {
             juce::ValueTree cellNode (SamplerCell);
@@ -4905,6 +4967,8 @@ void MainComponent::runValueGatesSelfTest()
             const auto copied = SamplerFileOps::importSampleToProject (source, samples);
             check (copied == "kick_500.wav" && samples.getChildFile (copied).loadFileAsString() == "new",
                    "G13 F11: ...and takes the first free name");
+            check (SamplerFileOps::importSampleToProject (source, samples) == copied,
+                   "G13 F11: ...which it uses again for the same file");
             check (SamplerFileOps::importSampleToProject (samples.getChildFile ("kick_7.wav"), samples) == "kick_7.wav",
                    "G13 F11: a file already in the samples folder is used where it is");
             root.deleteRecursively();
@@ -5129,6 +5193,50 @@ void MainComponent::runValueGatesSelfTest()
             check (sets.size() == complete + 1 && juce::Time (sets.getLast().timeMs).getYear() == 2025
                        && sets.getLast().effects == juce::File(),
                    "G16 N6: a set without milliseconds or effects is found, and is the oldest");
+
+            // Old backups go, a day's last one and the sets stay (s5-state-5)
+            {
+                const auto copyAs = [&] (const juce::String& section, const juce::String& stamp)
+                {
+                    show.getChildFile (section + ".xml").copyFileTo (backups.getChildFile (section + "_" + stamp + ".xml"));
+                };
+                const auto two = [] (int n) { return juce::String (n).paddedLeft ('0', 2); };
+                // 1 Feb 2025: one complete set. 2 Feb: sixty saves of the inputs alone. 3 Feb to 28 Feb: one a day.
+                for (const char* section : { "system", "network", "inputs", "outputs", "reverbs" })
+                    copyAs (section, "20250201_100000");
+                for (int m = 0; m < 60; ++m)
+                    copyAs ("inputs", "20250202_10" + two (m) + "00_000");
+                for (int d = 3; d <= 28; ++d)
+                    copyAs ("inputs", "202502" + two (d) + "_100000_000");
+                const char* const notOurs[] = { "inputs_old.xml", "inputs_20250202_100000_final.xml", "inputs2_20250202_100000_000.xml" };
+                for (const auto* name : notOurs)
+                    show.getChildFile ("inputs.xml").copyFileTo (backups.getChildFile (name));
+
+                const int setsBefore = fm.getCompleteBackups().size();
+                const auto count = [&] (const char* pattern) { return backups.getNumberOfChildFiles (juce::File::findFiles, pattern); };
+                const int today = count ("inputs_*.xml") - count ("inputs_2025*.xml") - 1;     // -1: inputs_old
+                check (fm.saveCompleteConfig(), "G16 s5-state-5: (set-up) a save");
+                const int left = count ("inputs_20250202_*_000.xml"), wanted = fm.backupsKept - 26 - (today + 1);
+                check (left == wanted, "G16 s5-state-5: of sixty old backups the newest stay, fifty in all (" + juce::String (left) + ", expected " + juce::String (wanted) + ")");
+                check (backups.getChildFile ("inputs_20250202_105900_000.xml").existsAsFile() && ! backups.getChildFile ("inputs_20250202_100000_000.xml").existsAsFile(),
+                       "G16 s5-state-5: ...the later ones");
+                check (count ("inputs_202502??_100000_000.xml") == 26, "G16 s5-state-5: the last one of each day stays");
+                check (count ("*_20250201_100000.xml") == 5 && fm.getCompleteBackups().size() > setsBefore,
+                       "G16 s5-state-5: a complete backup stays whole");
+                for (const auto* name : notOurs)
+                    check (backups.getChildFile (name).existsAsFile(), "G16 s5-state-5: " + juce::String (name) + " is not touched");
+
+                // The rule by itself: a year of ten saves a day, and a clock that went back
+                constexpr juce::int64 day = 86400000;
+                const juce::int64 now = 20000 * day + day / 2;
+                std::vector<juce::int64> times;
+                for (int d = 1; d <= 365; ++d)
+                    for (int n = 9; n >= 0; --n)
+                        times.push_back ((20000 - d) * day + n * 3600000);
+                const auto keep = WFSFileManager::chooseBackupsToKeep (times, now);
+                check (std::count (keep.begin(), keep.end(), true) == 50 + 45, "G16 s5-state-5: fifty, and the last of each day for fifty days");
+                check (keep.front() && WFSFileManager::chooseBackupsToKeep (times, 19700 * day).at (299 * 10), "G16 s5-state-5: what is saved with the clock set back stays");
+            }
         }
 
         // N4: a damaged file stops a load before it starts.
@@ -6132,7 +6240,7 @@ void MainComponent::runEngineReconfigSelfTest()
         handleConfigReloaded();
         check (currentAlgorithm == ProcessingAlgorithm::InputBuffer && currentDeviceId == "cpu" && blocksDuring (300).processed > 0,
                "E11: a show that never chose an algorithm runs the one its menu shows, not the last show's");
-#if WFS_GPU_NATIVE
+#if WFS_GPU_NATIVE && ! JUCE_MAC   // a Mac runs a show made on any GPU on Metal
         choose (4, "cuda:99");   // a GPU this computer does not have
         handleAlgorithmSelectionChange (4);
         check (currentAlgorithm == ProcessingAlgorithm::OutputBuffer && blocksDuring (300).processed > 0,
@@ -6153,6 +6261,34 @@ void MainComponent::runEngineReconfigSelfTest()
         parameters.setConfigParam ("ProcessingAlgorithm", idBefore);
         parameters.setConfigParam ("ProcessingAlgorithmDevice", deviceBefore);
         handleAlgorithmSelectionChange (juce::jmax (1, static_cast<int> (idBefore)));
+    }
+
+    // --- E12: the sampler of a channel added, then moved, with the device open -
+    if (samplerManager != nullptr)
+    {
+        const int added = numInputChannels;
+        const bool room = vts.addInputChannel (false).wasOk();
+        handleChannelCountChange();
+        check (room && samplerManager->getNumChannels() == added + 1, "E12: a channel added while the device runs has a sampler engine");
+
+        auto set = vts.addInputSamplerSet (added, "E12");
+        vts.writeSubTreeProperty (set, WFSParameterIDs::samplerSetCells, "7");
+        vts.setParameter (WFSParameterIDs::inputSamplerActiveSet, vts.getNumInputSamplerSets (added) - 1, added);
+        vts.setParameter (WFSParameterIDs::inputSamplerActive, 1, added);
+        drainSamplerSync();
+        check (samplerManager->isChannelActive (added) && samplerManager->getEngine (added)->getNextCellFromSet() == 7,
+               "E12: ...which comes on with its set");
+
+        vts.moveInputChannel (vts.getInputChannelNumber (added), 0);
+        handleChannelCountChange();
+        check (samplerManager->isChannelActive (0) && samplerManager->getEngine (0)->getNextCellFromSet() == 7
+                   && ! samplerManager->isChannelActive (added),
+               "E12: moved to the top of the list, it keeps its sampler");
+
+        vts.removeInputChannel (vts.getInputChannelNumber (0));
+        handleChannelCountChange();
+        check (numInputChannels == added && samplerManager->getNumChannels() == added && ! samplerManager->isChannelActive (0),
+               "E12: deleted, it leaves nothing behind");
     }
 
     // Left stopped, so the session can quit without the "processing is
@@ -14950,6 +15086,78 @@ void MainComponent::resizeOutputAttenuation(int numOut, double sampleRate)
     outputEQProcessor.prepare(sampleRate, 0, numOut);
 }
 
+void MainComponent::updateAttenuationTargets()
+{
+    // Update per-output attenuation targets (message thread → audio thread via atomics).
+    // A muted array's outputs target silence here, so the mute rides the same
+    // 50 ms linear ramp as an attenuation change (click-free) and, sitting after
+    // the reverb-return mix, silences WFS and reverb alike.
+    {
+        const auto& arrayMutes = parameters.getValueTreeState().getArrayMutes();
+        const bool anyArrayMuted = arrayMutes.anyMuted();
+        const int n = juce::jmin(numOutputChannels, outputAttenuationTargetsCount);
+        for (int i = 0; i < n; ++i)
+        {
+            float gain = 0.0f;
+            if (! (anyArrayMuted
+                   && arrayMutes.isMuted (WFSVar::toInt (parameters.getOutputParam (i, "outputArray")))))
+            {
+                float dB = (float) parameters.getOutputParam(i, "outputAttenuation");
+                gain = attenuationDbToGain(dB);
+            }
+            outputAttenuationTargets[i].store(gain, std::memory_order_relaxed);
+        }
+    }
+
+    // Update per-reverb return attenuation targets (message thread → audio thread via atomics)
+    {
+        const int numReverbs = parameters.getNumReverbChannels();
+        const int n = juce::jmin(numReverbs, reverbAttenuationTargetsCount);
+        for (int i = 0; i < n; ++i)
+        {
+            float dB = (float) parameters.getReverbParam(i, "reverbAttenuation");
+            reverbAttenuationTargets[i].store(
+                attenuationDbToGain(dB),
+                std::memory_order_relaxed);
+        }
+    }
+}
+
+// Every tick. The biquad short-circuits on no-change, so this is cheap when
+// the user isn't touching the GUI.
+void MainComponent::updateOutputEQ()
+{
+    using namespace WFSParameterIDs;
+    auto& vts = parameters.getValueTreeState();
+
+    OutputEQProcessor::Params eqParams;
+    eqParams.channels.resize(static_cast<size_t>(numOutputChannels));
+
+    for (int c = 0; c < numOutputChannels; ++c)
+    {
+        auto& cp = eqParams.channels[static_cast<size_t>(c)];
+
+        cp.enabled = static_cast<int>(vts.getOutputParameter(c, outputEQenabled)) != 0;
+
+        for (int b = 0; b < OutputEQProcessor::NUM_EQ_BANDS; ++b)
+        {
+            auto band = vts.getOutputEQBand(c, b);
+            auto& bp = cp.bands[static_cast<size_t>(b)];
+
+            if (band.isValid())
+            {
+                bp.shape = static_cast<int>  (band.getProperty(eqShape,     0));
+                bp.freq  = static_cast<float>(band.getProperty(eqFrequency, 1000.0f));
+                bp.gain  = static_cast<float>(band.getProperty(eqGain,      0.0f));
+                bp.q     = static_cast<float>(band.getProperty(eqQ,         0.7f));
+                bp.slope = static_cast<float>(band.getProperty(eqSlope,     0.7f));
+            }
+        }
+    }
+
+    outputEQProcessor.setParameters(eqParams);
+}
+
 void MainComponent::resizeReverbAttenuation(int numReverbs, double sampleRate)
 {
     numReverbs = juce::jmax(0, numReverbs);
@@ -16177,8 +16385,14 @@ void MainComponent::handleProcessingChange(bool enabled)
     // When starting processing, close the audio interface window and stop test signals
     if (processingEnabled)
     {
-        if (audioInterfaceWindow != nullptr && audioInterfaceWindow->isVisible())
-            audioInterfaceWindow->hide();
+        if (audioInterfaceWindow != nullptr)
+        {
+            // Its controls too, or they go on showing a signal that is not there
+            if (auto* content = audioInterfaceWindow->getContent())
+                content->resetAllModes();
+            if (audioInterfaceWindow->isVisible())
+                audioInterfaceWindow->hide();
+        }
 
         if (testSignalGenerator != nullptr)
             testSignalGenerator->reset();
@@ -16259,6 +16473,16 @@ void MainComponent::handleProcessingChange(bool enabled)
     }
 }
 
+void MainComponent::sizeCallbackBuffers()
+{
+    // Off the audio thread, whenever a count or the block size changes. The
+    // setSize calls in the callback remain as a safety net and find nothing to do.
+    if (callbackBlockSize <= 0)
+        return;
+    patchedInputBuffer.setSize (juce::jmax (1, numRenderSources), callbackBlockSize, false, false, true);
+    wfsOutputBuffer.setSize (juce::jmax (1, numOutputChannels), callbackBlockSize, false, false, true);
+}
+
 void MainComponent::handleChannelCountChange()
 {
     // The four counts come from the tree - the one place every caller used to
@@ -16299,12 +16523,36 @@ void MainComponent::handleChannelCountChange()
     recomputeRenderSourceCount();  // keep the renderer dimension in lockstep
 
     // Kept by slot, and the slots may hold other channels now
+    if (lightpadManager != nullptr)
+        lightpadManager->assignZones (buildZoneToInputMap());
+    resendRemotePadConfig();
     lastAppliedSamplerSetPosition.clear();
     for (int ch = 0; ch < numInputChannels; ++ch)
         noteSamplerSetPosition (ch);
 
     stopProcessingForConfigurationChange();
     resizeRoutingMatrices();
+    sizeCallbackBuffers();
+
+    // The sampler's engines are by slot: one for each new channel, and for a
+    // channel that moved, its own cells. Both waited for the device to restart.
+    if (samplerManager != nullptr)
+        samplerManager->setNumChannels (numInputChannels);
+    std::vector<int> cameFrom;
+    if (samplerChannelOrder.moved (numInputChannels, [this] (int i) { return parameters.getValueTreeState().getInputChannelSection (i); }, cameFrom))
+    {
+        for (int ch = 0; ch < numInputChannels; ++ch)
+            if (cameFrom[static_cast<size_t> (ch)] != ch)
+                syncSamplerChannel (ch, true, SamplerPosition::leave);
+
+        // Not when every channel is another: that is another show
+        if (std::any_of (cameFrom.begin(), cameFrom.end(), [] (int slot) { return slot >= 0; }))
+        {
+            if (snapshotSession != nullptr)
+                snapshotSession->inputChannelsMoved (cameFrom);
+            parameters.getDirtyTracker().rearrangeInputs (cameFrom);
+        }
+    }
 
     {
         auto* device = deviceManager.getCurrentAudioDevice();
@@ -16353,6 +16601,7 @@ void MainComponent::handleChannelCountChange()
                 int dsBlockSize = blockSize / reverbSRRatio;
                 reverbDownsampleBuf.setSize (reverbs, dsBlockSize);
                 reverbUpsampleBuf.setSize (reverbs, dsBlockSize);
+                reverbUpsampleLast.assign (static_cast<size_t> (reverbs), 0.0f);
             }
         }
         else
@@ -17245,6 +17494,7 @@ void MainComponent::handleConfigReloaded (std::function<bool (int slot)> recallL
     WFSLogger::getInstance().logInfo ("Configuration reloaded");
 
     irRecheckPending = true;   // the reverb's IR file, see the 50 Hz push
+    parameters.getValueTreeState().getMqttTagsByNumber();   // an older show's table, before its channels can move
 
     // A LOAD THAT RESHAPES WHAT THE AUDIO CALLBACK READS GOES THROUGH THE ONE
     // STRUCTURAL FUNNEL. The shape is: the input, output and reverb counts;
@@ -17315,18 +17565,7 @@ void MainComponent::handleConfigReloaded (std::function<bool (int slot)> recallL
     // pre-recall mapping while the tree says otherwise.
     resolveLightpadZoneCollisions();
     if (lightpadManager != nullptr)
-    {
-        auto inputs = parameters.getValueTreeState().getInputsState();
-        for (int i = 0; i < inputs.getNumChildren(); ++i)
-        {
-            auto channelSection = inputs.getChild (i).getChildWithName (WFSParameterIDs::Channel);
-            if (! channelSection.isValid())
-                continue;
-            const int zoneId = static_cast<int> (channelSection.getProperty (WFSParameterIDs::lightpadZoneId, -1));
-            if (zoneId >= 0)
-                lightpadManager->assignZoneToInput (zoneId, i);
-        }
-    }
+        lightpadManager->assignZones (buildZoneToInputMap());
     resendRemotePadConfig();
 
     // Drop reposition prompts from the previous session's geometry. Position
@@ -17394,19 +17633,7 @@ void MainComponent::handleConfigReloaded (std::function<bool (int slot)> recallL
             // Push current topology to SystemConfigTab (won't re-fire if already detected)
             if (systemConfigTab)
                 systemConfigTab->updateLightpadLayout (lightpadManager->getPadLayouts());
-            auto inputs = parameters.getValueTreeState().getInputsState();
-            for (int i = 0; i < inputs.getNumChildren(); ++i)
-            {
-                auto ch = inputs.getChild (i);
-                auto channelSection = ch.getChildWithName (WFSParameterIDs::Channel);
-                if (channelSection.isValid())
-                {
-                    int zoneId = static_cast<int> (channelSection.getProperty (
-                        WFSParameterIDs::lightpadZoneId, -1));
-                    if (zoneId >= 0)
-                        lightpadManager->assignZoneToInput (zoneId, i);
-                }
-            }
+            lightpadManager->assignZones (buildZoneToInputMap());
         }
 
         // Re-activate sampler engines for channels with sampler enabled, on
@@ -17951,6 +18178,9 @@ void MainComponent::openAudioInterfaceWindow()
             {
                 return PatchWindowPages::createPage (subTab, patchCB, patchQ);
             });
+
+            if (auto* content = audioInterfaceWindow != nullptr ? audioInterfaceWindow->getContent() : nullptr)
+                streamDeckManager->setOverrideSubTab (content->getTabbedComponent().getCurrentTabIndex());
         };
 
         audioInterfaceWindow->onWindowUnfocused = [this]()
@@ -17991,6 +18221,15 @@ void MainComponent::openAudioInterfaceWindow()
                 {
                     if (streamDeckManager && streamDeckManager->hasOverride())
                         streamDeckManager->refreshCurrentPage();
+                };
+                // Tone brings its Frequency to the Level dial
+                outTab->onTestSignalTypeChanged = [safe = juce::Component::SafePointer<MainComponent> (this)]
+                {
+                    juce::MessageManager::callAsync ([safe]
+                    {
+                        if (safe != nullptr && safe->streamDeckManager && safe->streamDeckManager->hasOverride())
+                            safe->streamDeckManager->refreshCurrentPage();
+                    });
                 };
             }
 
@@ -18729,13 +18968,10 @@ void MainComponent::prepareToPlay (int samplesPerBlockExpected, double sampleRat
     currentDeviceSampleRate.store (sampleRate > 0.0 ? sampleRate : 48000.0,
                                    std::memory_order_relaxed);
 
-    // Preallocate the patched input buffer here, off the audio thread. The
-    // conditional setSize in applyInputPatch() remains only as a shape-change
-    // safety net (avoidReallocating=true) and should never fire in steady state.
+    callbackBlockSize = samplesPerBlockExpected;
+    sizeCallbackBuffers();
     if (samplesPerBlockExpected > 0)
     {
-        patchedInputBuffer.setSize (juce::jmax (1, numRenderSources),
-                                    samplesPerBlockExpected, false, false, true);
         stereoRawBuffer.setSize (2 * StereoChannelManager::kMaxStereoChannels,
                                  samplesPerBlockExpected, false, false, true);
         stereoRawBuffer.clear();
@@ -18845,7 +19081,9 @@ void MainComponent::prepareToPlay (int samplesPerBlockExpected, double sampleRat
         if (sampleRate > 48000.0)
         {
             int ratio = static_cast<int> (sampleRate / 48000.0);
-            if (std::abs (sampleRate - 48000.0 * ratio) < 1.0)
+            // Only when a block divides evenly too: the samples left over would
+            // be missing from the feed and stale in the return
+            if (std::abs (sampleRate - 48000.0 * ratio) < 1.0 && samplesPerBlockExpected % ratio == 0)
             {
                 reverbSRRatio = ratio;
                 reverbSR = 48000.0;
@@ -18866,6 +19104,7 @@ void MainComponent::prepareToPlay (int samplesPerBlockExpected, double sampleRat
                 int dsBlockSize = samplesPerBlockExpected / reverbSRRatio;
                 reverbDownsampleBuf.setSize (numReverbs, dsBlockSize);
                 reverbUpsampleBuf.setSize (numReverbs, dsBlockSize);
+                reverbUpsampleLast.assign (static_cast<size_t> (numReverbs), 0.0f);
             }
         }
 
@@ -18907,6 +19146,10 @@ void MainComponent::prepareToPlay (int samplesPerBlockExpected, double sampleRat
     // starting is no reason to move an input back to its set's base.
     for (int ch = 0; ch < numInputChannels; ++ch)
         syncSamplerChannel (ch, true, SamplerPosition::leave);
+    {
+        std::vector<int> cameFrom;
+        samplerChannelOrder.moved (numInputChannels, [this] (int i) { return parameters.getValueTreeState().getInputChannelSection (i); }, cameFrom);
+    }
 
     // Load audio patch matrices
     loadAudioPatches();
@@ -18926,6 +19169,14 @@ void MainComponent::prepareToPlay (int samplesPerBlockExpected, double sampleRat
 
     // Per-reverb return attenuation smoothers
     resizeReverbAttenuation(parameters.getNumReverbChannels(), sampleRate);
+
+    // Start on the levels and the EQ of the show, not on unity for the first tick
+    updateAttenuationTargets();
+    for (int i = 0; i < outputAttenuationTargetsCount; ++i)
+        outputAttenuationGains[static_cast<size_t>(i)].setCurrentAndTargetValue(outputAttenuationTargets[i].load(std::memory_order_relaxed));
+    for (int i = 0; i < reverbAttenuationTargetsCount; ++i)
+        reverbAttenuationGains[static_cast<size_t>(i)].setCurrentAndTargetValue(reverbAttenuationTargets[i].load(std::memory_order_relaxed));
+    updateOutputEQ();
 }
 
 void MainComponent::getNextAudioBlock (const juce::AudioSourceChannelInfo& bufferToFill)
@@ -19205,10 +19456,13 @@ void MainComponent::getNextAudioBlock (const juce::AudioSourceChannelInfo& buffe
                     float* dsData = reverbUpsampleBuf.getWritePointer (revIdx);
                     reverbEngine->pullNodeOutput (revIdx, dsData, reverbPullSamples);
 
+                    // From the sample before to this one, across the blocks too:
+                    // the last one of each block used to be held instead
+                    float& last = reverbUpsampleLast[static_cast<size_t> (revIdx)];
                     for (int i = 0; i < reverbPullSamples; ++i)
                     {
-                        float v0 = dsData[i];
-                        float v1 = (i + 1 < reverbPullSamples) ? dsData[i + 1] : v0;
+                        const float v0 = std::exchange (last, dsData[i]);
+                        const float v1 = dsData[i];
                         for (int j = 0; j < reverbSRRatio; ++j)
                         {
                             float t = static_cast<float> (j) / static_cast<float> (reverbSRRatio);
@@ -19787,39 +20041,7 @@ void MainComponent::timerCallback()
             std::memory_order_relaxed);
     }
 
-    // Update per-output attenuation targets (message thread → audio thread via atomics).
-    // A muted array's outputs target silence here, so the mute rides the same
-    // 50 ms linear ramp as an attenuation change (click-free) and, sitting after
-    // the reverb-return mix, silences WFS and reverb alike.
-    {
-        const auto& arrayMutes = parameters.getValueTreeState().getArrayMutes();
-        const bool anyArrayMuted = arrayMutes.anyMuted();
-        const int n = juce::jmin(numOutputChannels, outputAttenuationTargetsCount);
-        for (int i = 0; i < n; ++i)
-        {
-            float gain = 0.0f;
-            if (! (anyArrayMuted
-                   && arrayMutes.isMuted (WFSVar::toInt (parameters.getOutputParam (i, "outputArray")))))
-            {
-                float dB = (float) parameters.getOutputParam(i, "outputAttenuation");
-                gain = attenuationDbToGain(dB);
-            }
-            outputAttenuationTargets[i].store(gain, std::memory_order_relaxed);
-        }
-    }
-
-    // Update per-reverb return attenuation targets (message thread → audio thread via atomics)
-    {
-        const int numReverbs = parameters.getNumReverbChannels();
-        const int n = juce::jmin(numReverbs, reverbAttenuationTargetsCount);
-        for (int i = 0; i < n; ++i)
-        {
-            float dB = (float) parameters.getReverbParam(i, "reverbAttenuation");
-            reverbAttenuationTargets[i].store(
-                attenuationDbToGain(dB),
-                std::memory_order_relaxed);
-        }
-    }
+    updateAttenuationTargets();
 
     // Debounced auto-save of audio patch to disk (auto-save variant: won't
     // overwrite a project folder's config that hasn't been loaded this session)
@@ -19863,6 +20085,20 @@ void MainComponent::timerCallback()
         if (speedLimiter != nullptr)
         {
             auto& vts = parameters.getValueTreeState();
+
+            // A position still on its way belongs to its channel, not to the slot
+            std::vector<int> cameFrom;
+            if (speedLimiterChannelOrder.moved (speedLimiter->getNumInputs(),
+                                                [&vts] (int i) { return vts.getInputChannelSection (i); },
+                                                cameFrom))
+            {
+                speedLimiter->rearrange (cameFrom);
+
+                auto timestamps = std::exchange (remoteWaypointTimestamps, {});
+                for (size_t i = 0; i < cameFrom.size(); ++i)
+                    if (const auto it = timestamps.find (cameFrom[i]); it != timestamps.end())
+                        remoteWaypointTimestamps[static_cast<int> (i)] = it->second;
+            }
 
             // Update target positions and speed limits from ValueTree
             for (int i = 0; i < numInputChannels; ++i)
@@ -20378,7 +20614,7 @@ void MainComponent::timerCallback()
                 // The atomic null-check above is free and covers the normal
                 // case; the rate limit covers the waiting-for-a-device case.
                 const auto now = juce::Time::getMillisecondCounter();
-                if (now - lastHeadTrackerRebindMs > 500)
+                if (now - lastHeadTrackerRebindMs > headTrackerRetryMs)
                 {
                     lastHeadTrackerRebindMs = now;
                     rebind = headTrackerManager->hasSource(wanted);
@@ -20387,7 +20623,15 @@ void MainComponent::timerCallback()
 
             if (rebind)
             {
+                // Opening a camera that will not open holds the message thread each
+                // time: ask less and less often. Still ask - it may be in use, or
+                // waiting for the operator to allow it.
+                headTrackerRetryMs = wanted != lastAppliedHeadTrackerSource
+                                         ? 500u : juce::jmin(headTrackerRetryMs * 2, juce::uint32 { 16000 });
+
                 headTrackerManager->setActiveSource(wanted);
+                if (headTrackerManager->getActiveSource() != nullptr)
+                    headTrackerRetryMs = 500;
                 binauralProcessor->setHeadOrientationSource(headTrackerManager->getActiveSource());
                 lastAppliedHeadTrackerSource = wanted;
             }
@@ -20858,39 +21102,7 @@ void MainComponent::timerCallback()
             }
         }
 
-        // Push per-output EQ parameters every tick. The biquad short-circuits on
-        // no-change, so this is cheap when the user isn't touching the GUI.
-        {
-            using namespace WFSParameterIDs;
-            auto& vts = parameters.getValueTreeState();
-
-            OutputEQProcessor::Params eqParams;
-            eqParams.channels.resize(static_cast<size_t>(numOutputChannels));
-
-            for (int c = 0; c < numOutputChannels; ++c)
-            {
-                auto& cp = eqParams.channels[static_cast<size_t>(c)];
-
-                cp.enabled = static_cast<int>(vts.getOutputParameter(c, outputEQenabled)) != 0;
-
-                for (int b = 0; b < OutputEQProcessor::NUM_EQ_BANDS; ++b)
-                {
-                    auto band = vts.getOutputEQBand(c, b);
-                    auto& bp = cp.bands[static_cast<size_t>(b)];
-
-                    if (band.isValid())
-                    {
-                        bp.shape = static_cast<int>  (band.getProperty(eqShape,     0));
-                        bp.freq  = static_cast<float>(band.getProperty(eqFrequency, 1000.0f));
-                        bp.gain  = static_cast<float>(band.getProperty(eqGain,      0.0f));
-                        bp.q     = static_cast<float>(band.getProperty(eqQ,         0.7f));
-                        bp.slope = static_cast<float>(band.getProperty(eqSlope,     0.7f));
-                    }
-                }
-            }
-
-            outputEQProcessor.setParameters(eqParams);
-        }
+        updateOutputEQ();
 
         // Check if any LFO is producing movement (used for map repaint and composite delta rate)
         bool anyLFOActive = false;
@@ -20993,11 +21205,6 @@ void MainComponent::timerCallback()
 
     // Parameter smoothing has moved to getNextAudioBlock() so it runs on the
     // ASIO thread and is immune to message-pump throttling when minimized.
-
-    // Repaint to update CPU usage display (every 10 ticks = 50ms)
-    if (windowVisible && processingEnabled && audioEngineStarted
-        && timerTicksSinceLastRandom % 10 == 0)
-        repaint();
 
     // Check for device changes every 200 ticks (once per second) to avoid overhead
     // Only save after device restoration is complete to avoid saving fallback device
@@ -21848,7 +22055,7 @@ bool MainComponent::keyPressed(const juce::KeyPress& key)
                         if (count == 1)
                             statusBar->showTemporaryMessage(
                                 LOC("map.messages.assignedCluster")
-                                    .replace("{channel}", juce::String(*mapTab->getSelectedInputSet().begin() + 1))
+                                    .replace("{channel}", juce::String(parameters.getValueTreeState().getInputChannelNumber(*mapTab->getSelectedInputSet().begin())))
                                     .replace("{cluster}", juce::String(i + 1)), 2000);
                         else if (count > 1)
                             statusBar->showTemporaryMessage(
@@ -21884,7 +22091,7 @@ bool MainComponent::keyPressed(const juce::KeyPress& key)
                         if (count == 1)
                             statusBar->showTemporaryMessage(
                                 LOC("map.messages.setSingle")
-                                    .replace("{channel}", juce::String(*mapTab->getSelectedInputSet().begin() + 1)), 2000);
+                                    .replace("{channel}", juce::String(parameters.getValueTreeState().getInputChannelNumber(*mapTab->getSelectedInputSet().begin()))), 2000);
                         else
                             statusBar->showTemporaryMessage(
                                 LOC("map.messages.setSingleMulti")

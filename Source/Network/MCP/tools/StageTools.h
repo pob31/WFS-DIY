@@ -139,20 +139,27 @@ inline ToolDescriptor describeShift (WFSValueTreeState& state)
             {
                 const auto n = Args::number (obj->getProperty (names[i]), names[i], code, message);
                 if (! n.has_value()) return ToolResult::error (code, message);
+                if (std::abs (*n) > 100.0)
+                    return ToolResult::error ("out_of_range", juce::String (names[i]) + " must be -100 to 100 metres");
                 delta[i] = static_cast<float> (*n);
             }
         if (delta[0] == 0 && delta[1] == 0 && delta[2] == 0)
             return ToolResult::error ("invalid_args", "Nothing to do: give dx, dy and/or dz");
 
+        // All of them checked before the first one moves, and each moved once
         juce::StringArray moved;
         for (const auto& k : *kinds)
         {
             const auto kind = k.toString();
+            if (kind != "inputs" && kind != "outputs" && kind != "reverbs")
+                return ToolResult::error ("invalid_args", "unknown kind " + kind.quoted());
+            moved.addIfNotAlreadyThere (kind);
+        }
+        for (const auto& kind : moved)
+        {
             if      (kind == "inputs")  state.shiftAllInputPositions  (delta[0], delta[1], delta[2]);
             else if (kind == "outputs") state.shiftAllOutputPositions (delta[0], delta[1], delta[2]);
-            else if (kind == "reverbs") state.shiftAllReverbPositions (delta[0], delta[1], delta[2]);
-            else return ToolResult::error ("invalid_args", "unknown kind " + kind.quoted());
-            moved.add (kind);
+            else                        state.shiftAllReverbPositions (delta[0], delta[1], delta[2]);
         }
         detail::file (record, "Shifted " + moved.joinIntoString (", ") + " by (" + juce::String (delta[0]) + ", "
                                 + juce::String (delta[1]) + ", " + juce::String (delta[2]) + ") m");

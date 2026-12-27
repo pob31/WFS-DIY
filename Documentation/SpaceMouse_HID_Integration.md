@@ -112,7 +112,7 @@ Sent periodically when idle. Not documented officially. Safe to discard.
 ## Axis Mapping for WFS-DIY
 
 The WFS coordinate system uses:
-- **0° = audience (-Y), 90° = right (+X), 180° = upstage (+Y)**
+- **0° = audience (-Y), 90° = right (+X), 180° = upstage (+Y)** for orientations; the azimuth of a position counts from upstage
 
 Default SpaceMouse mapping:
 

@@ -7,6 +7,7 @@
   },
   "common": {
     "ok": "OK",
+    "importFailed": "Não foi possível copiar {file} para a pasta do projeto.",
     "cancel": "Cancelar",
     "channelDescription": "#{number} \"{name}\" ({type})",
     "channelDescriptionUnnamed": "#{number} ({type})",
@@ -605,6 +606,7 @@
       "error": "Erro: {error}",
       "onlyOneRemote": "Apenas uma ligação REMOTA é permitida.",
       "findDeviceSent": "Comando Encontrar dispositivo enviado.",
+      "portUnavailable": "{what}: não foi possível abrir a porta {port}. Outro programa pode estar a usá-la.",
       "maxTargetsReached": "Número máximo de destinos/servidores atingido.",
       "passwordEmpty": "A palavra-passe não pode estar vazia.",
       "oscManagerError": "Erro: gestor OSC não disponível",

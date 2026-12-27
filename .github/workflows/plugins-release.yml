@@ -39,6 +39,8 @@ jobs:
       version: ${{ steps.check.outputs.version }}
     steps:
       - uses: actions/checkout@v5
+        with:
+          ref: ${{ env.RELEASE_TAG }}   # a manual run too: the branch it was started from may be ahead
       - id: check
         run: |
           VERSION="$(grep -oP 'project\(WFS-DIY-Plugins\s+VERSION\s+\K[0-9]+\.[0-9]+\.[0-9]+' Plugin/CMakeLists.txt)"
@@ -66,10 +68,11 @@ jobs:
     steps:
       - uses: actions/checkout@v5
         with:
+          ref: ${{ env.RELEASE_TAG }}
           submodules: recursive
 
       - name: Import Developer ID signing certificate
-        uses: apple-actions/import-codesign-certs@v6
+        uses: apple-actions/import-codesign-certs@fe74d46e82474f87e1ba79832ad28a4013d0e33a # v6.1.0
         with:
           p12-file-base64: ${{ secrets.MACOS_CERT_P12_BASE64 }}
           p12-password: ${{ secrets.MACOS_CERT_PASSWORD }}
@@ -110,7 +113,7 @@ jobs:
           shasum -a 256 "$PKG" | awk '{print $1}' > "$PKG.sha256"
 
       - name: Attach pkg to release
-        uses: softprops/action-gh-release@v3
+        uses: softprops/action-gh-release@4b16ca36ffa01f3b44351ceb81325d21f48602d5 # v3.1.1
         with:
           tag_name: ${{ env.RELEASE_TAG }}
           # "latest release" is reserved for the main app's v* releases.
@@ -128,6 +131,7 @@ jobs:
     steps:
       - uses: actions/checkout@v5
         with:
+          ref: ${{ env.RELEASE_TAG }}
           submodules: recursive
 
       - name: Configure
@@ -155,7 +159,7 @@ jobs:
             Out-File -FilePath "$($exe.FullName).sha256" -Encoding ascii -NoNewline
 
       - name: Attach installer to release
-        uses: softprops/action-gh-release@v3
+        uses: softprops/action-gh-release@4b16ca36ffa01f3b44351ceb81325d21f48602d5 # v3.1.1
         with:
           tag_name: ${{ env.RELEASE_TAG }}
           # "latest release" is reserved for the main app's v* releases.
@@ -176,6 +180,7 @@ jobs:
     steps:
       - uses: actions/checkout@v5
         with:
+          ref: ${{ env.RELEASE_TAG }}
           submodules: recursive
 
       - name: Install dependencies
@@ -202,7 +207,7 @@ jobs:
           sha256sum "$TAR" | awk '{print $1}' > "$TAR.sha256"
 
       - name: Attach tarball to release
-        uses: softprops/action-gh-release@v3
+        uses: softprops/action-gh-release@4b16ca36ffa01f3b44351ceb81325d21f48602d5 # v3.1.1
         with:
           tag_name: ${{ env.RELEASE_TAG }}
           # "latest release" is reserved for the main app's v* releases.

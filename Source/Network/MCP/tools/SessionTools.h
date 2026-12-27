@@ -2,6 +2,7 @@
 
 #include <JuceHeader.h>
 #include "../MCPCompat.h"
+#include "ToolArgs.h"
 #include "../../../Parameters/WFSValueTreeState.h"
 #include "../../../Parameters/WFSParameterIDs.h"
 #include "../../../Parameters/WFSFileManager.h"
@@ -187,7 +188,9 @@ inline ToolDescriptor describeSave (WFSFileManager& fileManager)
                     "backup of each file is kept in backups/). Fails if no "
                     "project folder is open."
                   + juce::String (kTier2DescriptionSuffix);
-    d.inputSchema   = buildInputSchema();
+    auto props = std::make_unique<juce::DynamicObject>();
+    props->setProperty ("confirm", Args::confirmArg());
+    d.inputSchema   = Args::schemaOf (std::move (props), {});
     // True so the dispatcher hands us a ChangeRecord and files it in the
     // history. The record is marked non-undoable inside save() — this flag
     // means "produces a record", not "can be reverted".

@@ -159,7 +159,7 @@ public:
     /** The backups one complete save made of the files it was replacing. */
     struct CompleteBackup
     {
-        juce::int64 timeMs = 0;
+        juce::int64 timeMs = 0;   // of its name, read as UTC: for order and distance
         juce::File system, network, inputs, outputs, reverbs;
         juce::File effects;   // none when the project had no effects.xml yet
     };
@@ -430,6 +430,18 @@ public:
 
         void clear() { itemChannelStates.clear(); }
 
+        /** The channels changed places: for each slot, the slot its channel was
+            in, -1 for a new one (ChannelOrderWatch). A new one is included. */
+        void rearrange (const std::vector<int>& cameFrom)
+        {
+            std::map<juce::String, bool> next;
+            for (const auto& [key, included] : itemChannelStates)
+                for (size_t slot = 0; slot < cameFrom.size(); ++slot)
+                    if (cameFrom[slot] >= 0 && key.fromLastOccurrenceOf ("_", false, false).getIntValue() == cameFrom[slot])
+                        next[makeKey (key.upToLastOccurrenceOf ("_", false, false), static_cast<int> (slot))] = included;
+            itemChannelStates = std::move (next);
+        }
+
         /** Create key string for itemId and channel */
         static juce::String makeKey (const juce::String& itemId, int channelIndex);
 
@@ -668,8 +680,21 @@ public:
     /** Get list of backups for a file type */
     juce::Array<juce::File> getBackups (const juce::String& fileType) const;
 
-    /** Clean up old backups (keep last N) */
-    void cleanupBackups (int keepCount = 10);
+    /** How many backups of one file stay, however old. */
+    static constexpr int backupsKept = 50;
+
+    /** Which of these backups to keep: those of the last 24 hours, the newest
+        `backupsKept`, and the last one of each of the newest `backupsKept`
+        days, so that a day of many saves does not push out the shows before
+        it. `times` are the ones in their names, newest first. */
+    static std::vector<bool> chooseBackupsToKeep (const std::vector<juce::int64>& times, juce::int64 now);
+
+    /** Delete what that leaves over: of the project's own files, where a
+        complete set stays or goes as one, and of one snapshot or template.
+        Only files a save has named, `<name>_yyyymmdd_hhmmss[_mmm]`, are looked
+        at. A save calls these once its own backup is made. */
+    void tidySectionBackups();
+    void tidyBackupsOf (const juce::File& file, const juce::File& backupFolder);
 
     /** Get backup timestamp */
     static juce::String getBackupTimestamp();

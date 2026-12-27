@@ -217,6 +217,7 @@ public:
         if (! tree.isValid())
             return;
 
+        dropPointer();   // it may be dragging what goes
         auto* um = undoManager();
         if (um != nullptr) um->beginNewTransaction ("Map Shape: Delete");
 
@@ -409,8 +410,12 @@ public:
         return true;
     }
 
+    std::function<void()> onBeforePointerDown;   // the panel's label, before the selection changes
+
     void pointerDown (int source, juce::Point<float> pos, juce::ModifierKeys mods, bool isTouch)
     {
+        if (onBeforePointerDown)
+            onBeforePointerDown();
         ensureModel();
         ownerSource = source;
         touchPointer = isTouch;
@@ -454,6 +459,7 @@ public:
                 const auto d = stagePos - gestureStartStage;
                 for (size_t k = 0; k < gestureIndices.size(); ++k)
                 {
+                    if (! isIndexValid (gestureIndices[k])) continue;
                     auto& s = shapes[(size_t) gestureIndices[k]];
                     s.posX = gestureStartShapes[k].posX + d.x;
                     s.posY = gestureStartShapes[k].posY + d.y;
@@ -464,7 +470,7 @@ public:
             case Gesture::Rotate:  applyRotate (stagePos, mods.isShiftDown()); break;
             case Gesture::Vertex:
             {
-                if (! travelled) break;
+                if (! travelled || gestureIndices.empty() || ! isIndexValid (gestureIndices.front())) break;
                 auto& s = shapes[(size_t) gestureIndices.front()];
                 const int n = (int) s.vertices.size();
                 if (vertexIndex >= 0 && vertexIndex < n)
@@ -512,6 +518,8 @@ public:
                 if (travelled) commitModified (gestureIndices, "Map Shape: Rotate");
                 break;
             case Gesture::Vertex:
+                if (gestureIndices.empty() || ! isIndexValid (gestureIndices.front()))
+                    break;
                 if (travelled)
                 {
                     shapes[(size_t) gestureIndices.front()].recentre();
@@ -855,6 +863,7 @@ private:
         if (! tree.isValid())
             return;
 
+        dropPointer();
         auto* um = undoManager();
         if (um != nullptr) um->beginNewTransaction (name);
         {
@@ -1383,6 +1392,15 @@ private:
         while (rot > 180.0f)   rot -= 360.0f;
         while (rot <= -180.0f) rot += 360.0f;
         s.rotation = rot;
+    }
+
+    /** The list is about to change under a drag, which knows its shapes by their
+        place in it: end the drag, with the shapes back where they were, and leave
+        the rest of the press alone. */
+    void dropPointer()
+    {
+        cancelGesture (true);
+        ownerSource = -1;
     }
 
     void cancelGesture (bool restore)

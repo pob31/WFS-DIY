@@ -8,6 +8,7 @@
 
 #include <JuceHeader.h>
 #include "MainComponent.h"
+#include "Helpers/ShowHandover.h"
 #include "Parameters/WFSFileManager.h"
 #include "gui/WindowUtils.h"
 #include "gui/ScreenShareRendering.h"
@@ -79,7 +80,21 @@ public:
 
     const juce::String getApplicationName() override       { return ProjectInfo::projectName; }
     const juce::String getApplicationVersion() override    { return ProjectInfo::versionString; }
-    bool moreThanOneInstanceAllowed() override             { return false; }
+    bool moreThanOneInstanceAllowed() override
+    {
+       #if JUCE_LINUX || JUCE_BSD
+        // JUCE asks this before it looks for a running instance. It does not
+        // pass on the command line of the second one here (broadcastMessage is
+        // empty on Linux), so that one leaves it in a file for the first.
+        if (! handover.isFirst())
+        {
+            // As a full path: the first instance has a current folder of its own
+            const auto path = getCommandLineParameters().trim().unquoted().trim();
+            handover.leave (path.isEmpty() ? path : juce::File::getCurrentWorkingDirectory().getChildFile (path).getFullPathName());
+        }
+       #endif
+        return false;
+    }
 
     //==============================================================================
     void initialise (const juce::String& commandLine) override
@@ -115,6 +130,10 @@ public:
         WindowUtils::installFakeFullScreen();
 
         mainWindow.reset (new MainWindow (getApplicationName()));
+
+       #if JUCE_LINUX || JUCE_BSD
+        handover.listen ([this] (const juce::String& commandLineOfTheOther) { anotherInstanceStarted (commandLineOfTheOther); });
+       #endif
 
         // Mark session as dirty until clean shutdown (crash detection).
         // Must be AFTER MainWindow creation so SystemConfigTab can read the previous state.
@@ -224,14 +243,40 @@ public:
 
     void anotherInstanceStarted (const juce::String& commandLine) override
     {
-        auto folder = parseWfsCommandLine (commandLine);
-        if (folder.isDirectory())
-        {
-            if (auto* mainComp = dynamic_cast<MainComponent*> (mainWindow->getContentComponent()))
-                mainComp->openProjectFromFile (folder);
+        if (mainWindow == nullptr)
+            return;
 
-            mainWindow->toFront (true);
+        // A second launch brings the app forward, with or without a show to open
+        mainWindow->toFront (true);
+
+        auto folder = parseWfsCommandLine (commandLine);
+        if (! folder.isDirectory())
+            return;
+
+        auto open = [folder]
+        {
+            auto* app = dynamic_cast<WFSDIYApplication*> (JUCEApplication::getInstance());
+            if (app != nullptr && app->mainWindow != nullptr)
+                if (auto* mainComp = dynamic_cast<MainComponent*> (app->mainWindow->getContentComponent()))
+                    mainComp->openProjectFromFile (folder);
+        };
+
+        // A double-click in a file browser must not take a running show down
+        auto* mainComp = dynamic_cast<MainComponent*> (mainWindow->getContentComponent());
+        if (mainComp == nullptr || ! mainComp->isProcessingActive())
+        {
+            open();
+            return;
         }
+
+        juce::AlertWindow::showAsync (juce::MessageBoxOptions()
+                                          .withIconType (juce::MessageBoxIconType::WarningIcon)
+                                          .withTitle ("Audio Processing Active")
+                                          .withMessage ("Audio processing is currently running.\n\n"
+                                                        "Open \"" + folder.getFileName() + "\" and replace the show that is playing?")
+                                          .withButton ("Open", 1)
+                                          .withButton (juce::MessageBoxButtonOptions ("Cancel", 0).withRole (juce::MessageBoxButtonRole::cancel)),
+                                      [open] (int result) { if (result == 1) open(); });
     }
 
     //==============================================================================
@@ -284,6 +329,9 @@ public:
 
 private:
     std::unique_ptr<MainWindow> mainWindow;
+   #if JUCE_LINUX || JUCE_BSD
+    ShowHandover handover;
+   #endif
     std::unique_ptr<UpdateChecker> updateChecker;
     std::unique_ptr<ScreenShareRendering::Watcher> screenShareWatcher;
 

@@ -216,6 +216,20 @@ with its Apache-2.0 license:
 
 ---
 
+## NVIDIA CUDA runtime
+
+- **Website**: https://developer.nvidia.com/cuda-toolkit
+- **License**: NVIDIA CUDA Toolkit End User License Agreement
+  (https://docs.nvidia.com/cuda/eula/index.html)
+- **Copyright**: (c) NVIDIA Corporation
+
+The Windows installer and the Linux archive contain the CUDA Runtime (`cudart`)
+and the runtime compiler (`nvrtc`, `nvrtc-builtins`), redistributed unmodified
+under Attachment A of that agreement. They are used only with an NVIDIA GPU, and
+belong to WFS-DIY's optional `wfs_cuda` plugin, not to the application itself.
+
+---
+
 # Standards & Protocols
 
 ## OSCQuery

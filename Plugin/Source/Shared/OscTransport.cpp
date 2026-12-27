@@ -15,7 +15,10 @@ namespace wfs::plugin
         if (connected.load())
             sender.disconnect();
 
-        const bool ok = sender.connect (host, udpPort);
+        // Our own socket, as juce::OSCSender would make it, to know its port
+        socket = std::make_unique<juce::DatagramSocket> (true);
+        const bool ok = socket->bindToPort (0) && sender.connectToSocket (*socket, host, udpPort);
+        sourcePort.store (ok ? juce::jmax (0, socket->getBoundPort()) : 0);
         connected.store (ok);
         return ok;
     }
@@ -26,6 +29,8 @@ namespace wfs::plugin
         if (connected.load())
         {
             sender.disconnect();
+            socket.reset();
+            sourcePort.store (0);
             connected.store (false);
         }
     }
@@ -43,7 +48,8 @@ namespace wfs::plugin
         std::lock_guard<std::mutex> sl (lock);
         if (! connected.load())
             return false;
-        return sender.send (juce::OSCAddressPattern (oscPath), channelId, value);
+        return channelId < 0 ? sender.send (juce::OSCAddressPattern (oscPath), value)
+                             : sender.send (juce::OSCAddressPattern (oscPath), channelId, value);
     }
 
     bool OscTransport::sendFloat (const juce::String& oscPath, int channelId, float value, float rampSeconds)

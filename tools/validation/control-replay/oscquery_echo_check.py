@@ -132,6 +132,10 @@ class WSClient:
         masked = bytes(b ^ mask[i % 4] for i, b in enumerate(payload))
         self._sock.sendall(header + mask + masked)
 
+    def name_source(self, port: int) -> None:
+        cmd = json.dumps({"COMMAND": "OSC_SOURCE", "DATA": str(port)})
+        self._send_frame(0x1, cmd.encode("utf-8"))
+
     def listen(self, path: str) -> None:
         cmd = json.dumps({"COMMAND": "LISTEN", "DATA": path})
         self._send_frame(0x1, cmd.encode("utf-8"))
@@ -312,6 +316,40 @@ def main() -> int:
         a6 = client_a.pushes_for("/wfs/input/6/attenuation")
         check(len(a6) >= 1 and abs(a6[-1][0] - (-12.0)) < 1e-3,
               f"client A received interleaved ch6 writes from B (last {a6[-1] if a6 else None})")
+
+        # --- two programs on one computer (audit 2026-12-26, plugin-R8) ----
+        # A DAW's Master names the port it sends from; QLab beside it does not
+        # exist as a client. QLab's changes reach the Master, its own do not.
+        daw, qlab = common.OSCSender(delay=0.0), common.OSCSender(delay=0.0)
+        daw.sock.bind((IP_A, 0))
+        qlab.sock.bind((IP_A, 0))
+        client_m = WSClient("Master", IP_A)
+        client_m.name_source(daw.sock.getsockname()[1])
+        paths = ["/wfs/input/7/attenuation", "/wfs/input/7/positionX", "/wfs/input/7/positionY",
+                 "/wfs/input/7/distanceAttenuation", "/wfs/input/7/rotation"]
+        for path in paths:
+            client_m.listen(path)
+            client_a.listen(path)
+        time.sleep(0.4)
+
+        def all_five(sender, base: float) -> None:
+            sender.send("/wfs/input/attenuation", [("i", 7), ("f", -10.0 - base)])
+            sender.send("/wfs/input/positionX", [("i", 7), ("f", 1.0 + base)])
+            sender.send("/wfs/input/positionY", [("i", 7), ("f", 1.5 + base)])
+            sender.send("/wfs/input/distanceAttenuation", [("i", 7), ("f", -1.0 - base), ("f", 0.3)])
+            sender.send("/wfs/input/rotation", [("i", 7), ("i", int(10 * base))])
+            time.sleep(1.0)
+
+        all_five(daw, 1.0)
+        own = [p for p in paths if client_m.pushes_for(p)]
+        check(not own, f"the Master hears nothing of its own changes ({own})")
+        all_five(qlab, 2.0)
+        missed = [p for p in paths if not client_m.pushes_for(p)]
+        check(not missed, f"the Master hears of QLab's on the same computer (missed {missed})")
+        check(client_m.pushes_for(paths[0])[-1:] == [[-12.0]], "...with their value")
+        nameless = [p for p in paths if client_a.pushes_for(p)]
+        check(not nameless, f"a client that names no port goes by its address, as before ({nameless})")
+        client_m.close()
     finally:
         for c in (client_a, client_b):
             if c is not None:

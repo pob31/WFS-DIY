@@ -13,7 +13,7 @@
 #   BUNDLE_GPU    auto|on|off  bundle GPU plugins + runtime compilers (default: auto)
 #
 # The tarball contains the binary, lang/ and MCP/resources/ runtime data,
-# the udev rules for HID controllers + touchscreens, the JUCE patch + apply
+# the udev rules for HID controllers, the JUCE patch + apply
 # script, an install.sh and uninstall.sh, and a .desktop entry. Mirrors the
 # macOS .pkg / Windows .exe release flow on Linux.
 #
@@ -78,10 +78,15 @@ cp "$BIN" "$STAGE_DIR/WFS-DIY"
 mkdir -p "$STAGE_DIR/lang" "$STAGE_DIR/MCP/resources"
 cp -R "$REPO_ROOT/Resources/lang/."                "$STAGE_DIR/lang/"
 cp -R "$REPO_ROOT/Documentation/MCP/resources/."   "$STAGE_DIR/MCP/resources/"
+cp "$REPO_ROOT/LICENSE" "$REPO_ROOT/THIRD_PARTY_NOTICES.md" "$STAGE_DIR/"
 # The generated tool surface (MCP server's list of AI-callable tools) --
 # without this next to the binary, exeDir.getChildFile("MCP/generated_tools.json")
 # finds nothing and MCP tool-calling silently comes up empty.
 cp "$REPO_ROOT/Source/Network/MCP/generated_tools.json" "$STAGE_DIR/MCP/"
+# The built-in HRTF set of the binaural renderer. cp fails when it is missing:
+# without it SOFA mode plays the structural model.
+mkdir -p "$STAGE_DIR/SOFA"
+cp "$REPO_ROOT"/assets/SOFA/*.sofa "$STAGE_DIR/SOFA/"
 
 # ----------------------------------------------------------------------------
 # GPU bundle (optional): per-vendor plugins + their full runtime closure so the
@@ -173,6 +178,9 @@ bundle_gpu() {
         GPU_BUNDLED=1
     fi
 
+    if [[ "$BUNDLE_GPU" == on ]] && { [[ "$GPU_BUNDLED" != 1 ]] || { [[ -d "$CUDA_DIR" ]] && [[ ! -f "$STAGE_DIR/libwfs_cuda.so" ]]; }; }; then
+        echo "ERROR: BUNDLE_GPU=on but the GPU plugin was not built." >&2; exit 1
+    fi
     if [[ "$GPU_BUNDLED" != 1 ]]; then
         rm -rf "$STAGE_DIR/gpu"          # toolkit dir present but no plugin built
         return
@@ -334,6 +342,8 @@ esac
 BIN_DIR="$PREFIX/bin"
 APP_DIR="$PREFIX/share/wfs-diy"
 DESKTOP_DIR="$PREFIX/share/applications"
+# Desktops look in /usr/local/share and ~/.local/share, not under /opt
+[[ "$MODE" == --system ]] && DESKTOP_DIR="/usr/local/share/applications"
 
 echo "==> Installing to $PREFIX (mode: $MODE)"
 $SUDO mkdir -p "$BIN_DIR" "$APP_DIR" "$DESKTOP_DIR"
@@ -344,6 +354,7 @@ if [[ -f "$HERE/WFS-DIY.bin" ]]; then
     # the launcher that wires up the bundled GPU libs.
     $SUDO install -m 0755 "$HERE/WFS-DIY.bin"             "$APP_DIR/WFS-DIY.bin"
     $SUDO install -m 0755 "$HERE/WFS-DIY"                 "$BIN_DIR/WFS-DIY"
+    $SUDO rm -rf         "$APP_DIR/gpu"
     $SUDO cp -a          "$HERE/gpu"                      "$APP_DIR/gpu"
 else
     # CPU-only build: the binary itself lives in APP_DIR so runtime-loaded
@@ -356,9 +367,14 @@ fi
 for so in "$HERE"/libwfs_*.so; do [[ -e "$so" ]] && $SUDO install -m 0755 "$so" "$APP_DIR/"; done
 [[ -f "$HERE/face_detection_yunet_2023mar.onnx" ]] \
     && $SUDO install -m 0644 "$HERE/face_detection_yunet_2023mar.onnx" "$APP_DIR/"
-$SUDO cp -R          "$HERE/lang"                      "$APP_DIR/lang"
-$SUDO cp -R          "$HERE/MCP"                       "$APP_DIR/MCP"
+# Out with the ones of the version before: cp into a folder that exists puts the
+# new one inside it, and the app went on reading the old.
+for dir in lang MCP SOFA; do
+    $SUDO rm -rf     "$APP_DIR/$dir"
+    $SUDO cp -R      "$HERE/$dir"                      "$APP_DIR/$dir"
+done
 $SUDO install -m 0644 "$HERE/share/WFS-DIY_logo.png"   "$APP_DIR/WFS-DIY_logo.png"
+$SUDO install -m 0644 "$HERE/LICENSE" "$HERE/THIRD_PARTY_NOTICES.md" "$APP_DIR/"
 # Kept beside the app so the uninstaller can unregister WFS-DIY.
 $SUDO rm -rf         "$APP_DIR/gnome-shell"
 $SUDO cp -R          "$HERE/share/gnome-shell"          "$APP_DIR/gnome-shell"
@@ -382,7 +398,7 @@ if [[ -x "\$GESTURE_HOLD" && "\$(id -u)" != 0 ]]; then
     "\$GESTURE_HOLD" unregister WFS-DIY || true
 fi
 \$SUDO rm -f  "\$PREFIX/bin/WFS-DIY"
-\$SUDO rm -f  "\$PREFIX/share/applications/wfs-diy.desktop"
+\$SUDO rm -f  "$DESKTOP_DIR/wfs-diy.desktop" "\$PREFIX/share/applications/wfs-diy.desktop"
 if [[ -f /etc/udev/rules.d/70-wfs-diy.rules ]]; then
     sudo rm -f /etc/udev/rules.d/70-wfs-diy.rules
     sudo udevadm control --reload-rules || true
@@ -395,6 +411,7 @@ UNINSTALL_INNER
 $SUDO chmod +x "$APP_DIR/uninstall.sh"
 
 # .desktop entry, with prefix substituted.
+$SUDO rm -f "$PREFIX/share/applications/wfs-diy.desktop"   # where --system put it before
 sed "s|__PREFIX__|$PREFIX|g" "$HERE/share/wfs-diy.desktop" \
     | $SUDO tee "$DESKTOP_DIR/wfs-diy.desktop" >/dev/null
 
@@ -405,12 +422,12 @@ fi
 # udev rules — always system-wide; offer to install.
 echo
 if [[ -t 0 ]]; then
-    read -r -p "Install udev rules for HID controllers + touchscreens (sudo)? [Y/n] " ans
+    read -r -p "Install udev rules for HID controllers (sudo)? [Y/n] " ans
     case "${ans,,}" in n|no) ;; *)
         sudo install -m 0644 "$HERE/share/70-wfs-diy.rules" /etc/udev/rules.d/70-wfs-diy.rules
         sudo udevadm control --reload-rules
         sudo udevadm trigger
-        echo "    udev rules installed. Replug HID/touchscreen devices to apply."
+        echo "    udev rules installed. Replug the devices to apply."
         ;;
     esac
 else
@@ -457,6 +474,7 @@ fi
 $SUDO rm -f  "$PREFIX/bin/WFS-DIY"
 $SUDO rm -rf "$PREFIX/share/wfs-diy"
 $SUDO rm -f  "$PREFIX/share/applications/wfs-diy.desktop"
+[[ -n "$SUDO" ]] && $SUDO rm -f /usr/local/share/applications/wfs-diy.desktop
 [[ -n "$SUDO" && -f /etc/udev/rules.d/70-wfs-diy.rules ]] \
     && sudo rm -f /etc/udev/rules.d/70-wfs-diy.rules \
     && sudo udevadm control --reload-rules || true
@@ -479,13 +497,22 @@ Webcam head tracking
 fi
 GPU_README=""
 if [[ "$GPU_BUNDLED" == 1 ]]; then
+    GPU_DRIVERS=""
+    [[ -f "$STAGE_DIR/libwfs_cuda.so" ]] && GPU_DRIVERS+="
+      - NVIDIA: the proprietary driver (provides libcuda.so.1)."
+    if [[ -f "$STAGE_DIR/libwfs_hip.so" ]]; then
+        GPU_DRIVERS+="
+      - AMD:    the amdgpu/KFD kernel driver (in-tree is fine)."
+    else
+        GPU_DRIVERS+="
+    There is no AMD plugin in this archive: on an AMD card the app runs on the
+    CPU. The archive whose name ends in -rocm, when a release has one, has it."
+    fi
     GPU_README="
 GPU acceleration
     This build bundles the per-vendor GPU plugins (libwfs_*.so) and their full
     runtime + runtime-kernel-compiler closure under gpu/, so GPU compute works
-    WITHOUT a ROCm/CUDA SDK installed. You still need the kernel-mode driver:
-      - AMD:    the amdgpu/KFD kernel driver (in-tree is fine).
-      - NVIDIA: the proprietary driver (provides libcuda.so.1).
+    WITHOUT a ROCm/CUDA SDK installed. You still need the kernel-mode driver:${GPU_DRIVERS}
     Without a supported GPU/driver the app simply runs on the CPU.
     Run ./WFS-DIY (the launcher wires up gpu/lib); WFS-DIY.bin is the raw binary.
 "
@@ -502,8 +529,7 @@ Or just run in place:
 
 The app expects lang/ and MCP/ to sit next to the binary, which they do
 in this archive. udev rules under share/70-wfs-diy.rules grant non-root
-access to Stream Deck, 3Dconnexion SpaceMouse and
-USB touchscreens. The installer offers to drop them in /etc/udev/rules.d
+access to Stream Deck and 3Dconnexion SpaceMouse. The installer offers to drop them in /etc/udev/rules.d
 on request.
 
 Touchscreens under GNOME

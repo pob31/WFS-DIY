@@ -4,7 +4,9 @@
 #include "MCPCompat.h"
 #include "MCPLogger.h"
 #include "MCPEffectWrites.h"
+#include "MCPNodeChanges.h"
 #include "MCPOutputWrites.h"
+#include "tools/MuteTools.h"
 #include "../../GradientMap/GradientMapData.h"
 #include "../../Parameters/WFSValueTreeState.h"
 #include "../../Parameters/WFSParameterIDs.h"
@@ -562,46 +564,14 @@ namespace Detail
 
         const juce::Identifier paramId (binding.internalVariable);
 
-        // Resolve the EQ-band ValueTree for the three EQ families. Output
-        // EQ uses array-propagation semantics; reverb pre-EQ is per-
-        // channel (simple band lookup); reverb post-EQ is global (no
-        // channel index). The dispatcher detects these from the param-
-        // name prefix because the schema's `band` arg alone doesn't tell
-        // us which family.
-        enum class EqFamily { Output, ReverbPre, ReverbPost };
-        auto eqFamily = [&]() -> EqFamily
-        {
-            if (binding.internalVariable.startsWith ("reverbPostEQ")) return EqFamily::ReverbPost;
-            if (binding.internalVariable.startsWith ("reverbPreEQ"))  return EqFamily::ReverbPre;
-            return EqFamily::Output;
-        }();
-
-        auto getBandTree = [&]() -> juce::ValueTree
-        {
-            switch (eqFamily)
-            {
-                case EqFamily::ReverbPost: return state.getReverbPostEQBand (bandIndex);
-                case EqFamily::ReverbPre:  return state.getReverbEQBand (channelIndex, bandIndex);
-                case EqFamily::Output:
-                default:                   return state.getOutputEQBand (channelIndex, bandIndex);
-            }
-        };
-
-        // inputSamplerActiveSet is a parameter whose VALUE is a set number, not
-        // an index argument, so the sub-index machinery above does not reach it.
-        // It is presented one-based like every other reference to a sampler set -
-        // the tab dropdown, the OSC samplerSet address, QLab cues - and stored
-        // zero-based. OSC ingress does the identical subtraction (OSCManager,
-        // where /wfs/input/samplerSet is handled); this is the MCP twin of it.
-        if (paramId == WFSParameterIDs::inputSamplerActiveSet
-            && (value.isInt() || value.isDouble() || value.isInt64()))
-        {
-            const int oneBased = static_cast<int> (value);
-            if (oneBased < 1)
-                return ToolResult::error ("invalid_args",
-                                          "Sampler sets are numbered from 1.");
-            value = juce::var (oneBased - 1);
-        }
+        // The band has to exist: a write to one that does not goes nowhere and
+        // used to be reported as done.
+        const auto eqFamily = MCPEqBand::familyOf (paramId);
+        if (const auto why = MCPEqBand::refuse (state, paramId, channelIndex, bandIndex + 1); why.isNotEmpty())
+            return ToolResult::error ("invalid_args", why);
+        if (const auto why = MCPValue::toStored (state, paramId, channelIndex, value); why.isNotEmpty())
+            return ToolResult::error ("invalid_args", why);
+        const auto getBandTree = [&] { return MCPEqBand::node (state, eqFamily, channelIndex, bandIndex); };
 
         // Refuse before writing, rather than reporting a success we did not earn.
         // The generic path bottoms out in TreeParameterStore::setParameter, which is
@@ -637,19 +607,19 @@ namespace Detail
             beforeValue = state.getParameter (paramId, channelIndex);
         }
 
-        // Write
+        // Write. An EQ band, an effect value and a sub-tree value are recorded
+        // as whatever changed on the nodes they can reach (MCPNodeChanges.h).
+        MCPNodeChanges changes;
+        if (binding.isEqBand)
+            MCPEqBand::watch (changes, state, eqFamily, channelIndex, bandIndex);
+        else if (binding.channelArgName == "effect_id" && MCPEffect::isChannelParameter (paramId))
+            changes.watch (state.getEffectState (channelIndex));
+        else if (writesSubTree)
+            changes.watch (subTreeNode);
+
         if (binding.isEqBand)
         {
-            if (eqFamily == EqFamily::Output)
-            {
-                state.setOutputEQBandParameterWithArrayPropagation (channelIndex, bandIndex, paramId, value);
-            }
-            else
-            {
-                auto band = getBandTree();
-                if (band.isValid())
-                    band.setProperty (paramId, value, state.getActiveUndoManager());
-            }
+            MCPEqBand::write (state, eqFamily, channelIndex, bandIndex, paramId, value, MCPOutput::readBypass (args));
         }
         else if (writesSubTree && binding.channelArgName == "effect_id")
         {
@@ -684,6 +654,7 @@ namespace Detail
         {
             state.setParameter (paramId, value, channelIndex);
         }
+        changes.addTo (record);
 
         // Capture after-state
         juce::var afterValue;
@@ -704,7 +675,7 @@ namespace Detail
 
         if (record != nullptr)
         {
-            record->affectedParameters.add (binding.internalVariable);
+            record->affectedParameters.addIfNotAlreadyThere (binding.internalVariable);
             record->affectedGroups.push_back ({ displayId, binding.csvSection });
 
             auto before = std::make_unique<juce::DynamicObject>();
@@ -729,7 +700,7 @@ namespace Detail
                 if (binding.channelArgName == "effect_id" && binding.subIndexArgB.isNotEmpty())
                     desc += " " + binding.subIndexArgB + " " + juce::String (subB);
             }
-            desc += " to " + value.toString();
+            desc += " to " + MCPValue::toClient (state, paramId, value).toString();
             record->operatorDescription = desc;
         }
 
@@ -742,10 +713,10 @@ namespace Detail
         // The value that LANDED, not the one that was asked for. They differ whenever
         // the state clamps or re-routes, and reporting the request hid exactly that.
         // `requested` stays alongside so a clamp is visible rather than merely implied.
-        result->setProperty ("value", afterValue);
+        result->setProperty ("value", MCPValue::toClient (state, paramId, afterValue));
         if (afterValue != value)
             result->setProperty ("requested", value);
-        result->setProperty ("before", beforeValue);
+        result->setProperty ("before", MCPValue::toClient (state, paramId, beforeValue));
         if (binding.channelArgName == "output_id" && MCPOutput::isArrayLinked (paramId) && record != nullptr)
             result->setProperty ("array_members_changed", MCPOutput::othersMoved (record, channelIndex));
         return ToolResult::ok (juce::var (result.release()));
@@ -953,6 +924,12 @@ namespace Detail
             writeValue = juce::var (newValue);
 
         const bool isEffect = binding.channelArgName == "effect_id";
+        MCPNodeChanges changes;
+        if (isEffect && MCPEffect::isChannelParameter (paramId))
+            changes.watch (state.getEffectState (channelIndex));
+        else if (nudgeNode.isValid())
+            changes.watch (nudgeNode);
+
         if (nudgeNode.isValid() && isEffect)
             MCPEffect::writeSectionValue (state, nudgeNode, paramId, writeValue);
         else if (nudgeNode.isValid())
@@ -963,13 +940,14 @@ namespace Detail
             MCPOutput::write (state, channelIndex, paramId, writeValue, MCPOutput::readBypass (args), record);
         else
             state.setParameter (paramId, writeValue, channelIndex);
+        changes.addTo (record);
 
         const auto afterVar = nudgeNode.isValid() ? nudgeNode.getProperty (paramId)
                                                   : state.getParameter (paramId, channelIndex);
 
         if (record != nullptr)
         {
-            record->affectedParameters.add (binding.internalVariable);
+            record->affectedParameters.addIfNotAlreadyThere (binding.internalVariable);
             record->affectedGroups.push_back ({ displayId, binding.csvSection });
 
             auto before = std::make_unique<juce::DynamicObject>();
@@ -1260,6 +1238,20 @@ LoadStats loadGeneratedTools (MCPToolRegistry& registry,
         if (toolObj->hasProperty ("tier"))
             d.tier = juce::jlimit (1, 3, static_cast<int> (toolObj->getProperty ("tier")));
         d.listable = shouldListGeneratedTool (d.tier);
+
+        // A mute row that leaves nothing on asks first, as mute_all does
+        if (binding.internalVariable == WFSParameterIDs::inputMutes.toString()
+            || binding.internalVariable == WFSParameterIDs::effectMutes.toString()
+            || binding.internalVariable == WFSParameterIDs::reverbMutes.toString())
+        {
+            d.tierForArgs = [valueArg = binding.valueArgName] (const juce::var& args)
+            {
+                return Tools::Mutes::isEverythingMuted (args.getProperty (juce::Identifier (valueArg), {}).toString()) ? 2 : 1;
+            };
+            d.description += " A row that mutes every output asks for confirmation: re-call with the token it returns.";
+            if (auto* props = parameters.getProperty ("properties", {}).getDynamicObject())
+                props->setProperty ("confirm", Tools::Args::confirmArg());
+        }
         // A channel-count write restructures the session; everything else is a
         // value change the engine already follows. Deciding here, from the bound
         // variable, keeps the knowledge in one place rather than in a name test
