@@ -20,6 +20,7 @@ on:
       - 'ThirdParty/juce_simpleweb/**'
       - 'spatcore'
       - 'Source/Shared/**'
+      - 'tools/windows/install-inno-setup.ps1'
       - '.github/workflows/plugins-ci.yml'
   pull_request:
     branches: [main]
@@ -29,6 +30,7 @@ on:
       - 'ThirdParty/juce_simpleweb/**'
       - 'spatcore'
       - 'Source/Shared/**'
+      - 'tools/windows/install-inno-setup.ps1'
       - '.github/workflows/plugins-ci.yml'
 
 concurrency:
@@ -51,14 +53,10 @@ jobs:
       - name: Build WFSPluginsAll (Release)
         run: cmake --build Plugin/Builds/CMake-Windows --config Release --target WFSPluginsAll --parallel
 
-      - name: Install Inno Setup
-        run: choco install innosetup -y --no-progress
-
       - name: Build installer
         shell: pwsh
         run: |
-          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
-          if (-not (Test-Path $iscc)) { throw "ISCC.exe not found" }
+          $iscc = tools\windows\install-inno-setup.ps1   # a fixed version, by its hash
           & $iscc Plugin\Installer\WFS-DIY-Plugins.iss
           if ($LASTEXITCODE -ne 0) { throw "ISCC failed with exit code $LASTEXITCODE" }
 
