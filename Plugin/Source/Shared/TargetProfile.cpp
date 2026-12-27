@@ -1,4 +1,6 @@
 #include "TargetProfile.h"
+#include <algorithm>
+#include <utility>
 
 namespace wfs::plugin
 {
@@ -240,6 +242,7 @@ namespace wfs::plugin
         profiles[kIdWfsDiy] = makeWfsDiy();
         profiles[kIdAdmOsc] = makeAdmOsc();
         profiles[kIdCustom] = makeCustom();
+        publish();
     }
 
     const TargetProfile& TargetProfileRegistry::get (const juce::String& id) const
@@ -250,12 +253,38 @@ namespace wfs::plugin
         return profiles.find (kIdWfsDiy)->second;
     }
 
-    TargetProfile& TargetProfileRegistry::get (const juce::String& id)
+    TargetProfile& TargetProfileRegistry::find (const juce::String& id)
     {
-        auto it = profiles.find (id);
-        if (it != profiles.end())
-            return it->second;
-        return profiles.find (kIdWfsDiy)->second;
+        return const_cast<TargetProfile&> (std::as_const (*this).get (id));
+    }
+
+    void TargetProfileRegistry::setActive (const juce::String& id)
+    {
+        {
+            const std::lock_guard<std::mutex> sl (lock);
+            activeId = id;
+        }
+        publish();
+    }
+
+    void TargetProfileRegistry::publish()
+    {
+        const std::lock_guard<std::mutex> sl (lock);
+        std::shared_ptr<const TargetProfile> next = std::make_shared<TargetProfile> (active());
+        {
+            const juce::SpinLock::ScopedLockType pl (publishedLock);
+            published.swap (next);
+        }
+        retired.push_back (std::move (next));
+        retired.erase (std::remove_if (retired.begin(), retired.end(),
+                                       [] (const auto& p) { return p.use_count() <= 1; }),
+                       retired.end());
+    }
+
+    std::shared_ptr<const TargetProfile> TargetProfileRegistry::snapshot() const
+    {
+        const juce::SpinLock::ScopedLockType pl (publishedLock);
+        return published;
     }
 
     juce::StringArray TargetProfileRegistry::allIds() const
@@ -265,6 +294,7 @@ namespace wfs::plugin
 
     juce::ValueTree TargetProfileRegistry::toState() const
     {
+        const std::lock_guard<std::mutex> sl (lock);
         juce::ValueTree root (idTargetProfileState);
         root.setProperty (idActiveProfile, activeId, nullptr);
         for (const auto& id : allIds())
@@ -280,6 +310,8 @@ namespace wfs::plugin
     {
         if (! root.isValid() || root.getType() != idTargetProfileState)
             return;
+        {
+        const std::lock_guard<std::mutex> sl (lock);
         const juce::String storedActive = root.getProperty (idActiveProfile).toString();
         if (storedActive.isNotEmpty())
             activeId = storedActive;
@@ -292,6 +324,8 @@ namespace wfs::plugin
             if (it == profiles.end()) continue;
             profileFromTree (it->second, child);
         }
+        }
+        publish();
     }
 
     //==========================================================================
@@ -351,7 +385,8 @@ namespace wfs::plugin
 
     void TargetProfileTranslator::emitPositionForActive (int channelId, std::vector<OutEvent>& out)
     {
-        const auto& profile = registry.active();
+        const auto held = registry.snapshot();
+        const auto& profile = *held;
         const auto pos = getCache (channelId);
         if (! pos.valid) return;
 
@@ -427,7 +462,8 @@ namespace wfs::plugin
     void TargetProfileTranslator::emitNonPosition (const juce::String& paramName, int channelId,
                                                     float value, std::vector<OutEvent>& out)
     {
-        const auto& profile = registry.active();
+        const auto held = registry.snapshot();
+        const auto& profile = *held;
 
         if (profile.id == TargetProfileRegistry::kIdWfsDiy)
         {
@@ -449,7 +485,7 @@ namespace wfs::plugin
         if (! path.startsWith ("/wfs/input/"))
         {
             // Unknown family; pass through only on WFS-DIY.
-            if (registry.activeId == TargetProfileRegistry::kIdWfsDiy)
+            if (registry.snapshot()->id == TargetProfileRegistry::kIdWfsDiy)
                 out.push_back ({ false, path, channelId, value, 0, 0 });
             return;
         }
@@ -473,7 +509,7 @@ namespace wfs::plugin
         // Expected: /adm/obj/<id>/xyz or /aed
         if (! path.startsWith ("/adm/obj/"))
         {
-            if (registry.activeId == TargetProfileRegistry::kIdWfsDiy)
+            if (registry.snapshot()->id == TargetProfileRegistry::kIdWfsDiy)
                 out.push_back ({ true, path, 0, v1, v2, v3 });
             return;
         }
@@ -490,14 +526,15 @@ namespace wfs::plugin
 
         // The app applies the mapping assigned to the input, which only it knows:
         // ADM goes to it as it is.
-        if (registry.activeId == TargetProfileRegistry::kIdWfsDiy)
+        if (registry.snapshot()->id == TargetProfileRegistry::kIdWfsDiy)
         {
             out.push_back ({ true, path, channelId, v1, v2, v3 });
             return;
         }
 
         // Another target: through metres, with the active profile's mapping
-        const auto& profile = registry.active();
+        const auto held = registry.snapshot();
+        const auto& profile = *held;
         if (suffix == "xyz")
         {
             const auto cart = PluginAdmMapping::applyCartesianMapping (v1, v2, v3, profile.admCart);

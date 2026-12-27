@@ -109,6 +109,11 @@ namespace wfs::plugin
                                  float& d0, float& d1, float& d2) const;
         void recomputeCartesianFromDisplay();
         void updateDisplayFromCartesian();
+
+        // Where azimuth 0 is. See the conversions in the .cpp.
+        static inline const juce::Identifier azimuthZeroId { "azimuthZero" };
+        std::atomic<bool> azimuthZeroIsAudience { false };
+        float azimuthSide() const { return azimuthZeroIsAudience.load() ? -1.0f : 1.0f; }
         void sendCartesianPositionsToApp();
 
         std::atomic<float> cachedX { 0.0f };

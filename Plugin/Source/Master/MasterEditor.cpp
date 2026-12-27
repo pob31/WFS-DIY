@@ -2,6 +2,8 @@
 #include "BinaryData.h"
 #include "../../../spatcore/ui/TypedValue.h"
 
+#include <utility>
+
 namespace wfs::plugin
 {
     //==========================================================================
@@ -24,7 +26,7 @@ namespace wfs::plugin
         {
             rows.clear();
 
-            auto& profile = processor.getProfileRegistry().get (TargetProfileRegistry::kIdCustom);
+            const auto& profile = std::as_const (processor).getProfileRegistry().get (TargetProfileRegistry::kIdCustom);
 
             std::vector<juce::String> seen;
             auto addRow = [&] (const juce::String& key, const juce::String& addr)
@@ -85,28 +87,32 @@ namespace wfs::plugin
         void commitRow (Row* row)
         {
             if (row == nullptr) return;
-            auto& profile = processor.getProfileRegistry().get (TargetProfileRegistry::kIdCustom);
             const auto value = row->valueEditor.getText().trim();
             if (row->key.isEmpty()) return;
-            if (value.isEmpty())
-                profile.paramAddressMap.erase (row->key);
-            else
-                profile.paramAddressMap[row->key] = value;
+            processor.getProfileRegistry().edit (TargetProfileRegistry::kIdCustom, [&] (TargetProfile& profile)
+            {
+                if (value.isEmpty())
+                    profile.paramAddressMap.erase (row->key);
+                else
+                    profile.paramAddressMap[row->key] = value;
+            });
         }
 
         void renameRow (Row* row)
         {
             if (row == nullptr) return;
-            auto& profile = processor.getProfileRegistry().get (TargetProfileRegistry::kIdCustom);
             const auto oldKey = row->key;
             const auto newKey = row->keyEditor.getText().trim();
             if (newKey == oldKey || newKey.isEmpty()) return;
-            const auto old = profile.paramAddressMap.find (oldKey);
-            const juce::String moved = (old != profile.paramAddressMap.end()) ? old->second : row->valueEditor.getText().trim();
-            if (old != profile.paramAddressMap.end())
-                profile.paramAddressMap.erase (old);
-            if (moved.isNotEmpty())
-                profile.paramAddressMap[newKey] = moved;
+            processor.getProfileRegistry().edit (TargetProfileRegistry::kIdCustom, [&] (TargetProfile& profile)
+            {
+                const auto old = profile.paramAddressMap.find (oldKey);
+                const juce::String moved = (old != profile.paramAddressMap.end()) ? old->second : row->valueEditor.getText().trim();
+                if (old != profile.paramAddressMap.end())
+                    profile.paramAddressMap.erase (old);
+                if (moved.isNotEmpty())
+                    profile.paramAddressMap[newKey] = moved;
+            });
             row->key = newKey;
         }
 
@@ -138,7 +144,7 @@ namespace wfs::plugin
             const auto& display = processor.getProfileRegistry().get (id).displayName;
             profileCombo.addItem (display, i + 1);
         }
-        const int activeIdx = ids.indexOf (processor.getProfileRegistry().activeId);
+        const int activeIdx = ids.indexOf (processor.getProfileRegistry().getActiveId());
         profileCombo.setSelectedId (juce::jmax (1, activeIdx + 1), juce::dontSendNotification);
         profileCombo.onChange = [this] { onProfileChanged(); };
         addAndMakeVisible (profileCombo);
@@ -191,21 +197,20 @@ namespace wfs::plugin
         {
             ed.onTextChange = [this, axis, &ed]
             {
-                auto& adm  = processor.getProfileRegistry().get (TargetProfileRegistry::kIdAdmOsc);
-                auto& cust = processor.getProfileRegistry().get (TargetProfileRegistry::kIdCustom);
                 // Read as typed (comma decimals); text with no number changes nothing
                 const auto typed = spatcore::ui::typed::number (ed.getText());
                 if (! typed)
                     return;
                 // The mapping reaches 1.0 at the end of its outer part
                 const float w = juce::jmax (0.01f, *typed) * 0.5f;
-                for (auto* p : { &adm, &cust })
-                {
-                    p->admCart.axes[axis].posInnerWidth = w;
-                    p->admCart.axes[axis].posOuterWidth = w;
-                    p->admCart.axes[axis].negInnerWidth = w;
-                    p->admCart.axes[axis].negOuterWidth = w;
-                }
+                for (auto* id : { TargetProfileRegistry::kIdAdmOsc, TargetProfileRegistry::kIdCustom })
+                    processor.getProfileRegistry().edit (id, [axis, w] (TargetProfile& p)
+                    {
+                        p.admCart.axes[axis].posInnerWidth = w;
+                        p.admCart.axes[axis].posOuterWidth = w;
+                        p.admCart.axes[axis].negInnerWidth = w;
+                        p.admCart.axes[axis].negOuterWidth = w;
+                    });
             };
         };
         pushAdmCfg (0, admWidthXEditor);
@@ -214,23 +219,22 @@ namespace wfs::plugin
 
         admDistMaxEditor.onTextChange = [this]
         {
-            auto& adm  = processor.getProfileRegistry().get (TargetProfileRegistry::kIdAdmOsc);
-            auto& cust = processor.getProfileRegistry().get (TargetProfileRegistry::kIdCustom);
             const auto typed = spatcore::ui::typed::number (admDistMaxEditor.getText());
             if (! typed)
                 return;
             const float d = juce::jmax (0.01f, *typed);
-            for (auto* p : { &adm, &cust })
-            {
-                p->admPolar.distInner = d * 0.5f;
-                p->admPolar.distOuter = d * 0.5f;
-            }
+            for (auto* id : { TargetProfileRegistry::kIdAdmOsc, TargetProfileRegistry::kIdCustom })
+                processor.getProfileRegistry().edit (id, [d] (TargetProfile& p)
+                {
+                    p.admPolar.distInner = d * 0.5f;
+                    p.admPolar.distOuter = d * 0.5f;
+                });
         };
 
         admEchoToggle.onClick = [this]
         {
-            auto& profile = processor.getProfileRegistry().active();
-            profile.admEchoEnabled = admEchoToggle.getToggleState();
+            auto& registry = processor.getProfileRegistry();
+            registry.edit (registry.getActiveId(), [this] (TargetProfile& p) { p.admEchoEnabled = admEchoToggle.getToggleState(); });
         };
 
         addressMapEditor = std::make_unique<AddressMapEditor> (processor);
@@ -329,7 +333,7 @@ namespace wfs::plugin
 
     void MasterEditor::layoutProfilePane (juce::Rectangle<int>& area)
     {
-        const auto activeId = processor.getProfileRegistry().activeId;
+        const auto activeId = processor.getProfileRegistry().getActiveId();
 
         if (activeId == TargetProfileRegistry::kIdAdmOsc)
         {
@@ -368,7 +372,7 @@ namespace wfs::plugin
 
     void MasterEditor::rebuildProfilePane()
     {
-        const auto activeId = processor.getProfileRegistry().activeId;
+        const auto activeId = processor.getProfileRegistry().getActiveId();
         const auto& profile = processor.getProfileRegistry().active();
 
         // Connection-row visibility
@@ -419,7 +423,7 @@ namespace wfs::plugin
         const int idx = profileCombo.getSelectedId() - 1;
         const auto ids = processor.getProfileRegistry().allIds();
         if (idx < 0 || idx >= ids.size()) return;
-        processor.getProfileRegistry().activeId = ids[idx];
+        processor.getProfileRegistry().setActive (ids[idx]);
         rebuildProfilePane();
     }
 
@@ -447,7 +451,7 @@ namespace wfs::plugin
         // If state was loaded after the editor was constructed (e.g. DAW recall),
         // sync the combobox to reflect the restored active profile.
         const auto& reg = processor.getProfileRegistry();
-        const int wantedIdx = reg.allIds().indexOf (reg.activeId);
+        const int wantedIdx = reg.allIds().indexOf (reg.getActiveId());
         if (wantedIdx >= 0 && profileCombo.getSelectedId() != wantedIdx + 1)
         {
             profileCombo.setSelectedId (wantedIdx + 1, juce::dontSendNotification);

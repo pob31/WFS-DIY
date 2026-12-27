@@ -38,6 +38,8 @@ namespace
 
     VariantConfig admPolar()     { return variant ("adm-polar", AddressingScheme::AdmOsc, "admAzimuth", "admElevation", "admDistance", 180.0f); }
 
+    VariantConfig cylindrical()  { return variant ("cylindrical", AddressingScheme::NativeWFS, "positionR", "positionTheta", "positionZ", 180.0f); }
+
     void setParam (TrackProcessor& t, const char* id, float value)
     {
         auto* p = t.getState().getParameter (id);
@@ -418,6 +420,43 @@ namespace
         check (std::abs (getParam (polar, "admAzimuth") - 40.0f) < 0.01f, "an input without a mapping moves nothing");
     }
 
+    /** Azimuth 0 is upstage, as in the app; a session saved when it was the
+        audience goes on that way, and keeps saying so when saved again. */
+    void azimuthZero()
+    {
+        std::cout << "Azimuth 0" << std::endl;
+        FakeApp app;
+        MasterProcessor master;
+        master.prepareToPlay (48000.0, 512);
+
+        juce::MemoryBlock session;
+        for (const bool old : { false, true })
+        {
+            TrackProcessor track (cylindrical());
+            if (old)
+                track.setStateInformation (session.getData(), (int) session.getSize());
+            track.prepareToPlay (48000.0, 512);
+            if (! old)
+                check (connect (master), "connects");
+
+            pump (300);
+            setParam (track, "positionR", 5.0f);
+            setParam (track, "positionTheta", 0.0f);
+            pump (300);
+            setParam (track, "positionR", 4.0f);
+            check (eventually ([&] { return std::abs (app.last ("/wfs/input/positionY 1") - (old ? -4.0f : 4.0f)) < 0.01f; }, 1500),
+                   old ? "a session of 0.0.12 or before: 0 degrees towards the audience" : "0 degrees is upstage");
+
+            // Saved again it says which one it is; saved by 0.0.12 it did not
+            juce::MemoryBlock saved;
+            track.getStateInformation (saved);
+            auto xml = juce::AudioProcessor::getXmlFromBinary (saved.getData(), (int) saved.getSize());
+            check (xml != nullptr && xml->getStringAttribute ("azimuthZero") == (old ? "audience" : "upstage"), "and the session says so");
+            xml->removeAttribute ("azimuthZero");
+            juce::AudioProcessor::copyXmlToBinary (*xml, session);
+        }
+    }
+
     void admOscProfile()
     {
         std::cout << "The ADM-OSC profile" << std::endl;
@@ -427,16 +466,19 @@ namespace
 
         // A project saved by 0.0.11 or before: every axis reading X
         auto& registry = master.getProfileRegistry();
-        for (auto& axis : registry.get (TargetProfileRegistry::kIdAdmOsc).admCart.axes)
+        registry.edit (TargetProfileRegistry::kIdAdmOsc, [] (TargetProfile& p)
         {
-            axis.axisSwap = 0;
-            axis.signFlip = false;
-        }
+            for (auto& axis : p.admCart.axes)
+            {
+                axis.axisSwap = 0;
+                axis.signFlip = false;
+            }
+        });
         juce::MemoryBlock saved;
         master.getStateInformation (saved);
         master.setStateInformation (saved.getData(), (int) saved.getSize());
 
-        registry.activeId = TargetProfileRegistry::kIdAdmOsc;
+        registry.setActive (TargetProfileRegistry::kIdAdmOsc);
         master.prepareToPlay (48000.0, 512);
         track.prepareToPlay (48000.0, 512);
         connect (master);
@@ -663,6 +705,7 @@ int main (int argc, char** argv)
 
     initialValues();
     secondTrack();
+    azimuthZero();
     returnToSentValue();
     admReturn();
     admStart();

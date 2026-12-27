@@ -298,7 +298,8 @@ namespace wfs::plugin
 
         rateLimiter.forgetSentValues();
 
-        const auto& profile = profileRegistry.active();
+        const auto held = profileRegistry.snapshot();
+        const auto& profile = *held;
         const bool wantOscQuery = (profile.flow == ProfileFlow::Bidirectional);
         const bool wantAdmRx    = (profile.flow == ProfileFlow::Bidirectional)
                                 || (profile.flow == ProfileFlow::SendOnly && profile.admEchoEnabled);
@@ -400,7 +401,7 @@ namespace wfs::plugin
 
     bool MasterProcessor::isOpenLoop() const
     {
-        return profileRegistry.active().flow == ProfileFlow::SendOnly;
+        return profileRegistry.snapshot()->flow == ProfileFlow::SendOnly;
     }
 
     int MasterProcessor::getRegisteredTrackCount() const
@@ -411,7 +412,7 @@ namespace wfs::plugin
 
     juce::String MasterProcessor::getConnectionStatus() const
     {
-        if (profileRegistry.active().flow == ProfileFlow::SendOnly)
+        if (profileRegistry.snapshot()->flow == ProfileFlow::SendOnly)
             return transport.isConnected() ? "Open loop (one-way)" : "Disconnected";
 
         switch (query.getState())

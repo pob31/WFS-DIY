@@ -218,14 +218,21 @@ namespace wfs::plugin
 
     void TrackProcessor::getStateInformation (juce::MemoryBlock& destData)
     {
-        if (auto xml = state.copyState().createXml())
+        auto copy = state.copyState();
+        copy.setProperty (azimuthZeroId, azimuthZeroIsAudience ? "audience" : "upstage", nullptr);
+        if (auto xml = copy.createXml())
             copyXmlToBinary (*xml, destData);
     }
 
     void TrackProcessor::setStateInformation (const void* data, int sizeInBytes)
     {
         if (auto xml = getXmlFromBinary (data, sizeInBytes))
+        {
+            // A session saved by 0.0.12 or before does not say: its angles, and
+            // its automation, count from the audience.
+            azimuthZeroIsAudience = xml->getStringAttribute (azimuthZeroId, "audience") != "upstage";
             state.replaceState (juce::ValueTree::fromXml (*xml));
+        }
     }
 
     int TrackProcessor::getInputId() const
@@ -243,10 +250,11 @@ namespace wfs::plugin
     }
 
     // ── Coordinate conversions ─────────────────────────────────────────
-    // Azimuth convention (matches the main app's CLAUDE.md):
-    //   θ = atan2(x, -y). 0° = audience (-Y), 90° = right (+X),
-    //   ±180° = upstage (+Y), -90° = left (-X).
-    //   So for cylindrical: x = r·sin(θ), y = -r·cos(θ).
+    // Azimuth as in the app (CoordinateConverter.h): θ = atan2(x, y),
+    //   0° = upstage (+Y), 90° = right (+X), ±180° = audience (-Y).
+    // Up to 0.0.12 the plugins counted from the audience, θ = atan2(x, -y). A
+    // session from then goes on that way: its automation cannot be rewritten,
+    // and every move in it would land on the other side of the stage.
 
     void TrackProcessor::displayToCartesian (float d0, float d1, float d2,
                                              float& x, float& y, float& z) const
@@ -256,7 +264,7 @@ namespace wfs::plugin
         {
             const float thetaRad = juce::degreesToRadians (d1);
             x =  d0 * std::sin (thetaRad);
-            y = -d0 * std::cos (thetaRad);
+            y =  d0 * std::cos (thetaRad) * azimuthSide();
             z =  d2;
         }
         else if (tag == "spherical")
@@ -265,7 +273,7 @@ namespace wfs::plugin
             const float phiRad   = juce::degreesToRadians (d2);
             const float rCosPhi  = d0 * std::cos (phiRad);
             x =  rCosPhi * std::sin (thetaRad);
-            y = -rCosPhi * std::cos (thetaRad);
+            y =  rCosPhi * std::cos (thetaRad) * azimuthSide();
             z =  d0 * std::sin (phiRad);
         }
         else // cartesian (or unknown — treat as identity)
@@ -281,13 +289,13 @@ namespace wfs::plugin
         if (tag == "cylindrical")
         {
             d0 = std::sqrt (x * x + y * y);
-            d1 = juce::radiansToDegrees (std::atan2 (x, -y));
+            d1 = juce::radiansToDegrees (std::atan2 (x, y * azimuthSide()));
             d2 = z;
         }
         else if (tag == "spherical")
         {
             d0 = std::sqrt (x * x + y * y + z * z);
-            d1 = juce::radiansToDegrees (std::atan2 (x, -y));
+            d1 = juce::radiansToDegrees (std::atan2 (x, y * azimuthSide()));
             d2 = (d0 > 1.0e-4f)
                    ? juce::radiansToDegrees (std::asin (juce::jlimit (-1.0f, 1.0f, z / d0)))
                    : 0.0f;
