@@ -1,6 +1,6 @@
 {
   "schema_version": "1.0",
-  "input_hash": "0f886ffd2af6450102c6f589e7509bd3b720305703d3621e5533d3f7356de85a",
+  "input_hash": "58655f1d973867977b98a0e4a51bdb0e9ffeb11815b22dbb42cf28e76e3a1a85",
   "source_csvs": [
     "WFS-UI_config.csv",
     "WFS-UI_input.csv",
@@ -14484,7 +14484,7 @@
     },
     {
       "name": "network_set_t_sdata_mode",
-      "description": "Select UDP or TCP data transmission. Enum: UDP ; TCP.",
+      "description": "Select UDP or TCP data transmission. Enum: UDP ; TCP. [TIER 2: needs a confirm-token round trip OR an open Tier-2 auto-confirm / safety-gate window.]",
       "parameters": {
         "type": "object",
         "properties": {
@@ -14502,6 +14502,10 @@
             ],
             "description": "Target/Server Data Mode (enum).",
             "default": "UDP"
+          },
+          "confirm": {
+            "type": "string",
+            "description": "Tier-2/3 confirm token: the first call returns tier_enforcement.confirmation_token; re-call with confirm set to it within 30 s. Omit on the first call."
           }
         },
         "required": [
@@ -14509,7 +14513,7 @@
           "mode"
         ]
       },
-      "tier": 1,
+      "tier": 2,
       "csv_section": "Network",
       "group_key": "network",
       "supports_relative": false,
@@ -14522,7 +14526,7 @@
     },
     {
       "name": "network_set_t_sip",
-      "description": "IP Address of the Target (use 127.0.0.1 for local host).",
+      "description": "IP Address of the Target (use 127.0.0.1 for local host). [TIER 2: needs a confirm-token round trip OR an open Tier-2 auto-confirm / safety-gate window.]",
       "parameters": {
         "type": "object",
         "properties": {
@@ -14537,6 +14541,10 @@
             "pattern": "^\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}$",
             "description": "Target/Server IPv4.",
             "default": "127.0.0.1"
+          },
+          "confirm": {
+            "type": "string",
+            "description": "Tier-2/3 confirm token: the first call returns tier_enforcement.confirmation_token; re-call with confirm set to it within 30 s. Omit on the first call."
           }
         },
         "required": [
@@ -14544,7 +14552,7 @@
           "value"
         ]
       },
-      "tier": 1,
+      "tier": 2,
       "csv_section": "Network",
       "group_key": "network",
       "supports_relative": false,
@@ -14589,7 +14597,7 @@
     },
     {
       "name": "network_set_t_sport",
-      "description": "Transmit Port for this Target. Value in Port.",
+      "description": "Transmit Port for this Target. Value in Port. [TIER 2: needs a confirm-token round trip OR an open Tier-2 auto-confirm / safety-gate window.]",
       "parameters": {
         "type": "object",
         "properties": {
@@ -14605,6 +14613,10 @@
             "maximum": 65535,
             "description": "Target/Server Tx Port Port.",
             "default": 9000
+          },
+          "confirm": {
+            "type": "string",
+            "description": "Tier-2/3 confirm token: the first call returns tier_enforcement.confirmation_token; re-call with confirm set to it within 30 s. Omit on the first call."
           }
         },
         "required": [
@@ -14612,7 +14624,7 @@
           "value"
         ]
       },
-      "tier": 1,
+      "tier": 2,
       "csv_section": "Network",
       "group_key": "network",
       "supports_relative": false,
@@ -14659,7 +14671,7 @@
     },
     {
       "name": "network_set_t_srx_enable",
-      "description": "Enable or Disable Data Reception. Enum: OFF ; ON.",
+      "description": "Enable or Disable Data Reception. Enum: OFF ; ON. [TIER 2: needs a confirm-token round trip OR an open Tier-2 auto-confirm / safety-gate window.]",
       "parameters": {
         "type": "object",
         "properties": {
@@ -14677,6 +14689,10 @@
             ],
             "description": "Target/Server Rx Enable (enum).",
             "default": "OFF"
+          },
+          "confirm": {
+            "type": "string",
+            "description": "Tier-2/3 confirm token: the first call returns tier_enforcement.confirmation_token; re-call with confirm set to it within 30 s. Omit on the first call."
           }
         },
         "required": [
@@ -14684,7 +14700,7 @@
           "value"
         ]
       },
-      "tier": 1,
+      "tier": 2,
       "csv_section": "Network",
       "group_key": "network",
       "supports_relative": false,
@@ -14696,7 +14712,7 @@
     },
     {
       "name": "network_set_t_stx_enable",
-      "description": "Enable or Disable Data Transmission. Enum: OFF ; ON.",
+      "description": "Enable or Disable Data Transmission. Enum: OFF ; ON. [TIER 2: needs a confirm-token round trip OR an open Tier-2 auto-confirm / safety-gate window.]",
       "parameters": {
         "type": "object",
         "properties": {
@@ -14714,6 +14730,10 @@
             ],
             "description": "Target/Server Tx Enable (enum).",
             "default": "OFF"
+          },
+          "confirm": {
+            "type": "string",
+            "description": "Tier-2/3 confirm token: the first call returns tier_enforcement.confirmation_token; re-call with confirm set to it within 30 s. Omit on the first call."
           }
         },
         "required": [
@@ -14721,7 +14741,7 @@
           "value"
         ]
       },
-      "tier": 1,
+      "tier": 2,
       "csv_section": "Network",
       "group_key": "network",
       "supports_relative": false,
@@ -14733,7 +14753,7 @@
     },
     {
       "name": "network_set_ts_protocol",
-      "description": "Select the Protocol: DISABLED, OSC, REMOTE, ADM-OSC, QLab or Go.dot. Enum: DISABLED (0) ; OSC (1) ; Remote (2) ; ADM-OSC (3) ; QLab (7) ; Go.dot (10).",
+      "description": "Select the Protocol: DISABLED, OSC, REMOTE, ADM-OSC, QLab or Go.dot. Enum: DISABLED (0) ; OSC (1) ; Remote (2) ; ADM-OSC (3) ; QLab (7) ; Go.dot (10). [TIER 2: needs a confirm-token round trip OR an open Tier-2 auto-confirm / safety-gate window.]",
       "parameters": {
         "type": "object",
         "properties": {
@@ -14755,6 +14775,10 @@
             ],
             "description": "Target/Server Protocol (enum).",
             "default": "DISABLED"
+          },
+          "confirm": {
+            "type": "string",
+            "description": "Tier-2/3 confirm token: the first call returns tier_enforcement.confirmation_token; re-call with confirm set to it within 30 s. Omit on the first call."
           }
         },
         "required": [
@@ -14762,7 +14786,7 @@
           "protocol"
         ]
       },
-      "tier": 1,
+      "tier": 2,
       "csv_section": "Network",
       "group_key": "network",
       "supports_relative": false,
@@ -14907,20 +14931,24 @@
     },
     {
       "name": "network_tracking_set_mqtt_host",
-      "description": "MQTT broker hostname or IP.",
+      "description": "MQTT broker hostname or IP. [TIER 2: needs a confirm-token round trip OR an open Tier-2 auto-confirm / safety-gate window.]",
       "parameters": {
         "type": "object",
         "properties": {
           "value": {
             "type": "string",
             "description": "Tracking MQTT Host."
+          },
+          "confirm": {
+            "type": "string",
+            "description": "Tier-2/3 confirm token: the first call returns tier_enforcement.confirmation_token; re-call with confirm set to it within 30 s. Omit on the first call."
           }
         },
         "required": [
           "value"
         ]
       },
-      "tier": 1,
+      "tier": 2,
       "csv_section": "Tracking",
       "group_key": "network_tracking",
       "supports_relative": false,

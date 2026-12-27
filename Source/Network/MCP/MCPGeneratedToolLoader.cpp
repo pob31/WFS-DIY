@@ -6,6 +6,7 @@
 #include "MCPEffectWrites.h"
 #include "MCPNodeChanges.h"
 #include "MCPOutputWrites.h"
+#include "tools/MuteTools.h"
 #include "../../GradientMap/GradientMapData.h"
 #include "../../Parameters/WFSValueTreeState.h"
 #include "../../Parameters/WFSParameterIDs.h"
@@ -1237,6 +1238,20 @@ LoadStats loadGeneratedTools (MCPToolRegistry& registry,
         if (toolObj->hasProperty ("tier"))
             d.tier = juce::jlimit (1, 3, static_cast<int> (toolObj->getProperty ("tier")));
         d.listable = shouldListGeneratedTool (d.tier);
+
+        // A mute row that leaves nothing on asks first, as mute_all does
+        if (binding.internalVariable == WFSParameterIDs::inputMutes.toString()
+            || binding.internalVariable == WFSParameterIDs::effectMutes.toString()
+            || binding.internalVariable == WFSParameterIDs::reverbMutes.toString())
+        {
+            d.tierForArgs = [valueArg = binding.valueArgName] (const juce::var& args)
+            {
+                return Tools::Mutes::isEverythingMuted (args.getProperty (juce::Identifier (valueArg), {}).toString()) ? 2 : 1;
+            };
+            d.description += " A row that mutes every output asks for confirmation: re-call with the token it returns.";
+            if (auto* props = parameters.getProperty ("properties", {}).getDynamicObject())
+                props->setProperty ("confirm", Tools::Args::confirmArg());
+        }
         // A channel-count write restructures the session; everything else is a
         // value change the engine already follows. Deciding here, from the bound
         // variable, keeps the knowledge in one place rather than in a name test

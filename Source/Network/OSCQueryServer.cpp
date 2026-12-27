@@ -77,10 +77,16 @@ void OSCQueryServer::serverInitError(const juce::String& reason)
     });
 }
 
-void OSCQueryServer::beginIncomingOSC(const juce::String& senderIP)
+juce::String OSCQueryServer::originOf(const juce::String& senderIP, int senderPort)
+{
+    return senderPort > 0 && senderIP.isNotEmpty() && ! senderIP.containsChar('|')
+             ? senderIP + "|" + juce::String(senderPort) : senderIP;
+}
+
+void OSCQueryServer::beginIncomingOSC(const juce::String& origin)
 {
     const juce::ScopedLock sl(senderIPLock);
-    lastOSCSenderIP = senderIP;
+    lastOSCSenderIP = origin;
     if (lastOSCSenderIP.startsWith("::ffff:"))
         lastOSCSenderIP = lastOSCSenderIP.substring(7);
     suppressIP = true;
@@ -129,6 +135,7 @@ void OSCQueryServer::stop()
     {
         const juce::ScopedLock sl(subscriptionLock);
         subscriptions.clear();
+        oscSourcePorts.clear();
     }
 
     DBG("OSCQueryServer: Stopped");
@@ -302,6 +309,11 @@ void OSCQueryServer::messageReceived(const juce::String& id, const juce::String&
             handleListenCommand(id, data);
         else if (command == "IGNORE" && data.isNotEmpty())
             handleIgnoreCommand(id, data);
+        else if (command == "OSC_SOURCE" && data.getIntValue() > 0 && data.getIntValue() < 65536)
+        {
+            const juce::ScopedLock sl(subscriptionLock);
+            oscSourcePorts[id] = data.getIntValue();
+        }
         else
             DBG("OSCQueryServer: Unknown WS command: " << command);
     }
@@ -361,6 +373,7 @@ void OSCQueryServer::handleIgnoreCommand(const juce::String& connectionId, const
 void OSCQueryServer::removeAllSubscriptions(const juce::String& connectionId)
 {
     const juce::ScopedLock sl(subscriptionLock);
+    oscSourcePorts.erase(connectionId);
 
     for (auto it = subscriptions.begin(); it != subscriptions.end(); )
     {
@@ -377,7 +390,7 @@ void OSCQueryServer::removeAllSubscriptions(const juce::String& connectionId)
 //==============================================================================
 
 void OSCQueryServer::pushValueChange(const juce::String& oscPath, const juce::var& value,
-                                     const juce::String& skipIP, const juce::Identifier& paramId)
+                                     const juce::String& skipOrigin, const juce::Identifier& paramId)
 {
     if (!wsServer || !running.load())
         return;
@@ -433,13 +446,20 @@ void OSCQueryServer::pushValueChange(const juce::String& oscPath, const juce::va
 
     juce::MemoryBlock oscData(stream.getData(), stream.getDataSize());
 
-    // Send to all subscribed connections, skipping the IP that sent the OSC
+    // Send to all subscribed connections, skipping the one that sent the OSC.
+    // Its address does not say which that is: QLab and a DAW share one, and the
+    // DAW's plugins never heard of what QLab changed (audit 2026-12-26, plugin-R8).
+    // One that has told us its port is known by both.
+    const juce::String skipIP = skipOrigin.upToFirstOccurrenceOf("|", false, false);
+    const int skipPort = skipOrigin.fromFirstOccurrenceOf("|", false, false).getIntValue();
     juce::StringArray listeners;
+    std::map<juce::String, int> sourcePorts;
     {
         const juce::ScopedLock sl(subscriptionLock);
         auto it = subscriptions.find(oscPath);
         if (it != subscriptions.end())
             listeners = it->second;
+        sourcePorts = oscSourcePorts;
     }
 
     for (const auto& connId : listeners)
@@ -450,7 +470,8 @@ void OSCQueryServer::pushValueChange(const juce::String& oscPath, const juce::va
             juce::String connIP = connId.upToLastOccurrenceOf(":", false, true);
             if (connIP.startsWith("::ffff:"))
                 connIP = connIP.substring(7);
-            if (connIP == skipIP)
+            const auto named = sourcePorts.find(connId);
+            if (connIP == skipIP && (named == sourcePorts.end() || named->second == skipPort))
                 continue;  // Skip — this client sent the OSC that caused this change
         }
         wsServer->sendTo(oscData, connId);
@@ -573,7 +594,7 @@ void OSCQueryServer::timerCallback()
     }
 
     for (const auto& [path, pending] : toDrain)
-        pushValueChange(pending.oscPath, pending.value, pending.skipIP, pending.paramId);
+        pushValueChange(pending.oscPath, pending.value, pending.skipOrigin, pending.paramId);
 }
 
 void OSCQueryServer::valueTreePropertyChanged(juce::ValueTree& tree,
@@ -678,6 +699,7 @@ juce::String OSCQueryServer::buildHostInfoJson()
     ext->setProperty("VALUE", true);
     ext->setProperty("RANGE", true);
     ext->setProperty("DESCRIPTION", true);
+    ext->setProperty("OSC_SOURCE", true);   // ours: a client names the port it sends from
     ext->setProperty("TYPE", true);
     ext->setProperty("CLIPMODE", true);
     ext->setProperty("LISTEN", true);

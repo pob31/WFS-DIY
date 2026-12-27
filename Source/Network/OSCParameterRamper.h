@@ -41,7 +41,7 @@ public:
         @param paramId      Input parameter identifier.
         @param targetValue  Target value to reach at the end of the ramp.
         @param rampTimeSec  Ramp duration in seconds (minimum 1 ms).
-        @param originIP     IP of the OSC sender that started the ramp (empty
+        @param originIP     The OSC sender that started the ramp, as OSCManager::originOf (empty
                             for internal origins); each step write is tagged
                             with it via the origin-write hooks. */
     void startRamp (int channelIndex,

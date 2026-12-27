@@ -392,10 +392,10 @@ bool OSCManager::startListening()
         auto* queuePtr = ingestQueue.get();
         const int udpPort = globalConfig.udpReceivePort;
         udpReceiver->setRawDataCallback([queuePtr, udpPort]
-            (juce::MemoryBlock data, juce::String senderIP, int /*senderPort*/)
+            (juce::MemoryBlock data, juce::String senderIP, int senderPort)
         {
             queuePtr->push(std::move(data), std::move(senderIP),
-                           udpPort, ConnectionMode::UDP);
+                           udpPort, ConnectionMode::UDP, senderPort);
         });
     }
     udpReceiver->addListener(&udpListener);
@@ -1536,6 +1536,11 @@ void OSCManager::TCPListener::oscBundleReceived(const juce::OSCBundle& bundle,
                                 ConnectionMode::TCP);
 }
 
+juce::String OSCManager::originOf(const juce::String& senderIP) const
+{
+    return OSCQueryServer::originOf(senderIP, ingestQueue != nullptr ? ingestQueue->getDispatchingSenderPort() : 0);
+}
+
 bool OSCManager::isAllowedIP(const juce::String& senderIP) const
 {
     const juce::ScopedLock sl(configLock);
@@ -1994,7 +1999,7 @@ void OSCManager::handleIncomingMessage(const juce::OSCMessage& message,
         // queue time — so no deferred endIncomingOSC is needed (the old
         // deferred clear raced the 30ms push flush and broke suppression).
         if (oscQueryServer)
-            oscQueryServer->beginIncomingOSC(senderIP);
+            oscQueryServer->beginIncomingOSC(originOf(senderIP));
         handleStandardOSCMessage(message, senderIP, port, transport);
         if (oscQueryServer)
             oscQueryServer->endIncomingOSC();
@@ -2226,7 +2231,7 @@ void OSCManager::handleIncomingBundle(const juce::OSCBundle& bundle,
                 // synchronous ValueTree write records this sender as its origin
                 // (deferred writes capture senderIP themselves).
                 if (oscQueryServer)
-                    oscQueryServer->beginIncomingOSC(senderIP);
+                    oscQueryServer->beginIncomingOSC(originOf(senderIP));
                 handleStandardOSCMessage(message, senderIP, port, transport);
                 if (oscQueryServer)
                     oscQueryServer->endIncomingOSC();
@@ -2438,12 +2443,12 @@ bool OSCManager::handleOtomoTransport (const juce::OSCMessage& message, const ju
     // The start reads its destination, duration and mode from the tree, so the
     // ones sent just ahead of it have to be there - and those of the next cue,
     // sent just behind it, must not be. The other verbs read nothing.
-    runInArrivalOrder ([this, effects, action, slot, value, senderIP]
+    runInArrivalOrder ([this, effects, action, slot, value, origin = originOf (senderIP)]
     {
         // The callback re-syncs the pause latches; like any OSC write they are
         // not echoed back to the client that caused them.
         ScopedIncomingProtocol incomingGuard (*this, Protocol::OSC);
-        if (oscQueryServer) oscQueryServer->beginIncomingOSC (senderIP);
+        if (oscQueryServer) oscQueryServer->beginIncomingOSC (origin);
         if (onOtomoTransport) onOtomoTransport (effects, action, slot, value);
         if (oscQueryServer) oscQueryServer->endIncomingOSC();
     });
@@ -2643,6 +2648,7 @@ void OSCManager::receiveBurstForSelfTest (const std::vector<juce::OSCMessage>& b
 
 void OSCManager::queueParamUpdate (const juce::String& key, PendingParamUpdate update)
 {
+    update.origin = originOf (update.origin);
     const juce::ScopedLock sl (pendingParamLock);
     openParamBatch->updates[key] = std::move (update);
 
@@ -2664,7 +2670,7 @@ void OSCManager::queuePosition (int channelIndex, int axis, float value, const j
     const juce::ScopedLock sl (pendingParamLock);
     auto& position = openParamBatch->positions[channelIndex];
     position.axes[static_cast<size_t> (axis)] = value;
-    position.senderIP = senderIP;
+    position.origin = originOf (senderIP);
 
     if (! openParamBatch->scheduled)
     {
@@ -2689,10 +2695,10 @@ void OSCManager::queueMuteMacro (const juce::Identifier& macroId, int channelInd
 
     // A macro edits the mute row as it stands, so it takes its place in the
     // order: after a row or a mute sent just before it.
-    runInArrivalOrder ([this, macroId, channelIndex, macro = varToInt (value), senderIP]
+    runInArrivalOrder ([this, macroId, channelIndex, macro = varToInt (value), origin = originOf (senderIP)]
     {
         ScopedIncomingProtocol incomingGuard (*this, Protocol::OSC);
-        if (oscQueryServer) oscQueryServer->beginIncomingOSC (senderIP);
+        if (oscQueryServer) oscQueryServer->beginIncomingOSC (origin);
         const bool input = macroId == WFSParameterIDs::inputMuteMacro;
         WFSValueTreeState::ScopedUndoDomain scope (state, input ? UndoDomain::Input
                                                          : macroId == WFSParameterIDs::effectMuteMacro ? UndoDomain::Effects
@@ -2717,7 +2723,7 @@ void OSCManager::applyPosition (int channelIndex, const ParamBatch::Position& po
     if (position.axes[2]) v[2] = applyConstraintZ (channelIndex, v[2]);
     applyConstraintDistance (channelIndex, v[0], v[1], v[2]);
 
-    if (oscQueryServer) oscQueryServer->beginIncomingOSC (position.senderIP);
+    if (oscQueryServer) oscQueryServer->beginIncomingOSC (position.origin);
     for (size_t a = 0; a < 3; ++a)
         state.setInputParameter (channelIndex, ids[a], v[a]);
 
@@ -2765,7 +2771,7 @@ void OSCManager::applyParamBatch (ParamBatch& batch)
     // is an edit that switches the delay to its manual taps.
     auto apply = [this] (const PendingParamUpdate& upd)
     {
-        if (oscQueryServer) oscQueryServer->beginIncomingOSC(upd.senderIP);
+        if (oscQueryServer) oscQueryServer->beginIncomingOSC(upd.origin);
         if (upd.effectKind != OSCMessageRouter::ParsedEffectMessage::Kind::Unknown)
             applyEffectUpdate (upd);
         else if (upd.subA > 0)
@@ -2901,10 +2907,10 @@ void OSCManager::handleStandardOSCMessage(const juce::OSCMessage& message,
 
             if (channelIndex >= 0)
             {
-                runInArrivalOrder([this, paramName, channelIndex, newValue, senderIP]()
+                runInArrivalOrder([this, paramName, channelIndex, newValue, origin = originOf (senderIP)]()
                 {
                     ScopedIncomingProtocol incomingGuard (*this, Protocol::OSC);
-                    if (oscQueryServer) oscQueryServer->beginIncomingOSC(senderIP);
+                    if (oscQueryServer) oscQueryServer->beginIncomingOSC(origin);
                     WFSValueTreeState::ScopedUndoDomain scope (state, UndoDomain::Input);
                     state.beginUndoTransaction ("OSC Input");
 
@@ -3022,7 +3028,7 @@ void OSCManager::handleStandardOSCMessage(const juce::OSCMessage& message,
             {
                 // In its place among the rest: it starts from the value the
                 // message before it set, and holds to the limits set there
-                runInArrivalOrder ([this, parsed, channelIndex, senderIP]
+                runInArrivalOrder ([this, parsed, channelIndex, origin = originOf (senderIP)]
                 {
                     double targetValue = static_cast<double> (parsed.value);
 
@@ -3069,7 +3075,7 @@ void OSCManager::handleStandardOSCMessage(const juce::OSCMessage& message,
                     parameterRamper.startRamp (channelIndex, parsed.paramId,
                                                targetValue,
                                                parsed.rampTimeSec,
-                                               senderIP);
+                                               origin);
                 });
                 return;
             }
@@ -3088,10 +3094,10 @@ void OSCManager::handleStandardOSCMessage(const juce::OSCMessage& message,
             {
                 if (channelIndex >= 0)
                 {
-                    juce::MessageManager::callAsync ([this, parsed, channelIndex, senderIP, address, port, transport]()
+                    juce::MessageManager::callAsync ([this, parsed, channelIndex, origin = originOf (senderIP), senderIP, address, port, transport]()
                     {
                         ScopedIncomingProtocol incomingGuard (*this, Protocol::OSC);
-                        if (oscQueryServer) oscQueryServer->beginIncomingOSC (senderIP);
+                        if (oscQueryServer) oscQueryServer->beginIncomingOSC (origin);
                         WFSValueTreeState::ScopedUndoDomain scope (state, UndoDomain::Input);
                         state.beginUndoTransaction ("OSC Input");
 
@@ -3142,10 +3148,10 @@ void OSCManager::handleStandardOSCMessage(const juce::OSCMessage& message,
 
             if (needsSpecialHandling)
             {
-                juce::MessageManager::callAsync([this, parsed, channelIndex, senderIP]()
+                juce::MessageManager::callAsync([this, parsed, channelIndex, origin = originOf (senderIP)]()
                 {
                     ScopedIncomingProtocol incomingGuard (*this, Protocol::OSC);
-                    if (oscQueryServer) oscQueryServer->beginIncomingOSC(senderIP);
+                    if (oscQueryServer) oscQueryServer->beginIncomingOSC(origin);
                     WFSValueTreeState::ScopedUndoDomain scope (state, UndoDomain::Input);
                     state.beginUndoTransaction ("OSC Input");
 
@@ -3240,10 +3246,10 @@ void OSCManager::handleStandardOSCMessage(const juce::OSCMessage& message,
             else if (parsed.isEQparam)
             {
                 // EQ params need special handling — keep direct callAsync
-                juce::MessageManager::callAsync([this, parsed, channelIndex, senderIP]()
+                juce::MessageManager::callAsync([this, parsed, channelIndex, origin = originOf (senderIP)]()
                 {
                     ScopedIncomingProtocol incomingGuard (*this, Protocol::OSC);
-                    if (oscQueryServer) oscQueryServer->beginIncomingOSC(senderIP);
+                    if (oscQueryServer) oscQueryServer->beginIncomingOSC(origin);
                     WFSValueTreeState::ScopedUndoDomain scope (state, UndoDomain::Reverb);
                     if (channelIndex >= 0
                         && parsed.bandIndex >= 1
@@ -3327,10 +3333,10 @@ void OSCManager::handleStandardOSCMessage(const juce::OSCMessage& message,
                 // one the /wfs/config/ branch is hard-wired to.
                 const auto paramId = parsed.paramId;
                 const auto value   = parsed.value;
-                juce::MessageManager::callAsync ([this, paramId, value, senderIP]()
+                juce::MessageManager::callAsync ([this, paramId, value, origin = originOf (senderIP)]()
                 {
                     ScopedIncomingProtocol incomingGuard (*this, Protocol::OSC);
-                    if (oscQueryServer) oscQueryServer->beginIncomingOSC(senderIP);
+                    if (oscQueryServer) oscQueryServer->beginIncomingOSC(origin);
                     WFSValueTreeState::ScopedUndoDomain scope (state, UndoDomain::Effects);
                     state.setParameter (paramId, value);
                     if (oscQueryServer) oscQueryServer->endIncomingOSC();
@@ -3357,7 +3363,7 @@ void OSCManager::handleStandardOSCMessage(const juce::OSCMessage& message,
                 upd.paramId    = parsed.paramId;
                 upd.channelId  = channelIndex;
                 upd.value      = parsed.value;
-                upd.senderIP   = senderIP;
+                upd.origin     = originOf (senderIP);
                 upd.effectKind = parsed.kind;
                 upd.address    = address;
                 upd.subA = parsed.instanceIndex != 0 ? parsed.instanceIndex
@@ -3434,7 +3440,7 @@ void OSCManager::handleStandardOSCMessage(const juce::OSCMessage& message,
                                                                  : "OSC Reverb Config";
             const bool isCountWrite = (parsed.paramId == WFSParameterIDs::effectChannels);
 
-            juce::MessageManager::callAsync([this, parsed, senderIP, domain,
+            juce::MessageManager::callAsync([this, parsed, origin = originOf (senderIP), domain,
                                              transactionName, isCountWrite]()
             {
                 // THE GUARD IS RE-READ HERE, WHERE THE WRITE ACTUALLY HAPPENS.
@@ -3461,7 +3467,7 @@ void OSCManager::handleStandardOSCMessage(const juce::OSCMessage& message,
                     isCountWrite && state.getNumEffectChannels() != static_cast<int> (parsed.value);
 
                 ScopedIncomingProtocol incomingGuard (*this, Protocol::OSC);
-                if (oscQueryServer) oscQueryServer->beginIncomingOSC(senderIP);
+                if (oscQueryServer) oscQueryServer->beginIncomingOSC(origin);
                 WFSValueTreeState::ScopedUndoDomain scope (state, domain);
                 state.beginUndoTransaction (transactionName);
 

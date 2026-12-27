@@ -47,10 +47,16 @@ public:
     int getHttpPort() const { return httpPort; }
     int getOscPort() const { return oscPort; }
 
-    /** Call before applying an incoming OSC write so push-back to the sender's IP
-        is suppressed. Must bracket the ValueTree write itself (message thread):
+    /** The sender of an OSC message as beginIncomingOSC takes it: the address, and
+        the port it was sent from when that is known. A sender that has been
+        through here comes out as it went in. */
+    static juce::String originOf(const juce::String& senderIP, int senderPort);
+
+    /** Call before applying an incoming OSC write so push-back to the sender
+        is suppressed: to the client that named that port as its own
+        (OSC_SOURCE), and to those at that address that named none. Must bracket the ValueTree write itself (message thread):
         the origin is captured when the change is queued, not when it is flushed. */
-    void beginIncomingOSC(const juce::String& senderIP);
+    void beginIncomingOSC(const juce::String& origin);
     /** Call after applying the incoming OSC write */
     void endIncomingOSC();
 
@@ -154,22 +160,27 @@ private:
     std::map<juce::String, juce::StringArray> subscriptions;
     juce::CriticalSection subscriptionLock;
 
-    // IP of the last OSC sender — used to suppress WebSocket push-back to the same host
+    // connection ID -> the UDP port that client sends its OSC from, as it told us
+    // with {"COMMAND":"OSC_SOURCE","DATA":"<port>"}. Under subscriptionLock.
+    std::map<juce::String, int> oscSourcePorts;
+
+    // The last OSC sender (originOf) — used to suppress WebSocket push-back to it
     juce::String lastOSCSenderIP;
     std::atomic<bool> suppressIP { false };
     juce::CriticalSection senderIPLock;
 
     // Origin IP of the write currently being applied (empty when none). Read at
     // queue time in valueTreePropertyChanged so the flush timer doesn't race the
-    // begin/end window. Per-IP, not per-connection: two WS clients on the same
-    // host are both suppressed when either's UDP write echoes back.
+    // begin/end window. A client that has not said which port it sends from is
+    // known by its address alone, and suppressed when anything at that address
+    // writes: older DAW plugins, and any other OSCQuery client.
     juce::String getCurrentOriginIP() const;
 
     // --- Throttled Push ---
     // Accumulate dirty paths, flush every ~30ms to avoid flooding the message queue
     // paramId rides along so the flush can type the OSC packet from the
     // PARAMETER rather than from the var, which after a load is always a string.
-    struct PendingPush { juce::String oscPath; juce::var value; juce::String skipIP; juce::Identifier paramId; };
+    struct PendingPush { juce::String oscPath; juce::var value; juce::String skipOrigin; juce::Identifier paramId; };
     std::map<juce::String, PendingPush> pendingPushes;  // key = oscPath, latest value + origin win
     juce::CriticalSection pendingPushLock;
     void timerCallback() override;
@@ -183,7 +194,7 @@ private:
 
     // --- Value Change Push ---
     void pushValueChange(const juce::String& oscPath, const juce::var& value,
-                         const juce::String& skipIP, const juce::Identifier& paramId = {});
+                         const juce::String& skipOrigin, const juce::Identifier& paramId = {});
 
     // Reverse lookup: paramId -> OSC address name (built lazily)
     struct ReverseEntry { juce::String oscName; juce::String category; /* "input","output","reverb" */ };

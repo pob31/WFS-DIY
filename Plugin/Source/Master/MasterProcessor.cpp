@@ -306,6 +306,7 @@ namespace wfs::plugin
 
         if (wantOscQuery)
         {
+            query.setOscSourcePort (transport.getSourcePort());
             if (! query.connect (host, httpPort))
             {
                 transport.disconnect();

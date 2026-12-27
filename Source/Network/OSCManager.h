@@ -944,6 +944,10 @@ private:
 
     bool isAllowedIP(const juce::String& senderIP) const;
 
+    /** The sender of the message being dispatched, for the OSCQuery server: its
+        address, and the port it was sent from. Deferred work takes this along. */
+    juce::String originOf(const juce::String& senderIP) const;
+
     void updateTargetStatus(int targetIndex, ConnectionStatus newStatus);
     int exportToQLab(const QLabCueSequence& sequence, int target, bool checkSender);
     void portUnavailable(const juce::String& what, int port, const juce::String& transport);
@@ -1048,7 +1052,7 @@ private:
         juce::Identifier paramId;
         int channelId;
         juce::var value;
-        juce::String senderIP;
+        juce::String origin;        // originOf the sender
         OSCMessageRouter::ParsedEffectMessage::Kind effectKind
             = OSCMessageRouter::ParsedEffectMessage::Kind::Unknown;
         int subA = 0;   // EQ/Dyn instance, delay tap, or send column (1-based, as sent);
@@ -1095,7 +1099,7 @@ private:
         struct Position
         {
             std::array<std::optional<float>, 3> axes;
-            juce::String senderIP;
+            juce::String origin;
         };
         std::map<int, Position> positions;
 

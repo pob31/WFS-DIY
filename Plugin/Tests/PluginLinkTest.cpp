@@ -123,6 +123,11 @@ namespace
                 listening.insert (json["DATA"].toString());
                 client = id;
             }
+            else if (json["COMMAND"].toString() == "OSC_SOURCE")
+            {
+                sourcePort = json["DATA"].toString().getIntValue();
+                toldBeforeListening = listening.empty();
+            }
         }
 
         void oscMessageReceived (const juce::OSCMessage& m) override
@@ -205,7 +210,8 @@ namespace
         }
 
         static constexpr int httpPort = 45641, oscPort = 45642;
-        std::atomic<int> delayMs { 0 }, requests { 0 };
+        std::atomic<int> delayMs { 0 }, requests { 0 }, sourcePort { 0 };
+        std::atomic<bool> toldBeforeListening { false };
 
     private:
         juce::String describe (const juce::String& path)
@@ -420,6 +426,41 @@ namespace
         setParam (polar, "inputId", 1.0f);
         pump (600);
         check (std::abs (getParam (polar, "admAzimuth") - 40.0f) < 0.01f, "an input without a mapping moves nothing");
+    }
+
+    /** The Master names the port its OSC leaves from, which is how the app knows
+        our changes from QLab's on the same computer. */
+    void sourcePort()
+    {
+        std::cout << "The port we send from" << std::endl;
+        FakeApp app;
+        MasterProcessor master;
+        TrackProcessor track (cartesian());
+        master.prepareToPlay (48000.0, 512);
+        track.prepareToPlay (48000.0, 512);
+        check (connect (master), "connects");
+        check (eventually ([&] { return app.sourcePort.load() > 0; }), "the app is told");
+        check (app.toldBeforeListening, "before anything is subscribed to");
+
+        pump (300);
+        setParam (track, "attenuation", -21.0f);
+        check (eventually ([&] { return std::abs (app.last ("/wfs/input/attenuation 1") + 21.0f) < 0.1f; }), "messages arrive");
+        master.disconnectFromApp();
+        app.sourcePort = 0;
+        check (connect (master) && eventually ([&] { return app.sourcePort.load() > 0; }), "told again on reconnecting");
+
+        // A plain socket in the app's place sees where a message really comes from
+        master.disconnectFromApp();
+        app.sourcePort = 0;
+        juce::DatagramSocket ear;
+        check (ear.bindToPort (0) && master.connectToApp ("127.0.0.1", ear.getBoundPort(), FakeApp::httpPort, 45643), "connects to a plain socket");
+        pump (300);
+        setParam (track, "attenuation", -22.0f);
+        juce::String from;
+        int port = 0;
+        char bytes[512];
+        check (eventually ([&] { return ear.waitUntilReady (true, 0) == 1 && ear.read (bytes, sizeof (bytes), false, from, port) > 0; }), "a message comes in");
+        check (port > 0 && port == app.sourcePort.load(), "from the port the app was told (" + juce::String (port) + ", told " + juce::String (app.sourcePort.load()) + ")");
     }
 
     /** Azimuth 0 is upstage, as in the app; a session saved when it was the
@@ -780,6 +821,7 @@ int main (int argc, char** argv)
     initialValues();
     secondTrack();
     azimuthZero();
+    sourcePort();
     returnToSentValue();
     admReturn();
     admStart();

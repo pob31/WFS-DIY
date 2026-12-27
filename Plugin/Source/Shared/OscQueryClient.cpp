@@ -275,6 +275,10 @@ namespace wfs::plugin
     {
         setState (State::Ready);
 
+        // An app from before this ignores it, and goes by our address alone
+        if (const int port = oscSourcePort.load(); port > 0)
+            sendCommand ("OSC_SOURCE", juce::String (port));
+
         std::vector<juce::String> toResubscribe;
         {
             std::lock_guard<std::mutex> sl (lock);

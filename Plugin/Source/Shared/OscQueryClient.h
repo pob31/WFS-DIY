@@ -36,6 +36,11 @@ namespace wfs::plugin
         void setStructureCallback (StructureCallback cb);
         void setConnectionCallback (ConnectionCallback cb);
 
+        /** The port our OSC leaves from, told to the app when the connection
+            opens: it then holds back only the changes we made ourselves, and
+            sends us those of other programs on this computer. 0 says nothing. */
+        void setOscSourcePort (int port) noexcept { oscSourcePort.store (port); }
+
         bool connect (const juce::String& host, int httpPort);
         void disconnect();
 
@@ -82,6 +87,7 @@ namespace wfs::plugin
         StructureCallback structureCallback;
         ConnectionCallback connectionCallback;
         std::atomic<bool> cancelled { false };
+        std::atomic<int>  oscSourcePort { 0 };
 
         std::mutex lock;
         juce::String currentHost;

@@ -5193,6 +5193,50 @@ void MainComponent::runValueGatesSelfTest()
             check (sets.size() == complete + 1 && juce::Time (sets.getLast().timeMs).getYear() == 2025
                        && sets.getLast().effects == juce::File(),
                    "G16 N6: a set without milliseconds or effects is found, and is the oldest");
+
+            // Old backups go, a day's last one and the sets stay (s5-state-5)
+            {
+                const auto copyAs = [&] (const juce::String& section, const juce::String& stamp)
+                {
+                    show.getChildFile (section + ".xml").copyFileTo (backups.getChildFile (section + "_" + stamp + ".xml"));
+                };
+                const auto two = [] (int n) { return juce::String (n).paddedLeft ('0', 2); };
+                // 1 Feb 2025: one complete set. 2 Feb: sixty saves of the inputs alone. 3 Feb to 28 Feb: one a day.
+                for (const char* section : { "system", "network", "inputs", "outputs", "reverbs" })
+                    copyAs (section, "20250201_100000");
+                for (int m = 0; m < 60; ++m)
+                    copyAs ("inputs", "20250202_10" + two (m) + "00_000");
+                for (int d = 3; d <= 28; ++d)
+                    copyAs ("inputs", "202502" + two (d) + "_100000_000");
+                const char* const notOurs[] = { "inputs_old.xml", "inputs_20250202_100000_final.xml", "inputs2_20250202_100000_000.xml" };
+                for (const auto* name : notOurs)
+                    show.getChildFile ("inputs.xml").copyFileTo (backups.getChildFile (name));
+
+                const int setsBefore = fm.getCompleteBackups().size();
+                const auto count = [&] (const char* pattern) { return backups.getNumberOfChildFiles (juce::File::findFiles, pattern); };
+                const int today = count ("inputs_*.xml") - count ("inputs_2025*.xml") - 1;     // -1: inputs_old
+                check (fm.saveCompleteConfig(), "G16 s5-state-5: (set-up) a save");
+                const int left = count ("inputs_20250202_*_000.xml"), wanted = fm.backupsKept - 26 - (today + 1);
+                check (left == wanted, "G16 s5-state-5: of sixty old backups the newest stay, fifty in all (" + juce::String (left) + ", expected " + juce::String (wanted) + ")");
+                check (backups.getChildFile ("inputs_20250202_105900_000.xml").existsAsFile() && ! backups.getChildFile ("inputs_20250202_100000_000.xml").existsAsFile(),
+                       "G16 s5-state-5: ...the later ones");
+                check (count ("inputs_202502??_100000_000.xml") == 26, "G16 s5-state-5: the last one of each day stays");
+                check (count ("*_20250201_100000.xml") == 5 && fm.getCompleteBackups().size() > setsBefore,
+                       "G16 s5-state-5: a complete backup stays whole");
+                for (const auto* name : notOurs)
+                    check (backups.getChildFile (name).existsAsFile(), "G16 s5-state-5: " + juce::String (name) + " is not touched");
+
+                // The rule by itself: a year of ten saves a day, and a clock that went back
+                constexpr juce::int64 day = 86400000;
+                const juce::int64 now = 20000 * day + day / 2;
+                std::vector<juce::int64> times;
+                for (int d = 1; d <= 365; ++d)
+                    for (int n = 9; n >= 0; --n)
+                        times.push_back ((20000 - d) * day + n * 3600000);
+                const auto keep = WFSFileManager::chooseBackupsToKeep (times, now);
+                check (std::count (keep.begin(), keep.end(), true) == 50 + 45, "G16 s5-state-5: fifty, and the last of each day for fifty days");
+                check (keep.front() && WFSFileManager::chooseBackupsToKeep (times, 19700 * day).at (299 * 10), "G16 s5-state-5: what is saved with the clock set back stays");
+            }
         }
 
         // N4: a damaged file stops a load before it starts.

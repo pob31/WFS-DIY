@@ -523,6 +523,8 @@ bool WFSFileManager::saveCompleteConfig()
 
     if (!success)
         setError (errors.joinIntoString ("; "));
+    else
+        tidySectionBackups();
 
     return success;
 }
@@ -3308,7 +3310,13 @@ bool WFSFileManager::createBackup (const juce::File& file)
 bool WFSFileManager::createBackupIn (const juce::File& file, const juce::File& backupFolder)
 {
     if (spatcore::control::state::XmlPersistence::createBackup (file, backupFolder))
+    {
+        if (backupFolder == getBackupFolder())
+            tidySectionBackups();
+        else
+            tidyBackupsOf (file, backupFolder);
         return true;
+    }
 
     // Every save backs the file up before replacing it, and stops here when
     // it cannot: going on would lose the version the backup was for.
@@ -3336,11 +3344,115 @@ juce::Array<juce::File> WFSFileManager::getBackups (const juce::String& fileType
     return spatcore::control::state::XmlPersistence::listBackups (getBackupFolder(), fileType);
 }
 
-void WFSFileManager::cleanupBackups (int keepCount)
+std::vector<bool> WFSFileManager::chooseBackupsToKeep (const std::vector<juce::int64>& times, juce::int64 now)
 {
-    // Clean up each section file type (the WFS multi-file layout)
-    spatcore::control::state::XmlPersistence::cleanupBackups (
-        getBackupFolder(), { "system", "network", "inputs", "outputs", "reverbs", "effects" }, keepCount);
+    constexpr juce::int64 dayMs = 24 * 60 * 60 * 1000;
+    std::vector<bool> keep (times.size(), false);
+    juce::int64 dayBefore = -1;
+    int days = 0;
+
+    for (size_t i = 0; i < times.size(); ++i)
+    {
+        const auto day = times[i] / dayMs;
+        const bool lastOfItsDay = day != dayBefore;
+        days += lastOfItsDay ? 1 : 0;
+        dayBefore = day;
+        // The first rule also covers a computer whose clock went back: what it
+        // saves now sorts behind everything it saved before
+        keep[i] = std::abs (now - times[i]) < dayMs || i < (size_t) backupsKept || (lastOfItsDay && days <= backupsKept);
+    }
+    return keep;
+}
+
+namespace
+{
+    /** The present, as the time in a backup's name reads (backupTimeFromName). */
+    juce::int64 nowAsInBackupNames()
+    {
+        const auto t = juce::Time::getCurrentTime();
+        return juce::Time (t.getYear(), t.getMonth(), t.getDayOfMonth(), t.getHours(), t.getMinutes(), t.getSeconds(), t.getMilliseconds(), false).toMilliseconds();
+    }
+
+    /** The backups of `prefix`, newest first, by names a save has given and no
+        others: "inputs_old.xml" or "Act 1_20260101_120000_final.xml" are not
+        ours to delete, nor are those of a snapshot whose name starts the same. */
+    std::vector<std::pair<juce::int64, juce::File>> datedBackups (const juce::File& folder, const juce::String& prefix)
+    {
+        std::vector<std::pair<juce::int64, juce::File>> out;
+        for (const auto& file : spatcore::control::state::XmlPersistence::listBackups (folder, prefix))
+        {
+            const auto name = file.getFileNameWithoutExtension();
+            if (! name.startsWith (prefix + "_"))
+                continue;
+
+            auto rest = name.substring (prefix.length() + 1 + 15);      // after yyyymmdd_hhmmss
+            if (rest.startsWithChar ('_') && rest.substring (1, 4).length() == 3 && rest.substring (1, 4).containsOnly ("0123456789"))
+                rest = rest.substring (4);
+            rest = rest.trim();
+            const bool numbered = rest.startsWithChar ('(') && rest.endsWithChar (')')
+                                    && rest.length() > 2 && rest.substring (1, rest.length() - 1).containsOnly ("0123456789");
+            if (rest.isNotEmpty() && ! numbered)
+                continue;
+
+            if (const auto time = backupTimeFromName (file, prefix); time >= 0)
+                out.emplace_back (time, file);
+        }
+        std::sort (out.begin(), out.end(), [] (const auto& a, const auto& b) { return a.first > b.first; });
+        return out;
+    }
+
+    /** Delete the ones not kept, unless they are in `needed`. */
+    int deleteSurplus (const std::vector<std::pair<juce::int64, juce::File>>& backups, const juce::StringArray& needed)
+    {
+        std::vector<juce::int64> times;
+        for (const auto& b : backups)
+            times.push_back (b.first);
+        const auto keep = WFSFileManager::chooseBackupsToKeep (times, nowAsInBackupNames());
+
+        int deleted = 0;
+        for (size_t i = 0; i < backups.size(); ++i)
+            if (! keep[i] && ! needed.contains (backups[i].second.getFileName()) && backups[i].second.deleteFile())
+                ++deleted;
+        return deleted;
+    }
+
+    void logTidied (int deleted, const juce::String& what)
+    {
+        if (deleted > 0)
+            WFSLogger::getInstance().logInfo ("Backups: deleted " + juce::String (deleted) + " old ones of " + what);
+    }
+}
+
+void WFSFileManager::tidySectionBackups()
+{
+    const auto folder = getBackupFolder();
+    if (! folder.isDirectory())
+        return;
+
+    // The sets that stay, whole: their files may be older than the newest fifty
+    // of their own kind, when one file has been saved often on its own.
+    juce::StringArray needed;
+    const auto sets = getCompleteBackups();
+    std::vector<juce::int64> times;
+    for (const auto& set : sets)
+        times.push_back (set.timeMs);
+    const auto keep = chooseBackupsToKeep (times, nowAsInBackupNames());
+    for (int i = 0; i < sets.size(); ++i)
+        if (keep[(size_t) i])
+            for (const auto& file : { sets[i].system, sets[i].network, sets[i].inputs, sets[i].outputs, sets[i].reverbs, sets[i].effects })
+                if (file != juce::File())
+                    needed.add (file.getFileName());
+
+    int deleted = 0;
+    for (const char* section : { "system", "network", "inputs", "outputs", "reverbs", "effects" })
+        deleted += deleteSurplus (datedBackups (folder, section), needed);
+    logTidied (deleted, "the project's files");
+}
+
+void WFSFileManager::tidyBackupsOf (const juce::File& file, const juce::File& backupFolder)
+{
+    const auto name = file.getFileNameWithoutExtension();
+    logTidied (deleteSurplus (datedBackups (backupFolder, name), {}), name.quoted());
 }
 
 juce::String WFSFileManager::getBackupTimestamp()
