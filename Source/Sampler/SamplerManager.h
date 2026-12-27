@@ -24,30 +24,38 @@ public:
 
     //==========================================================================
     /** Prepare all engines for audio processing */
-    void prepare (double sampleRate, int maxBlockSize, int numChannels)
+    void prepare (double sampleRate, int maxBlockSize, int newNumChannels)
     {
         currentSampleRate = sampleRate;
         currentBlockSize = maxBlockSize;
 
-        WFSLogger::getInstance().logInfo ("Sampler: prepared " + juce::String (numChannels)
+        WFSLogger::getInstance().logInfo ("Sampler: prepared " + juce::String (newNumChannels)
                                           + " engines @ " + juce::String (sampleRate, 0) + " Hz");
 
-        setNumChannels (numChannels);
+        setNumChannels (newNumChannels);
         for (auto& engine : engines)
-            engine->prepare (sampleRate, maxBlockSize);
+            if (engine != nullptr)
+                engine->prepare (sampleRate, maxBlockSize);
     }
 
     /** One engine per input: for a channel added or removed while the device
-        runs. The audio thread must be kept out. */
-    void setNumChannels (int numChannels)
+        runs. The audio thread must be kept out. The Lightpad's thread is not:
+        an engine, once made, stays where it is, and one past the count idles. */
+    void setNumChannels (int newNumChannels)
     {
-        engines.resize (static_cast<size_t> (juce::jmax (0, numChannels)));
-        for (auto& engine : engines)
-            if (engine == nullptr)
+        const int n = juce::jlimit (0, WFSParameterDefaults::maxInputChannels, newNumChannels);
+        for (int ch = 0; ch < WFSParameterDefaults::maxInputChannels; ++ch)
+        {
+            auto& engine = engines[static_cast<size_t> (ch)];
+            if (ch < n && engine == nullptr)
             {
                 engine = std::make_unique<SamplerEngine>();
                 engine->prepare (currentSampleRate, currentBlockSize);
             }
+            else if (ch >= n && engine != nullptr)
+                engine->active = false;
+        }
+        numChannels.store (n, std::memory_order_release);
     }
 
     /** Reset all engines */
@@ -72,7 +80,7 @@ public:
                          int startSample, int numSamples)
     {
         auto idx = static_cast<size_t> (channelIndex);
-        if (idx >= engines.size() || engines[idx] == nullptr)
+        if (! has (idx))
             return;
 
         if (! engines[idx]->active)
@@ -87,12 +95,12 @@ public:
     void setChannelActive (int channelIndex, bool active)
     {
         auto idx = static_cast<size_t> (channelIndex);
-        if (idx >= engines.size())
+        if (! has (idx))
         {
             if (active)
                 WFSLogger::getInstance().logWarning ("Sampler: cannot activate input "
                     + juce::String (channelIndex + 1) + " - only "
-                    + juce::String ((int) engines.size()) + " engines prepared");
+                    + juce::String (getNumChannels()) + " engines prepared");
             return;
         }
 
@@ -111,7 +119,7 @@ public:
     bool isChannelActive (int channelIndex) const
     {
         auto idx = static_cast<size_t> (channelIndex);
-        return idx < engines.size() && engines[idx]->active;
+        return has (idx) && engines[idx]->active;
     }
 
     //==========================================================================
@@ -120,7 +128,7 @@ public:
                            const juce::File& samplesFolder = {})
     {
         auto idx = static_cast<size_t> (channelIndex);
-        if (idx >= engines.size() || engines[idx] == nullptr)
+        if (! has (idx))
             return;
 
         std::vector<SamplerData::SampleCell> cells;
@@ -173,7 +181,7 @@ public:
     void updateCellValues (int channelIndex, const juce::ValueTree& samplerNode)
     {
         const auto idx = static_cast<size_t> (channelIndex);
-        if (idx >= engines.size() || engines[idx] == nullptr)
+        if (! has (idx))
             return;
 
         std::vector<SamplerData::SampleCell> cells (static_cast<size_t> (WFSParameterDefaults::samplerGridCells));
@@ -188,7 +196,7 @@ public:
     void loadChannelSetFromTree (int channelIndex, const juce::ValueTree& samplerNode, int setIndex)
     {
         auto idx = static_cast<size_t> (channelIndex);
-        if (idx >= engines.size() || engines[idx] == nullptr)
+        if (! has (idx))
             return;
 
         int setCount = 0;
@@ -221,7 +229,7 @@ public:
     void loadChannelSet (int channelIndex, const SamplerData::SamplerSet& set)
     {
         auto idx = static_cast<size_t> (channelIndex);
-        if (idx >= engines.size() || engines[idx] == nullptr)
+        if (! has (idx))
             return;
 
         engines[idx]->loadSet (set);
@@ -232,7 +240,7 @@ public:
     bool triggerNextCell (int channelIndex, float pressure)
     {
         auto idx = static_cast<size_t> (channelIndex);
-        if (idx >= engines.size() || engines[idx] == nullptr)
+        if (! has (idx))
             return false;
 
         int cellIdx = engines[idx]->getNextCellFromSet();
@@ -254,7 +262,7 @@ public:
     bool releaseChannel (int channelIndex)
     {
         auto idx = static_cast<size_t> (channelIndex);
-        if (idx >= engines.size() || engines[idx] == nullptr)
+        if (! has (idx))
             return false;
 
         // The engine clears the position override itself when the note's
@@ -271,7 +279,7 @@ public:
     bool pushTouchEvent (int channelIndex, const SamplerEngine::TouchEvent& event)
     {
         auto idx = static_cast<size_t> (channelIndex);
-        if (idx >= engines.size() || engines[idx] == nullptr)
+        if (! has (idx))
             return false;
 
         return engines[idx]->pushEvent (event);
@@ -282,7 +290,7 @@ public:
     void updatePosition (int channelIndex, float scaledDx, float scaledDy)
     {
         auto idx = static_cast<size_t> (channelIndex);
-        if (idx < engines.size() && engines[idx] != nullptr)
+        if (has (idx))
         {
             SamplerEngine::TouchEvent event;
             event.type = SamplerEngine::TouchEvent::XYMove;
@@ -297,7 +305,7 @@ public:
     bool getPositionOverride (int channelIndex, float& outX, float& outY, float& outZ) const
     {
         auto idx = static_cast<size_t> (channelIndex);
-        if (idx >= engines.size() || engines[idx] == nullptr)
+        if (! has (idx))
             return false;
 
         // A deactivated channel is no longer processed, so its engine never
@@ -319,7 +327,7 @@ public:
     bool isChannelPlaying (int channelIndex) const
     {
         auto idx = static_cast<size_t> (channelIndex);
-        if (idx >= engines.size() || engines[idx] == nullptr || ! isChannelActive (channelIndex))
+        if (! has (idx) || ! isChannelActive (channelIndex))
             return false;
         return engines[idx]->isPlaying();
     }
@@ -328,7 +336,7 @@ public:
     int getPlayingCellIndex (int channelIndex) const
     {
         auto idx = static_cast<size_t> (channelIndex);
-        if (idx >= engines.size() || engines[idx] == nullptr)
+        if (! has (idx))
             return -1;
         return isChannelPlaying (channelIndex) ? engines[idx]->getCurrentCellIndex() : -1;
     }
@@ -336,14 +344,14 @@ public:
     /** Check if any channel has an active sampler */
     bool hasAnyActiveChannel() const
     {
-        for (const auto& engine : engines)
-            if (engine->active)
+        for (int ch = 0; ch < getNumChannels(); ++ch)
+            if (engines[static_cast<size_t> (ch)]->active)
                 return true;
         return false;
     }
 
     /** Get number of configured channels */
-    int getNumChannels() const { return static_cast<int> (engines.size()); }
+    int getNumChannels() const { return numChannels.load (std::memory_order_acquire); }
 
     /** Access file ops for import dialogs */
     SamplerFileOps& getFileOps() { return fileOps; }
@@ -352,7 +360,7 @@ public:
     SamplerEngine* getEngine (int channelIndex)
     {
         auto idx = static_cast<size_t> (channelIndex);
-        if (idx >= engines.size())
+        if (! has (idx))
             return nullptr;
         return engines[idx].get();
     }
@@ -361,7 +369,10 @@ private:
     double currentSampleRate = 44100.0;
     int currentBlockSize = 512;
 
-    std::vector<std::unique_ptr<SamplerEngine>> engines;
+    bool has (size_t idx) const noexcept { return idx < static_cast<size_t> (getNumChannels()); }
+
+    std::array<std::unique_ptr<SamplerEngine>, WFSParameterDefaults::maxInputChannels> engines;
+    std::atomic<int> numChannels { 0 };
 
     SamplerFileOps fileOps;
 
