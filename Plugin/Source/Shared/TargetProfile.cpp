@@ -395,6 +395,12 @@ namespace wfs::plugin
         return { false, path, path == tmpl ? channelId : -channelId, value, 0, 0 };
     }
 
+    OutEvent TargetProfileTranslator::threeFloats (const juce::String& tmpl, int channelId, float v1, float v2, float v3)
+    {
+        const auto path = substituteId (tmpl, channelId);
+        return { true, path, path == tmpl ? channelId : -channelId, v1, v2, v3 };
+    }
+
     void TargetProfileTranslator::emitCustomPosition (const TargetProfile& profile, int channelId,
                                                       const CachedPos& pos, std::vector<OutEvent>& out)
     {
@@ -407,12 +413,12 @@ namespace wfs::plugin
         };
 
         if (const auto xyz = address ("positionXYZ"); xyz.isNotEmpty())   // metres, as the single axes
-            out.push_back ({ true, substituteId (xyz, channelId), channelId, pos.x, pos.y, pos.z });
+            out.push_back (threeFloats (xyz, channelId, pos.x, pos.y, pos.z));
         if (const auto aed = address ("positionAed"); aed.isNotEmpty())
         {
             float azimuth = 0.0f, elevation = 0.0f, distance = 0.0f;
             PluginAdmMapping::inversePolarMapping (pos.x, pos.y, pos.z, profile.admPolar, azimuth, elevation, distance);
-            out.push_back ({ true, substituteId (aed, channelId), channelId, azimuth, elevation, distance });
+            out.push_back (threeFloats (aed, channelId, azimuth, elevation, distance));
         }
 
         const std::pair<const char*, float> axes[] = { { "positionX", pos.x }, { "positionY", pos.y }, { "positionZ", pos.z } };
@@ -447,14 +453,14 @@ namespace wfs::plugin
             {
                 float ax = 0.0f, ay = 0.0f, az = 0.0f;
                 PluginAdmMapping::inverseCartesianMapping (pos.x, pos.y, pos.z, profile.admCart, ax, ay, az);
-                juce::String path = "/adm/obj/" + juce::String (channelId) + "/xyz";
+                juce::String address ("/adm/obj/{id}/xyz");
                 if (profile.id == TargetProfileRegistry::kIdCustom)
                 {
                     auto it = profile.paramAddressMap.find ("positionXYZ");
                     if (it != profile.paramAddressMap.end() && it->second.isNotEmpty())
-                        path = substituteId (it->second, channelId);
+                        address = it->second;
                 }
-                out.push_back ({ true, path, channelId, ax, ay, az });
+                out.push_back (threeFloats (address, channelId, ax, ay, az));
                 return;
             }
 
@@ -462,14 +468,14 @@ namespace wfs::plugin
             {
                 float aaz = 0.0f, ael = 0.0f, ad = 0.0f;
                 PluginAdmMapping::inversePolarMapping (pos.x, pos.y, pos.z, profile.admPolar, aaz, ael, ad);
-                juce::String path = "/adm/obj/" + juce::String (channelId) + "/aed";
+                juce::String address ("/adm/obj/{id}/aed");
                 if (profile.id == TargetProfileRegistry::kIdCustom)
                 {
                     auto it = profile.paramAddressMap.find ("positionAed");
                     if (it != profile.paramAddressMap.end() && it->second.isNotEmpty())
-                        path = substituteId (it->second, channelId);
+                        address = it->second;
                 }
-                out.push_back ({ true, path, channelId, aaz, ael, ad });
+                out.push_back (threeFloats (address, channelId, aaz, ael, ad));
                 return;
             }
 
@@ -540,7 +546,7 @@ namespace wfs::plugin
         if (! path.startsWith ("/adm/obj/"))
         {
             if (registry.snapshot()->id == TargetProfileRegistry::kIdWfsDiy)
-                out.push_back ({ true, path, 0, v1, v2, v3 });
+                out.push_back ({ true, path, -1, v1, v2, v3 });
             return;
         }
 
@@ -558,7 +564,7 @@ namespace wfs::plugin
         // ADM goes to it as it is.
         if (registry.snapshot()->id == TargetProfileRegistry::kIdWfsDiy)
         {
-            out.push_back ({ true, path, channelId, v1, v2, v3 });
+            out.push_back ({ true, path, -channelId, v1, v2, v3 });
             return;
         }
 

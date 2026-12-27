@@ -53,7 +53,7 @@ That's the only DAW-automatable parameter. All other Master state is persisted v
 - Outbound from Master to the app:
   - Native Track outbound → `/wfs/input/<param> <id> <value>` (UDP to the configured host/UDP port)
   - ADM Track outbound → `/adm/obj/<id>/xyz <x> <y> <z>` or `/adm/obj/<id>/aed <az> <el> <dist>` (UDP, combined path), as they are: the app applies the mapping assigned to that input. An input without a mapping (the default) is not moved. The ADM-OSC and Custom profiles convert with the profile's own mapping instead.
-  - Custom profile outbound → only the rows that have an address. `positionX`, `positionY`, `positionZ` and `positionXYZ` (three values in one message) are in metres, `positionAed` is azimuth and elevation in degrees and a distance from 0 to 1. `{id}` in an address becomes the input number, which is then not sent again: `/src/{id}/gain` gives `/src/3/gain -6.0`, `/src/gain` gives `/src/gain 3 -6.0`.
+  - Custom profile outbound → only the rows that have an address. `positionX`, `positionY`, `positionZ` and `positionXYZ` (three values in one message) are in metres, `positionAed` is azimuth and elevation in degrees and a distance from 0 to 1. `{id}` in an address becomes the input number, which is then not sent again: `/src/{id}/gain` gives `/src/3/gain -6.0`, `/src/gain` gives `/src/gain 3 -6.0`. The same goes for the three values of a position: `/src/xyz` gives `/src/xyz 3 1.0 2.0 1.5`. A row is used once Return is pressed or the row is left. An address that does not start with a slash, or has a space in it, is shown in red and nothing is sent to it.
 - Inbound to Master:
   - OSCQuery WebSocket pushes (from the app's OSCQuery server): used to sync plugin parameters when the app is edited directly (e.g. from the Map tab), or by another OSC sender. On connecting, the Master names the UDP port it sends from (`{"COMMAND":"OSC_SOURCE","DATA":"<port>"}`), and the app holds back only the changes that came from there. A client that names none is not told of changes from its own IP address.
   - ADM-OSC UDP on the ADM Rx port: used to sync ADM Track positions when the app echoes updates.
@@ -133,6 +133,8 @@ absent.
 ### 3.2 Position parameters (per variant)
 
 Each variant supplies 3 position params. paramIDs are identical across variants where convenient, but the ranges / units / OSC paths differ.
+
+**Where Theta is 0.** Upstage, as on the app's Inputs tab: 0° is upstage, 90° is right (+X), ±180° is the audience. Up to 0.0.12 the Cylindrical and Spherical Tracks counted from the audience, and a Track saved then goes on that way, because its automation cannot be rewritten. A Track inserted today in such a project counts from upstage, so the two can differ side by side: the label next to the angle says which it is ("Theta, 0° upstage" or "Theta, 0° audience"). To have a new Track count as the old ones, duplicate an old Track instead of inserting a new one.
 
 #### Cartesian — `Plugin/Source/Variants/CartesianMain.cpp`
 | paramID | Label | OSC path | Min | Max | Default | Unit |

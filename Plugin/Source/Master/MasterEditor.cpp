@@ -22,6 +22,9 @@ namespace wfs::plugin
             rebuildRows();
         }
 
+        // Closed with the cursor still in a row
+        ~AddressMapEditor() override { commitRows(); }
+
         void rebuildRows()
         {
             rows.clear();
@@ -41,8 +44,12 @@ namespace wfs::plugin
                 row->valueEditor.setIndents (6, 4);
                 row->keyEditor.setIndents (6, 4);
                 auto* rowPtr = row.get();
-                row->valueEditor.onTextChange = [this, rowPtr] { commitRow (rowPtr); };
-                row->keyEditor.onTextChange   = [this, rowPtr] { renameRow (rowPtr); };
+                // Used once it is typed, not at every letter: a Track that moves
+                // meanwhile would send to each address on the way to the whole one.
+                row->valueEditor.onReturnKey = row->valueEditor.onFocusLost = [this, rowPtr] { commitRow (rowPtr); };
+                row->keyEditor.onReturnKey   = row->keyEditor.onFocusLost   = [this, rowPtr] { renameRow (rowPtr); };
+                row->valueEditor.onTextChange = [rowPtr] { showWhetherItWorks (*rowPtr); };
+                showWhetherItWorks (*row);
                 addAndMakeVisible (row->keyEditor);
                 addAndMakeVisible (row->valueEditor);
                 rows.push_back (std::move (row));
@@ -84,11 +91,30 @@ namespace wfs::plugin
             juce::TextEditor valueEditor;
         };
 
+        /** Nothing is sent to an address OSC does not take (no slash in front, a
+            space in it): in red. */
+        static void showWhetherItWorks (Row& row)
+        {
+            const auto address = row.valueEditor.getText().trim().replace ("{id}", "1").replace ("{ch}", "1");
+            const bool works = address.isEmpty() || OscTransport::isAddress (address);
+            row.valueEditor.applyColourToAllText (works ? row.valueEditor.findColour (juce::TextEditor::textColourId)
+                                                        : juce::Colours::orangered);
+        }
+
+        void commitRows()
+        {
+            for (auto& row : rows)
+            {
+                commitRow (row.get());
+                renameRow (row.get());
+            }
+        }
+
         void commitRow (Row* row)
         {
             if (row == nullptr) return;
             const auto value = row->valueEditor.getText().trim();
-            if (row->key.isEmpty()) return;
+            if (row->key.isEmpty() || value == storedAddress (row->key)) return;
             processor.getProfileRegistry().edit (TargetProfileRegistry::kIdCustom, [&] (TargetProfile& profile)
             {
                 if (value.isEmpty())
@@ -96,6 +122,13 @@ namespace wfs::plugin
                 else
                     profile.paramAddressMap[row->key] = value;
             });
+        }
+
+        juce::String storedAddress (const juce::String& key) const
+        {
+            const auto& map = std::as_const (processor).getProfileRegistry().get (TargetProfileRegistry::kIdCustom).paramAddressMap;
+            const auto it = map.find (key);
+            return it != map.end() ? it->second : juce::String();
         }
 
         void renameRow (Row* row)

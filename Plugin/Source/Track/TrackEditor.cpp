@@ -321,6 +321,14 @@ namespace wfs::plugin
 
     void TrackEditor::refreshChannelInfo()
     {
+        // A Track from an old session counts from the other side than one inserted
+        // today: say so where the angle is.
+        for (size_t i = 0; i < positionRows.size(); ++i)
+            if (processor.getVariant().positionsWired && juce::String (processor.getVariant().positions[i].paramID) == "positionTheta")
+                positionRows[i].label.setText (juce::String (juce::CharPointer_UTF8 ("Theta, 0\xc2\xb0 "))
+                                                   + (processor.isAzimuthZeroAudience() ? "audience" : "upstage"),
+                                               juce::dontSendNotification);
+
         const auto presence = processor.getChannelPresence();
         const bool stereo   = processor.isChannelStereo();
         const auto name     = processor.getChannelName();

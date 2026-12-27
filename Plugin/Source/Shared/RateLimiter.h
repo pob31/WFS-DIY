@@ -16,7 +16,7 @@ namespace wfs::plugin
                                            int                /*channelId*/,
                                            float              /*value*/)>;
 
-        using SendTripleFn = std::function<void (const juce::String& /*path*/, float, float, float)>;
+        using SendTripleFn = std::function<void (const juce::String& /*path*/, int /*channelId*/, float, float, float)>;
 
         RateLimiter();
         ~RateLimiter() override;
@@ -30,9 +30,9 @@ namespace wfs::plugin
                    float value,
                    float epsilon);
 
-        /** Three values in one message (an ADM position), whose path names the
-            channel. The latest triple goes out at the next tick, unless it
-            repeats the last one sent. */
+        /** Three values in one message (a position). As with post(), a channel
+            below 0 is one the path names already. Each channel's latest triple
+            goes out at the next tick, unless it repeats the last one sent. */
         void postTriple (const juce::String& path, int channelId, float v1, float v2, float v3, float epsilon);
 
         /** The channel has moved in the app: its next triple is sent, repeat or not. */
@@ -65,7 +65,6 @@ namespace wfs::plugin
 
         struct Triple
         {
-            int channelId = 0;
             std::array<float, 3> pending {}, lastSent {};
             float epsilon = 0.0f;
             bool  hasPending = false;
@@ -79,6 +78,6 @@ namespace wfs::plugin
         double windowHz = 50.0;
         std::mutex lock;
         std::unordered_map<juce::String, std::unordered_map<int, Entry>> entries;
-        std::unordered_map<juce::String, Triple> triples;
+        std::unordered_map<juce::String, std::unordered_map<int, Triple>> triples;
     };
 }

@@ -149,6 +149,12 @@ namespace
                 received.push_back ({ address, m[0].getFloat32() });
                 lastTriple[address] = { m[0].getFloat32(), m[1].getFloat32(), m[2].getFloat32() };
             }
+            else if (m.size() == 4 && m[0].isInt32())
+            {
+                const auto whose = address + " " + juce::String (m[0].getInt32());
+                received.push_back ({ whose, m[1].getFloat32() });
+                lastTriple[whose] = { m[1].getFloat32(), m[2].getFloat32(), m[3].getFloat32() };
+            }
         }
 
         /** What an operator or a snapshot does: the value changes and is pushed. */
@@ -639,6 +645,62 @@ namespace
         check (app.count ("/wfs/input/positionX 1") == 0, "and nowhere else");
         check (std::abs (app.last ("/src/1/gain") + 6.0f) < 0.05f, "a channel named in the address is not sent before the value");
         check (std::abs (app.last ("/src/rotation 1") - 45.0f) < 0.05f, "one that is not, is");
+
+        // Two Tracks at once, to one address: each says whose position it is
+        TrackProcessor second (cartesian());
+        setParam (second, "inputId", 2.0f);
+        second.prepareToPlay (48000.0, 512);
+        registry.edit (TargetProfileRegistry::kIdCustom, [] (TargetProfile& p) { p.paramAddressMap["positionXYZ"] = "/src/xyz"; });
+        setParam (track, "positionX", 4.0f);
+        setParam (second, "positionX", 5.0f);
+        check (eventually ([&] { return app.tripleIs ("/src/xyz 1", 4.0f, 2.0f, 3.0f); }, 1500), "a position whose address does not name the channel says whose it is");
+        check (eventually ([&] { return app.count ("/src/xyz 2") > 0; }, 1500), "and one Track's does not take the place of another's");
+
+        // OSC throws for these, and nothing in a DAW catches it
+        for (const auto* bad : { "src/x", "/two words", "s", "" })
+        {
+            registry.edit (TargetProfileRegistry::kIdCustom, [bad] (TargetProfile& p)
+            {
+                for (const auto* key : { "positionX", "positionXYZ", "positionAed", "attenuation" })
+                    p.paramAddressMap[key] = bad;
+            });
+            setParam (track, "positionX", 6.0f + (float) juce::String (bad).length());
+            setParam (track, "attenuation", -10.0f - (float) juce::String (bad).length());
+            pump (60);
+        }
+        registry.edit (TargetProfileRegistry::kIdCustom, [] (TargetProfile& p) { p.paramAddressMap["positionX"] = "/src/x"; });
+        setParam (track, "positionX", 8.0f);
+        check (eventually ([&] { return std::abs (app.last ("/src/x 1") - 8.0f) < 0.05f; }, 1500), "an address with a mistake in it is sent nothing, and the corrected one works");
+
+        // The same in the editor, where it is typed
+        registry.edit (TargetProfileRegistry::kIdCustom, [] (TargetProfile& p) { p.paramAddressMap.clear(); p.paramAddressMap["positionX"] = "/old"; });
+        const auto stored = [&] { return std::as_const (registry).get (TargetProfileRegistry::kIdCustom).paramAddressMap.at ("positionX"); };
+        std::unique_ptr<juce::AudioProcessorEditor> editor (master.createEditor());
+        std::function<juce::TextEditor* (juce::Component&)> find = [&find] (juce::Component& parent) -> juce::TextEditor*
+        {
+            for (auto* child : parent.getChildren())
+            {
+                if (auto* field = dynamic_cast<juce::TextEditor*> (child); field != nullptr && field->getText() == "/old")
+                    return field;
+                if (auto* inside = find (*child))
+                    return inside;
+            }
+            return nullptr;
+        };
+        auto* field = find (*editor);
+        check (field != nullptr, "the editor shows the address");
+        if (field == nullptr)
+            return;
+        field->setText ("/ne");
+        pump (30);
+        check (stored() == "/old", "an address is not used while it is typed");
+        field->setText ("/new");
+        field->onReturnKey();
+        check (stored() == "/new", "but on Return");
+        field->setText ("/newer");
+        pump (30);
+        editor.reset();
+        check (stored() == "/newer", "and when the window is closed over it");
     }
 
     void masterState()
