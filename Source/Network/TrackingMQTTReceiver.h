@@ -348,6 +348,7 @@ private:
     static constexpr int READ_BUFFER_SIZE = 8192;
     uint8_t readBuffer[READ_BUFFER_SIZE];
     int readBufferPos = 0;
+    int bytesToSkip = 0;            // of a packet too large for the buffer
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (TrackingMQTTReceiver)
 };

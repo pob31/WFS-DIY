@@ -34,6 +34,9 @@ class OSCQueryServer : public SimpleWebSocketServerBase::RequestHandler,
                        private juce::Timer
 {
 public:
+    /** The port could not be opened; the server is stopped then. Message thread. */
+    std::function<void()> onPortUnavailable;
+
     OSCQueryServer(WFSValueTreeState& state);
     ~OSCQueryServer() override;
 
@@ -67,6 +70,7 @@ private:
                            std::shared_ptr<HttpServer::Request> request) override;
 
     // --- WebSocket Listener (SimpleWebSocketServerBase::Listener) ---
+    void serverInitError(const juce::String& reason) override;
     void connectionOpened(const juce::String& id) override;
     void messageReceived(const juce::String& id, const juce::String& message) override;
     void connectionClosed(const juce::String& id, int status, const juce::String& reason) override;
@@ -186,6 +190,9 @@ private:
     static const std::map<juce::Identifier, ReverseEntry>& getReverseMap();
 
     // Resolve a ValueTree property change to an OSC path
+    /** The parameter a changed property is published as. */
+    static juce::Identifier addressedAs(const juce::ValueTree& tree, const juce::Identifier& property);
+
     juce::String resolveOSCPath(const juce::ValueTree& tree, const juce::Identifier& property) const;
 
     // --- ValueTree::Listener ---

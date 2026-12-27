@@ -1011,7 +1011,7 @@ bool OSCMessageRouter::isClusterCumulativeScaleRotationAddress(const juce::Strin
 
 bool OSCMessageRouter::isClusterLFOAddress(const juce::String& address)
 {
-    return address.startsWith("/wfs/cluster/lfo") || clusterOfPresetRecallShortForm(address) > 0;
+    return address.startsWithIgnoreCase("/wfs/cluster/lfo") || clusterOfPresetRecallShortForm(address) > 0;
 }
 
 int OSCMessageRouter::clusterOfPresetRecallShortForm(const juce::String& address)
@@ -1325,6 +1325,16 @@ namespace
 // Message Parsing
 //==============================================================================
 
+namespace
+{
+    // Counted and dropped without a word, a misspelt name in a cue looked received
+    juce::String notUnderstood (const juce::String& address, const juce::Identifier& paramId)
+    {
+        return paramId.isValid() ? address + " needs a channel number, then its value"
+                                 : address + " is not an address of this app";
+    }
+}
+
 OSCMessageRouter::ParsedInputMessage OSCMessageRouter::parseInputMessage(const juce::OSCMessage& message)
 {
     ParsedInputMessage result;
@@ -1438,6 +1448,8 @@ OSCMessageRouter::ParsedInputMessage OSCMessageRouter::parseInputMessage(const j
         result.valid = true;
     }
 
+    if (! result.valid && result.invalidReason.isEmpty())
+        result.invalidReason = notUnderstood (address, result.paramId);
     return result;
 }
 
@@ -1614,6 +1626,8 @@ OSCMessageRouter::ParsedOutputMessage OSCMessageRouter::parseOutputMessage(const
         result.valid = true;
     }
 
+    if (! result.valid && result.invalidReason.isEmpty())
+        result.invalidReason = notUnderstood (address, result.paramId);
     return result;
 }
 
@@ -1711,6 +1725,8 @@ OSCMessageRouter::ParsedReverbMessage OSCMessageRouter::parseReverbMessage(const
         result.valid = true;
     }
 
+    if (! result.valid && result.invalidReason.isEmpty())
+        result.invalidReason = notUnderstood (address, result.paramId);
     return result;
 }
 
@@ -2190,7 +2206,10 @@ OSCMessageRouter::ParsedConfigMessage OSCMessageRouter::parseConfigMessage(const
 
     result.paramId = getConfigParamId(address);
     if (!result.paramId.isValid())
+    {
+        result.invalidReason = notUnderstood (address, result.paramId);
         return result;
+    }
 
     // Config messages have format: /wfs/config/... <value>
     // No channel ID - just a single value

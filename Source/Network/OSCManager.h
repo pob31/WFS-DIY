@@ -81,6 +81,10 @@ public:
     // Connection Control
     //==========================================================================
 
+    /** A port of ours that another program holds: what it is for, and its number.
+        Message thread. */
+    std::function<void(const juce::String& what, int port)> onPortUnavailable;
+
     /**
      * Start listening on configured ports.
      */
@@ -942,6 +946,7 @@ private:
 
     void updateTargetStatus(int targetIndex, ConnectionStatus newStatus);
     int exportToQLab(const QLabCueSequence& sequence, int target, bool checkSender);
+    void portUnavailable(const juce::String& what, int port, const juce::String& transport);
     void logTCPStatus(int targetIndex, ConnectionStatus newStatus);
 
     // Remote handshake/heartbeat methods

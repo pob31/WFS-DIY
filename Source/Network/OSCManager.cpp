@@ -364,6 +364,16 @@ GlobalConfig OSCManager::getGlobalConfig() const
 // Connection Control
 //==============================================================================
 
+void OSCManager::portUnavailable(const juce::String& what, int port, const juce::String& transport)
+{
+    const auto text = what + ": " + transport + " port " + juce::String(port)
+                    + " could not be opened, another program may be using it";
+    logger.logText(text);
+    WFSLogger::getInstance().logWarning(text);
+    if (onPortUnavailable)
+        onPortUnavailable(what, port);
+}
+
 bool OSCManager::startListening()
 {
     const juce::ScopedLock sl(configLock);
@@ -391,7 +401,7 @@ bool OSCManager::startListening()
     udpReceiver->addListener(&udpListener);
     if (!udpReceiver->connect(globalConfig.udpReceivePort))
     {
-        DBG("Failed to bind UDP receiver to port " << globalConfig.udpReceivePort);
+        portUnavailable("OSC", globalConfig.udpReceivePort, "UDP");
         udpReceiver.reset();
         return false;
     }
@@ -410,17 +420,16 @@ bool OSCManager::startListening()
         });
         tcpReceiver->addListener(&tcpListener);
     }
-    if (!tcpReceiver->connect(globalConfig.tcpReceivePort))
-    {
-        DBG("Failed to bind TCP receiver to port " << globalConfig.tcpReceivePort);
-        // TCP failure is not fatal - UDP is the primary protocol
-    }
+    // TCP failure is not fatal - UDP is the primary protocol
+    const bool tcpOpen = tcpReceiver->connect(globalConfig.tcpReceivePort);
+    if (!tcpOpen)
+        portUnavailable("OSC", globalConfig.tcpReceivePort, "TCP");
 
     listening = true;
-    logger.logText("Started listening on UDP port " + juce::String(globalConfig.udpReceivePort) +
-                   " and TCP port " + juce::String(globalConfig.tcpReceivePort));
+    logger.logText("Started listening on UDP port " + juce::String(globalConfig.udpReceivePort)
+                   + (tcpOpen ? " and TCP port " + juce::String(globalConfig.tcpReceivePort) : juce::String()));
     WFSLogger::getInstance().logInfo ("OSC listening: UDP " + juce::String(globalConfig.udpReceivePort)
-                                      + ", TCP " + juce::String(globalConfig.tcpReceivePort));
+                                      + (tcpOpen ? ", TCP " + juce::String(globalConfig.tcpReceivePort) : juce::String()));
 
     // The targets are applied before listening starts, when these cannot open yet
     updateADMOSCListeners();
@@ -666,6 +675,8 @@ bool OSCManager::startOSCQuery(int oscPort, int httpPort)
             return snapshotNamesProvider ? snapshotNamesProvider() : juce::StringArray();
         };
     }
+
+    oscQueryServer->onPortUnavailable = [this, httpPort] { portUnavailable("OSC Query", httpPort, "TCP"); };
 
     if (oscQueryServer->start(oscPort, httpPort))
     {
@@ -4553,8 +4564,11 @@ void OSCManager::applyClusterGesture(int clusterId)
 
 void OSCManager::handleClusterLFOMessage(const juce::OSCMessage& message)
 {
-    // Parse /wfs/cluster/lfo<ParamName> <clusterID> <value>
+    // Parse /wfs/cluster/lfo<ParamName> <clusterID> <value>; LFO in capitals is
+    // how the inputs and effects spell it, and how this list was documented
     juce::String address = message.getAddressPattern().toString();
+    if (address.startsWithIgnoreCase("/wfs/cluster/lfo"))
+        address = "/wfs/cluster/lfo" + address.substring(16, 17).toUpperCase() + address.substring(17);
 
     // Handle stop all first (no arguments required)
     if (address.endsWith ("lfoStopAll"))

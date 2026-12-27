@@ -340,6 +340,9 @@ juce::String OSCLogger::formatOSCArguments(const juce::OSCMessage& message) cons
 {
     juce::StringArray args;
 
+    if (message.getAddressPattern().toString() == "/findDevice")
+        return "(password not shown)";
+
     for (const auto& arg : message)
     {
         if (arg.isFloat32())

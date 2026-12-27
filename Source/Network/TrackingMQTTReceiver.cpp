@@ -316,6 +316,14 @@ bool TrackingMQTTReceiver::processIncomingData()
     if (bytesRead <= 0)
         return false;
 
+    if (bytesToSkip > 0)
+    {
+        const int skipped = juce::jmin (bytesToSkip, bytesRead);
+        bytesToSkip -= skipped;
+        bytesRead -= skipped;
+        std::memmove (readBuffer + readBufferPos, readBuffer + readBufferPos + skipped, static_cast<size_t> (bytesRead));
+    }
+
     readBufferPos += bytesRead;
 
     // Process complete packets from buffer
@@ -334,6 +342,14 @@ bool TrackingMQTTReceiver::processIncomingData()
             break; // Incomplete length encoding
 
         int totalPacketSize = 1 + lengthOffset + remainingLength;
+        if (totalPacketSize > READ_BUFFER_SIZE)
+        {
+            // Not a position. Pass over it whole: what follows its first part
+            // is not a packet either.
+            bytesToSkip = totalPacketSize - (readBufferPos - offset);
+            readBufferPos = 0;
+            return true;
+        }
         if (offset + totalPacketSize > readBufferPos)
             break; // Incomplete packet
 

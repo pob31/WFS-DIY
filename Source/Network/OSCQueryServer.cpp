@@ -63,6 +63,20 @@ bool OSCQueryServer::start(int oscPortParam, int httpPortParam)
     return true;
 }
 
+void OSCQueryServer::serverInitError(const juce::String& reason)
+{
+    // On the server's own thread, which opens the port after start() has returned
+    juce::MessageManager::callAsync([this, reason, alive = serving]
+    {
+        if (alive == nullptr || ! alive->load())
+            return;     // stopped meanwhile, or started again
+        DBG("OSCQueryServer: " << reason);
+        stop();
+        if (onPortUnavailable)
+            onPortUnavailable();
+    });
+}
+
 void OSCQueryServer::beginIncomingOSC(const juce::String& senderIP)
 {
     const juce::ScopedLock sl(senderIPLock);
@@ -469,11 +483,22 @@ const std::map<juce::Identifier, OSCQueryServer::ReverseEntry>& OSCQueryServer::
     return reverseMap;
 }
 
+juce::Identifier OSCQueryServer::addressedAs(const juce::ValueTree& tree, const juce::Identifier& property)
+{
+    using namespace WFSParameterIDs;
+    if (property != gmLayerEnabled)
+        return property;
+
+    // One property on each layer, one address for each of them
+    const int layer = static_cast<int>(tree.getProperty(id, -1));
+    return layer == 0 ? gmLayer0Enabled : layer == 1 ? gmLayer1Enabled : layer == 2 ? gmLayer2Enabled : property;
+}
+
 juce::String OSCQueryServer::resolveOSCPath(const juce::ValueTree& tree,
                                              const juce::Identifier& property) const
 {
     const auto& reverseMap = getReverseMap();
-    auto it = reverseMap.find(property);
+    auto it = reverseMap.find(addressedAs(tree, property));
     if (it == reverseMap.end())
         return {};
 
@@ -597,7 +622,7 @@ void OSCQueryServer::valueTreePropertyChanged(juce::ValueTree& tree,
     juce::var value = OSCMessageBuilder::valueOnTheWire(property, tree.getProperty(property));
     {
         const juce::ScopedLock sl(pendingPushLock);
-        pendingPushes[oscPath] = { oscPath, value, getCurrentOriginIP(), property };
+        pendingPushes[oscPath] = { oscPath, value, getCurrentOriginIP(), addressedAs(tree, property) };
     }
 }
 
@@ -1100,6 +1125,9 @@ juce::DynamicObject* OSCQueryServer::buildInputChannelJson(int channelIndex)
     {
         juce::String fullPath = basePath + "/" + oscName;
         juce::var value = OSCMessageBuilder::valueOnTheWire(paramId, state.getParameter(paramId, channelIndex));
+        for (int layer = 0; layer < 3; ++layer)
+            if (const auto node = state.getInputGradientLayer(channelIndex, layer); addressedAs(node, WFSParameterIDs::gmLayerEnabled) == paramId)
+                value = node.getProperty(WFSParameterIDs::gmLayerEnabled, 0);
 
         // Typed by the PARAMETER (GoDot::valueTypeTag), never by the var: a
         // parameter with no bounds entry is "s" whether this session typed its
