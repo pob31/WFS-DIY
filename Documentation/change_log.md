@@ -2,7 +2,7 @@
 
 All notable changes to WFS DIY are documented in this file, organized by release tag (newest first). Sections marked "also tagged" note commits that carry more than one tag (e.g. a plugin-track tag and an app beta tag landing on the same commit). A leading **Unreleased** section, when present, collects work that has landed but not yet been tagged; it is renamed to the tag at release.
 
-## Unreleased
+## v1.0.0beta76 — 2026-12-27 (also tagged plugins-v0.0.13)
 
 ### Changed
 - **Minimal Latency and Common Attenuation go by the speakers the show has.** The app always worked with 128 outputs and 32 reverb nodes, and the ones a show does not have counted as speakers and nodes standing at the origin. The nearest speaker could play late and the loudest one too quiet. With front fills near the origin, the difference is small, about 1 dB; with every speaker several metres away from it, it is more. Outputs that are in the show and were never positioned still count: mute them, or take them out of Minimal Latency, which works now.
@@ -99,7 +99,7 @@ All notable changes to WFS DIY are documented in this file, organized by release
 - Releases build the tag they are started for, stop when the GPU libraries or the head tracker are missing, and use third-party actions pinned by commit. The OpenCV installer, Inno Setup and `wfs_hip.dll` are checked against their hashes: Inno Setup is version 6.7.4, whatever the build machine has.
 - New control-replay drivers `qlab_export_check.py`, `tcp_target_check.py`, `mcp_undo_check.py` and `edge_cases_check.py`; self-test E12. `spatcore-tests` covers late GPU blocks, worker alignment, the reverb feed, FDN size and buffer-size changes; `WFSPluginLinkTest` covers the azimuth and the addresses of the Custom profile. `spatcore-tests` also covers short delays in the Output Buffer worker, GPU reverbs at large buffers, and the time of the reverb after a hold-up.
 - spatcore pinned to c218bd4.
-- **Before the next release:** `wfs_hip.dll` is still the one built before the impulse-response fix above; rebuild it on an AMD machine.
+- `wfs_hip.dll` is still the one built before the impulse-response fix above, so on AMD GPUs adjusting the length or trim of an impulse response can still cut its tail. It is to be rebuilt on an AMD machine.
 
 ## v1.0.0beta75 — 2026-12-26 (also tagged plugins-v0.0.12)
 
