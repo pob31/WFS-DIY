@@ -122,10 +122,13 @@ def main() -> int:
                 check(f"{how}: ...and the one before it is the stored one", read("/wfs/input/3/attenuation"), -12.0)
 
                 put(level(1, -10.0))
+                fired = time.monotonic()
                 fire(as_bundle, level(1, -60.0), level(1, 0.0, 1.0))
                 time.sleep(0.25)
                 start = read("/wfs/input/1/attenuation")
-                check(f"{how}: a fade starts from the level set just before it", start, -48.0, 11.0)
+                # 60 dB in the second since; from -10 dB it would be above -8 by now
+                elapsed = min(time.monotonic() - fired, 0.8)
+                check(f"{how}: a fade starts from the level set just before it", start, -60.0 + 60.0 * elapsed, 11.0)
                 time.sleep(1.2)
                 check(f"{how}: ...and arrives", read("/wfs/input/1/attenuation"), 0.0)
 
