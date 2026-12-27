@@ -34,6 +34,10 @@ import common
 
 PORT = 19101
 NOBODY = "10.255.255.1"
+# A connection attempt or a full socket used to hold the app for two seconds or
+# more. Moving the whole rig, which is how this makes traffic, holds it for up to
+# half a second by itself on Windows.
+HELD = 1.0
 failures: list[str] = []
 
 
@@ -52,6 +56,8 @@ class Listener:
     def __init__(self) -> None:
         self.server = socket.socket()
         self.server.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 4096)
+        if sys.platform != "win32":     # there it would let two listeners share the port
+            self.server.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         self.server.bind(("127.0.0.1", PORT))
         self.server.listen(1)
         self.client: socket.socket | None = None
@@ -119,7 +125,7 @@ def run(exe: Path, root: Path) -> None:
         app.wait_for_oscquery()
         app.wait_for_mcp()
         slowest = slowest_answer(app, 6.0)
-        report(slowest < 0.5, f"absent: no write or read waits for a target (slowest {slowest * 1000:.0f} ms)")
+        report(slowest < HELD, f"absent: no write or read waits for a target (slowest {slowest * 1000:.0f} ms)")
 
         listener = Listener()
         arrived = listener.accept(20.0)
@@ -144,19 +150,29 @@ def run(exe: Path, root: Path) -> None:
         time.sleep(1.5)
         listener = Listener()
         report(listener.accept(20.0), "comes back: connected to again by itself")
-        slowest = slowest_answer(app, 8.0)
-        report(slowest < 0.5, f"deaf: the app answers while the target does not read (slowest {slowest * 1000:.0f} ms)")
-        broken = None
+        # How much a system holds for a deaf peer varies: write until it is full
+        deaf, slowest, again, end = listener.client, 0.0, False, time.monotonic() + 90.0
+        while not again and time.monotonic() < end:
+            slowest = max(slowest, slowest_answer(app, 2.0))
+            again = listener.accept(0.01)
+        report(slowest < HELD, f"deaf: the app answers while the target does not read (slowest {slowest * 1000:.0f} ms)")
+        report(again, "deaf: given up, and connected to again")
+        if not again:
+            return
+        fresh, listener.client, broken = listener.client, deaf, None
         try:
             whole = len(listener.messages(1.0))
         except AssertionError as error:
             whole, broken = 0, error
         report(whole > 0 and broken is None, f"deaf: what did go out is whole ({whole} messages) {broken or ''}")
-        listener.data = b""
-        report(listener.accept(20.0), "deaf: given up, and connected to again")
+        deaf.close()
+        listener.client, listener.data = fresh, b""
         listener.messages(0.5)
         app.tool("output_eq_set_gain", {"output_id": 3, "band": 2, "value": -8.5})
-        report(any(m.endswith(struct.pack(">iif", 3, 2, -8.5)) for m in listener.messages(1.5)), "deaf: which carries the next change")
+        arrived, end = False, time.monotonic() + 10.0      # what was waiting goes first
+        while not arrived and time.monotonic() < end:
+            arrived = any(m.endswith(struct.pack(">iif", 3, 2, -8.5)) for m in listener.messages(0.5))
+        report(arrived, "deaf: which carries the next change")
         report(app.alive(), "the app is up")
     finally:
         if listener:
