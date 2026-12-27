@@ -84,14 +84,14 @@ cd WFS-DIY
    ```bash
    sudo apt install build-essential pkg-config libasound2-dev libfreetype6-dev \
        libfontconfig1-dev libgl1-mesa-dev libcurl4-openssl-dev libgtk-3-dev \
-       libwebkit2gtk-4.1-dev libudev-dev libxi-dev
+       libwebkit2gtk-4.1-dev libudev-dev libxi-dev libjack-jackd2-dev
    ```
    (`libxi-dev` provides the XInput2 headers for JUCE 9's native Linux multitouch.)
 2. Build:
    ```bash
    cd Builds/LinuxMakefile && make CONFIG=Release -j$(nproc)
    ```
-   The binary lands at `Builds/LinuxMakefile/build/WFS-DIY` along with `lang/` and `MCP/resources/` copied next to it.
+   The binary lands at `Builds/LinuxMakefile/build/WFS-DIY`. Run it from there: it finds its language files and MCP resources in the repository.
 3. **HID controller setup (one-time, optional):** to use Stream Deck or 3Dconnexion SpaceMouse without root, install the bundled udev rules:
    ```bash
    sudo rm -f /etc/udev/rules.d/50-wfs-diy.rules   # remove older filename if present
@@ -118,7 +118,9 @@ runtime-loaded plugin libraries — the app itself links no GPU runtime and fall
 back to the CPU cleanly when no device or driver is present — and **Metal**
 in-process on macOS (no third-party SDK). Kernels are compiled at runtime
 (NVRTC / hipRTC / Metal), and release installers bundle those compiler runtimes,
-so end users only need their vendor GPU driver. Devices are selected per engine
+so NVIDIA users only need their GPU driver. AMD on Windows also needs AMD's HIP
+SDK (ROCm 7.x) installed; on Linux, AMD needs the archive whose name ends in
+`-rocm`, when a release has one. Devices are selected per engine
 in System Config. The CPU path remains the reference implementation and every
 GPU path is gated bit-exact against committed render baselines. The effect
 channels always run on the CPU.
@@ -139,7 +141,7 @@ NVIDIA GPUs (GTX 9xx/10xx) keep acceleration; developing against newer toolkits
 
 ### macOS
 - No additional runtime dependencies — all required frameworks ship with macOS 12+
-- Official `.pkg` releases are codesigned with Developer ID and notarized, so Gatekeeper opens them without any warning
+- The official releases (a `.dmg` for the app, a `.pkg` for the DAW plugins) are codesigned with Developer ID and notarized, so Gatekeeper opens them without any warning
 - Grant microphone permission when prompted (required for audio input)
 
 ## AI Control (MCP Server)
