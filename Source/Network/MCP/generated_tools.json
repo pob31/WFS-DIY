@@ -1,6 +1,6 @@
 {
   "schema_version": "1.0",
-  "input_hash": "39db0af96e20b5881e7668bbd95f529343358958c96a6ed4ba167576fb82df3e",
+  "input_hash": "0f886ffd2af6450102c6f589e7509bd3b720305703d3621e5533d3f7356de85a",
   "source_csvs": [
     "WFS-UI_config.csv",
     "WFS-UI_input.csv",
@@ -13781,7 +13781,7 @@
     },
     {
       "name": "network_adm_osc_set_azimuth_offset",
-      "description": "ADM-OSC azimuth offset in degrees, added to the incoming `azimuth` value before mapping to WFS coordinates. Range -180 to 180. With no offset an ADM azimuth of 0 lands on the audience side and +90 at stage right (+X), positive = counter-clockwise from above; use this offset to align with senders that use a different zero. Value in degrees.",
+      "description": "ADM-OSC azimuth offset in degrees, added to the incoming `azimuth` value before mapping to WFS coordinates. Range -180 to 180. With no offset an ADM azimuth of 0 (front) lands upstage (+Y), +90 (left) at -X and -90 (right) at +X: positive = counter-clockwise from above. 180 puts the front at the audience, as shows from beta75 and before have it; use this offset to align with senders that use a different zero. Value in degrees.",
       "parameters": {
         "type": "object",
         "properties": {

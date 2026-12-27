@@ -2807,6 +2807,9 @@ For Debug build:
 - ~~Polar azimuth-offset / azimuth-flip / elevation-flip / distance mapping~~
 - ~~Per-input `inputAdmMapping` assignment grid~~
 - ~~Outbound send (`/adm/obj/<id>/xyz` and `/aed`) and inbound ADM-OSC receive~~
+- ADM's front is **upstage**: X, Y, Z are ADM's own axes, and azimuth only changes sign (ADM positive = left, ours positive = +X).
+  `<ADMOSC>` and the plugins' `TargetProfileState` carry `admFront="upstage"`; without it (beta75 / 0.0.12 and before) the front was the
+  audience, and reading adds 180° to the polar azimuth offsets so that nothing moves (`ADMOSCMapping::keepAudienceFront`)
 - ~~Master plugin bridge with ADM Rx on configurable UDP port~~
 
 ---

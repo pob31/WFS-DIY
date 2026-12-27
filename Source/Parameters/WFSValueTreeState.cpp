@@ -1,5 +1,6 @@
 #include "WFSValueTreeState.h"
 #include "../Network/OSCParameterBounds.h"
+#include "../Shared/PluginAdmMapping.h"
 #include "../Helpers/CoordinateConverter.h"
 #include "../WFSLogger.h"
 #include "../Sampler/SamplerData.h"
@@ -6216,7 +6217,11 @@ void WFSValueTreeState::createADMOSCSection (juce::ValueTree& config)
 {
     juce::ValueTree admosc (ADMOSC);
 
-    // Create 4 Cartesian mappings
+    // ADM's front is upstage. A file without this had it at the audience, and
+    // is converted as it is read (ADMOSCMapping::keepAudienceFront).
+    admosc.setProperty (PluginAdmMapping::frontMarker, PluginAdmMapping::frontUpstage, nullptr);
+
+    // Create 4 Cartesian mappings. X, Y and Z are ADM's own
     for (int m = 0; m < admCartMappingCount; ++m)
     {
         juce::ValueTree mapping (ADMCartMapping);
@@ -6228,11 +6233,7 @@ void WFSValueTreeState::createADMOSCSection (juce::ValueTree& config)
             axis.setProperty (admCartAxisId,        a, nullptr);
             axis.setProperty (admCartAxisSwap,      a, nullptr);  // identity: X→X, Y→Y, Z→Z
 
-            // ADM-OSC y=forward vs WFS y=upstage are opposite conventions,
-            // so the Y axis needs a sign flip by default to get audience-side
-            // sources to land on the audience side of the stage.
-            const int signFlip = (a == 1) ? 1 : admCartSignFlipDefault;
-            axis.setProperty (admCartSignFlip,      signFlip, nullptr);
+            axis.setProperty (admCartSignFlip,      admCartSignFlipDefault, nullptr);
             axis.setProperty (admCartCenterOffset,  admCartCenterOffsetDefault, nullptr);
             axis.setProperty (admCartBreakpoint,    admCartBreakpointDefault, nullptr);
             axis.setProperty (admCartPosInnerWidth, admCartWidthDefault, nullptr);

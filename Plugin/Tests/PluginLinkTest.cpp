@@ -459,6 +459,46 @@ namespace
         }
     }
 
+    /** ADM's front is upstage and its left is -X, sent as xyz or as aed. What was
+        saved when the front was the audience keeps doing what it did. */
+    void admFront()
+    {
+        std::cout << "ADM's front" << std::endl;
+        const auto lands = [] (PluginAdmMapping::Vec3 a, float x, float y) { return std::abs (a.x - x) < 0.01f && std::abs (a.y - y) < 0.01f; };
+
+        TargetProfileRegistry fresh;
+        const auto& profile = fresh.get (TargetProfileRegistry::kIdAdmOsc);
+        check (lands (PluginAdmMapping::applyCartesianMapping (-0.25f, 0.5f, 0.0f, profile.admCart), -2.5f, 5.0f), "xyz: front left is upstage, -X");
+        check (lands (PluginAdmMapping::applyPolarMapping (45.0f, 0.0f, 0.5f, profile.admPolar), -3.5355f, 3.5355f), "aed: so it is");
+
+        // As 0.0.12 saved it: Y inverted, no marker
+        auto old = fresh.toState();
+        old.removeProperty (PluginAdmMapping::frontMarker, nullptr);
+        for (auto child : old)
+        {
+            child.getChildWithName ("AdmCart").getChild (1).setProperty ("signFlip", 1, nullptr);
+            child.getChildWithName ("AdmPolar").setProperty ("azimuthOffset", 20.0f, nullptr);
+        }
+        TargetProfileRegistry loaded, again;
+        loaded.fromState (old);
+        again.fromState (loaded.toState());
+        for (const auto* registry : { &loaded, &again })
+        {
+            const auto& was = registry->get (TargetProfileRegistry::kIdAdmOsc);
+            bool same = lands (PluginAdmMapping::applyCartesianMapping (-0.25f, 0.5f, 0.0f, was.admCart), -2.5f, -5.0f);
+            for (float az = -180.0f; az <= 180.0f; az += 15.0f)
+            {
+                const float then = juce::degreesToRadians (180.0f - (az + 20.0f));
+                const auto now = PluginAdmMapping::applyPolarMapping (az, 0.0f, 0.5f, was.admPolar);
+                float a = 0.0f, e = 0.0f, d = 0.0f;
+                PluginAdmMapping::inversePolarMapping (now.x, now.y, now.z, was.admPolar, a, e, d);
+                same = same && lands (now, 5.0f * std::sin (then), 5.0f * std::cos (then))
+                            && std::abs (std::remainder (a - az, 360.0f)) < 0.01f;
+            }
+            check (same, registry == &loaded ? "a project of 0.0.12 lands where it did, and reads back" : "also once saved again");
+        }
+    }
+
     void admOscProfile()
     {
         std::cout << "The ADM-OSC profile" << std::endl;
@@ -478,6 +518,9 @@ namespace
         });
         juce::MemoryBlock saved;
         master.getStateInformation (saved);
+        auto xml = juce::AudioProcessor::getXmlFromBinary (saved.getData(), (int) saved.getSize());
+        xml->getChildByName ("TargetProfileState")->removeAttribute (PluginAdmMapping::frontMarker);
+        juce::AudioProcessor::copyXmlToBinary (*xml, saved);
         master.setStateInformation (saved.getData(), (int) saved.getSize());
 
         registry.setActive (TargetProfileRegistry::kIdAdmOsc);
@@ -488,7 +531,7 @@ namespace
         setParam (track, "positionY", 2.0f);
         setParam (track, "positionZ", 3.0f);
         const juce::String xyz = "/adm/obj/1/xyz";
-        check (eventually ([&] { return app.tripleIs (xyz, 0.1f, -0.2f, 0.3f); }, 1500), "sends each axis on its own, Y towards the audience");
+        check (eventually ([&] { return app.tripleIs (xyz, 0.1f, -0.2f, 0.3f); }, 1500), "an old project sends each axis on its own, Y towards the audience as before");
 
         // The half-widths are what is typed: 5 m is the edge of the field
         {
@@ -740,6 +783,7 @@ int main (int argc, char** argv)
     returnToSentValue();
     admReturn();
     admStart();
+    admFront();
     admOscProfile();
     customProfile();
     masterState();

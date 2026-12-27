@@ -195,6 +195,7 @@ This is the happy-path sequence to get a new DAW project driving a running WFS-D
 3. **(Optional, for ADM-OSC variants only)** On the Network tab, add a target with Protocol = `ADM-OSC`. Then under the ADM-OSC section of the Network tab:
    - Pick one of the 4 Cartesian or 4 Polar mappings (see `WFS-UI_network.csv`).
    - Adjust the per-axis Source Axis / Sign Flip / Center / Breakpoint / Widths to describe your stage in ADM-normalized coordinates.
+   - A new show takes ADM-OSC as the standard has it: front = upstage (+Y), left = -X, for `/xyz` and `/aed` alike. A show or DAW project saved by beta75 / 0.0.12 or before keeps its front at the audience (Y inverted, azimuth offset 180).
    - Use the *Input Assignment* grid to map each input channel to a specific ADM mapping.
 
 ### 4.2 DAW side — Master

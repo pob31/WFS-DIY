@@ -37,14 +37,15 @@ namespace wfs::plugin
         const juce::Identifier idMapKey             ("key");
         const juce::Identifier idMapValue           ("value");
 
-        /** Each axis from its own, and Y mirrored: ADM's front is the audience,
-            WFS-DIY's +Y is upstage. The mapping the app gives a new project. */
-        void setDefaultAxes (PluginAdmMapping::CartesianMappingConfig& cfg)
+        /** Each axis from its own: ADM's front is upstage, WFS-DIY's +Y. The
+            mapping the app gives a new project. Up to 0.0.12 the front was the
+            audience, and Y inverted. */
+        void setDefaultAxes (PluginAdmMapping::CartesianMappingConfig& cfg, bool frontIsAudience = false)
         {
             for (int a = 0; a < 3; ++a)
             {
                 cfg.axes[a].axisSwap = a;
-                cfg.axes[a].signFlip = (a == 1);
+                cfg.axes[a].signFlip = frontIsAudience && a == 1;
             }
         }
 
@@ -129,7 +130,7 @@ namespace wfs::plugin
             parent.appendChild (node, nullptr);
         }
 
-        void cartCfgFromTree (PluginAdmMapping::CartesianMappingConfig& cfg, const juce::ValueTree& parent)
+        void cartCfgFromTree (PluginAdmMapping::CartesianMappingConfig& cfg, const juce::ValueTree& parent, bool frontIsAudience)
         {
             const auto node = parent.getChildWithName (idAdmCart);
             if (! node.isValid()) return;
@@ -152,7 +153,7 @@ namespace wfs::plugin
             // Up to 0.0.11 all three axes were stored as reading ADM X, with no
             // way to choose that, so it was never meant.
             if (cfg.axes[0].axisSwap == 0 && cfg.axes[1].axisSwap == 0 && cfg.axes[2].axisSwap == 0)
-                setDefaultAxes (cfg);
+                setDefaultAxes (cfg, frontIsAudience);
         }
 
         void polarCfgToTree (const PluginAdmMapping::PolarMappingConfig& cfg, juce::ValueTree& parent)
@@ -168,11 +169,13 @@ namespace wfs::plugin
             parent.appendChild (node, nullptr);
         }
 
-        void polarCfgFromTree (PluginAdmMapping::PolarMappingConfig& cfg, const juce::ValueTree& parent)
+        void polarCfgFromTree (PluginAdmMapping::PolarMappingConfig& cfg, const juce::ValueTree& parent, bool frontIsAudience)
         {
             const auto node = parent.getChildWithName (idAdmPolar);
             if (! node.isValid()) return;
             cfg.azimuthOffset  = static_cast<float> (node.getProperty (idAzimuthOffset, 0.0f));
+            if (frontIsAudience)
+                cfg.azimuthOffset = PluginAdmMapping::offsetFromAudienceFront (cfg.azimuthOffset);
             cfg.azimuthFlip    = static_cast<int>   (node.getProperty (idAzimuthFlip, 0)) != 0;
             cfg.elevationFlip  = static_cast<int>   (node.getProperty (idElevationFlip, 0)) != 0;
             cfg.distBreakpoint = static_cast<float> (node.getProperty (idDistBreakpoint, 0.5f));
@@ -222,13 +225,13 @@ namespace wfs::plugin
             return node;
         }
 
-        void profileFromTree (TargetProfile& p, const juce::ValueTree& node)
+        void profileFromTree (TargetProfile& p, const juce::ValueTree& node, bool frontIsAudience)
         {
             p.admEchoEnabled = static_cast<int> (node.getProperty (idAdmEchoEnabled, p.admEchoEnabled ? 1 : 0)) != 0;
             const juce::String ct = node.getProperty (idCoordTarget, coordTargetToString (p.coordTarget)).toString();
             p.coordTarget = coordTargetFromString (ct);
-            cartCfgFromTree (p.admCart, node);
-            polarCfgFromTree (p.admPolar, node);
+            cartCfgFromTree (p.admCart, node, frontIsAudience);
+            polarCfgFromTree (p.admPolar, node, frontIsAudience);
             mapFromTree (p.paramAddressMap, node);
         }
     }
@@ -297,6 +300,7 @@ namespace wfs::plugin
         const std::lock_guard<std::mutex> sl (lock);
         juce::ValueTree root (idTargetProfileState);
         root.setProperty (idActiveProfile, activeId, nullptr);
+        root.setProperty (PluginAdmMapping::frontMarker, PluginAdmMapping::frontUpstage, nullptr);
         for (const auto& id : allIds())
         {
             const auto it = profiles.find (id);
@@ -312,6 +316,7 @@ namespace wfs::plugin
             return;
         {
         const std::lock_guard<std::mutex> sl (lock);
+        const bool frontIsAudience = ! root.hasProperty (PluginAdmMapping::frontMarker);   // saved by 0.0.12 or before
         const juce::String storedActive = root.getProperty (idActiveProfile).toString();
         if (storedActive.isNotEmpty())
             activeId = storedActive;
@@ -322,7 +327,7 @@ namespace wfs::plugin
             const juce::String id = child.getProperty (idProfileId).toString();
             auto it = profiles.find (id);
             if (it == profiles.end()) continue;
-            profileFromTree (it->second, child);
+            profileFromTree (it->second, child, frontIsAudience);
         }
         }
         publish();

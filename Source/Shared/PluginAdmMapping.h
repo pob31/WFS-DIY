@@ -16,10 +16,18 @@
  *
  * Conventions:
  *   ADM-OSC Cartesian: x=right, y=forward, z=up, range [-1, 1]
- *   ADM-OSC Polar:     azimuth 0=front (audience), positive=left, range [-180, 180]
+ *   ADM-OSC Polar:     azimuth 0=front, positive=left, range [-180, 180]
  *                      elevation [-90, 90], distance [0, 1]
  *   WFS-DIY Cartesian: x=right, y=upstage (back), z=up (meters)
  *   WFS-DIY azimuth:   0=upstage (+Y), 90=right (+X)
+ *
+ * ADM's front is what a listener facing the stage has before them: upstage. So
+ * the Cartesian axes are ours as they are, an azimuth only changes sign, and an
+ * object lands in the same place sent either way (ADM-OSC 1.0, section 8).
+ * Up to beta75 and plugins 0.0.12 the front was the audience: Y was inverted by
+ * default, and the azimuth turned half a circle, which also swapped left and
+ * right. What was saved then has no admFront and keeps its behaviour, the half
+ * circle written into its azimuth offset (offsetFromAudienceFront).
  */
 namespace PluginAdmMapping
 {
@@ -68,6 +76,14 @@ namespace PluginAdmMapping
         const float wrapped = std::remainder (degrees, 360.0f);
         return wrapped <= -180.0f ? wrapped + 360.0f : wrapped;
     }
+
+    /** On whatever holds saved mappings: which way ADM's front is in them. */
+    inline const char* const frontMarker  = "admFront";
+    inline const char* const frontUpstage = "upstage";
+
+    /** The azimuth offset that does now what `offset` did when the front was
+        the audience. Its place is after the inversion, so that does not matter. */
+    inline float offsetFromAudienceFront (float offset) { return normalizeAngleDeg (offset + 180.0f); }
 
     inline float mapCartesianAxis (float v, const AxisConfig& cfg)
     {
@@ -158,7 +174,7 @@ namespace PluginAdmMapping
         az += cfg.azimuthOffset;
         float el = cfg.elevationFlip ? -admEl : admEl;
 
-        const float wfsAz = normalizeAngleDeg (-az + 180.0f);
+        const float wfsAz = normalizeAngleDeg (-az);
 
         const float bp = juce::jlimit (0.01f, 0.99f, cfg.distBreakpoint);
         float dist;
@@ -194,7 +210,7 @@ namespace PluginAdmMapping
         thetaDeg = normalizeAngleDeg (thetaDeg);
         phiDeg   = juce::jlimit (-90.0f, 90.0f, phiDeg);
 
-        float az = normalizeAngleDeg (180.0f - thetaDeg);
+        float az = -thetaDeg;
         az -= cfg.azimuthOffset;
         if (cfg.azimuthFlip) az = -az;
 

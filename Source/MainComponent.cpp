@@ -3439,6 +3439,14 @@ void MainComponent::renderUiSnapshots (const juce::File& dir)
         if (auto* content = tabbedComponent.getTabContentComponent (i))
             save (*content, "tab-" + juce::String (i) + "-" + tabbedComponent.getTabNames()[i]);
 
+    // The Network tab again with a polar ADM mapping in its panel.
+    if (networkTab != nullptr && networkTab->getWidth() > 0)
+    {
+        networkTab->showAdmMapping (4);
+        save (*networkTab, "network-adm-polar");
+        networkTab->showAdmMapping (0);
+    }
+
     // The Map again with its draw-tools panel open (shape edit mode), then closed.
     if (mapTab != nullptr && mapTab->getWidth() > 0)
     {

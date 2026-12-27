@@ -1074,7 +1074,7 @@ public:
 
             // Check if near the azimuth offset line endpoint
             float azRad = juce::degreesToRadians (cfg.azimuthOffset);
-            float lineEndX = cx + maxR * std::sin (azRad);
+            float lineEndX = cx - maxR * std::sin (azRad);
             float lineEndY = cy - maxR * std::cos (azRad);
             if (pos.getDistanceFrom ({ lineEndX, lineEndY }) <= hitRadius * 1.5f)
             {
@@ -1148,7 +1148,7 @@ public:
             float cy = ca.getCentreY();
             float dx = e.position.x - cx;
             float dy = -(e.position.y - cy);  // flip Y for math
-            float angle = juce::radiansToDegrees (std::atan2 (dx, dy));
+            float angle = juce::radiansToDegrees (std::atan2 (-dx, dy));   // positive is left, as in ADM
             cfg.azimuthOffset = juce::jlimit (-180.0f, 180.0f, angle);
             repaint();
             if (onAzOffsetChanged)
@@ -1207,7 +1207,7 @@ public:
             float cy = ca.getCentreY();
             float maxR = juce::jmin (ca.getWidth(), ca.getHeight()) * 0.5f - 8.0f;
             float azRad = juce::degreesToRadians (cfg.azimuthOffset);
-            float lineEndX = cx + maxR * std::sin (azRad);
+            float lineEndX = cx - maxR * std::sin (azRad);
             float lineEndY = cy - maxR * std::cos (azRad);
             if (pos.getDistanceFrom ({ lineEndX, lineEndY }) <= hitRadius * 1.5f)
             {
@@ -1634,17 +1634,17 @@ private:
         g.drawVerticalLine ((int) cx, ca.getY(), ca.getBottom());
         g.drawHorizontalLine ((int) cy, ca.getX(), ca.getRight());
 
-        // Cardinal labels
+        // Cardinal labels, the stage as on the Map
         g.setFont (11.0f);
         g.setColour (juce::Colour (0xff888888));
-        g.drawText ("Front", (int) cx - 20, (int) ca.getBottom() - 14, 40, 14, juce::Justification::centred);
-        g.drawText ("Back",  (int) cx - 20, (int) ca.getY(), 40, 14, juce::Justification::centred);
+        g.drawText ("Audience", (int) cx - 72, (int) ca.getBottom() - 14, 64, 14, juce::Justification::centredRight);
+        g.drawText ("Upstage",  (int) cx - 72, (int) ca.getY(), 64, 14, juce::Justification::centredRight);
         g.drawText ("L", (int) ca.getX(), (int) cy - 7, 14, 14, juce::Justification::centred);
         g.drawText ("R", (int) ca.getRight() - 14, (int) cy - 7, 14, 14, juce::Justification::centred);
 
-        // Azimuth offset line
+        // Azimuth offset line: where an ADM azimuth of 0 goes
         float azRad = juce::degreesToRadians (cfg.azimuthOffset);
-        float lineEndX = cx + maxR * std::sin (azRad);
+        float lineEndX = cx - maxR * std::sin (azRad);
         float lineEndY = cy - maxR * std::cos (azRad);
 
         g.setColour (juce::Colour (0xff4fc3f7));
@@ -2653,6 +2653,9 @@ public:
         return { &networkHelpButton, &trackingHelpButton, &admOscHelpButton, &mcpHelpButton };
     }
 
+    /** Show one ADM mapping in the panel: 0-3 Cartesian, 4-7 polar. */
+    void showAdmMapping (int mapping) { admMappingSelector.setSelectedId (mapping + 1, juce::sendNotificationSync); }
+
 private:
     WfsParameters& parameters;
     juce::ValueTree configTree;  // Store for safe listener removal in destructor
@@ -2941,7 +2944,7 @@ private:
                 auto axisNode = findAxisNode(mappingNode, a);
                 if (!axisNode.isValid()) continue;
                 axisNode.setProperty(WFSParameterIDs::admCartAxisSwap, a, um);
-                axisNode.setProperty(WFSParameterIDs::admCartSignFlip, 0, um);
+                axisNode.setProperty(WFSParameterIDs::admCartSignFlip, WFSParameterDefaults::admCartSignFlipDefault, um);
                 axisNode.setProperty(WFSParameterIDs::admCartCenterOffset, 0.0f, um);
                 axisNode.setProperty(WFSParameterIDs::admCartBreakpoint, WFSParameterDefaults::admCartBreakpointDefault, um);
                 axisNode.setProperty(WFSParameterIDs::admCartPosInnerWidth, WFSParameterDefaults::admCartWidthDefault, um);

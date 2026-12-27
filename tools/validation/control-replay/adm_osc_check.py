@@ -22,6 +22,7 @@ import argparse
 import json
 import os
 import re
+import re
 import shutil
 import time
 import urllib.request
@@ -32,13 +33,18 @@ import common
 ADM_PORT = 4001
 
 
-def patch(project: Path) -> None:
+def patch(project: Path, show: str = "old") -> None:
+    """`old`: ADM's front at the audience, as beta75 saved it. `new`: the mappings a new show gets."""
     network = project / "network.xml"
     text = network.read_text(encoding="utf-8")
     target = (f'<Target id="1" networkTSname="desk" networkTSdataMode="0" networkTSip="127.0.0.1" networkTSport="{ADM_PORT}" '
               'networkTSrxEnable="1" networkTStxEnable="0" networkTSProtocol="3" networkTSqlabPatch="1"/>\n    </Network>')
     text = text.replace("</Network>", target, 1)
     text = text.replace('admPolarDistMax="10.0"', 'admPolarDistMax="40.0"', 1)
+    if show == "old":
+        text = text.replace(' admFront="upstage"', "").replace('admCartAxisSwap="1" admCartSignFlip="0"', 'admCartAxisSwap="1" admCartSignFlip="1"')
+    else:
+        text = re.sub(r"\s*<ADMOSC.*</ADMOSC>", "", text, flags=re.DOTALL)
     network.write_text(text, encoding="utf-8")
 
     inputs = project / "inputs.xml"
@@ -80,7 +86,7 @@ def main() -> int:
     patch(project)
     common.kill_stale_instances()
     try:
-        app = common.App(exe, common.fixture_wfs(project), ai_enabled=False)
+        app = common.App(exe, common.fixture_wfs(project), ai_enabled=True)
         try:
             app.wait_for_oscquery()
             time.sleep(1.5)
@@ -123,8 +129,42 @@ def main() -> int:
             value = adm(2) or [None]
             check("...and input 2 as aed", value, value[0] == "aed" and near(value[1:], [-90.0, 0.0, 0.125]))
             check("...and nothing for input 3, which has no mapping", adm(3), adm(3) is None)
+
+            app.wait_for_mcp()
+            app.tool_confirmed("session_save", {})
         finally:
             app.close()
+
+        # Saved, the old show says that the front is upstage, and is not turned again
+        text = (project / "network.xml").read_text(encoding="utf-8")
+        check("the saved show says where the front is", text.count("admFront"), text.count('admFront="upstage"') == 1)
+        check("its polar mappings are turned by half a circle", re.findall('admPolarAzimuthOffset="[^"]*"', text),
+              len(re.findall(r'admPolarAzimuthOffset="180(\.0)?"', text)) == 4)
+
+        def front_left(what: str, project: Path, sign: int) -> None:
+            """Front left as /xyz and as /aed; `sign` is that of X in the second and of Y in both."""
+            app = common.App(exe, common.fixture_wfs(project), ai_enabled=False)
+            try:
+                app.wait_for_oscquery()
+                time.sleep(1.5)
+                osc = common.OSCSender(delay=0.1)
+                for channel in (1, 2):      # the audience is past the edge of this stage
+                    osc.send("/wfs/input/constraintY", [("i", channel), ("i", 0)])
+                osc.send("/adm/obj/1/xyz", [("f", -0.2), ("f", 0.2), ("f", 0.0)])
+                osc.send("/adm/obj/2/aed", [("f", 45.0), ("f", 0.0), ("f", 0.1)])
+                osc.close()
+                time.sleep(0.4)
+                check(f"{what}: front left as xyz", position(1), near(position(1), [-2.0, 2.0 * sign, 0.0]))
+                got = position(2)
+                check(f"{what}: front left as aed", got, abs(got[0]) > 0.5 and near(got, [-sign * abs(got[0]), sign * abs(got[0]), 0.0]))
+            finally:
+                app.close()
+
+        front_left("the old show, saved and opened again", project, -1)
+        shutil.rmtree(root, ignore_errors=True)
+        project = common.copy_fixture_to_temp(root)
+        patch(project, "new")
+        front_left("a new show", project, 1)
     finally:
         if saved is not None:
             settings.write_bytes(saved)

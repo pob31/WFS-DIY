@@ -5,6 +5,7 @@
 #include "../MapShapes/MapShapeData.h"
 #include "../AppSettings.h"
 #include "../Localization/LocalizationManager.h"
+#include "../Network/ADMOSCMapping.h"
 #include "../Network/OSCParameterBounds.h"
 #include "../Network/OSCProtocolTypes.h"
 #include "../WFSLogger.h"
@@ -3402,6 +3403,7 @@ juce::ValueTree WFSFileManager::readFromXmlFile (const juce::File& file)
             return {};
     }
 
+    ADMOSCMapping::keepAudienceFront (result.tree);
     return result.tree;
 }
 
