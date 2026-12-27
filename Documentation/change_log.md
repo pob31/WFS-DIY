@@ -98,7 +98,7 @@ All notable changes to WFS DIY are documented in this file, organized by release
 ### Chore / Internal
 - Releases build the tag they are started for, stop when the GPU libraries or the head tracker are missing, and use third-party actions pinned by commit. The OpenCV installer, Inno Setup and `wfs_hip.dll` are checked against their hashes: Inno Setup is version 6.7.4, whatever the build machine has.
 - New control-replay drivers `qlab_export_check.py`, `tcp_target_check.py`, `mcp_undo_check.py` and `edge_cases_check.py`; self-test E12. `spatcore-tests` covers late GPU blocks, worker alignment, the reverb feed, FDN size and buffer-size changes; `WFSPluginLinkTest` covers the azimuth and the addresses of the Custom profile. `spatcore-tests` also covers short delays in the Output Buffer worker, GPU reverbs at large buffers, and the time of the reverb after a hold-up.
-- spatcore pinned to dd81ebf.
+- spatcore pinned to c218bd4.
 - **Before the next release:** `wfs_hip.dll` is still the one built before the impulse-response fix above; rebuild it on an AMD machine.
 
 ## v1.0.0beta75 — 2026-12-26 (also tagged plugins-v0.0.12)
