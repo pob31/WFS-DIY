@@ -2,6 +2,7 @@
 
 #include <JuceHeader.h>
 #include "../MCPCompat.h"
+#include "../MCPNodeChanges.h"
 #include "../../../Parameters/WFSValueTreeState.h"
 
 namespace WFSNetwork::Tools::StateInspection
@@ -19,17 +20,17 @@ namespace detail
         Sections that are themselves arrays (e.g. EQ bands as
         `OutputEQBand` children of `OutputEQ`) get expanded into a nested
         `juce::Array<juce::var>` keyed by the section name. */
-    inline void flattenProperties (const juce::ValueTree& tree,
+    inline void flattenProperties (WFSValueTreeState& state, const juce::ValueTree& tree,
                                     juce::DynamicObject& out);
 
-    inline juce::var subtreeToVar (const juce::ValueTree& tree)
+    inline juce::var subtreeToVar (WFSValueTreeState& state, const juce::ValueTree& tree)
     {
         auto obj = std::make_unique<juce::DynamicObject>();
-        flattenProperties (tree, *obj);
+        flattenProperties (state, tree, *obj);
         return juce::var (obj.release());
     }
 
-    inline void flattenProperties (const juce::ValueTree& tree,
+    inline void flattenProperties (WFSValueTreeState& state, const juce::ValueTree& tree,
                                     juce::DynamicObject& out)
     {
         if (! tree.isValid()) return;
@@ -37,7 +38,7 @@ namespace detail
         for (int i = 0; i < tree.getNumProperties(); ++i)
         {
             const auto name = tree.getPropertyName (i);
-            out.setProperty (name, tree.getProperty (name));
+            out.setProperty (name, MCPValue::toClient (state, name, tree.getProperty (name)));
         }
 
         // Group siblings of the same type into an array (e.g. multiple
@@ -48,7 +49,7 @@ namespace detail
         {
             const auto child = tree.getChild (i);
             const auto type = child.getType().toString();
-            grouped[type].add (subtreeToVar (child));
+            grouped[type].add (subtreeToVar (state, child));
         }
         for (auto& [type, arr] : grouped)
         {
@@ -143,7 +144,7 @@ inline ToolResult getGlobalState (WFSValueTreeState& state, const juce::var& arg
     {
         if (! wanted.contains (key)) return;
         if (section.isValid())
-            root->setProperty (key, detail::subtreeToVar (section));
+            root->setProperty (key, detail::subtreeToVar (state, section));
     };
 
     addIfWanted ("stage",    state.getStageState());
@@ -304,7 +305,7 @@ inline ToolResult getChannelFull (WFSValueTreeState& state, const juce::var& arg
     auto root = std::make_unique<juce::DynamicObject>();
     root->setProperty ("channel_type", channelType);
     root->setProperty ("channel_id",   displayId);
-    root->setProperty ("parameters",   detail::subtreeToVar (section));
+    root->setProperty ("parameters",   detail::subtreeToVar (state, section));
     return ToolResult::ok (juce::var (root.release()));
 }
 

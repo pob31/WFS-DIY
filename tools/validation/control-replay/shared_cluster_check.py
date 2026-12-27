@@ -119,6 +119,22 @@ def main() -> int:
             turned = [v for ox, oy in zip(before[::2], before[1::2]) for v in (1.5 * oy, -1.5 * ox)]
             check("a tablet pinch turns and scales the offsets", offsets(), turned)
             check("...and leaves the shared point where it was", xs(), [here] * 4)
+
+            # Two tablets, a cluster each (audit 2026-12-27, network-B4): one of the
+            # two moves was lost, and of several relative ones all but the last
+            for m in (5, 6):
+                ask(app, "wfs_set_parameter", {"variable": "inputCluster", "channel_id": m, "value": 2})
+            at = [read(1, "positionX"), read(5, "positionX")]
+            together = b"#bundle\0" + bytes(7) + b"\1"
+            for _ in range(5):
+                for cluster in (1, 2):
+                    move = common.encode_message("/cluster/move", [("i", cluster), ("f", 0.1), ("f", 0.0)])
+                    together += len(move).to_bytes(4, "big") + move
+            osc = common.OSCSender()
+            osc.send_raw(together)
+            osc.close()
+            time.sleep(0.5)
+            check("moves of two clusters at once all count", [read(1, "positionX"), read(5, "positionX")], [v + 0.5 for v in at])
         finally:
             app.close()
 

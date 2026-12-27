@@ -125,9 +125,11 @@ void OSCQueryServer::stop()
 
     if (wsServer)
     {
+        // Stopped first: its threads go through these lists, without a lock. What
+        // they still call here waits for nothing that is held now.
+        wsServer->stop();
         wsServer->removeWebSocketListener(this);
         wsServer->removeHTTPRequestHandler(this);
-        wsServer->stop();
         wsServer.reset();
     }
 
@@ -163,6 +165,8 @@ bool OSCQueryServer::handleHTTPRequest(std::shared_ptr<HttpServer::Response> res
     bool schedulePass = false;
     {
         const juce::ScopedLock sl(pendingRepliesLock);
+        if (! running.load())
+            return true;    // stop() has let go of the others, and nobody would answer it
         pendingReplies.push_back({ std::move(response),
                                    juce::String(request->path),
                                    juce::String(request->query_string) });

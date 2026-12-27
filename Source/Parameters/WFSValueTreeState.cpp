@@ -5888,7 +5888,7 @@ void WFSValueTreeState::handlePostWrite (juce::ValueTree& changedNode, const juc
         // a freshly assigned input snaps to the cluster's shared position.
         int newCluster = static_cast<int> (value);
         if (newCluster >= 1)
-            enforceSharedClusterInvariant (newCluster);
+            enforceSharedClusterInvariant (newCluster, getActiveUndoManager());     // in the step of the write that asked for it
     }
     else if (property == clusterReferenceMode &&
              changedNode.getType() == Cluster)
@@ -5898,7 +5898,7 @@ void WFSValueTreeState::handlePostWrite (juce::ValueTree& changedNode, const juc
         // first-ordered member's position. Idempotent for non-shared modes.
         int clusterIdx = static_cast<int> (changedNode.getProperty (id));
         if (clusterIdx >= 1 && static_cast<int> (value) == 2)
-            enforceSharedClusterInvariant (clusterIdx);
+            enforceSharedClusterInvariant (clusterIdx, getActiveUndoManager());
     }
 }
 
@@ -8147,7 +8147,7 @@ int WFSValueTreeState::getFirstClusterMember (int clusterIndex)
                                           getClusterParameter (clusterIndex, clusterInputOrder).toString(), clusterIndex);
 }
 
-void WFSValueTreeState::enforceSharedClusterInvariant (int clusterIndex)
+void WFSValueTreeState::enforceSharedClusterInvariant (int clusterIndex, juce::UndoManager* um)
 {
     if (clusterIndex < 1)
         return;
@@ -8184,11 +8184,11 @@ void WFSValueTreeState::enforceSharedClusterInvariant (int clusterIndex)
             continue;
 
         if (static_cast<float> (pos.getProperty (inputPositionX)) != x)
-            pos.setProperty (inputPositionX, x, nullptr);
+            pos.setProperty (inputPositionX, x, um);
         if (static_cast<float> (pos.getProperty (inputPositionY)) != y)
-            pos.setProperty (inputPositionY, y, nullptr);
+            pos.setProperty (inputPositionY, y, um);
         if (static_cast<float> (pos.getProperty (inputPositionZ)) != z)
-            pos.setProperty (inputPositionZ, z, nullptr);
+            pos.setProperty (inputPositionZ, z, um);
     }
 }
 

@@ -37,6 +37,7 @@ bool TrackingRTTrPReceiver::start(int portNumber)
     port = portNumber;
 
     // Bind socket to port
+    socket.setEnablePortReuse(false);   // a port another program has is then refused, not shared
     if (!socket.bindToPort(port))
     {
         DBG("TrackingRTTrPReceiver: Failed to bind to port " << port);

@@ -232,6 +232,18 @@ namespace MCPValue
         }
         return stored;
     }
+
+    /** The same for an object of them, as records and undo replies hold. */
+    inline juce::var payloadToClient (WFSValueTreeState& state, const juce::var& payload)
+    {
+        auto* obj = payload.getDynamicObject();
+        if (obj == nullptr)
+            return payload;
+        auto out = std::make_unique<juce::DynamicObject>();
+        for (const auto& p : obj->getProperties())
+            out->setProperty (p.name, toClient (state, p.name, p.value));
+        return juce::var (out.release());
+    }
 }
 
 } // namespace WFSNetwork

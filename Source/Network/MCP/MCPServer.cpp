@@ -278,7 +278,7 @@ MCPServer::MCPServer (WFSValueTreeState& state,
     // mcp.get_ai_change_history remains a read-only query over the ring buffer.
     registry->registerTool (Tools::Undo::describeUndo (*undoEngine));
     registry->registerTool (Tools::Undo::describeRedo (*undoEngine));
-    registry->registerTool (Tools::Undo::describeGetHistory (*changeRecords));
+    registry->registerTool (Tools::Undo::describeGetHistory (undoEngine->getState(), *changeRecords));
 
     // Wire the transport's POST /mcp callback to the dispatcher.
     transport->setRequestHandler ([disp = dispatcher.get()] (const juce::String& body,

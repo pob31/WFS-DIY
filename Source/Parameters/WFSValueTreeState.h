@@ -917,7 +917,7 @@ public:
     /** Enforce the shared-position invariant on a cluster (1-based clusterIndex):
         if referenceMode == 2 and the cluster has at least one member, snap every
         member's position to the first-ordered member's position. Idempotent. */
-    void enforceSharedClusterInvariant (int clusterIndex);
+    void enforceSharedClusterInvariant (int clusterIndex, juce::UndoManager* um = nullptr);
 
     /** Enforce the shared-position invariant on every cluster. Needed after any
         bulk state apply (project load, config import, snapshot recall): those

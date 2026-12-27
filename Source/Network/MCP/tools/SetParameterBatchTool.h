@@ -554,8 +554,8 @@ inline ToolResult batch (WFSValueTreeState& state, const juce::var& args, Change
             entry->setProperty ("channel_id", w.displayId);
         if (w.bandIndex >= 0)
             entry->setProperty ("band", w.bandIndex + 1);
-        entry->setProperty ("before", beforeValues[i]);
-        entry->setProperty ("after",  afterValues[i]);
+        entry->setProperty ("before", MCPValue::toClient (state, juce::Identifier (w.variable), beforeValues[i]));
+        entry->setProperty ("after",  MCPValue::toClient (state, juce::Identifier (w.variable), afterValues[i]));
         applied.add (juce::var (entry.release()));
     }
 

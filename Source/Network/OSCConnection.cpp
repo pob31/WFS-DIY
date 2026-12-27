@@ -1,8 +1,50 @@
+#if defined (_WIN32)
+ #ifndef NOMINMAX
+  #define NOMINMAX
+ #endif
+ #include <winsock2.h>
+ #include <ws2tcpip.h>
+#else
+ #include <netdb.h>
+ #include <sys/socket.h>
+#endif
+
 #include "OSCConnection.h"
 #include "../../spatcore/control/osc/OSCSerializer.h"
+#include <thread>
 
 namespace WFSNetwork
 {
+
+bool HostLookup::isAddress(const juce::String& host)
+{
+    return host.containsOnly("0123456789.") || host.containsChar(':');
+}
+
+juce::StringArray HostLookup::addressesOf(const juce::String& host)
+{
+    if (isAddress(host))
+        return { host };
+
+    const juce::DatagramSocket startsWinsock;
+
+    addrinfo hints {};
+    hints.ai_family = AF_INET;      // what juce's sockets are bound to
+    hints.ai_socktype = SOCK_STREAM;
+    addrinfo* found = nullptr;
+    juce::StringArray addresses;
+    if (getaddrinfo(host.toRawUTF8(), nullptr, &hints, &found) != 0)
+        return addresses;
+
+    for (auto* a = found; a != nullptr; a = a->ai_next)
+    {
+        char text[NI_MAXHOST] {};
+        if (getnameinfo(a->ai_addr, (socklen_t) a->ai_addrlen, text, sizeof(text), nullptr, 0, NI_NUMERICHOST) == 0)
+            addresses.addIfNotAlreadyThere(text);
+    }
+    freeaddrinfo(found);
+    return addresses;
+}
 
 //==============================================================================
 // Construction/Destruction
@@ -62,12 +104,25 @@ bool OSCConnection::connect()
     if (config.mode == ConnectionMode::TCP)
     {
         destroySender();
-        setTCPWanted(true);
+        setWanted(Wanted::tcp);
+        return true;
+    }
+
+    // By name: JUCE would take the first address it finds, an IPv6 one more often
+    // than not, which its IPv4 socket cannot send to, and wait for it here.
+    if (! HostLookup::isAddress(config.ipAddress))
+    {
+        // Every edit on the Network tab connects every target again
+        if (sender != nullptr && senderName == config.ipAddress + ":" + juce::String(config.port))
+            return true;
+
+        destroySender();
+        setWanted(Wanted::udpByName);
         return true;
     }
 
     // UDP is "connected" as soon as the sender is created
-    setTCPWanted(false);
+    setWanted(Wanted::nothing);
     if (createSender() && sender->connect(config.ipAddress, config.port))
     {
         setStatus(ConnectionStatus::Connected);
@@ -88,7 +143,7 @@ void OSCConnection::disconnect()
     const juce::ScopedLock sl(sendLock);
 
     destroySender();
-    setTCPWanted(false);
+    setWanted(Wanted::nothing);
     setStatus(ConnectionStatus::Disconnected);
 }
 
@@ -211,6 +266,7 @@ void OSCConnection::destroySender()
     {
         sender->disconnect();
         sender.reset();
+        senderName.clear();
     }
 }
 
@@ -218,16 +274,16 @@ void OSCConnection::destroySender()
 // TCP-specific Methods
 //==============================================================================
 
-void OSCConnection::setTCPWanted(bool wanted)
+void OSCConnection::setWanted(Wanted what)
 {
     {
         const juce::ScopedLock sl(tcpLock);
 
-        if (wanted == tcpWanted
-            && (! wanted || (tcpAddress == config.ipAddress && tcpPort == config.port)))
+        if (what == wantedNow
+            && (what == Wanted::nothing || (tcpAddress == config.ipAddress && tcpPort == config.port)))
             return;
 
-        tcpWanted = wanted;
+        wantedNow = what;
         tcpAddress = config.ipAddress;
         tcpPort = config.port;
         ++tcpGeneration;
@@ -235,11 +291,11 @@ void OSCConnection::setTCPWanted(bool wanted)
         tcpQueuedBytes = 0;
 
         // Here, so that it cannot overwrite what the thread says next
-        if (wanted)
+        if (what != Wanted::nothing)
             setStatus(ConnectionStatus::Connecting);
     }
 
-    if (wanted && ! isThreadRunning())
+    if (what != Wanted::nothing && ! isThreadRunning())
         startThread();
     else
         notify();
@@ -254,7 +310,7 @@ bool OSCConnection::queueForTCP(const juce::MemoryBlock& oscData)
 
     {
         const juce::ScopedLock sl(tcpLock);
-        if (! tcpWanted || tcpQueuedBytes + out.getDataSize() > maxQueuedBytes)
+        if (wantedNow != Wanted::tcp || tcpQueuedBytes + out.getDataSize() > maxQueuedBytes)
             return false;
 
         tcpQueue.push_back(out.getMemoryBlock());
@@ -295,17 +351,45 @@ bool OSCConnection::writeAll(juce::StreamingSocket& socket, const juce::MemoryBl
     return left == 0;
 }
 
+juce::String OSCConnection::lookUp(const juce::String& host, int generation)
+{
+    // On a thread that is left behind when nobody waits for it any more: the
+    // lookup takes no time limit, and killing the thread it runs on at quit
+    // took the app down with it.
+    struct Lookup { juce::StringArray addresses; std::atomic<bool> done { false }; };
+    const auto lookup = std::make_shared<Lookup>();
+    std::thread([lookup, name = host.toStdString()]
+    {
+        lookup->addresses = HostLookup::addressesOf(juce::String::fromUTF8(name.c_str()));
+        lookup->done = true;
+    }).detach();
+
+    while (! lookup->done)
+    {
+        if (threadShouldExit())
+            return {};
+        {
+            const juce::ScopedLock sl(tcpLock);
+            if (generation != tcpGeneration)
+                return {};
+        }
+        juce::Thread::sleep(10);
+    }
+    return lookup->addresses[0];
+}
+
 void OSCConnection::run()
 {
     std::unique_ptr<juce::StreamingSocket> socket;
     int generation = -1;
     int retryMs = 0;
+    juce::uint32 connectedMs = 0;
 
     while (! threadShouldExit())
     {
         juce::String address;
         int port = 0;
-        bool wanted = false;
+        Wanted wanted = Wanted::nothing;
         std::vector<juce::MemoryBlock> toSend;
         {
             const juce::ScopedLock sl(tcpLock);
@@ -315,7 +399,7 @@ void OSCConnection::run()
                 socket.reset();
                 retryMs = 0;
             }
-            wanted = tcpWanted;
+            wanted = wantedNow;
             address = tcpAddress;
             port = tcpPort;
             if (socket != nullptr)
@@ -342,16 +426,44 @@ void OSCConnection::run()
             return true;
         };
 
-        if (! wanted)
+        if (wanted == Wanted::nothing)
         {
             wait(-1);
+            continue;
+        }
+
+        if (wanted == Wanted::udpByName)
+        {
+            const auto numeric = lookUp(address, generation);
+            bool open = false;
+            if (numeric.isNotEmpty())
+            {
+                const juce::ScopedLock sl(sendLock);
+                const juce::ScopedLock tl(tcpLock);
+                if (generation != tcpGeneration)
+                    continue;
+                open = createSender() && sender->connect(numeric, port);
+                if (open)
+                {
+                    wantedNow = Wanted::nothing;
+                    senderName = address + ":" + juce::String(port);
+                    resetStats();
+                    setStatus(ConnectionStatus::Connected);
+                }
+            }
+            if (! open)
+            {
+                report(ConnectionStatus::Error);
+                wait(retryMs = juce::jlimit(1000, 15000, retryMs * 2));
+            }
             continue;
         }
 
         if (socket == nullptr)
         {
             auto attempt = std::make_unique<juce::StreamingSocket>();
-            if (attempt->connect(address, port, 2000))
+            const auto numeric = lookUp(address, generation);
+            if (numeric.isNotEmpty() && attempt->connect(numeric, port, 2000))
             {
                 // Reading without waiting is what makes the socket non-blocking
                 char nothing[1];
@@ -359,7 +471,7 @@ void OSCConnection::run()
 
                 if (report(ConnectionStatus::Connected))
                     socket = std::move(attempt);
-                retryMs = 0;
+                connectedMs = juce::Time::getMillisecondCounter();
                 continue;
             }
 
@@ -388,8 +500,11 @@ void OSCConnection::run()
         {
             socket.reset();
             report(ConnectionStatus::Disconnected);
-            retryMs = 0;
-            wait(500);
+
+            // One that takes the connection only to close it is not tried at once for ever
+            const bool lasted = juce::Time::getMillisecondCounter() - connectedMs > lastingMs;
+            retryMs = lasted ? 0 : juce::jlimit(500, 15000, retryMs * 2);
+            wait(juce::jmax(500, retryMs));
             continue;
         }
 

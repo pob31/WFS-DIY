@@ -1134,6 +1134,7 @@
   "snapshot": {
     "qlabNoTarget": "Kein QLab-Ziel konfiguriert",
     "qlabExportStarted": "{count} Cues werden an QLab gesendet...",
+    "qlabExportFailed": "QLab-Export für {targets} fehlgeschlagen: keine Antwort. Die Cues sind eventuell ohne ihre Gruppe angelegt.",
     "qlabExportDone": "QLab-Export abgeschlossen: {count} Cues erstellt",
     "qlabMemoText": "Einen der folgenden Cues starten, um diesen Snapshot zu laden oder zu aktualisieren",
     "godotWriting": "{count} Parameter werden als ein Cue an Go.dot geschrieben...",

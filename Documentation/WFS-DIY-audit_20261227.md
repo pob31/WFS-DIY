@@ -30,7 +30,11 @@ On the branch `fix/audit-since-beta75`: every Medium of section 3, old-1, and th
 
 Lows fixed: audio-B3, audio-B4, network-B12, network-B13, network-B14, mcp-B6, mcp-B8, mcp-B9, state-B2, state-B4, gui-B2, gui-B5, old-3, old-6, old-7.
 
-Still open: old-2 (its own session), network-B3 to B11, mcp-B7, state-B3, gui-B3, gui-B4, old-4, old-5.
+The other Lows (network-B3 to B11, mcp-B7, state-B3, gui-B3, gui-B4, old-4, old-5) are fixed on the branch `fix/audit-remaining-lows`. network-B3 led to an older fault next to it: a UDP target given by name was sent to the first address found for it, an IPv6 one on most Windows computers, which the IPv4 socket cannot reach. Names are looked up as IPv4 now, away from the message thread.
+
+Read, not tested: network-B5 (two tablets need two addresses), network-B11 (needs a DNS server that does not answer), state-B3 (needs two accounts), gui-B3 and gui-B4 (by hand), old-4.
+
+Still open: old-2 (its own session).
 
 ## 2. Order of work
 

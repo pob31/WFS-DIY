@@ -650,10 +650,14 @@ public:
      * each network cue, queries its unique ID, and moves it into the group.
      * Runs on a background thread to avoid blocking the UI.
      * @param sequence The structured cue sequence from QLabCueBuilder
-     * @param onComplete Callback when all messages have been sent (called on message thread)
+     * @param onComplete Callback when every target has the cues (called on message thread).
+     *                   When one has not, onQLabExportFailed is called instead.
      */
     void sendToQLab (const QLabCueSequence& sequence,
                      std::function<void(int sentCount)> onComplete = nullptr);
+
+    /** QLab targets that did not get a whole export, by their address. */
+    std::function<void (const juce::String& targets)> onQLabExportFailed;
 
     //==========================================================================
     // Go.dot Integration (Go.dot's docs/godot-authoring-protocol-0.1.md)
@@ -851,8 +855,9 @@ private:
     void handleArrayAdjustMessage(const juce::OSCMessage& message);
     void handleClusterMoveMessage(const juce::OSCMessage& message);
     void handleClusterScaleRotationMessage(const juce::OSCMessage& message);
-    void handleClusterCumulativeScaleRotationMessage(const juce::OSCMessage& message);
+    void handleClusterCumulativeScaleRotationMessage(const juce::OSCMessage& message, const juce::String& senderIP);
     void applyClusterGesture(int clusterId);
+    void forgetClusterGesturesOf(int targetIndex);
     void handleClusterLFOMessage(const juce::OSCMessage& message);
     void handleADMOSCMessage(const juce::OSCMessage& message);
     /** The position half of the above; message thread only. */
@@ -909,7 +914,7 @@ private:
     // Apply distance constraint for Cylindrical/Spherical modes (modifies position in place)
     void applyConstraintDistance(int channelIndex, float& x, float& y, float& z) const;
 
-    void sendRemoteChannelDump(int channelId);
+    void sendRemoteChannelDump(int channelId, int selectedOnTarget);
 
     /** Build the ~80-message detailed parameter dump for one channel (1-based).
      *  Shared by sendRemoteChannelDump and collectStateDumpMessages so the full
@@ -959,7 +964,12 @@ private:
 
     void updateTargetStatus(int targetIndex, ConnectionStatus newStatus);
     int exportToQLab(const QLabCueSequence& sequence, int target, bool checkSender);
+    void udpTargetOpen(int targetIndex);
+    void refuseUnknownAddress (const juce::String& address, const juce::String& senderIP, int port, ConnectionMode transport);
     void portUnavailable(const juce::String& what, int port, const juce::String& transport);
+    // A target that takes the connection and closes it at once would fill the log
+    struct TCPDrops { juce::uint32 connectedMs = 0; int shortOnes = 0; };
+    std::array<TCPDrops, MAX_TARGETS> tcpDrops;
     void logTCPStatus(int targetIndex, ConnectionStatus newStatus);
 
     // Remote handshake/heartbeat methods
@@ -1030,7 +1040,7 @@ private:
     std::array<std::atomic<int>, MAX_TARGETS> remoteResendsWaiting {};
     juce::ThreadPool qlabExportThread { juce::ThreadPoolOptions {}.withThreadName ("QLab export").withNumberOfThreads (1) };
     juce::ThreadPool goDotExportThread { juce::ThreadPoolOptions {}.withThreadName ("Go.dot export").withNumberOfThreads (1) };
-    std::atomic<int> remoteChannelDumpCount { 0 };   // the newest channel selection
+    std::array<std::atomic<int>, MAX_TARGETS + 1> remoteChannelDumpCount {};   // each tablet's newest channel selection; the last, of none known
 
     // Rate limiting
     OSCRateLimiter rateLimiter;
@@ -1108,7 +1118,7 @@ private:
         struct Position
         {
             std::array<std::optional<float>, 3> axes;
-            juce::String origin;
+            std::array<juce::String, 3> origins;    // of each axis: two senders can share an input
         };
         std::map<int, Position> positions;
 
@@ -1435,12 +1445,17 @@ private:
     std::atomic<int> parseErrors { 0 };
 
     // Coalesced cluster position drag: store latest absolute position, one callAsync in flight
-    std::atomic<bool> clusterMoveAsyncPending { false };
-    std::atomic<int>  clusterMoveClusterId { 0 };
-    std::atomic<float> clusterMoveTargetX { 0.0f };
-    std::atomic<float> clusterMoveTargetY { 0.0f };
-    std::atomic<int>  clusterMoveType { 0 };  // ParsedClusterMoveMessage::Type as int
-    void applyPendingClusterMove();
+    // By cluster: two tablets can each drag one. A relative move is added to what
+    // is still waiting, a position takes its place. Message thread.
+    struct PendingClusterMove
+    {
+        OSCMessageRouter::ParsedClusterMoveMessage::Type type;
+        float x = 0.0f, y = 0.0f;
+    };
+    std::map<int, PendingClusterMove> pendingClusterMoves;
+    bool clusterMoveAsyncPending = false;
+    struct PendingClusterMove;
+    void applyClusterMove(int clusterId, const PendingClusterMove& move);
 
     // Coalescing for cluster-member position echoes from valueTreePropertyChanged.
     // When an input that belongs to a cluster has its position changed, instead of
@@ -1469,6 +1484,7 @@ private:
         float rotation = 0.0f;
         bool toApply = false;
         juce::uint32 lastMessageMs = 0;
+        int fromTarget = -1;        // the tablet it comes from: ends with that one's connection
 
         // By channel number: relative to the pivot, or, in a Shared Position
         // cluster, the offset

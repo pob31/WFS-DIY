@@ -40,13 +40,16 @@ All notable changes to WFS DIY are documented in this file, organized by release
 - **A TCP target that is off or stops reading no longer freezes the app, and one that comes back is connected again by itself.**
 - After a restart, the MCP and OSCQuery ports open again at once on Linux and macOS.
 - An OSCQuery request costs only the part of the tree it asks for.
-- With two QLab targets, each gets its own complete group of cues.
-- Tablet: selecting a channel no longer holds the app up. The last step of a pinch counts, and a lost end-of-pinch no longer makes the next one jump.
+- **UDP targets given by a computer's name work.** On Windows their messages mostly went nowhere, without an error. A name is looked up without holding the app up, and one that is not known is reported.
+- With two QLab targets, each gets its own complete group of cues, one given by name too. A QLab that does not answer is reported, instead of "export complete".
+- Tablet: selecting a channel no longer holds the app up. The last step of a pinch counts, and a lost end-of-pinch no longer makes the next one jump. Two tablets work side by side: each can move a cluster and select a channel, and one that disconnects leaves the other's pinch alone.
 - Polar positions and offsets accept numbers sent as text. A negative offset radius is the opposite way, however often it is sent, and a fade through 0 keeps its direction.
 - Tracking IDs go up to 64, as the channel numbers do.
 - A TCP message that arrives in pieces, over a poor Wi-Fi link for one, is read whole; the connection used to be closed.
-- A port that another program holds is reported in the status bar and the log.
-- A misspelt OSC address is refused in the log, instead of looking accepted. The cluster LFO accepts `LFO` as well as `lfo`, and the documented addresses of the Clusters tab are the real ones.
+- A port that another program holds is reported in the status bar and the log, the ADM-OSC and tracking ports included. **The app no longer shares its OSC port with another program:** both had it open before, and only one of them got the messages.
+- A TCP target that takes a connection and closes it at once is tried less and less often, and no longer fills the log. Quitting while a target's name is being looked up no longer ends in a crash.
+- QLab and the DAW can write different axes of one input at the same moment, and each hears of the other's.
+- A misspelt or incomplete OSC message is refused in the log, instead of looking accepted. The cluster LFO accepts `LFO` as well as `lfo`, and the documented addresses of the Clusters tab are the real ones.
 - OSCQuery: the gradient map switches have a value and send their changes.
 - MQTT: tags stay with their performers when the channels are renumbered. A very large message no longer disturbs the ones after it. The Find My Remote password is not written in the log.
 - Cancelling the tracking conflict dialog leaves the receivers and their ports as they were, and after either answer the input shows what is stored.
@@ -55,16 +58,17 @@ All notable changes to WFS DIY are documented in this file, organized by release
 **Snapshots, clusters and undo**
 - Recalling a snapshot no longer moves or untracks inputs because of who was in a cluster halfway through the recall. Outputs added since it was stored keep their mutes, and its values are checked as those of a show file are.
 - The cluster LFO turns around the first input of the cluster's order. Imported LFO presets are checked, and a file with fewer than 16 leaves the others at their defaults.
+- Ctrl+Z after switching a cluster to Shared Position brings its members back, not only the mode.
 - A QLab patch number above 16 stays as typed after a reload or a recall.
 - The scope chosen for the next snapshot stays with its channels when they are deleted or moved.
 - A reverb EQ slope stored above 1 loads as 1. Backups made in the hour that comes twice at the end of summer time are listed.
 
 **Windows and controllers**
-- Lightpad: unplugging or switching off a block that is being touched stops its movement, and zones stay with their inputs when channels change.
+- Lightpad: unplugging or switching off a block that is being touched stops its movement, and zones stay with their inputs when channels change. A finger still down when a show is loaded moves nothing until it is put down again.
 - Stream Deck: it stays on the sub-tab in use when Inputs or Outputs is shown again, and leaves browse mode when the page changes.
 - Patch matrix: the keyboard and the Stream Deck no longer patch onto columns that are reserved or closed. Channels patched above column 64 keep their patch, and so does a binaural pair above 64.
 - After Start and Stop, the output test window shows what is playing.
-- Sampler: Load and Import go to the input they were opened for. A value or a set name being typed goes to the cell or set it was typed for.
+- Sampler: Load and Import go to the input they were opened for. A value or a set name being typed goes to the cell or set it was typed for, also when a cue changes the set meanwhile.
 - Pressing Delete while a map shape is dragged no longer moves another one.
 - Typed whole numbers are stored as typed; some ended up one lower.
 - System Config: Escape cancels in every field, and a value changed by a cue no longer erases what is being typed. Set All Inputs applies the value it shows when Enter is pressed.
@@ -80,20 +84,20 @@ All notable changes to WFS DIY are documented in this file, organized by release
 - **Undo puts back everything a change moved, and only that:** the other speakers of an array, the sound an effect preset or mode replaced, and the right EQ band. That includes the positions of inputs put into Shared Position, and what you hear of a gradient map or a sampler set. Undo and redo are refused, with the reason, when the value has been changed since or no longer exists.
 - Positions sent to other inputs no longer slow the app down after an assistant has placed some.
 - `channels_shift` moves everything or nothing. A tool that gave up waiting no longer runs later, and one that changed nothing leaves no undo step.
-- EQ values with a missing or wrong band are refused, and so are sampler sets that do not exist. The cluster input order is given in channel numbers.
+- EQ values with a missing or wrong band are refused, and so are sampler sets that do not exist. The cluster input order is given in channel numbers, everywhere.
 - An EQ band can be switched off with `wfs_set_parameter`. Up to 128 outputs and 32 reverbs can be set. Numbers that are not numbers, or out of range, are refused.
 - The help pages for gradient maps and tracking said the opposite of what the app does in two places.
 - `session_save` and `input_set_effect_send_level` accept the confirmation they ask for. `output_apply_array_geometry` without an orientation turns the speakers square to their line, instead of to -1 degree.
 
 **Installation**
 - The Windows installer and the Linux archive include the built-in HRTF set. The Linux `install.sh` no longer nests folders on an upgrade.
-- Linux: starting WFS-DIY with a show while it is running opens the show in the running one. A system-wide install appears in the applications menu. VST3 and LV2 plugins share one Master. The touchscreen udev rule is gone: the app does not need it.
+- Linux: starting WFS-DIY with a show while it is running opens the show in the running one, for each account of the computer. A system-wide install appears in the applications menu. VST3 and LV2 plugins share one Master. The touchscreen udev rule is gone: the app does not need it.
 - The licences and third-party notices are in every package, with NVIDIA's runtime listed.
 
 ### Chore / Internal
 - Releases build the tag they are started for, stop when the GPU libraries or the head tracker are missing, and use third-party actions pinned by commit. The OpenCV installer, Inno Setup and `wfs_hip.dll` are checked against their hashes: Inno Setup is version 6.7.4, whatever the build machine has.
-- New control-replay drivers `tcp_target_check.py`, `mcp_undo_check.py` and `edge_cases_check.py`; self-test E12. `spatcore-tests` covers late GPU blocks, worker alignment, the reverb feed, FDN size and buffer-size changes; `WFSPluginLinkTest` covers the azimuth and the addresses of the Custom profile. `spatcore-tests` also covers short delays in the Output Buffer worker, GPU reverbs at large buffers, and the time of the reverb after a hold-up.
-- spatcore pinned to 46afe81.
+- New control-replay drivers `qlab_export_check.py`, `tcp_target_check.py`, `mcp_undo_check.py` and `edge_cases_check.py`; self-test E12. `spatcore-tests` covers late GPU blocks, worker alignment, the reverb feed, FDN size and buffer-size changes; `WFSPluginLinkTest` covers the azimuth and the addresses of the Custom profile. `spatcore-tests` also covers short delays in the Output Buffer worker, GPU reverbs at large buffers, and the time of the reverb after a hold-up.
+- spatcore pinned to dd81ebf.
 - **Before the next release:** `wfs_hip.dll` is still the one built before the impulse-response fix above; rebuild it on an AMD machine.
 
 ## v1.0.0beta75 — 2026-12-26 (also tagged plugins-v0.0.12)

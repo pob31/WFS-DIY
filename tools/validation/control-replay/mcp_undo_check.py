@@ -120,6 +120,11 @@ def check_records(c: Checker) -> None:
         write(c, variable="inputCluster", channel_id=i, value=4)
     write(c, variable="clusterInputOrder", channel_id=4, value="3,1,2")
     c.expect("cluster order in channel numbers", c.get("clusterInputOrder", 4) == "3,1,2", c.get("clusterInputOrder", 4))
+    batch = c.ok("wfs_set_parameter_batch", {"writes": [{"variable": "clusterInputOrder", "channel_id": 4, "value": "2,3,1"}]}, confirm=True)
+    entry = batch["applied"][0] if isinstance(batch, dict) else {}
+    c.expect("in the reply of a batch too", (entry.get("before"), entry.get("after")) == ("3,1,2", "2,3,1"), batch)
+    c.expect("and in the state dump", "'2,3,1'" in str(c.ok("session_get_global_state", {"sections": ["clusters"]})),
+             str(c.ok("session_get_global_state", {"sections": ["clusters"]}))[:300])
     c.refused("an input of another cluster", "wfs_set_parameter",
               {"variable": "clusterInputOrder", "channel_id": 4, "value": "3,5"}, confirm=True)
 

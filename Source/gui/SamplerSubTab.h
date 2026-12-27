@@ -628,6 +628,7 @@ public:
             int newIdx = static_cast<int> (tree.getProperty (property));
             if (newIdx >= 0 && newIdx < static_cast<int> (sets.size()) && newIdx != activeSetIndex)
             {
+                commitSetPositionEdits();
                 activeSetIndex = newIdx;
                 setSelector.setSelectedId (activeSetIndex + 1, juce::dontSendNotification);
                 updateSetPropertyPanel();
@@ -1175,6 +1176,14 @@ private:
         onSetParamChanged (ids[axis], val);
     }
 
+    /** What is typed in the position boxes belongs to the set they show: before
+        they show another one. */
+    void commitSetPositionEdits()
+    {
+        for (int axis = 0; axis < 3; ++axis)
+            onSetPosEditorChanged (axis);
+    }
+
     void commitCellEdits()
     {
         if (isLoadingData || selectedCells.empty())
@@ -1392,6 +1401,7 @@ private:
         int newIdx = setSelector.getSelectedId() - 1;
         if (newIdx >= 0 && newIdx < static_cast<int> (sets.size()))
         {
+            commitSetPositionEdits();
             activeSetIndex = newIdx;
             if (samplerTree.isValid())
                 samplerTree.setProperty (WFSParameterIDs::inputSamplerActiveSet, newIdx, nullptr);
