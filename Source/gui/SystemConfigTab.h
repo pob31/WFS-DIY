@@ -3788,7 +3788,10 @@ public:
         binauralOutputSelector.clear(juce::dontSendNotification);
         binauralOutputSelector.addItem(LOC("systemConfig.binauralOutput.select"), 1);  // No output selected by default
 
-        for (int i = 1; i <= 63; i += 2)
+        const int hardwareOutputs = juce::jlimit(64, WFSParameterDefaults::binauralOutputChannelMax + 2,
+                                                 juce::jmax(static_cast<int>(outputPatchTree.getProperty(WFSParameterIDs::cols, 64)),
+                                                            currentChannel + 2));
+        for (int i = 1; i < hardwareOutputs; i += 2)
         {
             // Check if either channel in pair (0-based: i-1, i) is used by output patches
             if (usedChannels.count(i - 1) == 0 && usedChannels.count(i) == 0)

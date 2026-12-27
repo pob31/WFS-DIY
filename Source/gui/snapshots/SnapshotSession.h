@@ -342,8 +342,11 @@ public:
             status (LOC ("inputs.messages.noSnapshotSelected"));
             return false;
         }
+        return update (juce::String (selected));
+    }
 
-        const auto name = selected;
+    bool update (const juce::String& name)
+    {
         auto& fileManager = parameters.getFileManager();
 
         // Always from disk: this writes the scope and the MIDI binding back
@@ -396,8 +399,12 @@ public:
             status (LOC ("inputs.messages.noSnapshotSelected"));
             return false;
         }
+        return remove (juce::String (selected));
+    }
 
-        const auto name = selected;
+    /** The selection goes only when it was this one (refreshList). */
+    bool remove (const juce::String& name)
+    {
         auto& fileManager = parameters.getFileManager();
 
         if (fileManager.deleteInputSnapshot (name))
@@ -639,8 +646,10 @@ private:
         return ctx;
     }
 
-    /** The store dialog's OK: capture the session scope into `name`. */
-    bool storeNamed (const juce::String& name)
+    /** The store dialog's OK: capture the session scope into `name`. `select` is
+        the operator's own store: an assistant's leaves the row on the snapshot
+        the operator is working with. */
+    bool storeNamed (const juce::String& name, bool select = true)
     {
         // Use the session scope if configured, otherwise a default one
         Scope scope;
@@ -684,7 +693,8 @@ private:
 
         if (writeToQLabEnabled)
         {
-            selected = name;
+            if (select)
+                selected = name;
             refreshList();
             if (onSnapshotsChanged)
                 onSnapshotsChanged();
@@ -697,7 +707,8 @@ private:
         else
         {
             parameters.getDirtyTracker().clearAll();
-            selected = name;
+            if (select)
+                selected = name;
             refreshList();
             status (LOC ("inputs.messages.snapshotStored").replace ("{name}", name));
 
@@ -723,15 +734,14 @@ public:
     {
         if (name.trim().isEmpty())
             return "a snapshot needs a name";
-        return storeNamed (name.trim()) ? juce::String() : parameters.getFileManager().getLastError();
+        return storeNamed (name.trim(), false) ? juce::String() : parameters.getFileManager().getLastError();
     }
 
     juce::String updateForMcp (const juce::String& name)
     {
         if (! parameters.getFileManager().getInputSnapshotNames().contains (name))
             return "no snapshot named " + name.quoted();
-        selected = name;
-        const bool ok = update();
+        const bool ok = update (name);
         refreshList();
         return ok ? juce::String() : parameters.getFileManager().getLastError();
     }
@@ -740,8 +750,7 @@ public:
     {
         if (! parameters.getFileManager().getInputSnapshotNames().contains (name))
             return "no snapshot named " + name.quoted();
-        selected = name;
-        return remove() ? juce::String() : parameters.getFileManager().getLastError();
+        return remove (name) ? juce::String() : parameters.getFileManager().getLastError();
     }
 
     /** A snapshot's scope was rewritten on disk (MCP): drop the cached copy so
