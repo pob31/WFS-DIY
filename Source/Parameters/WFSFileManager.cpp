@@ -2322,6 +2322,8 @@ bool WFSFileManager::loadInputSnapshotWithExtendedScope (const juce::String& sna
     WFSValueTreeState::ScopedUndoDomain inputDomain (valueTreeState, UndoDomain::Input);
     valueTreeState.beginUndoTransaction ("Load Input Snapshot: " + snapshotName);
 
+    {
+    const WFSValueTreeState::ScopedDeferredClusterRules clusterRules (valueTreeState);
     for (int i = 0; i < inputsData.getNumChildren(); ++i)
     {
         auto inputData = inputsData.getChild (i);
@@ -2344,6 +2346,7 @@ bool WFSFileManager::loadInputSnapshotWithExtendedScope (const juce::String& sna
                 applyInputWithExtendedScope (channelIndex, inputData, ExtendedSnapshotScope());  // All included
         }
     }
+    }   // the members of each cluster are what the snapshot says from here on
 
     // THE EFFECTS HALF (plan revision 8). A snapshot written before the effects
     // existed has no <Effects> and leaves every effect exactly as it is; an
@@ -2379,10 +2382,6 @@ bool WFSFileManager::loadInputSnapshotWithExtendedScope (const juce::String& sna
             EffectsSnapshotScope::applyEffect (valueTreeState, effectId - 1, entry, effectsMatrix, effectsUndo);
         }
     }
-
-    // Snapshot positions can re-diverge a Shared-mode cluster (per-channel raw
-    // apply); snap members back onto the first-ordered member.
-    valueTreeState.enforceAllSharedClusterInvariants();
 
     return true;
 }
@@ -3146,6 +3145,14 @@ bool WFSFileManager::applyInputWithExtendedScope (int channelIndex, const juce::
 
     auto* undoManager = valueTreeState.getUndoManager();
 
+    // Through the store's write gate: a snapshot is a file, and a value in it can
+    // be out of range or no number at all; and a mute row stored when there were
+    // fewer outputs says nothing about the others.
+    const auto write = [&](juce::ValueTree target, const juce::Identifier& property, const juce::var& value)
+    {
+        valueTreeState.writeSubTreeProperty (target, property, value, undoManager);
+    };
+
     // Helper lambda to apply section properties based on scope
     auto applySection = [&](const juce::Identifier& sectionId, const juce::ValueTree& sourceSection)
     {
@@ -3176,7 +3183,7 @@ bool WFSFileManager::applyInputWithExtendedScope (int channelIndex, const juce::
                 for (const auto& paramId : item.parameterIds)
                 {
                     if (sourceSection.hasProperty (paramId))
-                        targetSection.setProperty (paramId, sourceSection.getProperty (paramId), undoManager);
+                        write (targetSection, paramId, sourceSection.getProperty (paramId));
                 }
             }
         }
@@ -3191,12 +3198,12 @@ bool WFSFileManager::applyInputWithExtendedScope (int channelIndex, const juce::
         {
             // Always apply name
             if (loadedChannel.hasProperty (inputName))
-                existingChannel.setProperty (inputName, loadedChannel.getProperty (inputName), undoManager);
+                write (existingChannel, inputName, loadedChannel.getProperty (inputName));
 
             // Same table as extract and trim, so the three can no longer disagree.
             for (const auto& prop : channelSnapshotProperties())
                 if (scope.isIncluded (prop.itemId, channelIndex) && loadedChannel.hasProperty (prop.propertyId))
-                    existingChannel.setProperty (prop.propertyId, loadedChannel.getProperty (prop.propertyId), undoManager);
+                    write (existingChannel, prop.propertyId, loadedChannel.getProperty (prop.propertyId));
 
         }
     }
@@ -4284,6 +4291,8 @@ bool WFSFileManager::applyNetworkSection (const juce::ValueTree& networkContaine
         auto existingTracking = config.getChildWithName (Tracking);
         if (existingTracking.isValid())
         {
+            // It says how to read this file's tag table, not the last one's
+            existingTracking.removeProperty (trackingMqttTagsByNumber, undoManager);
             mergeTreeRecursive (existingTracking, loadedTracking, undoManager);
             success = true;
         }

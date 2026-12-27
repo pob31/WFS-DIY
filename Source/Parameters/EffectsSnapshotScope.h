@@ -185,7 +185,8 @@ namespace EffectsSnapshotScope
         (never `id`), then recurse into children matched by type AND id - or, for
         an id-less child, by type and ordinal among its id-less siblings. Never
         adds or removes a child. Returns the number of properties written. */
-    inline int applyNodeRecursive (juce::ValueTree target, const juce::ValueTree& source, juce::UndoManager* um)
+    inline int applyNodeRecursive (WFSValueTreeState& vts, juce::ValueTree target, const juce::ValueTree& source,
+                                   juce::UndoManager* um)
     {
         using namespace WFSParameterIDs;
         int written = 0;
@@ -196,7 +197,7 @@ namespace EffectsSnapshotScope
             if (property == id || ! target.hasProperty (property))
                 continue;
 
-            target.setProperty (property, source.getProperty (property), um);
+            vts.writeSubTreeProperty (target, property, source.getProperty (property), um);   // bounded, NaN refused
             ++written;
         }
 
@@ -231,7 +232,7 @@ namespace EffectsSnapshotScope
             }
 
             if (match.isValid())
-                written += applyNodeRecursive (match, child, um);
+                written += applyNodeRecursive (vts, match, child, um);
         }
 
         return written;
@@ -262,7 +263,7 @@ namespace EffectsSnapshotScope
 
                 auto target = effect.getChildWithName (type);
                 if (target.isValid())
-                    written += applyNodeRecursive (target, source, um);
+                    written += applyNodeRecursive (vts, target, source, um);
                 continue;
             }
 
@@ -294,7 +295,7 @@ namespace EffectsSnapshotScope
                     if (isPackedRow (p))
                         vts.setEffectParameter (fx, p, source.getProperty (p));
                     else
-                        target.setProperty (p, source.getProperty (p), um);
+                        vts.writeSubTreeProperty (target, p, source.getProperty (p), um);
 
                     ++written;
                 }

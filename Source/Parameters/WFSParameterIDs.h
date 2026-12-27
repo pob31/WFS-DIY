@@ -328,6 +328,7 @@ namespace WFSParameterIDs
     const juce::Identifier trackingMqttJsonZ    ("trackingMqttJsonZ");
     const juce::Identifier trackingMqttJsonQ    ("trackingMqttJsonQ");
     const juce::Identifier trackingMqttTagIds   ("trackingMqttTagIds");
+    const juce::Identifier trackingMqttTagsByNumber ("trackingMqttTagsByNumber");   // absent: the list above is in slot order
 
     //==========================================================================
     // Config > Clusters Section

@@ -129,6 +129,22 @@ public:
         LFO section has never had any. */
     void setClusterLFOParameter (int clusterIndex, const juce::Identifier& paramId, const juce::var& value);
 
+    /** While one is alive, what a new cluster or tracking value means for the
+        other members waits: a recall writes channel by channel, and a rule that
+        looks at the members halfway sees some as they were and some as they will
+        be. At the end the tracking rule runs for the channels written, and the
+        Shared Position clusters are brought together. */
+    class ScopedDeferredClusterRules
+    {
+    public:
+        explicit ScopedDeferredClusterRules (WFSValueTreeState& s) : state (s) { ++state.clusterRulesDeferred; }
+        ~ScopedDeferredClusterRules() { if (--state.clusterRulesDeferred == 0) state.runDeferredClusterRules(); }
+
+    private:
+        WFSValueTreeState& state;
+        JUCE_DECLARE_NON_COPYABLE (ScopedDeferredClusterRules)
+    };
+
     /** A property of a node inside the store that no per-channel setter
         reaches - a sampler cell or set - written through the store's write
         gate: a bounded parameter is clamped, NaN, infinity and non-numeric
@@ -393,6 +409,13 @@ public:
     /** Set output EQ band parameter with array propagation
      *  @param propagateToArray If true, considers array linking mode (default true)
      */
+    /** The member that leads a cluster: the first live one of its input order, or
+        its first input when it has none. A slot, -1 for an empty cluster. */
+    int getFirstClusterMember (int clusterIndex);
+
+    /** The node a parameter is stored on, invalid when there is none. */
+    juce::ValueTree findParameterNode (const juce::Identifier& id, int channelIndex) const { return getTreeForParameter (id, channelIndex); }
+
     void setOutputEQBandParameterWithArrayPropagation (int channelIndex,
                                                         int bandIndex,
                                                         const juce::Identifier& id,
@@ -1028,6 +1051,12 @@ public:
 
     /** Number the next added channel gets (highest live + 1). */
     int getNextChannelNumber() const;
+
+    /** The MQTT tags, the first for channel number 1 and so on. A table saved by
+        beta75 or before is in slot order: it is rewritten here, once, so that it
+        follows the channels from then on. Call it before anything reads or
+        reorders: after a load, and wherever the table is used. */
+    juce::StringArray getMqttTagsByNumber();
 
     /** Lowest number in 1..maxInputChannels with no live channel (0 if the
         list is full). Used by the number-exhaustion gap-reuse dialog. */
@@ -1762,6 +1791,10 @@ private:
     /** Enforce cluster tracking constraint: only one tracked input per cluster
      *  Called when inputTrackingActive or inputCluster changes */
     void enforceClusterTrackingConstraint (int changedInputIndex);
+
+    void runDeferredClusterRules();
+    int clusterRulesDeferred = 0;
+    std::vector<int> clusterRuleInputs;   // slots written meanwhile, in order
 
     /** Migration-only: stamp the pre-rework tail split ("the LAST
         stereoCountOverride channels are stereo") onto the per-channel type
