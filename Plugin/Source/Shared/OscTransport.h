@@ -18,6 +18,7 @@ namespace wfs::plugin
         bool isConnected() const { return connected.load(); }
 
         bool sendInt    (const juce::String& oscPath, int channelId, int value);
+        /** <channel> <value>, or the value alone when channelId is below 0. */
         bool sendFloat  (const juce::String& oscPath, int channelId, float value);
         bool sendFloat  (const juce::String& oscPath, int channelId, float value, float rampSeconds);
 

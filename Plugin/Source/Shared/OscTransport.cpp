@@ -43,7 +43,8 @@ namespace wfs::plugin
         std::lock_guard<std::mutex> sl (lock);
         if (! connected.load())
             return false;
-        return sender.send (juce::OSCAddressPattern (oscPath), channelId, value);
+        return channelId < 0 ? sender.send (juce::OSCAddressPattern (oscPath), value)
+                             : sender.send (juce::OSCAddressPattern (oscPath), channelId, value);
     }
 
     bool OscTransport::sendFloat (const juce::String& oscPath, int channelId, float value, float rampSeconds)

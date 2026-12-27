@@ -53,6 +53,7 @@ That's the only DAW-automatable parameter. All other Master state is persisted v
 - Outbound from Master to the app:
   - Native Track outbound → `/wfs/input/<param> <id> <value>` (UDP to the configured host/UDP port)
   - ADM Track outbound → `/adm/obj/<id>/xyz <x> <y> <z>` or `/adm/obj/<id>/aed <az> <el> <dist>` (UDP, combined path), as they are: the app applies the mapping assigned to that input. An input without a mapping (the default) is not moved. The ADM-OSC and Custom profiles convert with the profile's own mapping instead.
+  - Custom profile outbound → only the rows that have an address. `positionX`, `positionY`, `positionZ` and `positionXYZ` (three values in one message) are in metres, `positionAed` is azimuth and elevation in degrees and a distance from 0 to 1. `{id}` in an address becomes the input number, which is then not sent again: `/src/{id}/gain` gives `/src/3/gain -6.0`, `/src/gain` gives `/src/gain 3 -6.0`.
 - Inbound to Master:
   - OSCQuery WebSocket pushes (from the app's OSCQuery server): used to sync plugin parameters when the app is edited directly (e.g. from the Map tab).
   - ADM-OSC UDP on the ADM Rx port: used to sync ADM Track positions when the app echoes updates.

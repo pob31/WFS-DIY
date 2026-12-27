@@ -383,6 +383,39 @@ namespace wfs::plugin
                    .replace ("{ch}", juce::String (channelId));
     }
 
+    OutEvent TargetProfileTranslator::oneFloat (const juce::String& tmpl, int channelId, float value)
+    {
+        // A channel named in the address is not sent again in front of the value
+        const auto path = substituteId (tmpl, channelId);
+        return { false, path, path == tmpl ? channelId : -channelId, value, 0, 0 };
+    }
+
+    void TargetProfileTranslator::emitCustomPosition (const TargetProfile& profile, int channelId,
+                                                      const CachedPos& pos, std::vector<OutEvent>& out)
+    {
+        // The rows that have an address, whichever they are: another program's
+        // addresses are nobody's to guess.
+        const auto address = [&] (const char* key)
+        {
+            const auto it = profile.paramAddressMap.find (key);
+            return it != profile.paramAddressMap.end() ? it->second : juce::String();
+        };
+
+        if (const auto xyz = address ("positionXYZ"); xyz.isNotEmpty())   // metres, as the single axes
+            out.push_back ({ true, substituteId (xyz, channelId), channelId, pos.x, pos.y, pos.z });
+        if (const auto aed = address ("positionAed"); aed.isNotEmpty())
+        {
+            float azimuth = 0.0f, elevation = 0.0f, distance = 0.0f;
+            PluginAdmMapping::inversePolarMapping (pos.x, pos.y, pos.z, profile.admPolar, azimuth, elevation, distance);
+            out.push_back ({ true, substituteId (aed, channelId), channelId, azimuth, elevation, distance });
+        }
+
+        const std::pair<const char*, float> axes[] = { { "positionX", pos.x }, { "positionY", pos.y }, { "positionZ", pos.z } };
+        for (const auto& [key, value] : axes)
+            if (const auto one = address (key); one.isNotEmpty())
+                out.push_back (oneFloat (one, channelId, value));
+    }
+
     void TargetProfileTranslator::emitPositionForActive (int channelId, std::vector<OutEvent>& out)
     {
         const auto held = registry.snapshot();
@@ -394,22 +427,14 @@ namespace wfs::plugin
         {
             case CoordTarget::WfsCartMeters:
             {
-                // Per-axis 1f. WFS-DIY profile path: emit the standard /wfs/input/positionX|Y|Z.
-                // Custom profile path: look up address templates if present, else fall back to standard.
-                const bool isCustom = (profile.id == TargetProfileRegistry::kIdCustom);
-                auto pickPath = [&] (const juce::String& reservedKey, const juce::String& fallback) -> juce::String
+                if (profile.id == TargetProfileRegistry::kIdCustom)
                 {
-                    if (isCustom)
-                    {
-                        auto it = profile.paramAddressMap.find (reservedKey);
-                        if (it != profile.paramAddressMap.end() && it->second.isNotEmpty())
-                            return substituteId (it->second, channelId);
-                    }
-                    return fallback;
-                };
-                out.push_back ({ false, pickPath ("positionX", "/wfs/input/positionX"), channelId, pos.x, 0, 0 });
-                out.push_back ({ false, pickPath ("positionY", "/wfs/input/positionY"), channelId, pos.y, 0, 0 });
-                out.push_back ({ false, pickPath ("positionZ", "/wfs/input/positionZ"), channelId, pos.z, 0, 0 });
+                    emitCustomPosition (profile, channelId, pos, out);
+                    return;
+                }
+                out.push_back ({ false, "/wfs/input/positionX", channelId, pos.x, 0, 0 });
+                out.push_back ({ false, "/wfs/input/positionY", channelId, pos.y, 0, 0 });
+                out.push_back ({ false, "/wfs/input/positionZ", channelId, pos.z, 0, 0 });
                 return;
             }
 
@@ -476,7 +501,7 @@ namespace wfs::plugin
         auto it = profile.paramAddressMap.find (paramName);
         if (it == profile.paramAddressMap.end() || it->second.isEmpty())
             return;
-        out.push_back ({ false, substituteId (it->second, channelId), channelId, value, 0, 0 });
+        out.push_back (oneFloat (it->second, channelId, value));
     }
 
     void TargetProfileTranslator::translate1f (const juce::String& path, int channelId, float value,

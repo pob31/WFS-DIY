@@ -93,7 +93,7 @@ namespace wfs::plugin
     {
         bool         isThreeFloat { false };
         juce::String path;
-        int          channelId    { 0 };  // not sent when isThreeFloat: the path names it
+        int          channelId    { 0 };  // not sent when the path names it: with isThreeFloat, or below 0
         float        v1           { 0.0f };
         float        v2           { 0.0f };
         float        v3           { 0.0f };
@@ -131,6 +131,9 @@ namespace wfs::plugin
         void updateCacheXYZ  (int channelId, float x, float y, float z);
         CachedPos getCache   (int channelId);
 
+        static OutEvent oneFloat (const juce::String& addressTemplate, int channelId, float value);
+        static void emitCustomPosition (const TargetProfile& profile, int channelId,
+                                        const CachedPos& pos, std::vector<OutEvent>& out);
         void emitPositionForActive (int channelId, std::vector<OutEvent>& out);
         void emitNonPosition       (const juce::String& paramName, int channelId, float value,
                                     std::vector<OutEvent>& out);

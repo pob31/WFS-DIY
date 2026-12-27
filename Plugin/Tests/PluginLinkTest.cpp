@@ -137,6 +137,8 @@ namespace
                 values["/wfs/input/" + juce::String (m[0].getInt32())
                        + address.fromFirstOccurrenceOf ("/wfs/input", false, false)] = m[1].getFloat32();
             }
+            else if (m.size() == 1 && m[0].isFloat32())
+                received.push_back ({ address, m[0].getFloat32() });
             else if (m.size() == 3)
             {
                 received.push_back ({ address, m[0].getFloat32() });
@@ -336,7 +338,7 @@ namespace
         setParam (track, "attenuation", -20.0f);
         setParam (track, "attenuation", -10.0f);
         pump (300);
-        check (app.count (atten) <= 4, "a repeat of what the app has is still dropped");
+        check (app.count (atten) == 2, "a repeat of what the app has is still dropped");
 
         master.disconnectFromApp();
         app.change ("/wfs/input/1/attenuation", -30.0f);
@@ -526,6 +528,35 @@ namespace
         check (app.count (xyz) == still, "a move away and back within a tick sends nothing");
     }
 
+    void customProfile()
+    {
+        std::cout << "The Custom profile" << std::endl;
+        FakeApp app;
+        MasterProcessor master;
+        TrackProcessor track (cartesian());
+        auto& registry = master.getProfileRegistry();
+        registry.edit (TargetProfileRegistry::kIdCustom, [] (TargetProfile& p)
+        {
+            p.paramAddressMap["positionXYZ"] = "/src/{id}/xyz";
+            p.paramAddressMap["attenuation"] = "/src/{id}/gain";
+            p.paramAddressMap["rotation"]    = "/src/rotation";
+        });
+        registry.setActive (TargetProfileRegistry::kIdCustom);
+        master.prepareToPlay (48000.0, 512);
+        track.prepareToPlay (48000.0, 512);
+        connect (master);
+        setParam (track, "positionX", 1.0f);
+        setParam (track, "positionY", 2.0f);
+        setParam (track, "positionZ", 3.0f);
+        setParam (track, "attenuation", -6.0f);
+        setParam (track, "rotation", 45.0f);
+        check (eventually ([&] { return app.tripleIs ("/src/1/xyz", 1.0f, 2.0f, 3.0f); }, 1500), "sends the position to the row that has an address, in metres");
+        pump (200);
+        check (app.count ("/wfs/input/positionX 1") == 0, "and nowhere else");
+        check (std::abs (app.last ("/src/1/gain") + 6.0f) < 0.05f, "a channel named in the address is not sent before the value");
+        check (std::abs (app.last ("/src/rotation 1") - 45.0f) < 0.05f, "one that is not, is");
+    }
+
     void masterState()
     {
         std::cout << "What a DAW project keeps of the Master" << std::endl;
@@ -710,6 +741,7 @@ int main (int argc, char** argv)
     admReturn();
     admStart();
     admOscProfile();
+    customProfile();
     masterState();
     switchedOff();
     slowApp();
