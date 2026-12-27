@@ -1,6 +1,6 @@
 {
   "schema_version": "1.0",
-  "input_hash": "8ddf629cee357629432c681e6bcedd013f6e133e9118c8a40ec17e5fa32ef5cd",
+  "input_hash": "39db0af96e20b5881e7668bbd95f529343358958c96a6ed4ba167576fb82df3e",
   "source_csvs": [
     "WFS-UI_config.csv",
     "WFS-UI_input.csv",
@@ -1339,7 +1339,7 @@
     },
     {
       "name": "effect_automotion_set_otomo_theta",
-      "description": "Angle from Audience Direction. Unrestricted for Path Rotations. Value in °. Use `session_get_state()` first if unsure which channels exist.",
+      "description": "Azimuth of the destination seen from the stage origin: 0 = upstage (+Y), 90 = stage right (+X), 180 = towards the audience (-Y), -90 = stage left (-X). When relative, degrees added to the starting azimuth. Unrestricted for Path Rotations. Value in °. Use `session_get_state()` first if unsure which channels exist.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -8700,7 +8700,7 @@
     },
     {
       "name": "input_automotion_set_otomo_theta",
-      "description": "Angle from Audience Direction. Unrestricted for Path Rotations. Value in °. Use `session_get_state()` first if unsure which channels exist.",
+      "description": "Azimuth of the destination seen from the stage origin: 0 = upstage (+Y), 90 = stage right (+X), 180 = towards the audience (-Y), -90 = stage left (-X). When relative, degrees added to the starting azimuth. Unrestricted for Path Rotations. Value in °. Use `session_get_state()` first if unsure which channels exist.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -13781,7 +13781,7 @@
     },
     {
       "name": "network_adm_osc_set_azimuth_offset",
-      "description": "ADM-OSC azimuth offset in degrees, added to the incoming `azimuth` value before mapping to WFS coordinates. Range -180 to 180. The WFS-DIY internal convention is 0 = audience, +90 = stage right (+X), positive = counter-clockwise from above; use this offset to align with senders that use a different zero. Value in degrees.",
+      "description": "ADM-OSC azimuth offset in degrees, added to the incoming `azimuth` value before mapping to WFS coordinates. Range -180 to 180. With no offset an ADM azimuth of 0 lands on the audience side and +90 at stage right (+X), positive = counter-clockwise from above; use this offset to align with senders that use a different zero. Value in degrees.",
       "parameters": {
         "type": "object",
         "properties": {

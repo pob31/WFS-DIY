@@ -9,7 +9,7 @@ All notable changes to WFS DIY are documented in this file, organized by release
 - **The reverb post-EQ over OSC takes its band:** `/wfs/config/reverb/postEQgain <band 1-4> <value>`, as documented. The band number used to be taken as the value and written to all four bands. A message without a band is refused.
 - **Sampler sets are numbered from 1 everywhere.** The app sent and published them from 0 and received them from 1.
 - **MQTT tags belong to the channel, not to its place in the list,** so they follow it when channels are reordered or deleted. The table of an older show is converted when it is opened.
-- **DAW plugins:** in cylindrical and spherical coordinates, azimuth 0 is upstage, as in the app; it was the audience. Existing DAW sessions, and their automation, keep the old direction.
+- **DAW plugins:** in cylindrical and spherical coordinates, azimuth 0 is upstage, as in the app; it was the audience. Existing DAW sessions, and their automation, keep the old direction. The parameter tables, the OSC and MCP descriptions of the position azimuths said "audience" as well and are corrected: a position counts from upstage, an orientation from the audience.
 - Opening a show from Explorer, the Finder or a file manager asks first when the engine is running.
 - **Sampler: a file recorded at another sample rate than the device's plays at its own pitch and length.** A 44.1 kHz file used to play about 9 % fast at 48 kHz. Files longer than 30 minutes are not loaded.
 - **DAW plugins, Custom profile:** only the rows with an address are sent. An empty profile used to send positions to `/wfs/input/...` addresses. An address that contains `{id}` is no longer followed by the channel number as well.

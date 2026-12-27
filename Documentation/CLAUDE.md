@@ -178,7 +178,8 @@ Positions can be displayed and input in three coordinate systems. Data is always
 
 **Angle Conventions:**
 - **Azimuth (θ)**: 0° = upstage (+Y), 90° = stage right (+X), ±180° = toward audience (-Y)
-  (a source's azimuth; a speaker's or source's *orientation* is a different quantity, 0° = facing the audience)
+  (where a point is, seen from the origin). A speaker's, source's or feed's *orientation* is a different quantity,
+  0° = facing the audience. The two zeros point opposite ways on purpose: never "align" one with the other
 - **Elevation (φ)**: 0° = horizontal plane, 90° = up (+Z), -90° = down (-Z)
 
 **Conversion Formulas:**

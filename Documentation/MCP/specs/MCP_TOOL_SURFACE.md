@@ -167,7 +167,7 @@ The CSV and the old manual use "width / depth / height" for input positions. Thi
 
 The origin is configurable in System Config > Stage (Origin Width / Depth / Height fields, plus three preset buttons: Front, Center Ground, Center). The `session.get_state` response includes the current origin so the AI can reason about positions relative to it. When describing positions to the operator, the AI should always work in the current origin's frame and only mention the origin offset if it's been moved away from the default.
 
-Polar coordinates (cylindrical/spherical) use "azimuth" with 0° = toward audience, 90° = stage-left, per the CSV comments on `inputPositionTheta`.
+Polar coordinates (cylindrical/spherical) use "azimuth" with 0° = upstage (+Y), 90° = stage-right (+X), 180° = toward the audience, per the CSV comments on `inputPositionTheta`. Orientations are the other way round: 0° = facing the audience.
 
 ## Localization
 
