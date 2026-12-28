@@ -250,8 +250,8 @@ def main() -> int:
             ran += 1
             project = fresh_project()
             write_settings(base, device, None, open_last=False)
-            run = Launch(exe, ["--role=backup"], common.fixture_wfs(project), {}, [opening], 40.0)
-            check(run.has("Launch option --role is not known"), "unknown: the option is named in the log")
+            run = Launch(exe, ["--frobnicate=1"], common.fixture_wfs(project), {}, [opening], 40.0)
+            check(run.has("Launch option --frobnicate is not known"), "unknown: the option is named in the log")
             check(run.has(opening + str(project)), "unknown: the show beside it still opens")
 
         if wanted("asked"):

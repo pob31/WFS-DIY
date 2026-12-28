@@ -85,6 +85,11 @@ public:
         Message thread. */
     std::function<void(const juce::String& what, int port)> onPortUnavailable;
 
+    /** A control message from the network was dispatched (message thread).
+        A main or a backup processor that applied something of its own is no
+        longer fresh: Network/Pair/PairManager.h. */
+    std::function<void()> onControlMessageDispatched;
+
     /**
      * Start listening on configured ports.
      */

@@ -38,6 +38,7 @@
 #include "gui/HelpCard.h"
 #include "Accessibility/TTSManager.h"
 #include "gui/StatusBar.h"
+#include "Network/Pair/PairManager.h"
 #include "gui/UpdateBanner.h"
 #include "gui/SystemConfigTab.h"
 #include "gui/NetworkTab.h"
@@ -442,6 +443,9 @@ private:
     // Network OSC management
     std::unique_ptr<WFSNetwork::OSCManager> oscManager;
 
+    // This computer's part in a main + backup pair; idle with no role set
+    Pair::Manager pairManager;
+
     // MCP server (AI control surface — Phase 1 Block 3 skeleton).
     // Started after the audio engine + parameter system are ready; the
     // NetworkTab UI surfaces start/stop/port in Phase 1 Block 6.
@@ -818,6 +822,10 @@ private:
         the show with and without quotes, options before and after it, an
         option this version does not know. Pure: touches no state. */
     void runLaunchOptionsSelfTest();
+
+    /** WFS_TEST_PAIR=1 - the seat rules of a main and a backup processor
+        (Network/Pair/PairSeat.h). Pure: touches no state. */
+    void runPairSelfTest();
 
     /** WFS_TEST_MCP_SURFACE=1 — walk the generated MCP manifest and report every
         advertised parameter the state cannot actually write. Exists because the

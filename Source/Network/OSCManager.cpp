@@ -1962,6 +1962,9 @@ void OSCManager::dispatchIngestedItem(const juce::MemoryBlock& data,
     // straight into handleIncomingMessage/Bundle so we keep IP filter,
     // NaN gate, range gate, OriginTagScope, and the existing
     // queueParamUpdate coalesce behaviour intact.
+    if (onControlMessageDispatched)
+        onControlMessageDispatched();
+
     try
     {
         const char* dataPtr = static_cast<const char*>(data.getData());

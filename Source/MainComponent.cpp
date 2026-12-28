@@ -20,6 +20,7 @@
 #include "Helpers/OutputAutoPatch.h"
 #include "Helpers/LaunchOptions.h"
 #include "SelfTests/ChannelOrderSelfTest.h"
+#include "SelfTests/PairSelfTest.h"
 #include <numeric>
 #include "Helpers/CoordinateConverter.h"
 #include "Helpers/ArrayGeometryCalculator.h"
@@ -1015,6 +1016,7 @@ MainComponent::MainComponent()
     // Initialize OSC Manager for network communication
     oscManager = std::make_unique<WFSNetwork::OSCManager>(parameters.getValueTreeState());
     oscManager->setDirtyTracker(&parameters.getDirtyTracker());
+    oscManager->onControlMessageDispatched = [this] { pairManager.noteActed(); };
 
     // Initialize MCP server (AI control surface). Phase 2 Block 1: also
     // loads the auto-generated tool surface from generated_tools.json.
@@ -3313,6 +3315,31 @@ MainComponent::MainComponent()
     // Hidden diagnostic: WFS_TEST_LAUNCH_OPTIONS=1 - how a command line is read, pure.
     if (std::getenv("WFS_TEST_LAUNCH_OPTIONS") != nullptr)
         runLaunchOptionsSelfTest();
+
+    // Hidden diagnostic: WFS_TEST_PAIR=1 - the seat rules of a pair, pure.
+    if (std::getenv("WFS_TEST_PAIR") != nullptr)
+        runPairSelfTest();
+
+    // A main or a backup processor: find the other computer. Idle with no role.
+    pairManager.start (Pair::Settings::load());
+
+    // Hidden diagnostic: WFS_TEST_PAIR_COMMAND=<takeOver|handOver|keep>@<ms>
+    // gives the pair that command so long after launch, as its button will.
+    if (const char* spec = std::getenv ("WFS_TEST_PAIR_COMMAND"))
+    {
+        const auto text = juce::String (spec);
+        const auto name = text.upToFirstOccurrenceOf ("@", false, false).trim();
+        const int delayMs = juce::jmax (0, text.fromFirstOccurrenceOf ("@", false, false).getIntValue());
+        const auto command = name == "handOver" ? Pair::Command::handOver
+                           : name == "keep"     ? Pair::Command::keep
+                                                : Pair::Command::takeOver;
+        MainComponent* const self = this;
+        juce::Timer::callAfterDelay (delayMs, [safe = juce::Component::SafePointer<MainComponent> (self), command]
+        {
+            if (safe != nullptr)
+                safe->pairManager.command (command);
+        });
+    }
 
     // Hidden diagnostic: WFS_TEST_MCP_SURFACE=1 checks the generated MCP tool
     // manifest against what this state can actually write. Independent of the two
@@ -14829,6 +14856,7 @@ void MainComponent::runLaunchOptionsSelfTest()
         const char* show;
         bool openLast, unattended;
         const char* unknown;    // joined with a space
+        const char* values = "";    // name=value of the options with a value, joined with |
     };
 
     const Case cases[] = {
@@ -14849,13 +14877,16 @@ void MainComponent::runLaunchOptionsSelfTest()
         { "--unattended C:\\My Shows\\Hall\\Hall.wfs",    "C:\\My Shows\\Hall\\Hall.wfs", false, true, "" },
         { "C:\\My Shows\\Hall\\Hall.wfs --UNATTENDED",    "C:\\My Shows\\Hall\\Hall.wfs", false, true, "" },
         // One this version does not know never becomes part of the path
-        { "--role=backup --peer=\"10.0.0.2 10.0.1.2\" Hall.wfs", "Hall.wfs",        false, false, "--role --peer" },
+        { "--role=backup --peer=\"10.0.0.2 10.0.1.2\" Hall.wfs", "Hall.wfs",        false, false, "", "role=backup|peer=10.0.0.2 10.0.1.2" },
+        { "--frame=3 --hold Hall.wfs",                    "Hall.wfs",               false, false, "--frame --hold" },
+        { "--link-port=8010 --link-timeout=1.5 --role=MAIN", "",                    false, false, "", "link-port=8010|link-timeout=1.5|role=MAIN" },
+        { "--role Hall.wfs",                              "Hall.wfs",               false, false, "--role" },
         { "--hold Hall.wfs",                              "Hall.wfs",               false, false, "--hold" },
         { "--open-last=yes",                              "",                       false, false, "--open-last" },
         // An option quoted whole, as JUCE (macOS, Linux), Python and PowerShell
         // rebuild an argument that holds a space
         { "\"--unattended\" Hall.wfs",                    "Hall.wfs",               false, true,  "" },
-        { "\"--peer=10.0.0.2 10.0.1.2\" \"My Shows/Hall.wfs\"", "My Shows/Hall.wfs", false, false, "--peer" },
+        { "\"--peer=10.0.0.2 10.0.1.2\" \"My Shows/Hall.wfs\"", "My Shows/Hall.wfs", false, false, "", "peer=10.0.0.2 10.0.1.2" },
         // Two dashes that are not an option stay in the path
         { "C:\\Shows\\a -- b\\x.wfs",                     "C:\\Shows\\a -- b\\x.wfs", false, false, "" },
         { "C:\\Shows\\--1\\x.wfs",                        "C:\\Shows\\--1\\x.wfs",   false, false, "" },
@@ -14869,18 +14900,46 @@ void MainComponent::runLaunchOptionsSelfTest()
         { "Hall.wfs --hold --unattended",                 "Hall.wfs",               false, true,  "--hold" },
     };
 
+    auto valuesOf = [] (const LaunchOptions& o)
+    {
+        juce::StringArray pairs;
+        for (const auto& key : o.values.getAllKeys())
+            pairs.add (key + "=" + o.values[key]);
+        return pairs.joinIntoString ("|");
+    };
+
     for (const auto& c : cases)
     {
         const auto o = LaunchOptions::parse (c.line);
         const bool ok = o.showPath == juce::String (c.show)
                         && o.openLast == c.openLast
                         && o.unattended == c.unattended
-                        && o.unknown.joinIntoString (" ") == juce::String (c.unknown);
+                        && o.unknown.joinIntoString (" ") == juce::String (c.unknown)
+                        && valuesOf (o) == juce::String (c.values);
 
         check (ok, "launch line [" + juce::String (c.line) + "] -> show [" + o.showPath + "]"
                        + (o.openLast ? " open-last" : "") + (o.unattended ? " unattended" : "")
-                       + (o.unknown.isEmpty() ? juce::String() : " unknown [" + o.unknown.joinIntoString (" ") + "]"));
+                       + (o.unknown.isEmpty() ? juce::String() : " unknown [" + o.unknown.joinIntoString (" ") + "]")
+                       + (o.values.size() == 0 ? juce::String() : " values [" + valuesOf (o) + "]"));
     }
+
+    logLine("SELF-TEST end");
+    logLine(failures == 0 ? "SELF-TEST RESULT: ALL PASS"
+                          : "SELF-TEST RESULT: FAIL (" + juce::String(failures) + ")");
+}
+
+void MainComponent::runPairSelfTest()
+{
+    int failures = 0;
+    auto logLine = [](const juce::String& s) { WFSLogger::getInstance().logInfo(s); };
+
+    logLine("SELF-TEST begin (pair seats)");
+
+    PairSelfTest::run ([&] (bool ok, const juce::String& what)
+    {
+        if (! ok) ++failures;
+        logLine(juce::String("SELF-TEST ") + (ok ? "PASS " : "FAIL ") + what);
+    });
 
     logLine("SELF-TEST end");
     logLine(failures == 0 ? "SELF-TEST RESULT: ALL PASS"

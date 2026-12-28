@@ -12,6 +12,11 @@
                       openLastShowAtLaunch does at every launch
       --unattended    nobody is there to answer: the launch never waits on a
                       question, and a missing audio device is tried again
+      --role=main|backup|none   this computer's part in a pair, over its settings
+      --peer="host[:port] ..."  a backup's: where its main is
+      --link-port=N             the pair's TCP port
+      --link-timeout=seconds    silence that loses the link
+                      (Source/Network/Pair/PairManager.h reads these four)
 
     An option is a word `--name` or `--name=value`, its name made of letters,
     digits and dashes after a first letter. Options stand before the show and
@@ -33,6 +38,7 @@ struct LaunchOptions
     juce::String showPath;       // unquoted, empty for none
     bool openLast = false;
     bool unattended = false;     // asked for, or made true by the application: see Main.cpp
+    juce::StringPairArray values;   // name -> value of the --name=value options this version knows
     juce::StringArray unknown;   // "--name" of each option this version does not know
 
     static LaunchOptions parse (const juce::String& commandLine)
@@ -125,6 +131,8 @@ private:
             openLast = true;
         else if (name == "unattended" && ! hasValue)
             unattended = true;
+        else if (hasValue && (name == "role" || name == "peer" || name == "link-port" || name == "link-timeout"))
+            values.set (name, word.fromFirstOccurrenceOf ("=", false, false).unquoted());
         else
             unknown.addIfNotAlreadyThere ("--" + name);
     }
