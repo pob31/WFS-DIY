@@ -595,13 +595,13 @@ def main() -> int:
                 time.sleep(0.5)
                 peer.beating = False
                 time.sleep(0.1)
-                burst = 6000
+                burst = 5200
                 fast = common.OSCSender(delay=0.0)
                 t0 = time.monotonic()
                 for i in range(burst):
                     fast.send("/wfs/input/mutes", [("i", 1), ("i", 1), ("i", i % 2)])
-                    if i % 50 == 49:
-                        time.sleep(0.004)       # paced, so the system's own buffer keeps them all
+                    if i % 100 == 99:
+                        time.sleep(0.003)       # paced, so the system's own buffer keeps them all
                 fast.send("/wfs/input/positionX", [("i", 1), ("f", 3.5)])      # inside the stage: beyond it is clamped
                 fast.close()
                 sent_in = time.monotonic() - t0
