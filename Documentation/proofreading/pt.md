@@ -1,6 +1,6 @@
 # Proofreading checklist — Portuguese (Português)
 
-Locale: `pt`  |  Total keys: 1198  |  Source: `Resources/lang/en.json` vs `Resources/lang/pt.json`
+Locale: `pt`  |  Total keys: 1201  |  Source: `Resources/lang/en.json` vs `Resources/lang/pt.json`
 
 ## How to use this file
 
@@ -4316,6 +4316,11 @@ Walk through each section. For every entry:
   - PT: Nome exibido do canal de saída (editável).
   - [ ] OK    Fix: 
 
+- **`outputOn`**
+  - EN: Switch this output off for the whole show, or back on. Off, nothing is sent to it and it is hidden on the Map, on the tablet and in the input visualisation. It keeps its number, its hardware output, its mutes and its array settings.
+  - PT: Desativar esta saída para todo o espetáculo, ou reativá-la. Desativada, não recebe nada e fica oculta no mapa, no tablet e na visualização das entradas. Mantém o seu número, a sua saída de hardware, os seus mutes e as definições do seu array.
+  - [ ] OK    Fix: 
+
 - **`pitch`**
   - EN: Output Channel Vertical Orientation used to Determine which Objects get amplified. (changes may affect the rest of the array)
   - PT: Orientação vertical do canal de saída usada para determinar quais objetos são amplificados. (as alterações podem afetar o resto do array)
@@ -6085,9 +6090,19 @@ Walk through each section. For every entry:
   - PT: Arraste as saídas para alterar a sua ordem; selecione várias para as mover em conjunto. Sessão em uso: os números são permanentes, e uma nova saída recebe o próximo livre onde quer que a coloque. Cada coluna mantém os seus mutes e a sua saída de hardware, e os snapshots, cues e controlos remotos continuam a apontar para ela.
   - [ ] OK    Fix: 
 
+- **`hintOnOff`**
+  - EN: The switch on a row turns that output off for the whole show, or back on. Off, it is silent and hidden, and keeps its number, its mutes and its array settings. On a selected row, the whole selection follows.
+  - PT: O botão de uma linha desativa essa saída para todo o espetáculo, ou reativa-a. Desativada, fica em silêncio e oculta, e mantém o seu número, os seus mutes e as definições do seu array. Numa linha selecionada, toda a seleção a acompanha.
+  - [ ] OK    Fix: 
+
 - **`status`**
   - EN: {count} outputs
   - PT: {count} saídas
+  - [ ] OK    Fix: 
+
+- **`statusOff`**
+  - EN: {count} outputs, {off} switched off
+  - PT: {count} saídas, {off} desativadas
   - [ ] OK    Fix: 
 
 - **`title`**

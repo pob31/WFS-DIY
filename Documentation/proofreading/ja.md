@@ -1,6 +1,6 @@
 # Proofreading checklist — Japanese (日本語)
 
-Locale: `ja`  |  Total keys: 1198  |  Source: `Resources/lang/en.json` vs `Resources/lang/ja.json`
+Locale: `ja`  |  Total keys: 1201  |  Source: `Resources/lang/en.json` vs `Resources/lang/ja.json`
 
 ## How to use this file
 
@@ -4316,6 +4316,11 @@ Walk through each section. For every entry:
   - JA: 表示される出力チャンネル名（編集可能）。
   - [ ] OK    Fix: 
 
+- **`outputOn`**
+  - EN: Switch this output off for the whole show, or back on. Off, nothing is sent to it and it is hidden on the Map, on the tablet and in the input visualisation. It keeps its number, its hardware output, its mutes and its array settings.
+  - JA: この出力を公演全体を通してオフ、またはオンに戻します。オフの間は信号が送られず、マップ、タブレット、入力ビジュアライゼーションに表示されません。番号、ハードウェア出力、ミュート、アレイの設定は保持されます。
+  - [ ] OK    Fix: 
+
 - **`pitch`**
   - EN: Output Channel Vertical Orientation used to Determine which Objects get amplified. (changes may affect the rest of the array)
   - JA: どのオブジェクトを増幅するかを決定するための出力チャンネルの垂直方向。（変更はアレイの残りに影響する場合があります）
@@ -6085,9 +6090,19 @@ Walk through each section. For every entry:
   - JA: 出力をドラッグして順番を変更します。複数選択すると一緒に移動できます。使用中のセッション: 番号は固定で、新しい出力はどこに置いても次の空き番号になります。各スピーカーはミュートとハードウェア出力を保持し、スナップショット、キュー、リモートは同じスピーカーを指し続けます。
   - [ ] OK    Fix: 
 
+- **`hintOnOff`**
+  - EN: The switch on a row turns that output off for the whole show, or back on. Off, it is silent and hidden, and keeps its number, its mutes and its array settings. On a selected row, the whole selection follows.
+  - JA: 各行のスイッチで、その出力を公演全体を通してオフ／オンにします。オフの出力は無音になり非表示になりますが、番号、ミュート、アレイの設定は保持されます。選択中の行で操作すると、選択全体に適用されます。
+  - [ ] OK    Fix: 
+
 - **`status`**
   - EN: {count} outputs
   - JA: 出力 {count}
+  - [ ] OK    Fix: 
+
+- **`statusOff`**
+  - EN: {count} outputs, {off} switched off
+  - JA: 出力 {count}（オフ {off}）
   - [ ] OK    Fix: 
 
 - **`title`**

@@ -7,7 +7,7 @@
     <Output id="1">
       <Channel outputName="Output 1" outputArray="0" outputApplyToArray="1"
                outputAttenuation="0.0" outputDelayLatency="0.0" outputMapVisible="1"
-               outputArrayMapVisible="1"/>
+               outputArrayMapVisible="1" outputEnabled="1"/>
       <Position outputPositionX="-4.0" outputPositionY="0.0" outputPositionZ="0.0"
                 outputOrientation="0" outputAngleOn="86" outputAngleOff="90"
                 outputPitch="0" outputHFdamping="0.0" outputCoordinateMode="0"/>
@@ -31,7 +31,7 @@
     <Output id="2">
       <Channel outputName="Output 2" outputArray="0" outputApplyToArray="1"
                outputAttenuation="0.0" outputDelayLatency="0.0" outputMapVisible="1"
-               outputArrayMapVisible="1"/>
+               outputArrayMapVisible="1" outputEnabled="1"/>
       <Position outputPositionX="0.0" outputPositionY="0.0" outputPositionZ="0.0"
                 outputOrientation="0" outputAngleOn="86" outputAngleOff="90"
                 outputPitch="0" outputHFdamping="0.0" outputCoordinateMode="0"/>
@@ -55,7 +55,7 @@
     <Output id="3">
       <Channel outputName="Output 3" outputArray="0" outputApplyToArray="1"
                outputAttenuation="0.0" outputDelayLatency="0.0" outputMapVisible="1"
-               outputArrayMapVisible="1"/>
+               outputArrayMapVisible="1" outputEnabled="1"/>
       <Position outputPositionX="0.0" outputPositionY="0.0" outputPositionZ="0.0"
                 outputOrientation="0" outputAngleOn="86" outputAngleOff="90"
                 outputPitch="0" outputHFdamping="0.0" outputCoordinateMode="0"/>
@@ -79,7 +79,7 @@
     <Output id="4">
       <Channel outputName="Output 4" outputArray="0" outputApplyToArray="1"
                outputAttenuation="0.0" outputDelayLatency="0.0" outputMapVisible="1"
-               outputArrayMapVisible="1"/>
+               outputArrayMapVisible="1" outputEnabled="1"/>
       <Position outputPositionX="0.0" outputPositionY="0.0" outputPositionZ="0.0"
                 outputOrientation="0" outputAngleOn="86" outputAngleOff="90"
                 outputPitch="0" outputHFdamping="0.0" outputCoordinateMode="0"/>
@@ -103,7 +103,7 @@
     <Output id="5">
       <Channel outputName="Output 5" outputArray="0" outputApplyToArray="1"
                outputAttenuation="0.0" outputDelayLatency="0.0" outputMapVisible="1"
-               outputArrayMapVisible="1"/>
+               outputArrayMapVisible="1" outputEnabled="1"/>
       <Position outputPositionX="0.0" outputPositionY="0.0" outputPositionZ="0.0"
                 outputOrientation="0" outputAngleOn="86" outputAngleOff="90"
                 outputPitch="0" outputHFdamping="0.0" outputCoordinateMode="0"/>
@@ -127,7 +127,7 @@
     <Output id="6">
       <Channel outputName="Output 6" outputArray="0" outputApplyToArray="1"
                outputAttenuation="0.0" outputDelayLatency="0.0" outputMapVisible="1"
-               outputArrayMapVisible="1"/>
+               outputArrayMapVisible="1" outputEnabled="1"/>
       <Position outputPositionX="0.0" outputPositionY="0.0" outputPositionZ="0.0"
                 outputOrientation="0" outputAngleOn="86" outputAngleOff="90"
                 outputPitch="0" outputHFdamping="0.0" outputCoordinateMode="0"/>
@@ -151,7 +151,7 @@
     <Output id="7">
       <Channel outputName="Output 7" outputArray="0" outputApplyToArray="1"
                outputAttenuation="0.0" outputDelayLatency="0.0" outputMapVisible="1"
-               outputArrayMapVisible="1"/>
+               outputArrayMapVisible="1" outputEnabled="1"/>
       <Position outputPositionX="0.0" outputPositionY="0.0" outputPositionZ="0.0"
                 outputOrientation="0" outputAngleOn="86" outputAngleOff="90"
                 outputPitch="0" outputHFdamping="0.0" outputCoordinateMode="0"/>
@@ -175,7 +175,7 @@
     <Output id="8">
       <Channel outputName="Output 8" outputArray="0" outputApplyToArray="1"
                outputAttenuation="0.0" outputDelayLatency="0.0" outputMapVisible="1"
-               outputArrayMapVisible="1"/>
+               outputArrayMapVisible="1" outputEnabled="1"/>
       <Position outputPositionX="0.0" outputPositionY="0.0" outputPositionZ="0.0"
                 outputOrientation="0" outputAngleOn="86" outputAngleOff="90"
                 outputPitch="0" outputHFdamping="0.0" outputCoordinateMode="0"/>
@@ -199,7 +199,7 @@
     <Output id="9">
       <Channel outputName="Output 9" outputArray="0" outputApplyToArray="1"
                outputAttenuation="0.0" outputDelayLatency="0.0" outputMapVisible="1"
-               outputArrayMapVisible="1"/>
+               outputArrayMapVisible="1" outputEnabled="1"/>
       <Position outputPositionX="0.0" outputPositionY="0.0" outputPositionZ="0.0"
                 outputOrientation="0" outputAngleOn="86" outputAngleOff="90"
                 outputPitch="0" outputHFdamping="0.0" outputCoordinateMode="0"/>
@@ -223,7 +223,7 @@
     <Output id="10">
       <Channel outputName="Output 10" outputArray="0" outputApplyToArray="1"
                outputAttenuation="0.0" outputDelayLatency="0.0" outputMapVisible="1"
-               outputArrayMapVisible="1"/>
+               outputArrayMapVisible="1" outputEnabled="1"/>
       <Position outputPositionX="0.0" outputPositionY="0.0" outputPositionZ="0.0"
                 outputOrientation="0" outputAngleOn="86" outputAngleOff="90"
                 outputPitch="0" outputHFdamping="0.0" outputCoordinateMode="0"/>
@@ -247,7 +247,7 @@
     <Output id="11">
       <Channel outputName="Output 11" outputArray="0" outputApplyToArray="1"
                outputAttenuation="0.0" outputDelayLatency="0.0" outputMapVisible="1"
-               outputArrayMapVisible="1"/>
+               outputArrayMapVisible="1" outputEnabled="1"/>
       <Position outputPositionX="0.0" outputPositionY="0.0" outputPositionZ="0.0"
                 outputOrientation="0" outputAngleOn="86" outputAngleOff="90"
                 outputPitch="0" outputHFdamping="0.0" outputCoordinateMode="0"/>
@@ -271,7 +271,7 @@
     <Output id="12">
       <Channel outputName="Output 12" outputArray="0" outputApplyToArray="1"
                outputAttenuation="0.0" outputDelayLatency="0.0" outputMapVisible="1"
-               outputArrayMapVisible="1"/>
+               outputArrayMapVisible="1" outputEnabled="1"/>
       <Position outputPositionX="0.0" outputPositionY="0.0" outputPositionZ="0.0"
                 outputOrientation="0" outputAngleOn="86" outputAngleOff="90"
                 outputPitch="0" outputHFdamping="0.0" outputCoordinateMode="0"/>
@@ -295,7 +295,7 @@
     <Output id="13">
       <Channel outputName="Output 13" outputArray="0" outputApplyToArray="1"
                outputAttenuation="0.0" outputDelayLatency="0.0" outputMapVisible="1"
-               outputArrayMapVisible="1"/>
+               outputArrayMapVisible="1" outputEnabled="1"/>
       <Position outputPositionX="0.0" outputPositionY="0.0" outputPositionZ="0.0"
                 outputOrientation="0" outputAngleOn="86" outputAngleOff="90"
                 outputPitch="0" outputHFdamping="0.0" outputCoordinateMode="0"/>
@@ -319,7 +319,7 @@
     <Output id="14">
       <Channel outputName="Output 14" outputArray="0" outputApplyToArray="1"
                outputAttenuation="0.0" outputDelayLatency="0.0" outputMapVisible="1"
-               outputArrayMapVisible="1"/>
+               outputArrayMapVisible="1" outputEnabled="1"/>
       <Position outputPositionX="0.0" outputPositionY="0.0" outputPositionZ="0.0"
                 outputOrientation="0" outputAngleOn="86" outputAngleOff="90"
                 outputPitch="0" outputHFdamping="0.0" outputCoordinateMode="0"/>
@@ -343,7 +343,7 @@
     <Output id="15">
       <Channel outputName="Output 15" outputArray="0" outputApplyToArray="1"
                outputAttenuation="0.0" outputDelayLatency="0.0" outputMapVisible="1"
-               outputArrayMapVisible="1"/>
+               outputArrayMapVisible="1" outputEnabled="1"/>
       <Position outputPositionX="0.0" outputPositionY="0.0" outputPositionZ="0.0"
                 outputOrientation="0" outputAngleOn="86" outputAngleOff="90"
                 outputPitch="0" outputHFdamping="0.0" outputCoordinateMode="0"/>
@@ -367,7 +367,7 @@
     <Output id="16">
       <Channel outputName="Output 16" outputArray="0" outputApplyToArray="1"
                outputAttenuation="0.0" outputDelayLatency="0.0" outputMapVisible="1"
-               outputArrayMapVisible="1"/>
+               outputArrayMapVisible="1" outputEnabled="1"/>
       <Position outputPositionX="0.0" outputPositionY="0.0" outputPositionZ="0.0"
                 outputOrientation="0" outputAngleOn="86" outputAngleOff="90"
                 outputPitch="0" outputHFdamping="0.0" outputCoordinateMode="0"/>

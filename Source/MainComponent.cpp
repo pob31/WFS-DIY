@@ -3478,7 +3478,12 @@ void MainComponent::renderUiSnapshots (const juce::File& dir)
     };
     if (systemConfigTab != nullptr)
     {
+        // One output switched off for the show, to see its row
+        auto& listState = parameters.getValueTreeState();
+        const bool wasOn = listState.isOutputEnabled (3);
+        listState.setOutputEnabled (3, false);
         saveList (systemConfigTab->outputFamily(), "arrange-outputs");
+        listState.setOutputEnabled (3, wasOn);
         saveList (systemConfigTab->effectFamily(), "arrange-effects");
     }
 
@@ -7281,7 +7286,7 @@ void MainComponent::runChannelOrderSelfTest()
         {
             ChannelOrderListEditor editor (systemConfigTab->outputFamily());
             juce::Array<juce::var> dragged { juce::var (muted) };
-            const juce::DragAndDropTarget::SourceDetails drop (juce::var (dragged), &editor, { 60, 128 });   // the top of the first row
+            const juce::DragAndDropTarget::SourceDetails drop (juce::var (dragged), &editor, { 60, 166 });   // the top of the first row
             check (editor.isInterestedInDragSource (drop), "O22: (set-up) the list takes its rows");
             editor.itemDragEnter (drop);
             editor.itemDropped (drop);
@@ -7289,6 +7294,98 @@ void MainComponent::runChannelOrderSelfTest()
             auto then = heard();
             then.erase (added);
             check (then == expected, "O22: ...and the engine with it");
+        }
+
+        // An output switched off for the show. The speakers in a line, each
+        // farther than the one before, and the input in Minimal Latency with half
+        // of the Common Attenuation: both go by its nearest speaker.
+        {
+            const auto keep = [&positions] (juce::ValueTree section) { positions.emplace_back (section, section.createCopy()); };
+            keep (vts.getInputChannelSection (0));
+            keep (vts.getInputAttenuationSection (0));
+            for (int slot = 0; slot < vts.getNumOutputChannels(); ++slot)
+            {
+                keep (vts.getOutputChannelSection (slot));
+                auto position = vts.getOutputPositionSection (slot);    // kept by openUp
+                position.setProperty (outputPositionX, 2.0f * static_cast<float> (slot + 1), nullptr);
+                position.setProperty (outputPositionY, 0.0f, nullptr);
+                position.setProperty (outputPositionZ, 0.0f, nullptr);
+            }
+            vts.setInputParameter (0, inputMinimalLatency, 1);
+            vts.setInputParameter (0, inputCommonAtten, 50);
+
+            const auto on = heard();
+            const auto delayAt = [&] (int slot) { return calculationEngine->getDelayTimesMs()[slot]; };
+            const auto levelAt = [&] (int slot) { return calculationEngine->getLevels()[slot]; };
+            int nearest = -1, next = -1;    // slots, of those it is heard on
+            for (int slot = 0; slot < vts.getNumOutputChannels(); ++slot)
+            {
+                if (on.count (vts.getOutputChannelNumber (slot)) == 0)
+                    continue;
+                if (nearest < 0 || delayAt (slot) < delayAt (nearest))
+                    next = std::exchange (nearest, slot);
+                else if (next < 0 || delayAt (slot) < delayAt (next))
+                    next = slot;
+            }
+            const bool found = nearest >= 0 && next >= 0;
+            check (found && delayAt (next) > delayAt (nearest) + 0.1f && levelAt (nearest) > levelAt (next) * 1.05f,
+                   "O23: (set-up) one speaker is the nearest of the input, and another comes next");
+            if (found)
+            {
+                const int number = vts.getOutputChannelNumber (nearest);
+                const float nearestDelay = delayAt (nearest), nextLevel = levelAt (next);
+                const auto rowBefore = vts.getInputParameter (0, inputMutes).toString();
+
+                vts.setOutputEnabled (nearest, false);
+                auto expectedOff = on;
+                expectedOff.erase (number);
+                check (heard() == expectedOff, "O23: an output switched off is silent, and no other");
+                check (vts.getInputParameter (0, inputMutes).toString() == rowBefore, "O23: ...with no mute row written");
+                check (std::abs (delayAt (next) - nearestDelay) < 0.01f, "O24: Minimal Latency goes by the nearest speaker that is on");
+                check (levelAt (next) > nextLevel * 1.05f, "O24: ...and so does Common Attenuation");
+
+                bool onTheMap = false;
+                for (const auto& speaker : RemoteMapGeometry::collectSpeakers (vts))
+                    onTheMap = onTheMap || speaker.number == number;
+                check (! onTheMap, "O25: the tablet's map leaves it out");
+                if (inputsTab != nullptr)
+                {
+                    auto& bars = inputsTab->getVisualisationComponent();
+                    bars.refreshEnabledOutputs();
+                    check (! bars.isOutputShown (nearest) && bars.isOutputShown (next), "O25: ...and so does the input visualisation");
+                }
+
+                if (systemConfigTab != nullptr)
+                {
+                    // The window: the switch of a row, then of one of two selected rows
+                    ChannelOrderListEditor editor (systemConfigTab->outputFamily());
+                    editor.switchRowForTest (nearest);
+                    check (vts.isOutputEnabled (nearest) && vts.isOutputEnabled (next), "O26: a row of the window switches its output back on");
+                    editor.selectRowsForTest ({ nearest, next });
+                    editor.switchRowForTest (next);
+                    check (! vts.isOutputEnabled (nearest) && ! vts.isOutputEnabled (next), "O26: on a selected row, the selection follows it");
+                    editor.switchRowForTest (next);
+                    check (vts.isOutputEnabled (nearest) && vts.isOutputEnabled (next), "O26: ...and back");
+                }
+                else
+                    vts.setOutputEnabled (nearest, true);
+
+                check (heard() == on, "O27: switched back on, it is heard as before");
+                check (std::abs (delayAt (nearest) - nearestDelay) < 0.01f && std::abs (levelAt (next) - nextLevel) < nextLevel * 0.01f,
+                       "O27: ...and is the nearest speaker again");
+
+                // Muted everywhere, an input goes by the speakers it was last heard on
+                // (findNearestAmong). One of those may be switched off meanwhile.
+                const auto rowNow = vts.getInputParameter (0, inputMutes);
+                vts.setInputParameter (0, inputMutes, vts.perOutputRowWithSlots ({}, std::vector<uint8_t> (static_cast<size_t> (vts.getNumOutputChannels()), 1)));
+                check (heard().empty() && std::abs (delayAt (nearest) - nearestDelay) < 0.01f,
+                       "O28: (set-up) muted everywhere, the input still goes by its nearest speaker");
+                vts.setOutputEnabled (nearest, false);
+                heard();
+                check (std::abs (delayAt (next) - nearestDelay) < 0.01f, "O28: ...and by the next one once that speaker is switched off");
+                vts.setOutputEnabled (nearest, true);
+                vts.setInputParameter (0, inputMutes, rowNow);
+            }
         }
 
         vts.removeOutputChannel (added);

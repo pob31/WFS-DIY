@@ -1,6 +1,6 @@
 # Proofreading checklist — Italian (Italiano)
 
-Locale: `it`  |  Total keys: 1198  |  Source: `Resources/lang/en.json` vs `Resources/lang/it.json`
+Locale: `it`  |  Total keys: 1201  |  Source: `Resources/lang/en.json` vs `Resources/lang/it.json`
 
 ## How to use this file
 
@@ -4316,6 +4316,11 @@ Walk through each section. For every entry:
   - IT: Nome visualizzato del canale di uscita (modificabile).
   - [ ] OK    Fix: 
 
+- **`outputOn`**
+  - EN: Switch this output off for the whole show, or back on. Off, nothing is sent to it and it is hidden on the Map, on the tablet and in the input visualisation. It keeps its number, its hardware output, its mutes and its array settings.
+  - IT: Disattivare questa uscita per tutto lo spettacolo, o riattivarla. Disattivata, non riceve nulla ed è nascosta sulla mappa, sul tablet e nella visualizzazione degli ingressi. Mantiene il suo numero, la sua uscita hardware, i suoi mute e le impostazioni del suo array.
+  - [ ] OK    Fix: 
+
 - **`pitch`**
   - EN: Output Channel Vertical Orientation used to Determine which Objects get amplified. (changes may affect the rest of the array)
   - IT: Orientamento verticale del canale di uscita usato per determinare quali oggetti vengono amplificati. (le modifiche possono influenzare il resto dell'array)
@@ -6085,9 +6090,19 @@ Walk through each section. For every entry:
   - IT: Trascina le uscite per cambiarne l’ordine; selezionane più di una per spostarle insieme. Sessione in uso: i numeri sono permanenti e una nuova uscita prende il primo libero ovunque la metti. Ogni diffusore mantiene i suoi mute e la sua uscita hardware, e snapshot, cue e remoti continuano a puntare a esso.
   - [ ] OK    Fix: 
 
+- **`hintOnOff`**
+  - EN: The switch on a row turns that output off for the whole show, or back on. Off, it is silent and hidden, and keeps its number, its mutes and its array settings. On a selected row, the whole selection follows.
+  - IT: Il pulsante di una riga disattiva quell’uscita per tutto lo spettacolo, o la riattiva. Disattivata, è muta e nascosta, e mantiene il suo numero, i suoi mute e le impostazioni del suo array. Su una riga selezionata, tutta la selezione la segue.
+  - [ ] OK    Fix: 
+
 - **`status`**
   - EN: {count} outputs
   - IT: {count} uscite
+  - [ ] OK    Fix: 
+
+- **`statusOff`**
+  - EN: {count} outputs, {off} switched off
+  - IT: {count} uscite, {off} disattivate
   - [ ] OK    Fix: 
 
 - **`title`**

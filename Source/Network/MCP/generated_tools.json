@@ -1,6 +1,6 @@
 {
   "schema_version": "1.0",
-  "input_hash": "20ebf72a3462be956015f58a2e41c51a94bed8bd001a5e18c6e2b151352c0e1b",
+  "input_hash": "dc54b0c5b9290707d113a763e13a04ae23c0c8d125c1f1c9efd8e7cf9a2961e3",
   "source_csvs": [
     "WFS-UI_config.csv",
     "WFS-UI_input.csv",
@@ -15854,6 +15854,47 @@
       ],
       "internal_osc_path": "/wfs/output/arrayMapVisible",
       "internal_variable": "outputArrayMapVisible"
+    },
+    {
+      "name": "output_header_set_enabled",
+      "description": "Switch this output off for the whole show, or back on. Off, it is silent and hidden but keeps its number, its mutes and its array settings. Enum: OFF ; ON. Use `session_get_state()` first if unsure which channels exist. [TIER 2: needs a confirm-token round trip OR an open Tier-2 auto-confirm / safety-gate window.]",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "output_id": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 128,
+            "description": "Output channel number (1-based)."
+          },
+          "value": {
+            "type": "string",
+            "enum": [
+              "OFF",
+              "ON"
+            ],
+            "description": "Output On (enum).",
+            "default": "ON"
+          },
+          "confirm": {
+            "type": "string",
+            "description": "Tier-2/3 confirm token: the first call returns tier_enforcement.confirmation_token; re-call with confirm set to it within 30 s. Omit on the first call."
+          }
+        },
+        "required": [
+          "output_id",
+          "value"
+        ]
+      },
+      "tier": 2,
+      "csv_section": "Header",
+      "group_key": "output_header",
+      "supports_relative": false,
+      "domains": [
+        "wfs_synthesis"
+      ],
+      "internal_osc_path": "/wfs/output/enabled",
+      "internal_variable": "outputEnabled"
     },
     {
       "name": "output_header_set_map_visible",

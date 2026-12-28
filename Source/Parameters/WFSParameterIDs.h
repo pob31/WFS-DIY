@@ -653,6 +653,9 @@ namespace WFSParameterIDs
     const juce::Identifier outputMapVisible      ("outputMapVisible");
     const juce::Identifier outputArrayMapVisible ("outputArrayMapVisible");
 
+    // Output > switched off for the show (Channel section; absent = on)
+    const juce::Identifier outputEnabled         ("outputEnabled");
+
     //==========================================================================
     // Audio Patch Parameters
     //==========================================================================

@@ -1,6 +1,6 @@
 # Proofreading checklist — Chinese (中文)
 
-Locale: `zh`  |  Total keys: 1198  |  Source: `Resources/lang/en.json` vs `Resources/lang/zh.json`
+Locale: `zh`  |  Total keys: 1201  |  Source: `Resources/lang/en.json` vs `Resources/lang/zh.json`
 
 ## How to use this file
 
@@ -4316,6 +4316,11 @@ Walk through each section. For every entry:
   - ZH: 显示的输出通道名称（可编辑）。
   - [ ] OK    Fix: 
 
+- **`outputOn`**
+  - EN: Switch this output off for the whole show, or back on. Off, nothing is sent to it and it is hidden on the Map, on the tablet and in the input visualisation. It keeps its number, its hardware output, its mutes and its array settings.
+  - ZH: 在整场演出中关闭此输出，或重新打开。关闭后不向其发送信号，并在地图、平板和输入可视化中隐藏。它保留其编号、硬件输出、静音和阵列设置。
+  - [ ] OK    Fix: 
+
 - **`pitch`**
   - EN: Output Channel Vertical Orientation used to Determine which Objects get amplified. (changes may affect the rest of the array)
   - ZH: 用于确定哪些对象被放大的输出通道垂直朝向。（更改可能影响阵列的其余部分）
@@ -6085,9 +6090,19 @@ Walk through each section. For every entry:
   - ZH: 拖动输出以更改顺序；可多选后一起移动。会话使用中: 编号已固定，新输出无论放在哪里都使用下一个空闲编号。每只扬声器保留其静音和硬件输出，快照、提示和遥控仍指向同一只扬声器。
   - [ ] OK    Fix: 
 
+- **`hintOnOff`**
+  - EN: The switch on a row turns that output off for the whole show, or back on. Off, it is silent and hidden, and keeps its number, its mutes and its array settings. On a selected row, the whole selection follows.
+  - ZH: 每行的开关可在整场演出中关闭该输出，或重新打开。关闭后，它静音并隐藏，但保留其编号、静音和阵列设置。在已选中的行上操作时，整个选择一起切换。
+  - [ ] OK    Fix: 
+
 - **`status`**
   - EN: {count} outputs
   - ZH: {count} 个输出
+  - [ ] OK    Fix: 
+
+- **`statusOff`**
+  - EN: {count} outputs, {off} switched off
+  - ZH: {count} 个输出，{off} 个已关闭
   - [ ] OK    Fix: 
 
 - **`title`**

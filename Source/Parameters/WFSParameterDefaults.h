@@ -796,6 +796,9 @@ namespace WFSParameterDefaults
     constexpr int outputCoordinateModeMin       = 0;
     constexpr int outputCoordinateModeMax       = 2;
 
+    // Output > switched off for the show
+    constexpr int outputEnabledDefault          = 1;     // 0=OFF (silent, hidden), 1=ON
+
     // Output > Options
     constexpr int outputMiniLatencyEnableDefault = 1;    // 0=OFF, 1=ON
     constexpr int outputLSattenEnableDefault    = 1;     // 0=OFF, 1=ON

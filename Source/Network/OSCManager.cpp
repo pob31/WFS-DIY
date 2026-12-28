@@ -1038,7 +1038,8 @@ void OSCManager::valueTreePropertyChanged(juce::ValueTree& tree, const juce::Ide
         property == WFSParameterIDs::outputOrientation ||
         property == WFSParameterIDs::outputArray ||
         property == WFSParameterIDs::outputMapVisible ||
-        property == WFSParameterIDs::outputArrayMapVisible)
+        property == WFSParameterIDs::outputArrayMapVisible ||
+        property == WFSParameterIDs::outputEnabled)
     {
         remoteMapSpeakersDirty = true;
     }

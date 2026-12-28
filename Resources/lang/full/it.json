@@ -82,8 +82,10 @@
       "title": "Organizza uscite",
       "add": "Aggiungi un’uscita",
       "status": "{count} uscite",
+      "statusOff": "{count} uscite, {off} disattivate",
       "hintFresh": "Trascina le uscite per cambiarne l’ordine; selezionane più di una per spostarle insieme. Sessione nuova: i numeri seguono quest’ordine. I mute e le uscite hardware restano sempre con il loro diffusore.",
       "hintInUse": "Trascina le uscite per cambiarne l’ordine; selezionane più di una per spostarle insieme. Sessione in uso: i numeri sono permanenti e una nuova uscita prende il primo libero ovunque la metti. Ogni diffusore mantiene i suoi mute e la sua uscita hardware, e snapshot, cue e remoti continuano a puntare a esso.",
+      "hintOnOff": "Il pulsante di una riga disattiva quell’uscita per tutto lo spettacolo, o la riattiva. Disattivata, è muta e nascosta, e mantiene il suo numero, i suoi mute e le impostazioni del suo array. Su una riga selezionata, tutta la selezione la segue.",
       "deleteTitle": "Rimuovi uscita",
       "deleteMessage": "Rimuovere l’uscita {number} ({name})? Le sue impostazioni e i suoi mute vengono scartati. Le altre uscite mantengono i loro mute e le loro uscite hardware e, appena la sessione è in uso, anche i loro numeri."
     },
@@ -1087,6 +1089,8 @@
       "latency": "Latenza:"
     },
     "buttons": {
+      "outputOn": "Uscita attiva",
+      "outputOff": "Uscita disattivata",
       "speakerVisible": "Altoparlante Visibile sulla Mappa",
       "speakerHidden": "Altoparlante nascosto sulla mappa",
       "arrayVisible": "Array visibile sulla mappa",
@@ -1168,6 +1172,7 @@
       "hfDamping": "Perdita di alte frequenze in funzione della distanza dall'oggetto all'uscita. (le modifiche possono influenzare il resto dell'array)",
       "wizardOfOutZ": "Aprire il Wizard of OutZ per posizionare comodamente gli array di altoparlanti.",
       "mapVisibility": "Rendere visibile o nascondere l'uscita selezionata sulla mappa.",
+      "outputOn": "Disattivare questa uscita per tutto lo spettacolo, o riattivarla. Disattivata, non riceve nulla ed è nascosta sulla mappa, sul tablet e nella visualizzazione degli ingressi. Mantiene il suo numero, la sua uscita hardware, i suoi mute e le impostazioni del suo array.",
       "arrayMute": "Silenzia o riattiva tutti i diffusori dell'array di questa uscita. Solo per la sessione: non viene salvato con il progetto e si annulla quando se ne carica uno. Non disponibile per le uscite Singolo.",
       "storeConfig": "Salvare la configurazione delle uscite su file (con backup).",
       "reloadConfig": "Ricaricare la configurazione delle uscite da file.",

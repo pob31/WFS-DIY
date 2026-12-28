@@ -1400,6 +1400,12 @@ void WFSValueTreeState::setOutputParameter (int channelIndex, const juce::Identi
         if (position.isValid())
             writeProperty (position, paramId, value, getActiveUndoManager());
     }
+    else if (paramId == outputEnabled)
+    {
+        auto channel = getOutputChannelSection (channelIndex);
+        if (channel.isValid())
+            writeProperty (channel, paramId, value, getActiveUndoManager());
+    }
 }
 
 void WFSValueTreeState::setOutputParameterDirect (int channelIndex, const juce::Identifier& paramId, const juce::var& value)
@@ -1505,7 +1511,7 @@ float WFSValueTreeState::clampOutputParamToRange (const juce::Identifier& paramI
 
     // Boolean/toggle parameters (0 or 1)
     if (paramId == outputMiniLatencyEnable || paramId == outputLSattenEnable ||
-        paramId == outputFRenable || paramId == outputEQenabled)
+        paramId == outputFRenable || paramId == outputEQenabled || paramId == outputEnabled)
         return value != 0.0f ? 1.0f : 0.0f;
 
     return value;
@@ -4662,6 +4668,25 @@ int WFSValueTreeState::getOutputChannelNumber (int slot) const
     return output.isValid() ? static_cast<int> (output.getProperty (id, 0)) : 0;
 }
 
+bool WFSValueTreeState::isOutputEnabled (int slot) const
+{
+    const auto channel = getOutputsState().getChild (slot).getChildWithName (Channel);
+    return WFSVar::toInt (channel.getProperty (outputEnabled), outputEnabledDefault) != 0;
+}
+
+void WFSValueTreeState::setOutputEnabled (int slot, bool enabled)
+{
+    setOutputParameter (slot, outputEnabled, enabled ? 1 : 0);
+}
+
+int WFSValueTreeState::getNumEnabledOutputs() const
+{
+    int enabled = 0;
+    for (int slot = getNumOutputChannels(); --slot >= 0;)
+        enabled += isOutputEnabled (slot) ? 1 : 0;
+    return enabled;
+}
+
 int WFSValueTreeState::getSlotForOutputNumber (int number) const
 {
     const int total = getNumOutputChannels();
@@ -7261,6 +7286,7 @@ juce::ValueTree WFSValueTreeState::createOutputChannelSection (int number)
     channel.setProperty (outputDelayLatency, outputDelayLatencyDefault, nullptr);
     channel.setProperty (outputMapVisible, 1, nullptr);       // Default: visible
     channel.setProperty (outputArrayMapVisible, 1, nullptr);  // Default: visible
+    channel.setProperty (outputEnabled, outputEnabledDefault, nullptr);
     return channel;
 }
 

@@ -1,6 +1,6 @@
 # Proofreading checklist — French (Français)
 
-Locale: `fr`  |  Total keys: 1198  |  Source: `Resources/lang/en.json` vs `Resources/lang/fr.json`
+Locale: `fr`  |  Total keys: 1201  |  Source: `Resources/lang/en.json` vs `Resources/lang/fr.json`
 
 ## How to use this file
 
@@ -4316,6 +4316,11 @@ Walk through each section. For every entry:
   - FR: Nom affiché du canal de sortie (modifiable).
   - [ ] OK    Fix: 
 
+- **`outputOn`**
+  - EN: Switch this output off for the whole show, or back on. Off, nothing is sent to it and it is hidden on the Map, on the tablet and in the input visualisation. It keeps its number, its hardware output, its mutes and its array settings.
+  - FR: Désactiver cette sortie pour tout le spectacle, ou la réactiver. Désactivée, elle ne reçoit plus rien et est masquée sur la carte, sur la tablette et dans la visualisation des entrées. Elle garde son numéro, sa sortie matérielle, ses mutes et les réglages de son groupe.
+  - [ ] OK    Fix: 
+
 - **`pitch`**
   - EN: Output Channel Vertical Orientation used to Determine which Objects get amplified. (changes may affect the rest of the array)
   - FR: Orientation verticale du canal de sortie utilisée pour déterminer quels objets sont amplifiés. (les modifications peuvent affecter le reste du groupe)
@@ -6085,9 +6090,19 @@ Walk through each section. For every entry:
   - FR: Glissez les sorties pour changer leur ordre ; sélectionnez-en plusieurs pour les déplacer ensemble. Session en cours : les numéros sont permanents, et une nouvelle sortie prend le prochain numéro libre où que vous la placiez. Chaque enceinte garde ses mutes et sa sortie matérielle, et les snapshots, cues et télécommandes continuent de la viser.
   - [ ] OK    Fix: 
 
+- **`hintOnOff`**
+  - EN: The switch on a row turns that output off for the whole show, or back on. Off, it is silent and hidden, and keeps its number, its mutes and its array settings. On a selected row, the whole selection follows.
+  - FR: Le bouton d’une ligne désactive cette sortie pour tout le spectacle, ou la réactive. Désactivée, elle est muette et masquée, et garde son numéro, ses mutes et les réglages de son groupe. Sur une ligne sélectionnée, toute la sélection suit.
+  - [ ] OK    Fix: 
+
 - **`status`**
   - EN: {count} outputs
   - FR: {count} sorties
+  - [ ] OK    Fix: 
+
+- **`statusOff`**
+  - EN: {count} outputs, {off} switched off
+  - FR: {count} sorties, dont {off} désactivées
   - [ ] OK    Fix: 
 
 - **`title`**

@@ -1,6 +1,6 @@
 # Proofreading checklist — Korean (한국어)
 
-Locale: `ko`  |  Total keys: 1198  |  Source: `Resources/lang/en.json` vs `Resources/lang/ko.json`
+Locale: `ko`  |  Total keys: 1201  |  Source: `Resources/lang/en.json` vs `Resources/lang/ko.json`
 
 ## How to use this file
 
@@ -4316,6 +4316,11 @@ Walk through each section. For every entry:
   - KO: 표시되는 출력 채널 이름 (편집 가능).
   - [ ] OK    Fix: 
 
+- **`outputOn`**
+  - EN: Switch this output off for the whole show, or back on. Off, nothing is sent to it and it is hidden on the Map, on the tablet and in the input visualisation. It keeps its number, its hardware output, its mutes and its array settings.
+  - KO: 이 출력을 공연 전체에 걸쳐 끄거나 다시 켭니다. 꺼져 있는 동안에는 신호가 전송되지 않으며 맵, 태블릿, 입력 시각화에 표시되지 않습니다. 번호, 하드웨어 출력, 뮤트, 어레이 설정은 유지됩니다.
+  - [ ] OK    Fix: 
+
 - **`pitch`**
   - EN: Output Channel Vertical Orientation used to Determine which Objects get amplified. (changes may affect the rest of the array)
   - KO: 어떤 오브젝트가 증폭되는지 결정하는 데 사용되는 출력 채널의 수직 방향. (변경 사항이 어레이의 나머지에 영향을 줄 수 있습니다)
@@ -6085,9 +6090,19 @@ Walk through each section. For every entry:
   - KO: 출력을 드래그해 순서를 바꿉니다. 여러 개를 선택하면 함께 이동합니다. 사용 중인 세션: 번호는 고정되며, 새 출력은 어디에 두든 다음 빈 번호를 받습니다. 각 스피커는 뮤트와 하드웨어 출력을 유지하고, 스냅샷·큐·리모트는 같은 스피커를 계속 가리킵니다.
   - [ ] OK    Fix: 
 
+- **`hintOnOff`**
+  - EN: The switch on a row turns that output off for the whole show, or back on. Off, it is silent and hidden, and keeps its number, its mutes and its array settings. On a selected row, the whole selection follows.
+  - KO: 각 행의 스위치로 해당 출력을 공연 전체에 걸쳐 끄거나 다시 켭니다. 꺼진 출력은 소리가 나지 않고 숨겨지며, 번호와 뮤트, 어레이 설정은 그대로 유지됩니다. 선택된 행에서 누르면 선택 전체에 적용됩니다.
+  - [ ] OK    Fix: 
+
 - **`status`**
   - EN: {count} outputs
   - KO: 출력 {count}개
+  - [ ] OK    Fix: 
+
+- **`statusOff`**
+  - EN: {count} outputs, {off} switched off
+  - KO: 출력 {count}개, {off}개 꺼짐
   - [ ] OK    Fix: 
 
 - **`title`**

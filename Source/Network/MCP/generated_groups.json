@@ -1,6 +1,6 @@
 {
   "schema_version": "1.0",
-  "input_hash": "20ebf72a3462be956015f58a2e41c51a94bed8bd001a5e18c6e2b151352c0e1b",
+  "input_hash": "dc54b0c5b9290707d113a763e13a04ae23c0c8d125c1f1c9efd8e7cf9a2961e3",
   "groups": {
     "cluster_assigned_inputs": [
       "cluster_assigned_inputs_set_input_order",
@@ -524,6 +524,7 @@
     ],
     "output_header": [
       "output_header_set_array_map_visible",
+      "output_header_set_enabled",
       "output_header_set_map_visible"
     ],
     "output_hf_damping": [

@@ -974,6 +974,13 @@ place in the list is the slot, and `channelNumbersUserOwned` is the one latch fo
   output is patched by `OutputAutoPatch`.
 - Lowering the count keeps the mute columns of the outputs that go; `removeOutputChannel` (the
   Arrange window, MCP) clears its column.
+- **An output can be switched off for the show** (`outputEnabled` in its Channel section,
+  `isOutputEnabled` / `setOutputEnabled`; absent = on). It is NOT a mute and writes none: the
+  engine adds it to every mute row it reads (`mutesBySlot` in `recalculateMatrix`) and leaves it
+  out of the `enabled` sets of `findNearestAmong`, so it is silent and no nearest speaker; the
+  Map, `RemoteMapGeometry::collectSpeakers` and the input visualisation skip it. Not array-linked,
+  while array propagation and mute writes still reach it. `applyOutputsSection` sets it to 1 for
+  a file that does not carry it, because the merge keeps what a file does not say.
 - `system.xml` carries `<OutputChannelList>`, for the same reason as `<InputChannelList>`. It is
   ignored when it disagrees with `outputChannels`: a version that does not know it carries it along.
 - **Effects are the same again** (`getEffectChannelNumber` / `getSlotForEffectNumber`,

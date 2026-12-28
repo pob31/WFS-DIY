@@ -7,7 +7,9 @@
 /**
  * The Arrange window of the outputs and of the effects: one row per channel, in
  * the order of the list. Drag a row, or several selected ones, to another place;
- * remove any row; add one at the end.
+ * remove any row; add one at the end. Where the family has it (the outputs), a
+ * row also switches its channel off for the show, or back on; on a selected
+ * row, the whole selection with it.
  *
  * What a move keeps (numbers, mutes, sends, hardware patch) is the state's
  * business - see WFSValueTreeState, "Output channels". Here a row only holds the
@@ -38,6 +40,8 @@ public:
         std::function<juce::Result()> add;
         std::function<juce::Result (int number)> remove;
         std::function<bool()> numbersArePermanent;
+        std::function<bool (int slot)> isOn;                ///< optional: a channel can be switched off for the show
+        std::function<void (const std::vector<int>& slots, bool on)> setOn;
         std::function<void()> onChange;                     ///< the engine and the tabs follow
     };
 
@@ -76,7 +80,7 @@ public:
     void resized() override
     {
         auto area = getLocalBounds().reduced (10);
-        hintLabel.setBounds (area.removeFromTop (112));   // five lines, in the longest language
+        hintLabel.setBounds (area.removeFromTop (family.isOn ? 150 : 112));   // five lines, in the longest language; seven
         area.removeFromTop (4);
         auto bottom = area.removeFromBottom (28);
         listBox.setBounds (area.withTrimmedBottom (6));
@@ -150,9 +154,12 @@ public:
 
     void selectRowsForTest (std::initializer_list<int> rows)
     {
+        listBox.deselectAllRows();
         for (const int row : rows)
             listBox.selectRow (row, false, false);
     }
+
+    void switchRowForTest (int row) { switchOnOrOff (row); }
 
 private:
     //==========================================================================
@@ -196,6 +203,14 @@ private:
             deleteButton.onClick = [this] { owner.confirmRemove (slot); };
             addAndMakeVisible (deleteButton);
 
+            if (owner.family.isOn)
+            {
+                onButton.setColour (juce::TextButton::buttonOnColourId, juce::Colour (0xFFB71C1C));   // lit while off, as on the Outputs tab
+                onButton.setColour (juce::TextButton::textColourOnId, juce::Colours::white);
+                onButton.onClick = [this] { owner.switchOnOrOff (slot); };
+                addAndMakeVisible (onButton);
+            }
+
             setMouseCursor (juce::MouseCursor::DraggingHandCursor);
         }
 
@@ -208,6 +223,12 @@ private:
             detailLabel.setText (owner.family.detail (slot), juce::dontSendNotification);
             detailLabel.setColour (juce::Label::textColourId, owner.family.colour (slot));
             deleteButton.setEnabled (owner.family.count() > owner.family.fewest);
+
+            const bool on = ! owner.family.isOn || owner.family.isOn (slot);
+            onButton.setToggleState (! on, juce::dontSendNotification);
+            onButton.setButtonText (LOC (on ? "common.on" : "common.off"));
+            for (auto* label : { &numberLabel, &nameLabel, &detailLabel })
+                label->setAlpha (on ? 1.0f : 0.4f);
             repaint();
         }
 
@@ -252,6 +273,11 @@ private:
             numberLabel.setBounds (area.removeFromLeft (38));
             area.removeFromLeft (6);
             deleteButton.setBounds (area.removeFromRight (40).reduced (0, 2));   // the look-and-feel pads it by 14
+            if (owner.family.isOn)
+            {
+                area.removeFromRight (4);
+                onButton.setBounds (area.removeFromRight (96).reduced (0, 2));   // "DESLIGADO", and the 14 of the look-and-feel
+            }
             detailLabel.setBounds (area.removeFromRight (90));
             nameLabel.setBounds (area);
         }
@@ -260,7 +286,7 @@ private:
         int slot = 0;
         bool selected = false, dragging = false, selectOnUp = false;
         juce::Label gripLabel, numberLabel, nameLabel, detailLabel;
-        juce::TextButton deleteButton;
+        juce::TextButton deleteButton, onButton;
     };
 
     //==========================================================================
@@ -306,6 +332,34 @@ private:
             });
     }
 
+    /** The row's channel off, or back on; with it the rest of the selection when
+        the row is part of it. Nothing moves, so the selection stays. */
+    void switchOnOrOff (int slot)
+    {
+        const bool on = ! family.isOn (slot);
+        std::vector<int> slots { slot };
+        if (const auto rows = listBox.getSelectedRows(); rows.contains (slot))
+        {
+            slots.clear();
+            for (int i = 0; i < rows.size(); ++i)
+                slots.push_back (rows[i]);
+        }
+        family.setOn (slots, on);
+        listBox.updateContent();
+        listBox.repaint();
+        showStatus();
+    }
+
+    void showStatus()
+    {
+        int off = 0;
+        for (int slot = 0; family.isOn && slot < family.count(); ++slot)
+            off += family.isOn (slot) ? 0 : 1;
+        statusLabel.setText (LOC (family.texts + (off > 0 ? ".statusOff" : ".status")).replace ("{count}", juce::String (family.count()))
+                                                                                    .replace ("{off}", juce::String (off)),
+                             juce::dontSendNotification);
+    }
+
     void changed()
     {
         if (family.onChange)
@@ -319,8 +373,10 @@ private:
         listBox.deselectAllRows();
         listBox.repaint();
 
-        hintLabel.setText (LOC (family.texts + (family.numbersArePermanent() ? ".hintInUse" : ".hintFresh")), juce::dontSendNotification);
-        statusLabel.setText (LOC (family.texts + ".status").replace ("{count}", juce::String (family.count())), juce::dontSendNotification);
+        hintLabel.setText (LOC (family.texts + (family.numbersArePermanent() ? ".hintInUse" : ".hintFresh"))
+                               + (family.isOn ? "\n" + LOC (family.texts + ".hintOnOff") : juce::String()),
+                           juce::dontSendNotification);
+        showStatus();
         addButton.setEnabled (family.count() < family.most);
     }
 
