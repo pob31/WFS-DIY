@@ -111,6 +111,10 @@ public:
     /** Reset statistics */
     void resetStats();
 
+    /** Whether `name`, the target's, was last found to stand for this numeric
+        address: a message that comes from there does not say the name. */
+    bool isAddressOf(const juce::String& name, const juce::String& numeric) const;
+
 private:
     //==========================================================================
     // Private Members
@@ -156,6 +160,10 @@ private:
     int tcpGeneration = 0;               // goes up with every change of the three above
     std::vector<juce::MemoryBlock> tcpQueue;
     size_t tcpQueuedBytes = 0;
+
+    mutable juce::CriticalSection knownNameLock;    // held for moments only
+    juce::String knownName;
+    juce::StringArray knownAddresses;               // of that name
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(OSCConnection)
 };

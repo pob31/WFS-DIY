@@ -158,17 +158,6 @@ public:
     //==========================================================================
 
     /**
-     * Set the currently selected input channel for REMOTE protocol.
-     * When set, parameter changes for this channel are sent at 50Hz max.
-     */
-    void setRemoteSelectedChannel(int channelId);
-
-    /**
-     * Get the currently selected REMOTE channel.
-     */
-    int getRemoteSelectedChannel() const { return remoteSelectedChannel; }
-
-    /**
      * Resend full state to all connected REMOTE targets.
      * Call after config reload to ensure Android clients have current data.
      */
@@ -528,7 +517,7 @@ public:
     /** Callback when a tablet pins a visualisation channel via /remote/vis/pin
      *  (1-based channelId; not fired for unpin). MainComponent answers with that
      *  channel's rows sent to that target only. Fired async on the message thread.
-     *  Must NOT alter remoteSelectedChannel or trigger a channel dump. */
+     *  Must NOT alter the tablet's selection or trigger a channel dump. */
     std::function<void(int targetIndex, int channelId)> onRemoteVisPinRequested;
 
     /** Callback when a tablet asks for the whole visualisation state via
@@ -539,7 +528,7 @@ public:
      *  is the pin the request restated (0 = none, > 0 = the tablet named a
      *  channel by number), or -1 when nothing was restated (a request with
      *  no argument, or the post-dump refresh). Fired async on the message
-     *  thread. Must NOT alter remoteSelectedChannel or trigger a channel dump. */
+     *  thread. Must NOT alter the tablet's selection or trigger a channel dump. */
     std::function<void(int targetIndex, int restatedPin)> onRemoteVisRefreshRequested;
 
     /** Check if any remote target is connected */
@@ -848,10 +837,10 @@ private:
                                   const juce::String& senderIP = juce::String(),
                                   int port = 0,
                                   ConnectionMode transport = ConnectionMode::UDP);
-    void handleRemotePositionDelta(const OSCMessageRouter::ParsedRemoteInput& parsed);
-    void handleRemoteParameterSet(const OSCMessageRouter::ParsedRemoteInput& parsed);
-    void handleRemoteParameterDelta(const OSCMessageRouter::ParsedRemoteInput& parsed);
-    void handleRemotePositionXY(const OSCMessageRouter::ParsedRemoteInput& parsed);
+    void handleRemotePositionDelta(const OSCMessageRouter::ParsedRemoteInput& parsed, int fromTablet);
+    void handleRemoteParameterSet(const OSCMessageRouter::ParsedRemoteInput& parsed, int fromTablet);
+    void handleRemoteParameterDelta(const OSCMessageRouter::ParsedRemoteInput& parsed, int fromTablet);
+    void handleRemotePositionXY(const OSCMessageRouter::ParsedRemoteInput& parsed, int fromTablet);
     void handleArrayAdjustMessage(const juce::OSCMessage& message);
     void handleClusterMoveMessage(const juce::OSCMessage& message);
     void handleClusterScaleRotationMessage(const juce::OSCMessage& message);
@@ -879,7 +868,12 @@ private:
     /** The direction /wfs/input/offsetR and its kin were last given, for the
         radius that comes after it: a radius of 0 has none, and a negative one
         turns it. Only while the value is still where they put it. */
-    struct PolarHeld { float theta = 0.0f, phi = 0.0f, x = 0.0f, y = 0.0f, z = 0.0f; };
+    struct PolarHeld
+    {
+        float theta = 0.0f, phi = 0.0f;
+        float radius = 0.0f, flat = 0.0f;           // in space and in the XY plane, with their sign
+        float x = 0.0f, y = 0.0f, z = 0.0f;         // where that put it
+    };
     std::map<std::pair<int, juce::String>, PolarHeld> polarHeld;   // channel number, "position" or "offset"
 
     /** Resolve an input channel NUMBER that arrived from outside the app to its slot.
@@ -1225,8 +1219,9 @@ private:
     void updateADMOSCListeners();
 
     // REMOTE protocol state
-    int remoteSelectedChannel = 1;
-    std::set<juce::Identifier> remoteModifiedParams;
+    /** The input whose parameters this tablet is sent: the one it has selected,
+        whatever the desktop or another tablet has. Below 0: all the tablets. */
+    void setTabletSelection(int tablet, int channelId);
 
     // Monotonic id stamped on each full state dump (/remote/dumpBegin and
     // /remote/stateComplete carry it) so the tablet can pair the markers and detect
@@ -1294,6 +1289,9 @@ private:
         // optional argument of every /remote/vis/request — which also repairs
         // a pin cleared by a re-handshake the tablet never saw as a disconnect.
         int pinnedVisChannel = 0;
+        // The input whose parameters it is sent. A tablet starts on 1, and says
+        // so only when somebody picks another one.
+        int selectedChannel = 1;
         // When a /remote/vis/request from this tablet was last answered
         // (Time::getMillisecondCounter; see VIS_REQUEST_MIN_INTERVAL_MS).
         juce::uint32 lastVisRequestServedMs = 0;
@@ -1318,15 +1316,20 @@ private:
     // When set, only blocks re-sending to targets of the SAME protocol type.
     // Atomic: written on the message thread, read from detached dump-sender threads.
     std::atomic<Protocol> incomingProtocol { Protocol::Disabled };
+    std::atomic<int> incomingTablet { -1 };     // which one, while that is Remote; -1 when not known
+
+    /** Whether what is being applied came from this target. */
+    bool isWhereItCameFrom (int targetIndex) const;
 
     // RAII guard for incomingProtocol. Set on construction, cleared to
     // Protocol::Disabled on scope exit (unless release() was called first).
     // Use release() before an outbound send that must run with the flag cleared.
     struct ScopedIncomingProtocol
     {
-        ScopedIncomingProtocol (OSCManager& owner, Protocol proto) noexcept
+        ScopedIncomingProtocol (OSCManager& owner, Protocol proto, int fromTablet = -1) noexcept
             : manager (owner)
         {
+            manager.incomingTablet = fromTablet;
             manager.incomingProtocol = proto;
         }
 

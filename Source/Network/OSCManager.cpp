@@ -175,6 +175,7 @@ OSCManager::OSCManager(WFSValueTreeState& valueTreeState)
         "/wfs/reverb/muteMacro",
         "/wfs/effect/muteMacro",
         "/remoteInput/muteMacro",
+        "/remoteInput/inputNumber",  // two tablets can pick the same one
         "/wfs/effect/sendLevel",
         "/wfs/effect/sendOn",
         "/wfs/effect/fxSendLevel",
@@ -336,6 +337,7 @@ void OSCManager::applyTargetConfig(int targetIndex, const TargetConfig& config)
                 auto& remoteState = remoteStates[static_cast<size_t>(targetIndex)];
                 remoteState.phase = RemoteConnectionState::Phase::Disconnected;
                 remoteState.pinnedVisChannel = 0;
+                remoteState.selectedChannel = 1;    // another tablet, as it starts
             }
             connectTarget(targetIndex);
         }
@@ -651,10 +653,21 @@ void OSCManager::flushMessages()
 // REMOTE Protocol
 //==============================================================================
 
-void OSCManager::setRemoteSelectedChannel(int channelId)
+void OSCManager::setTabletSelection(int tablet, int channelId)
 {
-    remoteSelectedChannel = channelId;
-    remoteModifiedParams.clear();
+    for (int i = 0; i < MAX_TARGETS; ++i)
+        if (i == tablet || tablet < 0)
+            remoteStates[static_cast<size_t>(i)].selectedChannel = channelId;
+}
+
+bool OSCManager::isWhereItCameFrom(int targetIndex) const
+{
+    const auto incoming = incomingProtocol.load();
+    if (incoming == Protocol::Disabled || targetConfigs[static_cast<size_t>(targetIndex)].protocol != incoming)
+        return false;
+
+    // Of the tablets, the one that sent it; all of them when that is not known
+    return incoming != Protocol::Remote || incomingTablet < 0 || incomingTablet == targetIndex;
 }
 
 //==============================================================================
@@ -1317,8 +1330,9 @@ void OSCManager::valueTreePropertyChanged(juce::ValueTree& tree, const juce::Ide
             continue;
 
         // Loop prevention: skip targets with same protocol as incoming message
-        // This prevents echo loops while still allowing cross-protocol forwarding
-        if (incomingProtocol != Protocol::Disabled && config.protocol == incomingProtocol)
+        // This prevents echo loops while still allowing cross-protocol forwarding.
+        // An edit made on one tablet still goes to the others.
+        if (isWhereItCameFrom (i))
             continue;
 
         if (config.protocol == Protocol::OSC)
@@ -1370,7 +1384,7 @@ void OSCManager::valueTreePropertyChanged(juce::ValueTree& tree, const juce::Ide
         else if (config.protocol == Protocol::Remote)
         {
             // REMOTE protocol - send position changes and the map state below for any input,
-            // other params only for selected channel
+            // other params only for the channel this tablet has selected
             if (isInput)
             {
                 // Position X/Y parameters are buffered and sent as combined XY messages for smooth movement
@@ -1378,6 +1392,10 @@ void OSCManager::valueTreePropertyChanged(juce::ValueTree& tree, const juce::Ide
                                      property == WFSParameterIDs::inputPositionY);
                 bool isPositionZ = (property == WFSParameterIDs::inputPositionZ);
                 bool isCluster = (property == WFSParameterIDs::inputCluster);
+                // On its map as well, for every input: the label, and the angle a twist
+                // of the second finger starts from
+                bool isLabelOrAngle = (property == WFSParameterIDs::inputName ||
+                                       property == WFSParameterIDs::inputRotation);
                 // Per-channel state the tablet draws for EVERY channel on its map (the
                 // stereo spread bar, the marker colour), not only for the one it has
                 // selected: gated on the selection, a desktop edit of any other channel
@@ -1411,7 +1429,7 @@ void OSCManager::valueTreePropertyChanged(juce::ValueTree& tree, const juce::Ide
                             sendMessage(i, *msg);
                     }
                 }
-                else if (isPositionZ || isCluster || channelId == remoteSelectedChannel)
+                else if (isPositionZ || isCluster || isLabelOrAngle || channelId == remoteStates[static_cast<size_t>(i)].selectedChannel)
                 {
                     // Z position or selected channel params: send immediately. Typed by
                     // the var, except that a number held as text (after a load, a
@@ -1430,14 +1448,14 @@ void OSCManager::valueTreePropertyChanged(juce::ValueTree& tree, const juce::Ide
     if (isInput && (property == WFSParameterIDs::inputPositionX ||
                     property == WFSParameterIDs::inputPositionY))
     {
-        // Check if any Remote target is connected and we're not processing incoming Remote message
+        // Check if any Remote target is connected, other than the one this came from
         bool hasConnectedRemote = false;
         for (int i = 0; i < MAX_TARGETS; ++i)
         {
             if (targetConfigs[static_cast<size_t>(i)].protocol == Protocol::Remote &&
                 targetConfigs[static_cast<size_t>(i)].txEnabled &&
                 remoteStates[static_cast<size_t>(i)].phase == RemoteConnectionState::Phase::Connected &&
-                incomingProtocol != Protocol::Remote)
+                ! isWhereItCameFrom (i))
             {
                 hasConnectedRemote = true;
                 break;
@@ -1465,7 +1483,9 @@ void OSCManager::valueTreePropertyChanged(juce::ValueTree& tree, const juce::Ide
             juce::var clusterVar = state.getInputParameter(channelIndex, WFSParameterIDs::inputCluster);
             int memberCluster = varToInt(clusterVar);
 
-            if (memberCluster >= 1 && memberCluster <= 10)
+            // The bundle goes to every tablet: one that is moving the input itself is
+            // left out, and the others are told at once.
+            if (memberCluster >= 1 && memberCluster <= 10 && incomingProtocol != Protocol::Remote)
             {
                 {
                     const juce::ScopedLock lock(clusterPendingMutex);
@@ -1557,7 +1577,16 @@ juce::String OSCManager::originOf(const juce::String& senderIP) const
 bool OSCManager::isAllowedIP(const juce::String& senderIP) const
 {
     const juce::ScopedLock sl(configLock);
-    return globalConfig.allowedIPs.contains(senderIP);
+    if (globalConfig.allowedIPs.contains(senderIP))
+        return true;
+
+    // A target given by name is in that list by its name
+    for (int i = 0; i < MAX_TARGETS; ++i)
+        if (const auto& name = targetConfigs[static_cast<size_t>(i)].ipAddress;
+            connections[static_cast<size_t>(i)] != nullptr && globalConfig.allowedIPs.contains(name)
+            && connections[static_cast<size_t>(i)]->isAddressOf(name, senderIP))
+            return true;
+    return false;
 }
 
 //==============================================================================
@@ -2116,7 +2145,7 @@ void OSCManager::handleIncomingMessage(const juce::OSCMessage& message,
     else if (address == "/remote/vis/pin")
     {
         // Tablet pins (1-based channel) or unpins (0) a visualisation channel.
-        // View-only: must not touch remoteSelectedChannel, fire onRemoteChannelSelect,
+        // View-only: must not touch the tablet's selection, fire onRemoteChannelSelect,
         // or trigger a channel dump. On pin, MainComponent replies with that
         // channel's rows addressed to this target only.
         int targetIndex = findRemoteTargetByIP(senderIP);
@@ -2141,7 +2170,7 @@ void OSCManager::handleIncomingMessage(const juce::OSCMessage& message,
         // TABLET's pin (0 = none): the tablet is the pin authority, and a
         // re-handshake it never saw as a disconnect clears ours
         // (onRemoteConnected). Answered to this target only; like the pin, it
-        // must not touch remoteSelectedChannel or trigger a channel dump.
+        // must not touch the tablet's selection or trigger a channel dump.
         int targetIndex = findRemoteTargetByIP(senderIP);
         if (targetIndex >= 0)
         {
@@ -2997,42 +3026,63 @@ void OSCManager::handleStandardOSCMessage(const juce::OSCMessage& message,
                     float z = varToFloat(zVar);
 
                     // The direction asked for: from the value itself, or, while it is
-                    // still where these addresses put it, the one they were given
-                    const auto sph = WFSCoordinates::cartesianToSpherical ({ x, y, z });
-                    float radius = sph.r, theta = sph.theta, phi = sph.phi;
-                    const auto key = std::make_pair (state.getInputChannelNumber (channelIndex), juce::String (isOffset ? "offset" : "position"));
-                    if (const auto held = polarHeld.find (key);
-                        held != polarHeld.end() && held->second.x == x && held->second.y == y && held->second.z == z)
+                    // still where these addresses put it, the one they were given.
+                    // The height says nothing about theta: it can move meanwhile.
+                    const auto along = [&] (float azimuth)      // from the origin in the XY plane, with the sign that goes with it
                     {
-                        theta = held->second.theta;
-                        phi = held->second.phi;
-                        // the radius with the sign that goes with that direction
-                        const auto way = WFSCoordinates::sphericalToCartesian ({ 1.0f, theta, phi });
-                        if (way.x * x + way.y * y + way.z * z < 0.0f)
-                            radius = -radius;
+                        const auto way = WFSCoordinates::cylindricalToCartesian ({ 1.0f, azimuth, 0.0f });
+                        return x * way.x + y * way.y;
+                    };
+                    PolarHeld asked;
+                    const auto elevate = [&]        // the spherical pair for where it is, seen along theta
+                    {
+                        const float flatNow = along (asked.theta);
+                        const bool behind = flatNow < -1.0e-4f;     // not straight above, rounded
+                        const auto up = WFSCoordinates::cartesianToSpherical ({ std::abs (flatNow), 0.0f, behind ? -z : z });
+                        asked.radius = behind ? -up.r : up.r;
+                        if (up.r > 1.0e-4f)         // a radius of 0 has no elevation, and keeps the last
+                            asked.phi = up.phi;
+                    };
+
+                    const auto key = std::make_pair (state.getInputChannelNumber (channelIndex), juce::String (isOffset ? "offset" : "position"));
+                    if (const auto held = polarHeld.find (key); held != polarHeld.end() && held->second.x == x && held->second.y == y)
+                    {
+                        asked = held->second;
+                        if (asked.z != z)
+                            elevate();
+                    }
+                    else
+                    {
+                        asked.theta = WFSCoordinates::cartesianToSpherical ({ x, y, z }).theta;
+                        asked.flat = along (asked.theta);
+                        elevate();
                     }
 
-                    if (paramName.endsWith ("Rsph") || paramName.endsWith ("Phi"))      // spherical
+                    const bool spherical = paramName.endsWith ("Rsph") || paramName.endsWith ("Phi");
+                    if (paramName.endsWith ("Theta"))
+                        asked.theta = WFSCoordinates::normalizeAngle (newValue);
+                    else if (paramName.endsWith ("Phi"))
+                        asked.phi = WFSCoordinates::clampElevation (newValue);
+                    else if (spherical)
+                        asked.radius = newValue;
+                    else
+                        asked.flat = newValue;
+
+                    if (spherical)
                     {
-                        if (paramName.endsWith ("Phi"))
-                            phi = WFSCoordinates::clampElevation (newValue);
-                        else
-                            radius = newValue;
-                        const auto cart = WFSCoordinates::sphericalToCartesian ({ std::abs (radius), theta, phi });
-                        const float side = radius < 0.0f ? -1.0f : 1.0f;                // a negative radius is the opposite way
+                        const auto cart = WFSCoordinates::sphericalToCartesian ({ std::abs (asked.radius), asked.theta, asked.phi });
+                        const float side = asked.radius < 0.0f ? -1.0f : 1.0f;          // a negative radius is the opposite way
                         x = cart.x * side; y = cart.y * side; z = cart.z * side;
+                        // Straight up or down there is none left: a cosine of 90 degrees
+                        // comes out a hair below 0, which is the other side
+                        const float level = std::cos (juce::degreesToRadians (asked.phi));
+                        asked.flat = level > 1.0e-5f ? asked.radius * level : 0.0f;
                     }
                     else                                                                // cylindrical: Z stays
                     {
-                        const auto flat = WFSCoordinates::cylindricalToCartesian ({ 1.0f, theta, 0.0f });
-                        float r = x * flat.x + y * flat.y;                              // signed, along theta
-                        if (paramName.endsWith ("Theta"))
-                            theta = WFSCoordinates::normalizeAngle (newValue);
-                        else
-                            r = newValue;
-                        const auto cart = WFSCoordinates::cylindricalToCartesian ({ 1.0f, theta, 0.0f });
-                        x = cart.x * r;
-                        y = cart.y * r;
+                        const auto cart = WFSCoordinates::cylindricalToCartesian ({ 1.0f, asked.theta, 0.0f });
+                        x = cart.x * asked.flat;
+                        y = cart.y * asked.flat;
                     }
 
                     // Apply constraints (only for position, not offset)
@@ -3048,8 +3098,18 @@ void OSCManager::handleStandardOSCMessage(const juce::OSCMessage& message,
                     state.setInputParameter(channelIndex, xId, x);
                     state.setInputParameter(channelIndex, yId, y);
                     state.setInputParameter(channelIndex, zId, z);
-                    polarHeld[key] = { theta, phi, varToFloat (state.getInputParameter (channelIndex, xId)),
-                                       varToFloat (state.getInputParameter (channelIndex, yId)), varToFloat (state.getInputParameter (channelIndex, zId)) };
+
+                    // What was asked for stays, not what the edge of the stage left of
+                    // it: turned along the edge, the radius would shrink at every step
+                    x = varToFloat (state.getInputParameter (channelIndex, xId));
+                    y = varToFloat (state.getInputParameter (channelIndex, yId));
+                    z = varToFloat (state.getInputParameter (channelIndex, zId));
+                    if (paramName.endsWith ("R"))
+                        elevate();
+                    asked.x = x;
+                    asked.y = y;
+                    asked.z = z;
+                    polarHeld[key] = asked;
 
                     // Notify for waypoint capture (path mode)
                     if (!isOffset && onRemoteWaypointCapture)
@@ -3638,18 +3698,20 @@ void OSCManager::handleRemoteInputMessage(const juce::OSCMessage& message,
 
     using Type = OSCMessageRouter::ParsedRemoteInput::Type;
 
+    const int fromTablet = findRemoteTargetByIP(senderIP);
+
     switch (parsed.type)
     {
         case Type::ChannelSelect:
         {
             // Channel selection from Android app - send all params back
-            juce::MessageManager::callAsync([this, channelId = parsed.channelId, tablet = findRemoteTargetByIP(senderIP)]()
+            juce::MessageManager::callAsync([this, channelId = parsed.channelId, tablet = fromTablet]()
             {
                 // The tablet addressed this channel by number and the dump we send
                 // back is keyed by it, so the numbering is now externally observed.
                 state.markChannelNumbersUserOwned("Remote channel select");
 
-                setRemoteSelectedChannel(channelId);
+                setTabletSelection(tablet, channelId);
 
                 if (onRemoteChannelSelect)
                     onRemoteChannelSelect(channelId);
@@ -3662,32 +3724,32 @@ void OSCManager::handleRemoteInputMessage(const juce::OSCMessage& message,
 
         case Type::PositionDelta:
             // Legacy handler for position inc/dec (kept for backward compatibility)
-            handleRemotePositionDelta(parsed);
+            handleRemotePositionDelta(parsed, fromTablet);
             break;
 
         case Type::ParameterSet:
             // Absolute value setting
-            handleRemoteParameterSet(parsed);
+            handleRemoteParameterSet(parsed, fromTablet);
             break;
 
         case Type::ParameterDelta:
             // Incremental value change
-            handleRemoteParameterDelta(parsed);
+            handleRemoteParameterDelta(parsed, fromTablet);
             break;
 
         case Type::PositionXY:
             // Combined XY position (atomic update)
-            handleRemotePositionXY(parsed);
+            handleRemotePositionXY(parsed, fromTablet);
             break;
     }
 }
 
-void OSCManager::handleRemotePositionDelta(const OSCMessageRouter::ParsedRemoteInput& parsed)
+void OSCManager::handleRemotePositionDelta(const OSCMessageRouter::ParsedRemoteInput& parsed, int fromTablet)
 {
     // Apply delta to position or offset based on tracking state
-    juce::MessageManager::callAsync([this, parsed]()
+    juce::MessageManager::callAsync([this, parsed, fromTablet]()
     {
-        ScopedIncomingProtocol incomingGuard (*this, Protocol::Remote);
+        ScopedIncomingProtocol incomingGuard (*this, Protocol::Remote, fromTablet);
         WFSValueTreeState::ScopedUndoDomain scope (state, UndoDomain::Input);
         state.beginUndoTransaction ("OSC Input");
 
@@ -3738,12 +3800,12 @@ void OSCManager::handleRemotePositionDelta(const OSCMessageRouter::ParsedRemoteI
     });
 }
 
-void OSCManager::handleRemoteParameterSet(const OSCMessageRouter::ParsedRemoteInput& parsed)
+void OSCManager::handleRemoteParameterSet(const OSCMessageRouter::ParsedRemoteInput& parsed, int fromTablet)
 {
     // Set parameter to absolute value
-    juce::MessageManager::callAsync([this, parsed]()
+    juce::MessageManager::callAsync([this, parsed, fromTablet]()
     {
-        ScopedIncomingProtocol incomingGuard (*this, Protocol::Remote);
+        ScopedIncomingProtocol incomingGuard (*this, Protocol::Remote, fromTablet);
         WFSValueTreeState::ScopedUndoDomain scope (state, UndoDomain::Input);
         state.beginUndoTransaction ("OSC Input");
 
@@ -3856,12 +3918,12 @@ void OSCManager::handleRemoteParameterSet(const OSCMessageRouter::ParsedRemoteIn
     });
 }
 
-void OSCManager::handleRemoteParameterDelta(const OSCMessageRouter::ParsedRemoteInput& parsed)
+void OSCManager::handleRemoteParameterDelta(const OSCMessageRouter::ParsedRemoteInput& parsed, int fromTablet)
 {
     // Apply delta to current parameter value
-    juce::MessageManager::callAsync([this, parsed]()
+    juce::MessageManager::callAsync([this, parsed, fromTablet]()
     {
-        ScopedIncomingProtocol incomingGuard (*this, Protocol::Remote);
+        ScopedIncomingProtocol incomingGuard (*this, Protocol::Remote, fromTablet);
         WFSValueTreeState::ScopedUndoDomain scope (state, UndoDomain::Input);
         state.beginUndoTransaction ("OSC Input");
 
@@ -3988,13 +4050,13 @@ void OSCManager::handleRemoteParameterDelta(const OSCMessageRouter::ParsedRemote
     });
 }
 
-void OSCManager::handleRemotePositionXY(const OSCMessageRouter::ParsedRemoteInput& parsed)
+void OSCManager::handleRemotePositionXY(const OSCMessageRouter::ParsedRemoteInput& parsed, int fromTablet)
 {
     // Set combined XY position atomically
     // This prevents jagged diagonal movements when speed limiting is enabled
-    juce::MessageManager::callAsync([this, parsed]()
+    juce::MessageManager::callAsync([this, parsed, fromTablet]()
     {
-        ScopedIncomingProtocol incomingGuard (*this, Protocol::Remote);
+        ScopedIncomingProtocol incomingGuard (*this, Protocol::Remote, fromTablet);
         WFSValueTreeState::ScopedUndoDomain scope (state, UndoDomain::Input);
         state.beginUndoTransaction ("OSC Input");
 
@@ -4366,6 +4428,7 @@ void OSCManager::handleClusterScaleRotationMessage(const juce::OSCMessage& messa
 
         if (refMode == 2)
         {
+            incomingGuard.release();    // a tablet that shows these offsets is told; no bundle does
             if (parsed.type == OSCMessageRouter::ParsedClusterScaleRotationMessage::Type::Scale)
             {
                 float scaleFactor = parsed.value;
@@ -4599,6 +4662,11 @@ void OSCManager::applyClusterGesture(int clusterId)
     }
 
     auto bounds = WFSConstraints::getStageBounds(state);
+
+    // The bundle at the end has positions only: a tablet that shows the offsets of
+    // a member is told of them as they are written
+    if (onOffsets)
+        incomingGuard.release();
 
     // Apply cumulative rotation + scale from initial offsets around pivot
     float angleRad = gesture.rotation * (juce::MathConstants<float>::pi / 180.0f);
@@ -6241,7 +6309,7 @@ std::vector<juce::OSCMessage> OSCManager::collectStateDumpMessages(int targetInd
     // happens for the already-selected default — so without this, channel 1 is the
     // one channel that can't recover from load-time loss. Costs ~3 bundles.
     {
-        auto selectedMessages = collectRemoteChannelDumpMessages(remoteSelectedChannel);
+        auto selectedMessages = collectRemoteChannelDumpMessages(remoteStates[static_cast<size_t>(targetIndex)].selectedChannel);
         messages.insert(messages.end(),
                         std::make_move_iterator(selectedMessages.begin()),
                         std::make_move_iterator(selectedMessages.end()));
@@ -6290,8 +6358,10 @@ int OSCManager::findRemoteTargetByIP(const juce::String& senderIP) const
         const auto& config = targetConfigs[static_cast<size_t>(i)];
         if (config.protocol == Protocol::Remote && config.txEnabled)
         {
-            // Match against the target's configured IP
-            if (config.ipAddress == senderIP)
+            // Match against the target's configured IP, or the one its name stands for
+            if (config.ipAddress == senderIP
+                || (connections[static_cast<size_t>(i)] != nullptr
+                    && connections[static_cast<size_t>(i)]->isAddressOf(config.ipAddress, senderIP)))
                 return i;
         }
     }
@@ -6317,8 +6387,8 @@ void OSCManager::sendInputPositionXYToRemote(int channelId, float x, float y)
             config.txEnabled &&
             remoteStates[static_cast<size_t>(i)].phase == RemoteConnectionState::Phase::Connected)
         {
-            // Skip if this message originated from a Remote target (loop prevention)
-            if (incomingProtocol == Protocol::Remote)
+            // Skip the tablet this came from (loop prevention)
+            if (isWhereItCameFrom (i))
                 continue;
 
             // Send directly through connection, bypassing rate limiter for zero latency
