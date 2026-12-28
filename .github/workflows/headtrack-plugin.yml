@@ -98,9 +98,20 @@ jobs:
           codesign --force --sign - "$APP"
           codesign --verify --strict --verbose=2 "$APP"
           # Not the copy in the build folder: only the app's own one may be found.
+          # Started directly, and stopped here after a minute at most. Through a
+          # program of the system (perl, for its alarm) the library path is lost
+          # wherever System Integrity Protection is on, as on a Mac of our own,
+          # and the test then says it cannot load the plugin.
           cd "$RUNNER_TEMP"
           OPENCV_AVFOUNDATION_SKIP_AUTH=1 DYLD_LIBRARY_PATH="$APP/Contents/MacOS" \
-              perl -e 'alarm 60; exec @ARGV' "$APP/Contents/MacOS/HeadtrackTest" 2 > headtrack.log 2>&1 || true
+              "$APP/Contents/MacOS/HeadtrackTest" 2 > headtrack.log 2>&1 &
+          test_pid=$!
+          for _ in $(seq 60); do
+            kill -0 "$test_pid" 2>/dev/null || break
+            sleep 1
+          done
+          kill "$test_pid" 2>/dev/null || true
+          wait "$test_pid" || true
           cat headtrack.log
           grep -q "plugin: Webcam" headtrack.log
           grep -qE "Could not open camera|Camera opened|^running " headtrack.log
