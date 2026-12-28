@@ -1,0 +1,239 @@
+# Main and backup processors (redundancy): WFS-DIY, tablet, Go.dot, plugins
+
+Approved 2026-12-28. This file is the shared reference for the four repositories: the protocols are defined here once.
+
+| Stage | State |
+|---|---|
+| R0 unattended running | built on `feature/redundancy-unattended` (2026-12-28) |
+| R1 to R9, T1 to T4, PL1 | not started |
+| G1 to G5 | not started; no edit in Go.dot before its 0.2.15 release |
+
+## Context
+
+WFS-DIY is a native processor, so a show depends on one computer. Users need to run a second computer as a backup and trust it: same show, same state, ready when the operator changes the audio over by hand. The backup may sit behind a KVM switch or run with no screen.
+
+Every controller will send to both processors (tablet, Go.dot, QLab, DAW plugins), and some controllers are doubled themselves. The backup must not apply the same thing several times, and must not be loaded more than the main. The four products must speak the same protocol, so this plan defines it once and lists the edits in each repository.
+
+What the code has today (surveyed 2026-12-28; WFS-DIY `04426da5`, tablet `229a6c6`, Go.dot `a6dfb67c`):
+
+- **WFS-DIY**: no pairing or whole-state transfer. Every incoming control message passes `OSCManager::dispatchIngestedItem` (`Source/Network/OSCManager.cpp:1956`) after coalescing. Relative moves, toggles, fades, snapshot loads and sampler triggers are applied again when they arrive twice. Processing never starts by itself, a plain launch opens no show, and three modal dialogs can block an unattended machine. Network targets are saved in the show.
+- **Tablet**: one processor address. 30 send functions each open their own socket. The sender's address is dropped at `OSCfunctions.kt:1901`. All connection state is single-valued in `OscService`.
+- **Go.dot**: one host per device. A declare from another address rewrites the host as a show edit, refused in a locked show. An extra declare argument is refused without an answer by older versions. Its own main/backup pair (namespace draft §58) already exists: the following Go.dot sends nothing, so a processor gets each command once, except while both Go.dot machines send.
+- **Plugins**: the Master holds one host, one OSC transport and one OSCQuery client.
+
+## Decisions
+
+Yours, 2026-12-28:
+
+1. **While the main is alive the backup acts on the main's stream only.** It ignores what controllers send it directly. After 1 s of silence it listens to them itself and replays what it heard during that second.
+2. **The backup's processing runs with the main's.** A backup that starts with no main stays silent until someone starts it.
+3. **The audio patch: a switch on the backup, on by default** (take the main's, or keep its own). The main is told when the two differ.
+4. **The tablet and Go.dot are planned here too**, so the protocols match.
+
+Carried over from Go.dot §58, words included (overrule any of them):
+
+- The role belongs to the computer, never to the show (`WFS-DIY.settings`).
+- The backup dials the main. One second of silence loses the link. Several peer addresses may be given.
+- A machine that has just started and finds the other sending follows straight away, so a restarted main takes the backup's live state.
+- When the link returns after both have sent, both keep sending and say so until the operator chooses.
+- A backup that has never seen its main waits and offers to take over.
+- State words: `alone`, `leading`, `following`, `waiting`, `bothSending`. On screen: "Main - sending", "Main - alone", "Main - following", "Backup - following", "Backup - waiting", "Backup - sending", "Two mains!". Buttons: Take over, Hand over, Make this the main, Realign. The settings section is called Redundancy.
+
+Mine, to confirm at the stage concerned:
+
+- "Headless" is the same app with no display attached; no build without a GUI.
+- Tracking (PSN, RTTrP, MQTT, tracking OSC) is each machine's own input. Trackers must reach both computers.
+- Media files (IR, samples, SOFA) are compared and reported, not copied, until R9.
+- Pair link port: TCP 8002, a machine setting.
+- Go.dot edits happen in the Go.dot checkout when you say so, from its own session or this one.
+
+## The shape
+
+| | Down the link | Decided on each machine |
+|---|---|---|
+| A control message from the network (OSC, tablet, ADM-OSC, plugins) | yes, as the leader dispatched it, once | the follower ignores its own direct copies |
+| An edit on the leader's screen, hardware controller, MIDI or MCP | yes, as a tree change | - |
+| An edit on the follower's own screen | sent up to the leader, applied there | - |
+| Array mutes, snapshot store, Store Complete Config, processing on/off | yes, as a command | - |
+| Fade steps, AutomOtion steps, LFO output, tracking results | no | yes, from the same command |
+| Audio device, GPU choice, controllers, MIDI inputs, binaural monitoring, role | never | the machine's own |
+| Audio patch | only with the backup's switch on | else the machine's own |
+| IR, sample and SOFA files | never (compared) | each machine's copy |
+
+While it follows, a processor sends nothing to its targets except a light tablet handshake. Its load is the leader's coalesced stream on one connection, whatever the number of senders.
+
+## The protocols
+
+One definition for all four repositories. Each wire is pinned by bytes captured from the processor and reused as test fixtures in the tablet and Go.dot.
+
+**W1. Pair link (processor to processor, internal).** TCP, length-prefixed OSC (the app's existing TCP framing), on its own port. Every record carries a counter; a record arriving twice is dropped.
+
+| Address | From | Carries |
+|---|---|---|
+| `/pair/hello` | both | link version, app version, role, UDP port, OSCQuery port, "has sent since launch" |
+| `/pair/beat` | leader | every 20 ms |
+| `/pair/osc` | leader | one dispatched control message: sender IP, port, transport, bytes |
+| `/pair/tree` | both | one encoded tree change |
+| `/pair/cmd` | both | a command for state outside the tree |
+| `/pair/seat` | leader | the whole live state, in chunks |
+| `/pair/summary` | leader | fingerprint, every 0.5 s |
+| `/pair/verdict` | follower | in step, show matches, processing, audio device, xruns, CPU, every 0.5 s |
+| `/pair/lead`, `/pair/hold` | both | a change of seat and why |
+
+**W2. Pair status and commands (any client; OSC and OSCQuery).** Same names and values as Go.dot's `pair/*` rows.
+
+- Read-only OSCQuery nodes: `/wfs/pair/role` (`none`, `main`, `backup`), `/wfs/pair/state`, `/wfs/pair/linked`, `/wfs/pair/sending`, `/wfs/pair/inStep`, `/wfs/pair/differs`, `/wfs/pair/showMatch`, `/wfs/pair/showDiffers`, `/wfs/pair/peerInStep` (`yes`, `no`, `unknown`), `/wfs/pair/peerDiffers`, `/wfs/pair/alarm`, `/wfs/pair/peer`, plus `/wfs/pair/processing` and `/wfs/pair/peerProcessing`. Booleans are ints 0/1.
+- Commands, no arguments: `/wfs/pair/takeOver`, `/wfs/pair/handOver`, `/wfs/pair/keep`, `/wfs/pair/realign`. They belong to the machine: a follower accepts them directly and they are never sent down the link. Sent to both, only the machine they apply to acts; the other refuses (`not-holding`, `not-sending`).
+
+**W3. Tablet (remote protocol, still v4, additive).**
+
+- `/remote/pair ,ssiis`: role, state, linked (0/1), in step (1, 0, -1 unknown), alarm sentence. Sent by each processor of a pair after every ping and heartbeat and on a change. An unpaired processor never sends it.
+- A following processor keeps ping, pong and heartbeat with each tablet, so the path to the backup is proven before it is needed. It sends no dump, no visualisation, no repeats and no echoes. On takeover it dumps to every connected tablet.
+- The tablet sends everything to both processors, with two exceptions: `/remote/pong` and `/remote/heartbeatAck` go to the processor that asked, and a W2 command goes to the processor it names.
+- The tablet shows state from the processor that sends. From the other it reads only the handshake and `/remote/pair`. With a backup address set, packets from any other IP are dropped except `/findDevice`.
+
+**W4. Go.dot (authoring protocol).**
+
+- One device, two hosts. Both are show rows; which one leads is runtime state, so a takeover is never a show edit and passes the lock.
+- `/godot/cmd/mount/declare` is unchanged on the wire. A declare from either known host no longer rewrites the host: it marks that host as leading.
+- New `/godot/cmd/mount/pair ,sssii`: root (`/wfs`), role, peer host, peer port, peer OSCQuery port. Sent by the processor that sends, right after each declare and every 10 s. Go.dot fills the other host if it differs (a show edit, refused when locked) and answers `/godot/paired <id> <outcome>`.
+- A following processor never declares.
+- Go.dot sends each datagram to both hosts and counts the leader's result. It asks, listens and answers captures at the leader only, and drops reports from the other host.
+- An older Go.dot does not know `mount/pair` and answers nothing: the processor says so in its Network tab, and today's single-host rule applies.
+
+**Mixed versions.** New processor with an old tablet or old plugins: they work with the main only; after a takeover the address is retyped by hand. Old processor with new clients: one address, as today.
+
+## WFS-DIY (`d:\dev\WFS_DIY_v1`)
+
+Each stage is one PR against `main`. New code in `Source/Network/Pair/`; queue-level pieces in `spatcore/control/osc/`.
+
+**R0. Unattended running** (no pairing, useful alone) - built
+- Launch options, read by `Source/Helpers/LaunchOptions.h`: `--open-last`, `--unattended`, before or after the show. The bare path still works, quoted or not. An option this version does not know is logged and ignored, so `--role=` and `--peer=` (R1) never become part of a path.
+- Machine setting `openLastShowAtLaunch` (`Source/AppSettings.h`). No screen control yet: it joins the Redundancy section in R1.
+- A launch is unattended when `--unattended` is given, or when the app opens the last show by itself.
+- Unattended, the channel-list question is not put (`ChannelIdentityGate::Context::unattended`): the show stays closed, the log says why. A question left open would also cancel every later load.
+- Unattended, a saved audio device that is not there is tried again after 3, 6, 12, 24, 48 and 96 s (`MainComponent::openSavedAudioDevice`). An attended launch tries once, as before. A try stops as soon as a device is open or the Audio Interface window is.
+- Processing switched on while the device was still missing starts its engine when a later try opens the device (it used to read ON and stay silent).
+- A second launch with `--unattended` that names a show is not asked either, and leaves a show that is playing alone. On macOS a show opened from the Finder with the app closed is not replaced by the last show.
+- Null check on `getPrimaryDisplay()` in the `MainComponent` constructor.
+- README: "Starting with nobody at the screen", with the login item for each system.
+- Left as they are, after reading the code: the two "Audio Processing Active" prompts (quit, and a second launch naming a show) guard a running show and their unanswered state keeps it playing; the import-failed alert only follows a file the operator chose.
+- Checks: self-test `WFS_TEST_LAUNCH_OPTIONS=1`; `tools/validation/control-replay/unattended_check.py`.
+
+**R1. Pair settings, link, seat** (W1 hello, beat, lead, hold)
+- `PairSettings` over `AppSettings`; `PairLink` on the framing of `spatcore/control/osc/OSCTCPReceiver.cpp`; `PairSeat` with the rules above.
+- UI: Redundancy section in the Network tab, seat in the status bar, banner with the buttons. UI text checklist applies (LOC, 17 language files, proofreading, WFS-UI csv).
+
+**R2. Gate and hold**
+- Gate: while following, receive threads put datagrams in a bounded hold-back ring instead of `OSCIngestQueue::push`. Let through: `/remote/pong`, `/remote/heartbeatAck`, `/remote/disconnect`, `/wfs/pair/*`.
+- Hold: one switch in the target send paths of `OSCManager` (rate limiter flush, tablet timer, Go.dot declare, exports).
+- Takeover: replay the ring from the last beat, open the gate, start the targets.
+
+**R3. Stream of network commands** (W1 osc)
+- Leader: `dispatchIngestedItem` also sends the item down. Not sent: handshake messages, data requests, W2 commands.
+- Follower: feeds each record to the same function.
+
+**R4. Stream of local edits, both ways** (W1 tree, cmd)
+- `PairTreeMirror`: a root-tree listener using JUCE's `ValueTreeSynchroniser` encoding and `applyChange`. It skips changes made inside a network dispatch, changes from the peer, derived writes and machine rows.
+- Tree changes travel by place in two trees kept identical by the seat. Anything that names a channel from outside (commands, the seat's cross-checks, messages to controllers) goes by its permanent number: inputs, outputs and effects all have one since beta77.
+- Origin audit first: tag fade steps (`Source/Network/OSCParameterRamper.h`) and LFO writers with `OriginTagScope`; AutomOtion, tracking, hardware and file loads are tagged already.
+- Commands for `ArrayMuteState`, solo, snapshot store, Store Complete Config.
+
+**R5. Seat, show check, in step** (W1 seat, summary, verdict)
+- The leader sends its live tree (what `WFSFileManager::exportCompleteConfig` writes, `WFSFileManager.cpp:847`) plus array mutes, tablet selections and running fades.
+- The follower writes only what differs, so audio is not interrupted when the layout is the same; a layout change goes through `handleConfigReloaded`. Its files are set aside in `backups/` first.
+- Snapshot files compared by hash and sent when they differ. Media files compared and the difference said.
+- Two mismatched summaries in a row mark "differs" and realign.
+
+**R6. Processing follows the main**
+- Start and stop travel as commands and are part of the seat. A refusal is said up the link. CPU/GPU choice stays the machine's.
+
+**R7. The processor's half of W2, W3 and W4**
+- W2: nodes in `Source/Network/OSCQueryServer.cpp`, commands in `OSCMessageRouter.cpp` and `OSCManager`. One MCP read tool for the status; no takeover over MCP.
+- W3: `/remote/pair` beside `sendRemotePing` and `sendRemoteHeartbeat` (`OSCManager.cpp:5583, 5599`); no dump from `onRemoteConnected` (`:5675`) while following; "Still 4" entry in `Source/Network/RemoteProtocol.h`.
+- W4: `pairMessage` and the `/godot/paired` answer in `Source/Network/GoDotProtocol.h`; sent from `declareToGoDot` (`OSCManager.cpp:7192`) and the 10 s timer (`:1603`). With two Go.dot rows, a capture is complete when one has answered every chunk (check the present behaviour first).
+- QLab: export each cue for two network patches; fix each QLab row using the first row's patch number (`OSCManager.cpp:6944`).
+- Mocks: pair cases in `tools/validation/control-replay/remote_tablet_mock.py`.
+
+**R8. Doubled senders and matching motion**
+- Optional show setting: identical one-shot bytes from a different sender within 100 ms are dropped and counted (`OSCIngestQueue`). Covers two QLab machines and two Go.dot both sending, whose copies differ only by source IP.
+- AutomOtion and LFO ticks on wall-clock time (`Source/Automation/AutomOtionProcessor.h`, `ClustersTab.h:2963`); the seat carries LFO phases, random seeds and the sampler round-robin.
+
+**R9. Fetch missing media from the main** (optional, on a button)
+
+## Tablet (`D:\dev\WFS_DIY_remote`, branch `master`)
+
+**T1. One sender** (no change in behaviour, can ship alone)
+- `sendPacket(context, bytes, target)` in `OSCfunctions.kt` replaces the load, validate, socket and send block of the 30 senders. Targets: both (default), the processor that asked (`sendOscPong` `:2020`, `sendOscHeartbeatAck` `:2139`), one named processor.
+- The fan-out sits below `OscThrottleManager`, which is keyed by address and id.
+
+**T2. Two processors**
+- Backup IP: prefs (`MainActivity.kt:56-59, 242-258`), field in `NetworkTab.kt` with blank allowed (`isValidIpAddress`, `OSCfunctions.kt:2005`).
+- Receive loop keeps the sender (`OSCfunctions.kt:1900`) and filters as W3 says, before the 4096-packet queue.
+- A link class with two instances in `OscService.kt` for the per-processor state: connection state, version, last heartbeat, timeout job, nudge, pings without heartbeat, not-hearing flag. Ping, heartbeat and disconnect callbacks receive the processor.
+
+**T3. Who is shown**
+- `PairProtocol.kt`: the `/remote/pair` decoder and a pure leader-selection class with the clock passed in, on the pattern of `VisRefreshWatchdog`. The callback goes in the seven parser places.
+- On a change of shown processor: reset the displayed state (extend the reset in `restartOscServer`, `OscService.kt:1448-1474`, to inventory, parameters and dump tracking), request a resync, re-key the Visualisation watchdog (`VisualisationTab.kt:106`).
+- Tests: `PairProtocolTest`, a leader-selection test, a captured-bytes test like `MapProtocolDesktopBytesTest`.
+
+**T4. Screen, texts, release**
+- A strip between `MainActivity.kt:1000` and `:1002`, only when a backup IP is set: two dots, the seat words, the alarm, and the buttons with the confirmation dialog of `SettingsTab.kt:41-85`. No tab index changes.
+- `en.json`, `fr.json`; "Still v4" entry after `OSCfunctions.kt:98`; `docs/osc-reference.md`, user guide, quick start; version bump.
+
+## Go.dot (`D:\dev\go.dot`)
+
+**G1. Decisions and rows**
+- A new section in `docs/godot-namespace-draft-0.1.md`; `docs/godot-authoring-protocol-0.1.md` §3, §4.5, §7.1 and the §8 bullet.
+- `docs/parameters/godot-parameters.csv`: show rows for the second host, port and query port; a runtime row for the host that leads. Regenerate the schema header, plain CSV and `show.rng`.
+
+**G2. Model and sender**
+- `src/wfg/engine/tree/Mount.h/.cpp`: the fields; the leader held in `MountTable` by mount id; one helper for the address to read from.
+- `tree/TreeCommands.cpp`: read the rows, IPv4 check on the second host.
+- `tree/MountSender.h/.cpp`: second address in `Destination`, `destinationFor`, `deliver` (result from the leader's send) and `queueQuery` (leader only).
+
+**G3. Declare and `mount.pair`**
+- `tree/AuthoringCommands.h/.cpp`: a declare from either known host sets the leader without a show edit; the new command; answers to the leader. The handler gets access to `MountTable`.
+- `Console.cpp`: the four registration sites, both hosts in the allowed list and the heard rule (`:9323-9406`). `tree/HeardBox.h`: drop the other host's reports.
+
+**G4. Read from the leader**
+- `cue/Runner.cpp`, `cue/OscJob.h`: take the read address when asking, not from the copy in the job.
+- `tree/MountProbe.cpp`: re-key silence and in-flight questions when the leader changes.
+- `tree/DiscoveryCommands.cpp` (discovering the backup must not move the host), `tree/PresetCommands.cpp:222-228`, `tree/ParameterTree.cpp` (publish the runtime row).
+
+**G5. Screen, tests, guides**
+- `client/model/Devices.h/.cpp`, `client/ui/ShowSettingsWindow.cpp`: both hosts and which leads.
+- A new blackbox with two mock processors and one mount; cases in `authoring.py` and `redundancy_failover.py`; unit cases in `AuthoringTests`, `NetworkCueTests`, `MountTests`, `OscQueryTests`, `VerifiedCueTests`, `ShowSettingsUiTests`.
+- Both Try It Out guides, the authoring guide §4, §10, §11, the README.
+
+## Plugins (`d:\dev\WFS_DIY_v1\Plugin`)
+
+**PL1. Two hosts in the Master**
+- A second host and port set in `Source/Master/MasterProcessor.h:61-65`, the editor (`MasterEditor.cpp:196-208`) and the saved state.
+- Two OSC transports (`Source/Shared/OscTransport.cpp`), every move to both, a "last sent" record per destination (`Source/Shared/RateLimiter.cpp`).
+- Two OSCQuery clients; feedback is taken from the one whose `/wfs/pair/sending` is 1. Tracks and the bridge do not change. A plugins release.
+
+## Not in this plan
+
+- Automatic audio changeover, a build without a GUI, a shared floating IP address, matching the two interfaces' latency.
+
+## Verification
+
+- **WFS-DIY self-test** `WFS_TEST_PAIR=1`: record round trip, ring replay, difference-apply of a seat, fingerprint ignoring machine rows.
+- **Control-replay driver** `tools/validation/control-replay/pair_check.py` with a mock peer:
+  - app as backup under a mock main: stream applied once, direct UDP ignored, handshake only to the tablet mock, takeover within the timeout, ring replayed;
+  - app as main over a mock backup: each item sent once, local edits sent, seat on connect, verdict shown.
+- **Tablet**: JVM tests of T3, then the tablet against the two desktop mocks.
+- **Go.dot**: its blackbox with two mock processors; existing pair and mount tests stay green.
+- **Wire fixtures**: bytes of `/remote/pair` and `/godot/cmd/mount/pair` captured from the processor, checked in the tablet's and Go.dot's tests.
+- **Real pair on the farm**: dev box as main, Mac mini or NUC as backup. Three senders flood both; kill the main or pull its cable; compare both saved XML after a scripted show; launch the NUC with no display.
+- **By hand with you**: audio changeover while listening, the tablet on both processors, plugins in a DAW, Go.dot with a locked show through a takeover.
+
+## Order of work
+
+1. Started after v1.0.0beta77 (PRs #34 to #38 merged, the output and effects panels in). R0 and T1 touch nothing shared and go first.
+2. R1 to R6: the pair works, controllers still point at the main.
+3. R7: the processor speaks W2, W3 and W4. From here the three others can be done in any order: T2 to T4, PL1, G1 to G5.
+4. R8, R9.
+
+One PR at a time per repository (Mac runners). Releases follow the usual flow: app and plugins together when PL1 ships, tablet on its own tag.
