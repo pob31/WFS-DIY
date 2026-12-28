@@ -2,7 +2,7 @@
 
 All notable changes to WFS DIY are documented in this file, organized by release tag (newest first). Sections marked "also tagged" note commits that carry more than one tag (e.g. a plugin-track tag and an app beta tag landing on the same commit). A leading **Unreleased** section, when present, collects work that has landed but not yet been tagged; it is renamed to the tag at release.
 
-## Unreleased
+## v1.0.0beta77 — 2026-12-28 (also tagged plugins-v0.0.14)
 
 ### Added
 - **Arrange the outputs** (System Config, next to the output count). Drag outputs to another place in the list, several at a time if you select them, remove any one, or add one. Mutes and the hardware patch stay with their speaker: front fills added for one venue can go first without shifting the muted subs of the voices by as many speakers.
@@ -44,6 +44,11 @@ All notable changes to WFS DIY are documented in this file, organized by release
 **DAW plugins**
 - Closing the Master's window no longer overwrites or erases the Custom addresses that the DAW restored meanwhile. An open window shows the restored project, ADM values included.
 - With the app's computer given by name, the moves arrive. They went to its first address, often an IPv6 one. A name nobody knows is reported.
+
+### Chore / Internal
+- New control-replay drivers `channel_order_check.py` and `two_tablets_check.py`; self-test `WFS_TEST_CHANNEL_ORDER` (outputs O1 to O28, effects F1 to F9) and Y3b. `spatcore-tests` covers IR changes while the reverb's nodes run in parallel, holes after a hold-up and late blocks.
+- CI: the load test of the head-tracker plugin starts its test app itself, without `perl`, so that the job also passes on a Mac of our own.
+- spatcore pinned to 7387fca.
 
 ## v1.0.0beta76 — 2026-12-27 (also tagged plugins-v0.0.13)
 
