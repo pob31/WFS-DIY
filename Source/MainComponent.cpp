@@ -16667,6 +16667,12 @@ void MainComponent::handleProcessingChange(bool enabled)
     if (enabled)
         loadAudioPatches();
 
+    // The reverb's thread before the callback feeds it: what is pushed with nobody
+    // pulling yet stays ahead of the reverb, which is that much later until the
+    // next start
+    if (enabled && audioEngineStarted && reverbEngine)
+        reverbEngine->startProcessing();
+
     processingEnabled = enabled;
 
     // When starting processing, close the audio interface window and stop test signals
@@ -21389,6 +21395,15 @@ void MainComponent::timerCallback()
             // Check for reverb dropouts every ~1s (200 ticks at 5ms)
             if ((timerTicksSinceLastRandom % 200) == 100)
             {
+                // Once: it stays so until the buffer size changes
+                if (const double later = reverbEngine->getExtraDelayMs(); later != reverbExtraDelayLoggedMs)
+                {
+                    reverbExtraDelayLoggedMs = later;
+                    if (later > 0.0)
+                        WFSLogger::getInstance().logWarning ("Reverb: its blocks kept arriving late, so it now plays up to "
+                                                             + juce::String (later, 1) + " ms later and stays whole");
+                }
+
                 uint64_t drops = reverbEngine->getAndResetDropoutCount();
                 if (drops > 0)
                 {

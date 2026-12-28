@@ -726,6 +726,7 @@ private:
     std::optional<juce::String> lastPushedIRKey;    // the file itself: path, size, time; empty = no IR
     bool irRecheckPending = false;                  // a reload may have replaced the file
     float lastPushedIRTrim = -1.0f;
+    double reverbExtraDelayLoggedMs = 0.0;      // what the log has said of ReverbEngine::getExtraDelayMs()
     float lastPushedIRLength = -1.0f;
 
     // Binaural SOFA (HRTF) set tracking: the 50 Hz poll reloads/re-cooks when
