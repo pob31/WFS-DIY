@@ -451,6 +451,12 @@ private:
     Pair::Manager pairManager;
     bool pairBannerPending = false;     // showPairStatus: the banner follows a moment later
 
+    // How long past the link's timeout a following machine keeps what it holds
+    // back: a leader that is there and acts on nothing (a show being opened)
+    // may be gone when it stops, and what arrived meanwhile is then this
+    // machine's to act on. The ring is bounded by count and size anyway.
+    static constexpr int pairHoldBackExtraMs = 15000;
+
     // MCP server (AI control surface — Phase 1 Block 3 skeleton).
     // Started after the audio engine + parameter system are ready; the
     // NetworkTab UI surfaces start/stop/port in Phase 1 Block 6.

@@ -10,6 +10,7 @@ Approved 2026-12-28. This file is the shared reference for the four repositories
 | R2 gate and hold | built on `feature/redundancy-gate-hold`, on top of R1 (2026-12-28) |
 | R3 stream of network commands | built on `feature/redundancy-stream`, on top of R2 (2026-12-28) |
 | R0 to R3 on macOS | checked on the Mac mini at `ce0e79c1` (2026-12-28): launch checks, pair self-test, `pair_check.py` |
+| A real pair | Mac mini as main, PC as backup, over the network (2026-12-29, `eeb45758` on `feature/redundancy-link-threads`): link, stream both ways, steps applied once, takeover when the main is killed, the restarted main follows |
 | R4 to R9, T2 to T4, PL1 | not started |
 | G1 to G5 | not started; no edit in Go.dot before its 0.2.15 release |
 
@@ -137,8 +138,17 @@ Each stage is one PR against `main`. New code in `Source/Network/Pair/`; queue-l
 - **Nothing depends on the seat yet.** The section is hidden unless a role is set on that computer (or `pairShowPanel=1`), so that a release before R6 cannot look like a protection.
 - Checks: self-test `WFS_TEST_PAIR=1` (32 seat rules); `tools/validation/control-replay/pair_check.py` (the app as backup and as main against a stand-in peer, 8 cases); `WFS_TEST_PAIR_COMMAND=<takeOver|handOver|keep>@<ms>` gives a command without the screen.
 
+**R1, after the first real pair (2026-12-29): the link does not depend on the message thread.**
+- Found with a Mac mini as main and a PC as backup. The hello and the beats came from each machine's message thread, so a machine opening its show said hello too late and was given up on, and a window laid out for a second was a link lost: the pair ended as two mains.
+- The hello is said by the link's thread the moment a connection is made; the beats by the link's writer, every 20 ms. `/pair/beat ,iii`: counter, sending, milliseconds since this machine's message thread last ran.
+- The link is lost when nothing at all arrives for the timeout: the computer or the network is gone. A machine that is there and acts on nothing (its message thread held up) keeps its seat; the other one logs it after 3 s. **Nothing takes over by itself from a machine that is only busy**: it may be opening a show, and it acts on everything that waited in its queue when it comes back. An operator can take over. (An alarm on the screen for it is still to do, with W2.)
+- At a takeover the gate opens from the last moment the other machine's message thread ran, less the 500 ms of R3.
+- A break that the link mends at once is not a machine lost. The backup dials once more (150 ms) before it tells of the end and the main waits for it (300 ms); the seats stay while the new connection's hello is waited for, once, for two seconds. A command given meanwhile is refused. The leader goes on streaming on the new connection; what it acted on while there was none never reaches the follower, which says so in its log. **R5 must realign after a mended break.**
+- The hello still carries 0 for both ports: `setOwnPorts` is to be called when R7 needs them.
+- Checks: `pair_check.py` cases `busy` (message thread held, as main and as backup: beats, hello during the hold), `stalled` (a leader that acts on nothing, then dies), `mend` (a break with the app as a main that follows), the break in `follow`; the real pair above.
+
 **R2. Gate and hold** - built
-- Gate (`Source/Network/Pair/PairGate.h`, in front of `OSCIngestQueue::push` for UDP, TCP and the ADM-OSC ports): closed while the machine FOLLOWS. What arrives is kept in a ring (8192 datagrams, 8 MB, the link's timeout + 2 s). Let through: `/remote/pong`, `/remote/heartbeatAck`, `/remote/disconnect`, `/wfs/pair/*`; never a bundle.
+- Gate (`Source/Network/Pair/PairGate.h`, in front of `OSCIngestQueue::push` for UDP, TCP and the ADM-OSC ports): closed while the machine FOLLOWS. What arrives is kept in a ring (8192 datagrams, 8 MB, the link's timeout + 15 s: a leader held up for a while may be gone when it stops). Let through: `/remote/pong`, `/remote/heartbeatAck`, `/remote/disconnect`, `/wfs/pair/*`; never a bundle.
 - Hold: on whenever the machine does not SEND (following, or a backup waiting). One switch in `OSCConnection::send`, so no path gets round it; `OSCManager` also stops early where it would build something for nothing (rate limiter, dumps, repeats, visualisation, map, Go.dot declare). Let out: `/remote/ping`, `/remote/heartbeat`, `/remote/disconnect`, `/findDevice`.
 - A backup that WAITS (it has never seen its main) holds with its gate open: it acts on what it is sent, as a processor alone would, and says nothing. Its state is replaced by the main's when they link (R5).
 - A tablet that answers a holding machine's ping is connected to it and gets no dump. It gets one when the hold ends.
@@ -166,6 +176,14 @@ Each stage is one PR against `main`. New code in `Source/Network/Pair/`; queue-l
 - Checks: self-test `WFS_TEST_PAIR=1` (87 checks); `pair_check.py` cases `follow` (app as backup under a stand-in that streams), `lead` (app as main, the records it sends, 1500 large ones whole and in order) and `stall` (a backup that stops reading does not hold the main up).
 
 **R4. Stream of local edits, both ways** (W1 tree, cmd)
+- Surveyed 2026-12-29 (WFS-DIY `f1ba286f`), before any code. What it changes in the lines below:
+  - **The origin tag cannot tell a network write from a local one.** Only sliders are tagged UI; dials, buttons, combos, text fields, joysticks, map drags and undo write with no tag, and so do the deferred writes of the OSC handlers (`callAsync`, `runInArrivalOrder`, the queued updates, fade steps). The mirror needs a marker of its own for "this write comes from a message of the stream": set around every deferred write of `OSCManager`, as `ScopedIncomingProtocol` already is for most of them.
+  - A mirrored write that the follower also makes by itself is harmless (same value, set twice); a missed one is a divergence. So the filter is there for the volume, not for correctness: when in doubt, mirror.
+  - The root tree is one object, modified in place by loads (`getState()`), so one listener holds.
+  - Not to mirror (this computer's): `AudioPatch` (but for the patch switch), `IO` `algorithmDSP` / `runDSP` / the controller devices / `ProjectFolder`, `Master` `algorithmDeviceId` / `gpuPipelineDepth`, the reverb and effects GPU devices and worker threads, `Network` `networkInterface` / `networkCurrentIP` / the ports, `Tracking` `trackingPsnInterface`, the whole `Binaural` node, `UI`, each input's `lightpadZoneId` and `inputSolo`.
+  - Written at a high rate with nobody acting: fade steps and input AutomOtion (50 Hz), tracking (60 Hz). All three are each machine's own from the same command, and must be left out.
+  - Beside the tree, to carry as commands: array mutes, reverb Mute Pre / Mute Post / Solo Reverbs and Solo Effects (atomics in `MainComponent`), AutomOtion start / stop / pause from the screen (the `otomo*` verbs exist over OSC), the sampler's touches, processing (R6).
+  - Files: snapshot store / update / delete / scope edit, Store Complete Config and the per-tab stores.
 - `PairTreeMirror`: a root-tree listener using JUCE's `ValueTreeSynchroniser` encoding and `applyChange`. It skips changes made inside a network dispatch, changes from the peer, derived writes and machine rows.
 - Tree changes travel by place in two trees kept identical by the seat. Anything that names a channel from outside (commands, the seat's cross-checks, messages to controllers) goes by its permanent number: inputs, outputs and effects all have one since beta77.
 - Origin audit first: tag fade steps (`Source/Network/OSCParameterRamper.h`) and LFO writers with `OriginTagScope`; AutomOtion, tracking, hardware and file loads are tagged already.

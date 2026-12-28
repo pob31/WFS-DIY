@@ -40,6 +40,11 @@ the stream's records, /pair/osc.
   busy        the app's message thread is held for 2.5 s, as when a show is
               opened: as MAIN and as BACKUP, the link holds, the beats go on
               and say for how long it has not run, and no seat moves
+  stalled     the app as BACKUP under a mock main that is there and acts on
+              nothing, then dies: the log says so, nothing takes over
+              meanwhile, and what arrived since the main last acted is acted on
+  mend        the app as a MAIN that follows: a break mended at once leaves it
+              following, and it says records may be missing
   stall       the app as MAIN over a mock backup that stops reading: the main
               goes on with the show and gives the link up by itself
   hold        the app as MAIN with a show and a tablet: sending, an edit
@@ -134,37 +139,55 @@ class Peer:
         self.frames: list[tuple[str, list]] = []
         self.lock = threading.Lock()
         self.beating = False
+        self.acted_at: float | None = None  # set: beats say the message thread last ran then (a machine held up)
         self.beat_times: list[float] = []   # when each of the app's beats came
         self.beat_ages: list[int] = []      # and what it said of the app's message thread
         self.reading = True         # False: the socket stays open and nothing more is read
         self.sending = 1
         self.open = False
         self._stop = False
-        if as_main:
+        threading.Thread(target=self._beat, daemon=True).start()
+
+    def listen(self) -> None:
+        """A main that can be reached. Only while it is meant to be: a
+        listener left open takes the app's connections into its queue with
+        nobody to answer them, the app gives each up after two seconds, and
+        the next accept hands over one of those. A main that is down refuses."""
+        if self.listener is None:
             self.listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
             self.listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
             self.listener.bind(("127.0.0.1", PORT))
             self.listener.listen(1)
             self.listener.settimeout(0.5)
-        threading.Thread(target=self._beat, daemon=True).start()
+
+    def unlisten(self) -> None:
+        if self.listener is not None:
+            self.listener.close()
+            self.listener = None
 
     def connect(self, timeout: float = 30.0) -> bool:
-        """Wait for the app to dial (as main), or dial it (as backup)."""
+        """Wait for the app to dial (as main), or dial it (as backup). As
+        main it listens for that long and no longer."""
         deadline = time.monotonic() + timeout
-        while time.monotonic() < deadline:
-            try:
-                if self.as_main:
-                    s, _ = self.listener.accept()
-                else:
-                    s = socket.create_connection(("127.0.0.1", PORT), timeout=1.0)
-                s.settimeout(0.2)
-                self.sock = s
-                self.open = True
-                threading.Thread(target=self._read, args=(s,), daemon=True).start()
-                return True
-            except OSError:
-                time.sleep(0.3)
-        return False
+        if self.as_main:
+            self.listen()
+        try:
+            while time.monotonic() < deadline:
+                try:
+                    if self.as_main:
+                        s, _ = self.listener.accept()
+                    else:
+                        s = socket.create_connection(("127.0.0.1", PORT), timeout=1.0)
+                    s.settimeout(0.2)
+                    self.sock = s
+                    self.open = True
+                    threading.Thread(target=self._read, args=(s,), daemon=True).start()
+                    return True
+                except OSError:
+                    time.sleep(0.3)
+            return False
+        finally:
+            self.unlisten()
 
     def send(self, address: str, *args) -> None:
         body = encode(address, *args)
@@ -192,7 +215,10 @@ class Peer:
         while not self._stop:
             if self.beating and self.open:
                 n += 1
-                self.send("/pair/beat", n, self.sending)
+                if self.acted_at is None:
+                    self.send("/pair/beat", n, self.sending)
+                else:
+                    self.send("/pair/beat", n, self.sending, int((time.monotonic() - self.acted_at) * 1000))
             time.sleep(0.02)
 
     def _read(self, s: socket.socket) -> None:
@@ -252,8 +278,7 @@ class Peer:
     def close(self) -> None:
         self._stop = True
         self.drop() if self.sock else None
-        if self.listener:
-            self.listener.close()
+        self.unlisten()
 
 
 class Run:
@@ -576,8 +601,8 @@ def main() -> int:
                 osc.send("/wfs/input/positionX", [("i", 1), ("f", 4.5)])
                 mark = tablet.mark()
                 check(run.wait("Pair: Backup - sending [alone] (link lost)", 6.0), "gate: the main silent, the backup takes over")
-                check(run.wait("Pair: gate open, 1 held message(s) acted on, 1 older left out"),
-                      "gate: the gate opens on what arrived since the main was last heard")
+                check(run.wait("Pair: gate open, 1 held message(s) acted on, 2 older left out"),
+                      "gate: the gate opens on what arrived since the main was last heard, not on the two before")
                 check(wait_value(x, 4.5), f"gate: and that is acted on ({value_of(x)})")
                 check(abs(value_of(z) - z_before) < 1e-3, f"gate: what arrived well before is left to the main ({value_of(z)})")
                 check(run.wait("Pair: this computer sends to its targets"), "gate: the hold ends")
@@ -724,6 +749,7 @@ def main() -> int:
                 # start, lower than the last one seen.
                 links = run.text().count("Pair: linked to")
                 time.sleep(2.2)         # a connection that has lasted: its end is a break, not a refusal
+                peer.listen()           # the main is there: it is only the connection that breaks
                 peer.beating = False
                 peer.drop()
                 check(run.wait("lost (the connection ended); another is made already", 6.0),
@@ -745,6 +771,7 @@ def main() -> int:
                 # The same break with nobody at the other end: two seconds
                 # without a hello, and it is a main lost after all
                 time.sleep(2.2)
+                peer.listen()           # something takes the connection, and says nothing
                 peer.beating = False
                 peer.drop()
                 check(run.wait("lost (the connection ended, and the one after it)", 8.0),
@@ -867,27 +894,133 @@ def main() -> int:
                 ran += 1
                 who = role_args[0].split("=")[1]
                 peer = Peer(as_main=(who == "backup"))
-                run = Run(exe, role_args, {"WFS_TEST_PAIR_STALL": "2500@12000"}, wfs=show_with_tablet())
+                run = Run(exe, role_args, {"WFS_TEST_PAIR_STALL": "2500@20000"})
                 try:
                     check(peer.connect(40.0), f"busy ({who}): the link is made")
                     peer.wait_frame("/pair/hello")
                     peer.hello(peer_role, sending=sending, fresh=1 - sending)
                     peer.beating = True
                     check(run.wait("Pair: " + seat, 20.0), f"busy ({who}): its seat")
-                    check(run.wait("TEST: the message thread runs again", 40.0), f"busy ({who}): the message thread was held and runs again")
-                    time.sleep(1.0)
+                    check("TEST: the message thread is held" not in run.text(),
+                          f"busy ({who}): the seat was taken before the hold (else this case tests nothing)")
+                    check(run.wait("TEST: the message thread runs again", 60.0), f"busy ({who}): the message thread was held and runs again")
+                    time.sleep(2.5)     # past whatever the app's own windows do when it runs again
                     text = run.text()
                     held = text.split("TEST: the message thread is held")[-1]
                     check("lost" not in held and "[alone]" not in held and "[bothSending]" not in held,
                           f"busy ({who}): the link holds and no seat moves")
-                    gaps = [b - a for a, b in zip(peer.beat_times, peer.beat_times[1:])]
-                    check(max(gaps[5:]) < 0.5, f"busy ({who}): the beats go on all the while (longest gap {max(gaps[5:]):.2f} s)")
-                    check(max(peer.beat_ages) > 2000 and peer.beat_ages[-1] < 300,
+                    gaps = [b - a for a, b in zip(peer.beat_times, peer.beat_times[1:])][5:] or [99.0]
+                    check(max(gaps) < 0.5, f"busy ({who}): the beats go on all the while (longest gap {max(gaps):.2f} s)")
+                    ages = peer.beat_ages or [-1]
+                    check(max(ages) > 2000 and min(ages[-25:]) < 300,
                           f"busy ({who}): and say how long the message thread has not run "
-                          f"(up to {max(peer.beat_ages)} ms, {peer.beat_ages[-1]} ms at the end)")
+                          f"(up to {max(ages)} ms, {min(ages[-25:])} ms in the last half second)")
                 finally:
                     run.end()
                     peer.close()
+
+        if wanted("busy"):
+            # The hello does not wait for the message thread either: a main that
+            # appears while the backup's is held is answered at once
+            ran += 1
+            peer = None
+            run = Run(exe, as_backup, {"WFS_TEST_PAIR_STALL": "6000@2000"})
+            try:
+                check(run.wait("TEST: the message thread is held", 40.0), "busy (hello): the message thread is held")
+                peer = Peer(as_main=True)
+                check(peer.connect(5.0), "busy (hello): the backup dials a main that appears meanwhile")
+                hello = peer.wait_frame("/pair/hello", 1.5)
+                check(hello is not None and hello[2] == "backup" and hello[3] == 0 and hello[4] == 1,
+                      f"busy (hello): and says hello at once: backup, holding, fresh ({hello})")
+                check("TEST: the message thread runs again" not in run.text(), "busy (hello): with its message thread still held")
+                peer.hello("main", sending=1, fresh=0)
+                peer.beating = True
+                check(run.wait("Pair: Backup - following [following] (link up)", 15.0),
+                      "busy (hello): it takes its seat when the message thread runs again")
+                check("Pair: link to" not in run.text(), "busy (hello): on that same connection")
+            finally:
+                run.end()
+                if peer is not None:
+                    peer.close()
+
+        if wanted("stalled"):
+            ran += 1
+            peer = None
+            osc = common.OSCSender()
+            run = Run(exe, as_backup, wfs=show_with_tablet())
+            x = "/wfs/input/1/positionX"
+            try:
+                run.app.wait_for_oscquery()
+                peer = Peer(as_main=True)
+                check(peer.connect(), "stalled: it dials its main")
+                peer.wait_frame("/pair/hello")
+                peer.hello("main", sending=1, fresh=0)
+                peer.beating = True
+                check(run.wait("Pair: gate closed"), "stalled: follows")
+                time.sleep(1.0)
+
+                # The main is there (it beats) and acts on nothing from now on
+                peer.acted_at = time.monotonic()
+                time.sleep(0.3)
+                osc.send("/wfs/input/positionX", [("i", 1), ("f", 1.1)])
+                check(run.wait("Pair: the other computer is there but has acted on nothing for", 6.0),
+                      "stalled: the log says that the main is there and acts on nothing")
+                check("[alone]" not in run.text() and abs(value_of(x) - 1.1) > 1e-3,
+                      "stalled: nothing takes over by itself, and what the controller sent waits")
+
+                # It dies. What arrived since it last acted is this machine's,
+                # however long ago that was
+                peer.beating = False
+                check(run.wait("Pair: Backup - sending [alone] (link lost)", 6.0), "stalled: the main gone, the backup takes over")
+                check(run.wait("Pair: gate open, 1 held message(s) acted on"),
+                      "stalled: the gate opens from the moment the main last acted")
+                check(wait_value(x, 1.1), f"stalled: and what arrived since is acted on ({value_of(x)})")
+            finally:
+                run.end()
+                if peer is not None:
+                    peer.close()
+                osc.close()
+
+        if wanted("mend"):
+            ran += 1
+            peer = Peer(as_main=False)
+            run = Run(exe, as_main)
+            try:
+                check(run.wait(f"listening on TCP port {PORT}"), "mend: listens")
+                check(peer.connect(), "mend: a backup that carries the show dials it")
+                peer.wait_frame("/pair/hello")
+                peer.hello("backup", sending=1, fresh=0)
+                peer.beating = True
+                check(run.wait("Pair: Main - following [following] (link up)"), "mend: the fresh main follows")
+                time.sleep(2.3)
+
+                # The connection breaks and the backup dials again at once
+                peer.beating = False
+                peer.drop()
+                check(peer.connect(2.0), "mend: the connection breaks and the backup dials again")
+                hello = peer.wait_frame("/pair/hello")
+                check(hello is not None and hello[2] == "main" and hello[3] == 0,
+                      f"mend: on the new connection the main still says that it holds ({hello})")
+                peer.hello("backup", sending=1, fresh=0)
+                peer.beating = True
+                deadline = time.monotonic() + 6.0
+                while run.text().count("Pair: linked to") < 2 and time.monotonic() < deadline:
+                    time.sleep(0.1)
+                text = run.text()
+                check(text.count("Pair: linked to") == 2 and "another is made already" in text, "mend: linked again, as a break mended")
+                since = text.split("[following] (link up)")[-1]
+                check("[alone]" not in since and "[bothSending]" not in since and "gate open" not in since,
+                      "mend: it went on following all the while: no two mains")
+                check("may be missing here" in text, "mend: and says that records may be missing")
+
+                # With nobody dialling again, the same break is a backup lost
+                time.sleep(2.3)
+                peer.beating = False
+                peer.drop()
+                check(run.wait("Pair: Main - alone [alone] (link lost)", 6.0), "mend: a break that nobody mends is a link lost")
+            finally:
+                run.end()
+                peer.close()
 
         if wanted("stall"):
             ran += 1

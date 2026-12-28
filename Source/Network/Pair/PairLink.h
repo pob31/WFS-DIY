@@ -154,12 +154,18 @@ public:
     /** The same for a frame built by hand: one OSC message's bytes. */
     bool sendFrame (const void* body, size_t bodySize, int connection)
     {
-        if (bodySize == 0 || bodySize > static_cast<size_t> (maxFrameBytes) || connection != connectionSerial.load())
+        if (bodySize == 0 || bodySize > static_cast<size_t> (maxFrameBytes))
             return false;
 
         bool full = false;
         {
             const juce::ScopedLock lock (outboxLock);
+
+            // Under the lock: three threads leave frames here, and one that
+            // was held up with a frame for a connection that has ended must
+            // not empty what the next connection has left since (its hello)
+            if (connection != connectionSerial.load())
+                return false;
 
             if (outboxFor != connection)
             {
@@ -294,14 +300,15 @@ private:
             const bool lasted = juce::Time::getMillisecondCounter() - began >= 2000;
 
             // A BREAK IS NOT A MACHINE LOST. The one that dials tries once
-            // more, at once, before it tells of the end: when the other
-            // machine is there, the end of the old connection is told with
-            // the new one in place, and whoever hears of it can tell a mended
-            // break from a lost machine without racing this thread. (A
-            // machine that is gone refuses at once; one that is off is found
-            // by its silence, long before its connection ends.)
-            if (lasted && role == Role::backup && ! threadShouldExit())
-                next = dialOne (150);
+            // more, at once, before it tells of the end, and the one that
+            // listens gives it the time to: when the other machine is there,
+            // the end of the old connection is told with the new one in
+            // place, and whoever hears of it can tell a mended break from a
+            // lost machine without racing this thread. (A machine that is
+            // gone refuses at once; one that is off is found by its silence,
+            // long before its connection ends.)
+            if (lasted && ! threadShouldExit())
+                next = role == Role::backup ? dialOne (redialMs) : acceptOne (2 * redialMs);
 
             if (next != nullptr)
             {
@@ -319,7 +326,8 @@ private:
         }
     }
 
-    std::unique_ptr<juce::StreamingSocket> acceptOne()
+    /** Waits for a connection: for good with a negative time, else for so long. */
+    std::unique_ptr<juce::StreamingSocket> acceptOne (int waitMs = -1)
     {
         {
             const juce::ScopedLock lock (socketLock);
@@ -341,6 +349,9 @@ private:
                 listener = std::move (fresh);
             }
         }
+
+        if (waitMs >= 0 && listener->waitUntilReady (true, waitMs) <= 0)
+            return nullptr;
 
         // Blocks until a backup dials, or until stop() closes the listener
         std::unique_ptr<juce::StreamingSocket> accepted (listener->waitForNextConnection());
@@ -590,6 +601,12 @@ private:
                 const int beatsFor = link.beatsFor.load();
                 const auto now = juce::Time::getMillisecondCounter();
 
+                // With no connection the next beat is "now": left where it
+                // was, it would be behind the counter's half turn after 25
+                // days without a backup, and no beat would ever be due again
+                if (beatsFor == 0)
+                    nextBeat = now;
+
                 if (beatsFor != 0 && static_cast<juce::int32> (now - nextBeat) >= 0)
                 {
                     nextBeat = now + static_cast<juce::uint32> (beatIntervalMs);
@@ -636,6 +653,7 @@ private:
 
     static constexpr size_t maxOutboxBytes = 8u << 20;
     static constexpr juce::uint32 stalledWriteMs = 3000;
+    static constexpr int redialMs = 150;        // a break: how long the dialler tries again before it tells
 
     juce::CriticalSection socketLock;
     std::unique_ptr<juce::StreamingSocket> listener;

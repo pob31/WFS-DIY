@@ -3335,7 +3335,7 @@ MainComponent::MainComponent()
     {
         if (oscManager != nullptr)
         {
-            oscManager->setPairHoldBackMs (pairManager.getSettings().timeoutMs + 2000);
+            oscManager->setPairHoldBackMs (pairManager.getSettings().timeoutMs + pairHoldBackExtraMs);
             oscManager->setPairSeat (holds, follows, replaySinceMs);
         }
     };
@@ -3375,7 +3375,7 @@ MainComponent::MainComponent()
         {
             pairManager.applySettings (Pair::Settings::load());
             if (oscManager != nullptr)
-                oscManager->setPairHoldBackMs (pairManager.getSettings().timeoutMs + 2000);
+                oscManager->setPairHoldBackMs (pairManager.getSettings().timeoutMs + pairHoldBackExtraMs);
             networkTab->getRedundancyPanel().setPair (pairManager.getSettings(), pairManager.getStatus());
             showPairStatus();
         };

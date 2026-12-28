@@ -180,6 +180,7 @@ public:
         refusalText.clear();
         connectionAnnounced = false;
         announcedConnection = 0;
+        relinking = false;
 
         // everLinked and acted are kept: they are the machine's since it was
         // launched, not this start's. A main that changes one of its settings
@@ -245,10 +246,25 @@ public:
     /** An operator's command. Returns why it was refused, or nullptr when done. */
     const char* command (Command what)
     {
+        // A break being mended: the seats are held as they were until the new
+        // connection's hello, which would undo whatever was decided now
+        if (relinking)
+        {
+            WFSLogger::getInstance().logWarning ("Pair: " + juce::String (toString (what))
+                                                 + " refused: the link is being made again, try in a moment");
+            return "not-linked";
+        }
+
+        // A machine that stops following acts on what arrived since the other
+        // one last acted, which is "now" unless that one is held up
+        if (status.linked && status.state == State::following)
+            replaySinceMs = peerActedAtMs.load();
+
         const auto outcome = onCommand (status.role, status.state, status.linked, what);
 
         if (outcome.refused())
         {
+            replaySinceMs.reset();
             WFSLogger::getInstance().logWarning ("Pair: " + juce::String (toString (what)) + " refused: " + outcome.refusal);
             return outcome.refusal;
         }
@@ -278,12 +294,14 @@ public:
         nothing unless this machine leads a linked pair. Never waits. */
     void stream (const juce::MemoryBlock& bytes, const juce::String& senderIP, int senderPort, int port, bool tcp)
     {
-        if (! status.linked || status.state != State::leading)
+        if (status.state != State::leading || ! (status.linked || relinking))
             return;
 
+        // While a break is being mended the records go on the connection
+        // there is: the other machine still follows, and takes them
         const auto frame = StreamCodec::encode (static_cast<juce::int32> (++streamCounter), senderIP, senderPort, port, tcp,
                                                 bytes.getData(), bytes.getSize());
-        if (link.sendFrame (frame.getData(), frame.getSize(), announcedConnection))
+        if (link.sendFrame (frame.getData(), frame.getSize(), relinking ? link.currentConnection() : announcedConnection))
             ++streamedTotal;
     }
 
@@ -295,6 +313,9 @@ public:
     juce::uint64 getStreamedTotal() const noexcept          { return streamedTotal; }
     juce::uint64 getStreamTakenTotal() const noexcept       { return streamTaken.load(); }
     juce::uint64 getStreamGapsTotal() const noexcept        { return streamGaps.load(); }
+
+    /** Breaks mended while this machine followed: records may be missing after each. */
+    int getStreamBreaksTotal() const noexcept               { return streamBreaks; }
 
     /** Called after anything in the status changed. */
     std::function<void()> onChanged;
@@ -524,6 +545,16 @@ private:
             refusal = Alarm::none;
             lastRefusalLogged.clear();
 
+            // A break was mended and this machine went on following: what the
+            // other one acted on while there was no connection never came.
+            // Said here; mended by the show check (R5).
+            if (relinking && status.state == State::following)
+            {
+                ++streamBreaks;
+                WFSLogger::getInstance().logWarning ("Pair: the connection broke and was made again: what the other computer"
+                                                     " acted on meanwhile may be missing here");
+            }
+
             helloHeard = true;
             relinking = false;
             lastHeardMs.store (juce::Time::getMillisecondCounter());
@@ -654,6 +685,7 @@ private:
         // act on: nobody else did
         replaySinceMs = peerActedAtMs.load();
         peerStalledSaid = false;
+        relinking = false;
 
         status.linked = false;
         status.peerSending = false;
@@ -771,6 +803,7 @@ private:
     std::atomic<int> peerAgeMs { 0 };
     bool peerStalledSaid = false;
     bool relinking = false;         // the connection ended with the next one made already: its hello is waited for
+    int streamBreaks = 0;
     std::atomic<juce::uint32> seatFrameMs { 0 };    // when the peer's last /pair/ask, hold or lead arrived
     std::optional<juce::uint32> replaySinceMs;      // for the next change of seat: from where the gate opens
     bool seatSaid = false, saidHolds = false, saidFollows = false;
