@@ -43,7 +43,7 @@ public:
                                         const std::function<int (int)>& numberToSlot,
                                         int highestOutput,
                                         const juce::ValueTree& effectsData,
-                                        int numEffects,
+                                        const std::function<int (int)>& scopeColumnOf,
                                         Skipped* skipped = nullptr)
     {
         GoDot::Cue cue;
@@ -91,7 +91,7 @@ public:
                 });
         }
 
-        appendEffectMessages (cue, effectsData, scope.effects, numEffects, highestOutput, gaps);
+        appendEffectMessages (cue, effectsData, scope.effects, scopeColumnOf, highestOutput, gaps);
         return cue;
     }
 
@@ -134,14 +134,14 @@ private:
         parameters QLabCueBuilder::collectEffectCues exports. */
     static void appendEffectMessages (GoDot::Cue& cue, const juce::ValueTree& effectsData,
                                       const WFSFileManager::ScopeMatrix& grid,
-                                      int numEffects, int highestOutput, Skipped& gaps)
+                                      const std::function<int (int)>& scopeColumnOf, int highestOutput, Skipped& gaps)
     {
         using Kind = OSCMessageRouter::ParsedEffectMessage::Kind;
         const auto& paths = OSCMessageBuilder::getEffectMappings();
 
-        QLabCueBuilder::forEachEffectNode (effectsData, numEffects,
+        QLabCueBuilder::forEachEffectNode (effectsData, scopeColumnOf,
             [&] (const juce::ValueTree& node, const juce::Identifier& nodeType,
-                 int instance, int band, int tap, int effectId)
+                 int instance, int band, int tap, int effectId, int column)
             {
                 for (int p = 0; p < node.getNumProperties(); ++p)
                 {
@@ -150,7 +150,7 @@ private:
                         continue;
 
                     const auto itemId = EffectsSnapshotScope::itemIdFor (nodeType, paramId);
-                    if (itemId.isEmpty() || ! grid.isIncluded (itemId, effectId - 1))
+                    if (itemId.isEmpty() || ! grid.isIncluded (itemId, column))
                         continue;
 
                     if (paths.find (paramId) == paths.end() || QLabCueBuilder::hasNoCueValue (node, paramId))

@@ -17,8 +17,7 @@
  * Dirty state uses the same key format as ExtendedSnapshotScope: "itemId_channelIndex".
  * One key set serves both families: every effects item id starts with "fx" and
  * no input item id does, so "fxEq2_1" (effect 2's EQ 2) can never be read as an
- * input key. An input key's channel is the input SLOT, an effect key's the DENSE
- * effect index - each grid asks with its own.
+ * input key. Either key's channel is its SLOT - each grid asks with its own.
  *
  * Reset events:
  *   - Any DAW OSC received (Protocol::OSC / ADMOSC) -> clear all
@@ -95,16 +94,20 @@ public:
         }
     }
 
-    /** The input channels changed places (ChannelOrderWatch): so do their flags. */
-    void rearrangeInputs (const std::vector<int>& cameFrom)
+    /** The channels of one family changed places (ChannelOrderWatch): so do their flags. */
+    void rearrangeInputs (const std::vector<int>& cameFrom)  { rearrange (cameFrom, true); }
+    void rearrangeEffects (const std::vector<int>& cameFrom) { rearrange (cameFrom, false); }
+
+private:
+    void rearrange (const std::vector<int>& cameFrom, bool inputs)
     {
         std::set<juce::String> next;
         for (const auto& key : dirtyKeys)
         {
             const auto itemId = key.upToLastOccurrenceOf ("_", false, false);
-            if (WFSFileManager::inputScopeTable().find (itemId) == nullptr)
+            if ((WFSFileManager::inputScopeTable().find (itemId) != nullptr) != inputs)
             {
-                next.insert (key);      // an effect's
+                next.insert (key);      // the other family's
                 continue;
             }
             for (size_t slot = 0; slot < cameFrom.size(); ++slot)
@@ -118,6 +121,7 @@ public:
         }
     }
 
+public:
     /** Begin suppression — dirty tracking is paused (e.g., during snapshot recall).
      *  Call endSuppressionAndClear() when done. */
     void beginSuppression()
@@ -288,7 +292,7 @@ private:
         return {};
     }
 
-    /** The DENSE index of an <Effect>: its ordinal among the <Effect>-typed
+    /** The slot of an <Effect>: its ordinal among the <Effect>-typed
         children of <Effects>, the count-by-type walk every effects accessor uses
         (WFSValueTreeState::getEffectState) - never id - 1, never indexOf. */
     int extractEffectChannelIndex (const juce::ValueTree& effect) const

@@ -70,17 +70,17 @@ public:
         addAndMakeVisible (statusLabel);
 
         refresh();
-        setSize (500, 560);
+        setSize (540, 580);
     }
 
     void resized() override
     {
         auto area = getLocalBounds().reduced (10);
-        hintLabel.setBounds (area.removeFromTop (92));
+        hintLabel.setBounds (area.removeFromTop (112));   // five lines, in the longest language
         area.removeFromTop (4);
         auto bottom = area.removeFromBottom (28);
         listBox.setBounds (area.withTrimmedBottom (6));
-        addButton.setBounds (bottom.removeFromLeft (170));
+        addButton.setBounds (bottom.removeFromLeft (210));
         statusLabel.setBounds (bottom);
     }
 

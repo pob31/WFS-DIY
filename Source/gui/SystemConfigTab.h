@@ -541,7 +541,7 @@ public:
         // (outputChannelsEditor uses default border)
         addAndMakeVisible(editOutputsButton);
         editOutputsButton.setButtonText(LOC("systemConfig.channelList.edit"));
-        editOutputsButton.onClick = [this] { openOutputListEditor(); };
+        editOutputsButton.onClick = [this] { showListEditor(new ChannelOrderListEditor(outputFamily()), LOC("systemConfig.outputList.title")); };
 
         addAndMakeVisible(reverbChannelsLabel);
         reverbChannelsLabel.setText(LOC("systemConfig.labels.reverbChannels"), juce::dontSendNotification);
@@ -552,6 +552,9 @@ public:
         effectChannelsLabel.setText(LOC("systemConfig.labels.effectChannels"), juce::dontSendNotification);
         addAndMakeVisible(effectChannelsEditor);
         // (effectChannelsEditor uses default border)
+        addAndMakeVisible(editEffectsButton);
+        editEffectsButton.setButtonText(LOC("systemConfig.channelList.edit"));
+        editEffectsButton.onClick = [this] { showListEditor(new ChannelOrderListEditor(effectFamily()), LOC("systemConfig.effectList.title")); };
 
         addAndMakeVisible(gettingStartedButton);
         gettingStartedButton.setButtonText(LOC("wizard.buttons.gettingStarted"));
@@ -1664,11 +1667,10 @@ public:
             reverbShiftDismissButton.setBounds(shiftBtnX + shiftBtnSize + spacing, y, shiftBtnSize, rowHeight);
             y += rowHeight + spacing;
 
-            // Effects has no shift button: the shift buttons move a channel's
-            // OSC numbering, and effect ids are dense with no permanent numbers
-            // to preserve.
+            // Effects has no shift buttons, which move a family's positions
             effectChannelsLabel.setBounds(x, y, labelWidth, rowHeight);
             effectChannelsEditor.setBounds(x + labelWidth + ei, y, editorWidth - ei * 2, rowHeight);
+            editEffectsButton.setBounds(shiftBtnX + (shiftBtnSize + spacing) * 2, y, scaled(110), rowHeight);
         }
 
         // UI Section
@@ -3109,8 +3111,8 @@ private:
                         "systemConfig.dialogs.reduceEffectChannels.message",
                         {{"current", juce::String(currentEffects)},
                          {"new", juce::String(newEffects)},
-                         {"start", juce::String(newEffects + 1)},
-                         {"end", juce::String(currentEffects)}}))
+                         {"channels", numbersFromSlot(newEffects, currentEffects, [this](int slot)
+                              { return parameters.getValueTreeState().getEffectChannelNumber(slot); })}}))
                     .withButton(LOC("systemConfig.dialogs.reduce"), 1)
                     .withButton(juce::MessageBoxButtonOptions(LOC("common.cancel"), 0).withRole(juce::MessageBoxButtonRole::cancel))
                     .withAssociatedComponent(this);
@@ -3715,6 +3717,7 @@ public:
         // handleChannelCountChange, which stops processing to rebuild the
         // shared rings the effects engine reads.
         effectChannelsEditor.setEnabled(enabled);
+        editEffectsButton.setEnabled(enabled);
         audioPatchingButton.setEnabled(enabled);
         algorithmSelector.setEnabled(enabled);
 #if WFS_GPU_NATIVE
@@ -4977,6 +4980,7 @@ public:
         helpTextMap[&editChannelsButton] = LOC("systemConfig.help.editChannels");
         helpTextMap[&outputChannelsEditor] = LOC("systemConfig.help.outputChannels");
         helpTextMap[&editOutputsButton] = LOC("systemConfig.help.editOutputs");
+        helpTextMap[&editEffectsButton] = LOC("systemConfig.help.editEffects");
         helpTextMap[&reverbChannelsEditor] = LOC("systemConfig.help.reverbChannels");
         helpTextMap[&gettingStartedButton] = LOC("wizard.buttons.gettingStartedHelp");
         helpTextMap[&audioPatchingButton] = LOC("systemConfig.help.audioPatch");
@@ -5200,6 +5204,7 @@ public:
     juce::TextEditor reverbChannelsEditor;
     juce::Label effectChannelsLabel;
     juce::TextEditor effectChannelsEditor;
+    juce::TextButton editEffectsButton;
     juce::TextButton gettingStartedButton;
     juce::TextButton audioPatchingButton;
     juce::Label algorithmLabel;
@@ -5569,11 +5574,6 @@ public:
         return dialog;
     }
 
-    void openOutputListEditor()
-    {
-        showListEditor(new ChannelOrderListEditor(outputFamily()), LOC("systemConfig.outputList.title"));
-    }
-
 public:
     /** What the Arrange window of the outputs works on; for the self-test's pictures too. */
     ChannelOrderListEditor::Family outputFamily()
@@ -5601,17 +5601,46 @@ public:
         f.add      = [&vts] { return vts.addOutputChannel(); };
         f.remove   = [&vts](int number) { return vts.removeOutputChannel(number); };
         f.numbersArePermanent = [&vts] { return vts.areChannelNumbersUserOwned(); };
-        f.onChange = [safeThis = juce::Component::SafePointer<SystemConfigTab>(this)]
+        f.onChange = afterListChange();
+        return f;
+    }
+
+    ChannelOrderListEditor::Family effectFamily()
+    {
+        auto& vts = parameters.getValueTreeState();
+        ChannelOrderListEditor::Family f;
+        f.texts    = "systemConfig.effectList";
+        f.fewest   = 0;
+        f.most     = WFSParameterDefaults::maxEffectChannels;
+        f.count    = [&vts] { return vts.getNumEffectChannels(); };
+        f.numberOf = [&vts](int slot) { return vts.getEffectChannelNumber(slot); };
+        f.name     = [&vts](int slot) { return vts.getEffectParameter(slot, WFSParameterIDs::effectName).toString(); };
+        f.detail   = [&vts](int slot)
+        {
+            const int group = vts.getEffectLinkGroup(slot);
+            return group == 0 ? juce::String() : LOC("effects.link.group") + " " + juce::String(group);
+        };
+        f.colour   = [](int) { return ColorScheme::get().textSecondary; };
+        f.arrange  = [&vts](const std::vector<int>& numbers) { return vts.rearrangeEffects(numbers); };
+        f.add      = [&vts] { return vts.addEffectChannel(); };
+        f.remove   = [&vts](int number) { return vts.removeEffectChannel(number); };
+        f.numbersArePermanent = [&vts] { return vts.areChannelNumbersUserOwned(); };
+        f.onChange = afterListChange();
+        return f;
+    }
+
+private:
+    std::function<void()> afterListChange()
+    {
+        return [safeThis = juce::Component::SafePointer<SystemConfigTab>(this)]
         {
             if (safeThis == nullptr)
                 return;
             safeThis->notifyChannelCountChanged();
             safeThis->loadParametersToUI();
         };
-        return f;
     }
 
-private:
     /** The numbers of the channels from one place in a list to its end: "33-40", "3, 7". */
     static juce::String numbersFromSlot(int first, int end, const std::function<int(int)>& numberOf)
     {

@@ -222,6 +222,8 @@ public:
     }
     bool getEffectEditMode() const { return effectEditMode; }
     int getSelectedEffectNode() const { return selectedEffectNode; }
+    /** It is a place in the list, and the places hold other effects now. */
+    void forgetSelectedEffect() { selectedEffectNode = -1; isDraggingEffect = false; repaint(); }
 
     //==========================================================================
     // Stream Deck programmatic control
@@ -1125,7 +1127,7 @@ public:
                     isDraggingReverb = false;
                     isDraggingBarycenter = false;
                     isInViewGesture = false;
-                    parameters.getValueTreeState().beginUndoTransaction ("Map Drag Effect " + juce::String (hitEffect + 1));
+                    parameters.getValueTreeState().beginUndoTransaction ("Map Drag Effect " + juce::String (parameters.getValueTreeState().getEffectChannelNumber (hitEffect)));
                     if (onMapSelectionChanged) onMapSelectionChanged();
                     grabKeyboardFocus();
                 }
@@ -4344,7 +4346,7 @@ private:
                 g.setColour(ColorScheme::get().textPrimary);
                 const int tw = static_cast<int>(juce::jmax(14.0f, 20.0f * us));
                 const int th = static_cast<int>(juce::jmax(7.0f, 10.0f * us));
-                g.drawText(LOC("map.labels.effectPrefix") + juce::String(i + 1),
+                g.drawText(LOC("map.labels.effectPrefix") + juce::String(vts.getEffectChannelNumber(i)),
                            static_cast<int>(authored.x) - tw / 2, static_cast<int>(authored.y) - th / 2,
                            tw, th, juce::Justification::centred);
             }

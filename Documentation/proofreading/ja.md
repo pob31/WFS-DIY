@@ -1,6 +1,6 @@
 # Proofreading checklist — Japanese (日本語)
 
-Locale: `ja`  |  Total keys: 1191  |  Source: `Resources/lang/en.json` vs `Resources/lang/ja.json`
+Locale: `ja`  |  Total keys: 1198  |  Source: `Resources/lang/en.json` vs `Resources/lang/ja.json`
 
 ## How to use this file
 
@@ -5438,8 +5438,8 @@ Walk through each section. For every entry:
   - [ ] OK    Fix: 
 
 - **`reduceEffectChannels.message`**
-  - EN: Reducing from {current} to {new} effects channels will remove settings for channels {start} to {end}.\n\nThis cannot be undone.
-  - JA: エフェクトチャンネルを {current} から {new} に減らすと、チャンネル {start} ～ {end} の設定が削除されます。\n\nこの操作は元に戻せません。
+  - EN: Reducing from {current} to {new} effects channels will remove settings for channels {channels}.\n\nThis cannot be undone.
+  - JA: エフェクトチャンネルを {current} から {new} に減らすと、チャンネル {channels} の設定が削除されます。\n\nこの操作は元に戻せません。
   - [ ] OK    Fix: 
 
 - **`reduceEffectChannels.title`**
@@ -5485,6 +5485,38 @@ Walk through each section. For every entry:
 - **`selectProjectFolder`**
   - EN: Select Project Folder
   - JA: プロジェクトフォルダを選択
+  - [ ] OK    Fix: 
+
+## `systemConfig.effectList`
+
+- **`deleteMessage`**
+  - EN: Remove effects channel {number} ({name})? Its chain, its settings and the sends into it and from it are discarded. The other channels keep theirs, and once the session is in use also their numbers.
+  - JA: エフェクトチャンネル {number}（{name}）を削除しますか？チェーン、設定、入出力のセンドは破棄されます。他のチャンネルはそれぞれのものを保持し、セッションが使用状態になると番号も保持します。
+  - [ ] OK    Fix: 
+
+- **`deleteTitle`**
+  - EN: Remove Effects Channel
+  - JA: エフェクトチャンネルを削除
+  - [ ] OK    Fix: 
+
+- **`hintFresh`**
+  - EN: Drag effects channels to change their order; select several to move them together. Fresh session: the numbers follow this order. Sends and mutes always stay with their channel.
+  - JA: エフェクトチャンネルをドラッグして順番を変更します。複数選択すると一緒に移動できます。新規セッション: 番号はこの順番に従います。センドとミュートは常にそのチャンネルに付いたままです。
+  - [ ] OK    Fix: 
+
+- **`hintInUse`**
+  - EN: Drag effects channels to change their order; select several to move them together. Session in use: numbers are permanent, and a new channel gets the next free one wherever you put it. Each channel keeps its chain, its mutes and the sends into it and from it, and snapshots, cues and remotes keep pointing at it.
+  - JA: エフェクトチャンネルをドラッグして順番を変更します。複数選択すると一緒に移動できます。使用中のセッション: 番号は固定で、新しいチャンネルはどこに置いても次の空き番号になります。各チャンネルはチェーン、ミュート、入出力のセンドを保持し、スナップショット、キュー、リモートは同じチャンネルを指し続けます。
+  - [ ] OK    Fix: 
+
+- **`status`**
+  - EN: {count} effects channels
+  - JA: エフェクトチャンネル {count}
+  - [ ] OK    Fix: 
+
+- **`title`**
+  - EN: Arrange Effects Channels
+  - JA: エフェクトチャンネルを並べ替え
   - [ ] OK    Fix: 
 
 ## `systemConfig.help`
@@ -5622,6 +5654,11 @@ Walk through each section. For every entry:
 - **`editChannels`**
   - EN: Arrange the input channels: drag to interleave mono and stereo channels in any order, or remove a specific channel. On a fresh session the numbers follow the display order; they become permanent once the session is in use — a project loaded, the Inputs or Map tab opened, the patch window opened, a snapshot stored, or external control connected. From then on a channel keeps its number wherever you drag it and a removed number is retired as a gap, so the patch, snapshots, QLab cues and DAW plug-in mappings never break. Locked when DSP is running.
   - JA: 入力チャンネルの並べ替え：ドラッグでモノラルとステレオを自由な順に並べたり、特定のチャンネルを削除できます。新規セッションでは番号は表示順に従います。セッションが使用状態になると番号は固定されます — プロジェクトの読み込み、Inputs または Map タブを開く、パッチウィンドウを開く、スナップショットの保存、外部コントロールの接続。以後、チャンネルはどこに移動しても番号を保ち、削除された番号は欠番として保持されるため、パッチ、スナップショット、QLabキュー、DAWプラグインの割り当ては壊れません。DSP実行中はロックされます。
+  - [ ] OK    Fix: 
+
+- **`editEffects`**
+  - EN: Arrange the effects channels: drag to change their order, add one anywhere in the list, or remove a specific one. Sends and mutes stay with each channel. Locked when DSP is running.
+  - JA: エフェクトチャンネルを並べ替えます: ドラッグで順番を変更、リストの任意の位置に追加、特定のチャンネルを削除できます。センドとミュートは各チャンネルに付いたままです。DSP動作中はロックされます。
   - [ ] OK    Fix: 
 
 - **`editOutputs`**

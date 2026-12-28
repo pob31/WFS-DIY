@@ -49,24 +49,16 @@ namespace detail
         return reverb;
     }
 
-    /** The channel's slot, or -1 with an explanation. Input ids are permanent
-        numbers; reverbs and effects are dense. */
+    /** The channel's slot, or -1 with an explanation. */
     inline int resolve (WFSValueTreeState& state, const Family& f, int id, juce::String& message)
     {
-        int slot = -1;
-        int live = 0;
-        if (f.kind == "input")
-        {
-            slot = Input::detail::resolveChannelIndex (state, id);
-        }
-        else
-        {
-            live = f.kind == "reverb" ? state.getNumReverbChannels() : state.getNumEffectChannels();
-            slot = (id >= 1 && id <= live) ? id - 1 : -1;
-        }
+        const int live = f.kind == "reverb" ? state.getNumReverbChannels() : 0;
+        int slot = MCPChannel::slotOf (state, f.kind, id);
+        if (f.kind == "reverb" && slot >= live)
+            slot = -1;
         if (slot < 0)
             message = f.idArg + " " + juce::String (id) + " is not a live " + f.kind + " channel"
-                    + (f.kind == "input" ? juce::String() : " (they are 1-" + juce::String (live) + ")");
+                    + (f.kind == "reverb" ? " (they are 1-" + juce::String (live) + ")" : juce::String());
         return slot;
     }
 

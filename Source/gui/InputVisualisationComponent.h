@@ -205,7 +205,11 @@ public:
             else if (i < numOutputs + numReverbs)
                 slider->setOutputName("Reverb " + juce::String(i - numOutputs + 1));
             else
-                slider->setOutputName("Effect " + juce::String(i - numOutputs - numReverbs + 1));
+                            {
+                const int fx = i - numOutputs - numReverbs;
+                slider->setOutputName("Effect " + juce::String(parameters != nullptr
+                                                                   ? parameters->getValueTreeState().getEffectChannelNumber(fx) : fx + 1));
+            }
         };
 
 

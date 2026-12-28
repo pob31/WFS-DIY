@@ -1206,7 +1206,7 @@ juce::String MCPUndoEngine::writePayloadHere (const ChangeRecord& record,
                 // reverb type re-expands the preset it names, rather than
                 // putting the id back over the other preset's values.
                 if (! MCPEffect::isLive (state, channelIndex))
-                    return "Effect channel " + juce::String (channelIndex + 1) + " is no longer live";
+                    return "that effect channel is no longer live";
                 MCPEffect::writeChannelValue (state, channelIndex, paramId, value);
             }
             else if (MCPEffect::isGlobalParameter (paramId))

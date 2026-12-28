@@ -449,6 +449,11 @@ public:
         const ScopeItemTable* table;
     };
 
+    /** Where the grid of a scope keeps an effect: its slot, or for a number that is
+        not live - a ghost, see serializeExtendedScope - a column past every slot. */
+    static constexpr int firstGhostEffectColumn = WFSParameterDefaults::maxEffectChannels;
+    static int effectScopeColumn (const WFSValueTreeState& state, int effectNumber);
+
     /** The two families a snapshot carries (plan revision 8), i.e. the two grids
         of its scope - which the Scope window shows first, for one. */
     enum class SnapshotFamily { Inputs, Effects };
@@ -463,8 +468,8 @@ public:
         /** The input grid: input items x input SLOTS (permanent numbers on disk). */
         ScopeMatrix inputs { inputScopeTable() };
 
-        /** The effects grid: effect items x DENSE effect indexes (id - 1 on disk,
-            in <ExtendedScope><EffectsScope>). Absent there = every item included,
+        /** The effects grid: effect items x effect SLOTS (permanent numbers on disk,
+            in <ExtendedScope><EffectsScope>; see effectScopeColumn). Absent there = every item included,
             which is what a snapshot written before the effects existed reads as. */
         ScopeMatrix effects { effectScopeTable() };
 

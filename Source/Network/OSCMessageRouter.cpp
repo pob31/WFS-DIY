@@ -573,8 +573,8 @@ OSCMessageRouter::getEffectParamKind (const juce::Identifier& paramId)
     };
 
     // 2 + 2 rows: one CELL of a send row. The column is an input PERMANENT
-    // number for the first pair and a DENSE effect index for the second, which
-    // is why they are two kinds and not one.
+    // number for the first pair and an effect's for the second, which is why
+    // they are two kinds and not one.
     static const std::set<juce::Identifier> inputCell = {
         WFSParameterIDs::effectSendLevel,
         WFSParameterIDs::effectSendOn,
@@ -2007,8 +2007,8 @@ OSCMessageRouter::ParsedEffectMessage OSCMessageRouter::parseEffectMessage(const
         {
             // The two cell keyings differ, and the difference is the whole
             // reason they are two kinds: an effectSend* column is an input
-            // PERMANENT NUMBER and an effectFxSend* column is a dense effect
-            // id. The rows are stamped at those fixed widths and never resized,
+            // PERMANENT NUMBER and an effectFxSend* column is an effect's
+            // number. The rows are stamped at those fixed widths and never resized,
             // so the bound is the row width, not the live channel count.
             const bool isInputKeyed = (result.kind == Kind::InputCell);
             const int  maxCell = isInputKeyed ? WFSParameterDefaults::maxInputChannels

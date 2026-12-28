@@ -1219,7 +1219,7 @@ inline StreamDeckPage createEffectSendsPage (WFSValueTreeState& state,
     auto effectLabel = [&state] (int fx)
     {
         const auto name = state.getEffectParameter (fx, WFSParameterIDs::effectName).toString();
-        return LOC ("effects.sends.effectPrefix") + " " + juce::String (fx + 1)
+        return LOC ("effects.sends.effectPrefix") + " " + juce::String (state.getEffectChannelNumber (fx))
              + (name.isNotEmpty() ? "\n" + name : juce::String());
     };
 

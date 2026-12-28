@@ -1085,8 +1085,8 @@ juce::DynamicObject* OSCQueryServer::buildTree(const juce::String& onlyFamily, c
         auto* contents = container->getProperties()["CONTENTS"].getDynamicObject();
         int count = state.getNumEffectChannels();
         for (int i = 0; i < count; ++i)
-            if (wantedChannel(juce::String(i + 1)))
-                contents->setProperty(juce::String(i + 1), juce::var(buildEffectChannelJson(i)));
+            if (const juce::String name(state.getEffectChannelNumber(i)); wantedChannel(name))
+                contents->setProperty(name, juce::var(buildEffectChannelJson(i)));
         wfsContents->setProperty("effect", juce::var(container));
     }
 
@@ -1213,7 +1213,7 @@ juce::DynamicObject* OSCQueryServer::buildInputChannelJson(int channelIndex)
 
 juce::DynamicObject* OSCQueryServer::buildEffectChannelJson(int effectIndex)
 {
-    const int effectId = effectIndex + 1;
+    const int effectId = state.getEffectChannelNumber(effectIndex);
     const juce::String basePath = "/wfs/effect/" + juce::String(effectId);
     auto* channel = makeContainerNode(basePath, "Effect " + juce::String(effectId));
     auto* contents = channel->getProperties()["CONTENTS"].getDynamicObject();

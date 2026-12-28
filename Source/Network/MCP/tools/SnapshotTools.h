@@ -84,7 +84,7 @@ namespace detail
     using Scope = WFSFileManager::ExtendedSnapshotScope;
     using Matrix = WFSFileManager::ScopeMatrix;
 
-    /** Channel ids per family: inputs by permanent number, effects dense. */
+    /** Channel ids per family: permanent numbers, both. */
     inline int channelCount (WFSValueTreeState& state, bool effects)
     {
         return effects ? state.getNumEffectChannels() : state.getNumInputChannels();
@@ -92,14 +92,12 @@ namespace detail
 
     inline int idForSlot (WFSValueTreeState& state, bool effects, int slot)
     {
-        return effects ? slot + 1 : state.getInputChannelNumber (slot);
+        return effects ? state.getEffectChannelNumber (slot) : state.getInputChannelNumber (slot);
     }
 
     inline int slotForId (WFSValueTreeState& state, bool effects, int id)
     {
-        if (effects)
-            return (id >= 1 && id <= state.getNumEffectChannels()) ? id - 1 : -1;
-        return state.getSlotForChannelNumber (id);
+        return effects ? state.getSlotForEffectNumber (id) : state.getSlotForChannelNumber (id);
     }
 
     inline const WFSFileManager::ScopeItemTable& tableFor (bool effects)

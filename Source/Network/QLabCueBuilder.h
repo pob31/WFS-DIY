@@ -57,8 +57,9 @@ public:
      *                         entry per output number (0 = as stored)
      * @param effectsData      The <Effects> ValueTree from the snapshot (plan revision 8:
      *                         one snapshot carries both families); invalid = none
-     * @param numEffects       Live effect count: an <Effect> beyond it is a ghost and gets
-     *                         no cue, exactly as recall skips it
+     * @param scopeColumnOf    Where the scope keeps an effect number, negative when no live
+     *                         channel has it: such an <Effect> is a ghost and gets no cue,
+     *                         exactly as recall skips it (WFSValueTreeState::getSlotForEffectNumber)
      * @return QLabCueSequence with group messages and per-cue messages
      */
     static QLabCueSequence buildSnapshotCues (
@@ -70,7 +71,7 @@ public:
         const std::function<int (int)>& numberToSlot = {},
         int highestOutput = 0,
         const juce::ValueTree& effectsData = {},
-        int numEffects = 0)
+        const std::function<int (int)>& scopeColumnOf = {})
     {
         QLabCueSequence sequence;
 
@@ -104,7 +105,7 @@ public:
         }
 
         // 5. The effects half, after the inputs, in the same group.
-        for (const auto& effectCue : collectEffectCues (effectsData, scope.effects, numEffects, highestOutput))
+        for (const auto& effectCue : collectEffectCues (effectsData, scope.effects, scopeColumnOf, highestOutput))
         {
             QLabCueSequence::NetworkCue cue;
             cue.movePosition = ++cueCounter;  // 1-based
@@ -127,7 +128,7 @@ public:
         int numChannels,
         const std::function<int (int)>& numberToSlot = {},
         const juce::ValueTree& effectsData = {},
-        int numEffects = 0,
+        const std::function<int (int)>& scopeColumnOf = {},
         int highestOutput = 0)
     {
         int count = 0;
@@ -148,7 +149,7 @@ public:
             forEachInScopeInputParameter (inputData, channelIndex, scope, highestOutput,
                 [&count] (const juce::Identifier&, const juce::String&, const juce::var&, bool) { ++count; });
         }
-        return count + static_cast<int> (collectEffectCues (effectsData, scope.effects, numEffects, highestOutput).size());
+        return count + static_cast<int> (collectEffectCues (effectsData, scope.effects, scopeColumnOf, highestOutput).size());
     }
 
     /** One effect cue: what QLab sends, and what the cue is called. */
@@ -176,16 +177,16 @@ public:
         per-output mute form. */
     static std::vector<EffectCue> collectEffectCues (const juce::ValueTree& effectsData,
                                                      const WFSFileManager::ScopeMatrix& grid,
-                                                     int numEffects, int highestOutput,
+                                                     const std::function<int (int)>& scopeColumnOf, int highestOutput,
                                                      int* oneTokenRowsSkipped = nullptr)
     {
         std::vector<EffectCue> cues;
 
-        forEachEffectNode (effectsData, numEffects,
+        forEachEffectNode (effectsData, scopeColumnOf,
                            [&] (const juce::ValueTree& node, const juce::Identifier& nodeType,
-                                int instance, int band, int tap, int effectId)
+                                int instance, int band, int tap, int effectId, int column)
                            {
-                               appendEffectNodeCues (cues, node, nodeType, instance, band, tap, effectId,
+                               appendEffectNodeCues (cues, node, nodeType, instance, band, tap, effectId, column,
                                                      grid, highestOutput, oneTokenRowsSkipped);
                            });
 
@@ -194,11 +195,11 @@ public:
 
     /** Every node of a snapshot's effects half that can carry parameters: each
         <Effect>'s module nodes, then their <Band> / <Tap> children (`band` /
-        `tap` 1-based, 0 when the node is not one). A ghost <Effect> beyond the
-        live count is skipped, exactly as recall skips it. Shared by the QLab and
+        `tap` 1-based, 0 when the node is not one). A ghost <Effect> of a number
+        that is not live is skipped, exactly as recall skips it. Shared by the QLab and
         the Go.dot builders, so both walk the same nodes. */
     template <typename Visit>
-    static void forEachEffectNode (const juce::ValueTree& effectsData, int numEffects, Visit&& visit)
+    static void forEachEffectNode (const juce::ValueTree& effectsData, const std::function<int (int)>& scopeColumnOf, Visit&& visit)
     {
         for (int e = 0; e < effectsData.getNumChildren(); ++e)
         {
@@ -207,7 +208,8 @@ public:
                 continue;
 
             const int effectId = entry.getProperty (WFSParameterIDs::id).toString().getIntValue();
-            if (effectId < 1 || effectId > numEffects)
+            const int column = scopeColumnOf ? scopeColumnOf (effectId) : -1;
+            if (column < 0)
                 continue;
 
             for (int c = 0; c < entry.getNumChildren(); ++c)
@@ -216,7 +218,7 @@ public:
                 const auto nodeType = node.getType();
                 const int instance = effectInstanceOf (nodeType);
 
-                visit (node, nodeType, instance, 0, 0, effectId);
+                visit (node, nodeType, instance, 0, 0, effectId, column);
 
                 for (int k = 0; k < node.getNumChildren(); ++k)
                 {
@@ -224,9 +226,9 @@ public:
                     const int index = child.getProperty (WFSParameterIDs::id).toString().getIntValue();
 
                     if (child.hasType (WFSParameterIDs::Band))
-                        visit (child, nodeType, instance, index, 0, effectId);
+                        visit (child, nodeType, instance, index, 0, effectId, column);
                     else if (child.hasType (WFSParameterIDs::Tap))
-                        visit (child, nodeType, instance, 0, index, effectId);
+                        visit (child, nodeType, instance, 0, index, effectId, column);
                 }
             }
         }
@@ -486,7 +488,7 @@ private:
         of a module's <Band> / <Tap> children, `band` / `tap` 1-based). */
     static void appendEffectNodeCues (std::vector<EffectCue>& cues, const juce::ValueTree& node,
                                       const juce::Identifier& nodeType, int instance, int band, int tap,
-                                      int effectId, const WFSFileManager::ScopeMatrix& grid,
+                                      int effectId, int column, const WFSFileManager::ScopeMatrix& grid,
                                       int highestOutput, int* oneTokenRowsSkipped)
     {
         using Kind = OSCMessageRouter::ParsedEffectMessage::Kind;
@@ -499,7 +501,7 @@ private:
                 continue;
 
             const auto itemId = EffectsSnapshotScope::itemIdFor (nodeType, paramId);
-            if (itemId.isEmpty() || ! grid.isIncluded (itemId, effectId - 1))
+            if (itemId.isEmpty() || ! grid.isIncluded (itemId, column))
                 continue;
 
             const auto path = paths.find (paramId);

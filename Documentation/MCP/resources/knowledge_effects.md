@@ -92,6 +92,6 @@ The link-group names and the mode new channels start with; whether effects feed 
 | Effect → effect send | `effect_set_fx_send_on`, `effect_set_fx_send_level` |
 | Flush tails | `effect_clear` |
 
-Effect ids are dense (1..N), like reverbs: deleting an effect renumbers the ones after it. `mcp_describe_parameters` with `scope="effect"` or `domain="effects"` lists every effect parameter. Writes made over MCP are undoable with `mcp_undo_last_ai_change`, except creating and deleting channels and switching `eq1/eq2/dyn1/dyn2` with `effect_set_module_on`.
+Effect ids are permanent numbers, like those of inputs and outputs: deleting an effect leaves a gap, and `effect_move` changes the order of the list without changing a number. `session_get_state` lists the live ones in order. `mcp_describe_parameters` with `scope="effect"` or `domain="effects"` lists every effect parameter. Writes made over MCP are undoable with `mcp_undo_last_ai_change`, except creating and deleting channels and switching `eq1/eq2/dyn1/dyn2` with `effect_set_module_on`.
 
 Start quietly. A new effect has every module OFF and every send OFF. Switch on the module, set its mix, then raise one send at a time.

@@ -19,6 +19,7 @@
 #include "Network/OSCMessageRouter.h"
 #include "Helpers/OutputAutoPatch.h"
 #include "SelfTests/ChannelOrderSelfTest.h"
+#include <numeric>
 #include "Helpers/CoordinateConverter.h"
 #include "Helpers/ArrayGeometryCalculator.h"
 #include "MapShapes/MapShapeData.h"
@@ -670,10 +671,10 @@ MainComponent::MainComponent()
         auto& vts = parameters.getValueTreeState();
         const auto numberToSlot = [&vts] (int number) { return vts.getSlotForChannelNumber (number); };
 
-        const int numEffects = parameters.getNumEffectChannels();
+        const auto effectSlot = [&vts] (int number) { return vts.getSlotForEffectNumber (number); };
         const int numOutputs = vts.getHighestOutputNumber();   // a mute list has an entry per number
         int cueCount = WFSNetwork::QLabCueBuilder::countCues (inputsData, effScope, numChannels, numberToSlot,
-                                                             effectsData, numEffects, numOutputs);
+                                                             effectsData, effectSlot, numOutputs);
 
         if (cueCount == 0)
         {
@@ -684,13 +685,13 @@ MainComponent::MainComponent()
 
         auto sequence = WFSNetwork::QLabCueBuilder::buildSnapshotCues (
             snapshotName, inputsData, effScope, numChannels, patchNumber, numberToSlot,
-            numOutputs, effectsData, numEffects);
+            numOutputs, effectsData, effectSlot);
 
         // A one-output rig's per-output mute row of an effect is a lone number,
         // which the receiver refuses as a row: say so rather than drop it silently.
         {
             int skippedRows = 0;
-            WFSNetwork::QLabCueBuilder::collectEffectCues (effectsData, effScope.effects, numEffects,
+            WFSNetwork::QLabCueBuilder::collectEffectCues (effectsData, effScope.effects, effectSlot,
                                                            numOutputs, &skippedRows);
             if (skippedRows > 0)
                 WFSLogger::getInstance().logWarning ("QLab export of '" + snapshotName + "': "
@@ -982,8 +983,9 @@ MainComponent::MainComponent()
                 tabbedComponent.setCurrentTabIndex(TabIndex::Inputs);
                 // The Map hands out a SLOT; the selector holds permanent
                 // channel NUMBERS, which have gaps and are not in slot order
-                // after a reorder. The same goes for an output. Cluster/reverb/effect
-                // ids below ARE dense slot positions, so their + 1 stays.
+                // after a reorder. The same goes for an output and an effect.
+                // Cluster and reverb ids below ARE dense slot positions, so
+                // their + 1 stays.
                 inputsTab->selectChannel (parameters.getValueTreeState().getInputChannelNumber (index));
                 break;
             case 1:  // Cluster
@@ -1001,7 +1003,7 @@ MainComponent::MainComponent()
             case 4:  // Effect
                 tabbedComponent.setCurrentTabIndex(TabIndex::Effects);
                 if (effectsTab != nullptr)
-                    effectsTab->selectChannel(index + 1);
+                    effectsTab->selectChannel (parameters.getValueTreeState().getEffectChannelNumber (index));
                 break;
         }
     });
@@ -1886,7 +1888,7 @@ MainComponent::MainComponent()
             {
                 auto& vts = parameters.getValueTreeState();
                 streamDeckManager->registerPage (mainTab, subTab,
-                    EffectsTabPages::createPage (subTab, vts, parameters.getEffectEdit(), channel - 1,
+                    EffectsTabPages::createPage (subTab, vts, parameters.getEffectEdit(), vts.getSlotForEffectNumber (channel),
                         effectsSoloState, effectsEditOnMapState, effectsLfoSubMode, effectsChainSlot, effectsChainBank, fxCB));
             }
             else if (mainTab == ClustersTabPages::CLUSTERS_MAIN_TAB_INDEX)
@@ -2878,7 +2880,8 @@ MainComponent::MainComponent()
     };
     oscManager->onEffectClear = [this] (int effectIdOrMinusOne) {
         if (effectsHost != nullptr)
-            effectsHost->requestClear (effectIdOrMinusOne > 0 ? effectIdOrMinusOne - 1 : -1);
+            if (const int slot = parameters.getValueTreeState().getSlotForEffectNumber (effectIdOrMinusOne); slot >= 0 || effectIdOrMinusOne < 0)
+                effectsHost->requestClear (slot);
     };
 
     // Go.dot (its docs/godot-authoring-protocol-0.1.md): the snapshot names the
@@ -3455,13 +3458,17 @@ void MainComponent::renderUiSnapshots (const juce::File& dir)
         if (auto* content = tabbedComponent.getTabContentComponent (i))
             save (*content, "tab-" + juce::String (i) + "-" + tabbedComponent.getTabNames()[i]);
 
-    // The Arrange windows, with two rows selected
+    // The Arrange windows, with two rows selected, on the colour their dialog has
+    struct Backdrop : juce::Component
+    {
+        void paint (juce::Graphics& g) override { g.fillAll (findColour (juce::ResizableWindow::backgroundColourId)); }
+    };
     const auto saveList = [&] (ChannelOrderListEditor::Family family, const juce::String& name)
     {
         ChannelOrderListEditor editor (std::move (family));
         editor.setLookAndFeel (&getLookAndFeel());
         editor.selectRowsForTest ({ 1, 2 });
-        juce::Component backdrop;
+        Backdrop backdrop;
         backdrop.setLookAndFeel (&getLookAndFeel());
         backdrop.setSize (editor.getWidth(), editor.getHeight());
         backdrop.addAndMakeVisible (editor);
@@ -3470,7 +3477,10 @@ void MainComponent::renderUiSnapshots (const juce::File& dir)
         backdrop.setLookAndFeel (nullptr);
     };
     if (systemConfigTab != nullptr)
+    {
         saveList (systemConfigTab->outputFamily(), "arrange-outputs");
+        saveList (systemConfigTab->effectFamily(), "arrange-effects");
+    }
 
     // The Network tab again with a polar ADM mapping in its panel.
     if (networkTab != nullptr && networkTab->getWidth() > 0)
@@ -7207,6 +7217,7 @@ void MainComponent::runChannelOrderSelfTest()
     };
 
     ChannelOrderSelfTest::outputs (check);
+    ChannelOrderSelfTest::effects (check);
 
     // The live engine: an output is added and put first, as in the Arrange window
     if (calculationEngine != nullptr && outputsTab != nullptr && vts.getNumOutputChannels() >= 2 && vts.getNumOutputChannels() < WFSParameterDefaults::maxOutputChannels)
@@ -7270,7 +7281,7 @@ void MainComponent::runChannelOrderSelfTest()
         {
             ChannelOrderListEditor editor (systemConfigTab->outputFamily());
             juce::Array<juce::var> dragged { juce::var (muted) };
-            const juce::DragAndDropTarget::SourceDetails drop (juce::var (dragged), &editor, { 60, 107 });   // the top of the first row
+            const juce::DragAndDropTarget::SourceDetails drop (juce::var (dragged), &editor, { 60, 128 });   // the top of the first row
             check (editor.isInterestedInDragSource (drop), "O22: (set-up) the list takes its rows");
             editor.itemDragEnter (drop);
             editor.itemDropped (drop);
@@ -9661,8 +9672,9 @@ void MainComponent::runChannelListSelfTest()
 
             vts.setNumEffectChannels(2);
             const auto shrunk = fm.getExtendedSnapshotScope("nn-ghost");
-            check(! shrunk.effects.isIncluded("fxLevel", 3) && ! shrunk.effects.isIncluded("fxEq2", 2)
-                      && shrunk.effects.isIncluded("fxEq1", 2),
+            const int ghost3 = WFSFileManager::effectScopeColumn(vts, 3), ghost4 = WFSFileManager::effectScopeColumn(vts, 4);
+            check(ghost3 >= WFSFileManager::firstGhostEffectColumn && ! shrunk.effects.isIncluded("fxLevel", ghost4)
+                      && ! shrunk.effects.isIncluded("fxEq2", ghost3) && shrunk.effects.isIncluded("fxEq1", ghost3),
                   "N14: read into a two-effect session, the scope still holds effects 3 and 4's cells");
             check(fm.updateInputSnapshotScope("nn-ghost", shrunk), "N14: the scope is written back while they are absent");
 
@@ -9818,6 +9830,7 @@ void MainComponent::runChannelListSelfTest()
         const int numInputs = vts.getNumInputChannels();
         const int numOutputs = vts.getNumOutputChannels();
         const auto numberToSlot = [&vts](int number) { return vts.getSlotForChannelNumber(number); };
+        const auto effectSlot = [&vts](int number) { return vts.getSlotForEffectNumber(number); };
 
         auto effectCueStrings = [](const WFSNetwork::QLabCueSequence& sequence)
         {
@@ -9876,7 +9889,7 @@ void MainComponent::runChannelListSelfTest()
 
         const Scope all;
         const auto sequence = WFSNetwork::QLabCueBuilder::buildSnapshotCues("nq-cues", inputsData, all, numInputs, 1,
-                                                                            numberToSlot, numOutputs, effectsData, 2);
+                                                                            numberToSlot, numOutputs, effectsData, effectSlot);
         const auto strings = effectCueStrings(sequence);
 
         check(hasPrefix(strings, "/wfs/effect/2/EQgain 2 3 5.5"),
@@ -9887,7 +9900,7 @@ void MainComponent::runChannelListSelfTest()
               "N12: a delay tap cue is /<ID>/<name> <tap> <value>, and a delay playing its pattern exports no tap times");
         check(hasPrefix(strings, "/wfs/effect/2/sendLevels \"") && hasPrefix(strings, "/wfs/effect/1/chainOrder \""),
               "N12: a row goes out whole, as one quoted string");
-        check(WFSNetwork::QLabCueBuilder::countCues(inputsData, all, numInputs, numberToSlot, effectsData, 2, numOutputs)
+        check(WFSNetwork::QLabCueBuilder::countCues(inputsData, all, numInputs, numberToSlot, effectsData, effectSlot, numOutputs)
                   == static_cast<int>(sequence.networkCues.size()),
               "N12: countCues agrees with the " + juce::String(static_cast<int>(sequence.networkCues.size())) + " cues built");
 
@@ -9935,7 +9948,7 @@ void MainComponent::runChannelListSelfTest()
             tally(effectsData);
 
             int oneTokenRows = 0;
-            const auto built = WFSNetwork::QLabCueBuilder::collectEffectCues(effectsData, all.effects, 2, numOutputs, &oneTokenRows);
+            const auto built = WFSNetwork::QLabCueBuilder::collectEffectCues(effectsData, all.effects, effectSlot, numOutputs, &oneTokenRows);
             check(stored > 400 && stored == static_cast<int>(built.size()) + oneTokenRows && unaddressed.isEmpty(),
                   "N12: every one of the " + juce::String(stored) + " stored effect values gets a cue"
                   + (unaddressed.isEmpty() ? juce::String() : " - no address for " + unaddressed.joinIntoString(", ")));
@@ -9945,7 +9958,7 @@ void MainComponent::runChannelListSelfTest()
         Scope partial;
         partial.effects.setIncluded("fxEq2", 1, false);
         const auto partialStrings = effectCueStrings(WFSNetwork::QLabCueBuilder::buildSnapshotCues(
-            "nq-cues", inputsData, partial, numInputs, 1, numberToSlot, numOutputs, effectsData, 2));
+            "nq-cues", inputsData, partial, numInputs, 1, numberToSlot, numOutputs, effectsData, effectSlot));
         check(! hasPrefix(partialStrings, "/wfs/effect/2/EQgain 2 ") && ! hasPrefix(partialStrings, "/wfs/effect/2/EQBypass 2 ")
                   && hasPrefix(partialStrings, "/wfs/effect/2/EQgain 1 ") && hasPrefix(partialStrings, "/wfs/effect/1/EQgain 2 "),
               "N12: an excluded module (EQ 2 of effect 2) exports nothing, its neighbours still do");
@@ -10598,10 +10611,9 @@ void MainComponent::runChannelListSelfTest()
             if (! effect.isValid())
                 return who + "no <Effect> node";
 
-            // Dense ids: id == index + 1, no gaps, no reuse.
-            if (static_cast<int>(effect.getProperty(P::id, -1)) != ch + 1)
-                return who + "id is " + effect.getProperty(P::id).toString()
-                           + ", expected " + juce::String(ch + 1);
+            // A number of its own: gaps are allowed, sharing one is not.
+            if (vts.getSlotForEffectNumber(static_cast<int>(effect.getProperty(P::id, -1))) != ch)
+                return who + "id " + effect.getProperty(P::id).toString() + " is not its own";
 
             // The seven flat sections and the sends node, exactly once each.
             const juce::Identifier flat[] = { P::Channel, P::Position, P::Feed, P::ReverbReturn,
@@ -11330,12 +11342,12 @@ void MainComponent::runChannelListSelfTest()
             // the foreign node and refused the edit - and had it got past that,
             // it would have stamped id="2" onto a node that is not a channel,
             // which the merge then matches by type AND id for ever after.
-            check(vts.removeEffectChannel(1).wasOk(),
+            check(vts.removeEffectChannel(2).wasOk(),
                   "X11: removing channel 2 finds an <Effect>, not the foreign child");
             check(vts.getNumEffectChannels() == 2, "X11: two channels remain");
             check(static_cast<int>(vts.getEffectState(0).getProperty(P::id, -1)) == 1
-                      && static_cast<int>(vts.getEffectState(1).getProperty(P::id, -1)) == 2,
-                  "X11: the surviving ids are dense 1..2");
+                      && static_cast<int>(vts.getEffectState(1).getProperty(P::id, -1)) == 3,
+                  "X11: the survivors keep their numbers, 1 and 3");
             check(static_cast<int>(vts.getEffectsState().getProperty(P::count, -1)) == 2,
                   "X11: <Effects count> says two, not the four children the container has");
             check(static_cast<int>(vts.getIOState().getProperty(P::effectChannels, -1)) == 2,
@@ -12021,10 +12033,9 @@ void MainComponent::runChannelListSelfTest()
                                  juce::String::repeatedString("0,", D::maxEffectChannels - 1) + "0", 1);
 
                 // ---- and after a channel removal, at the NEW index ------------
-                // The fx rows are keyed by DENSE index, so a delete renumbers
-                // their columns exactly as it renumbers the channels. Leave them
-                // and every send above the hole re-points one channel down - the
-                // quietest kind of wrong, because the matrix still looks full.
+                // The fx rows are keyed by the source's NUMBER, which no delete
+                // changes: the sends of the others stay where they are, and only
+                // the column of the one that went is idle again.
                 check(vts.setEffectFxSendLevelFromEffect(1, 2, -3.0f) && vts.setEffectFxSendOnFromEffect(1, 2, true),
                       "X13f: effect 2 is fed by effect 3");
                 check(vts.setEffectFxSendLevelFromEffect(2, 0, -6.0f) && vts.setEffectFxSendOnFromEffect(2, 0, true),
@@ -12032,22 +12043,24 @@ void MainComponent::runChannelListSelfTest()
                 check(vts.setEffectFxSendLevelFromEffect(2, 1, -12.0f) && vts.setEffectFxSendOnFromEffect(2, 1, true),
                       "X13f: ...and by effect 2");
 
-                check(vts.removeEffectChannel(0).wasOk(), "X13f: delete effect 1");
+                check(vts.removeEffectChannel(1).wasOk(), "X13f: delete effect 1");
                 reloadEffects("X13f-removal");
                 verifyFamily("X13f (after an effect channel removal)", 2);
 
-                // Old 2 is index 0 now, old 3 is index 1.
-                check(isAt(0, P::effectFxSendLevels, 1, -3.0f) && cell(0, P::effectFxSendOns, 1) == "1",
-                      "X13f: the send from old effect 3 followed it down to column 2");
-                check(isAt(1, P::effectFxSendLevels, 0, -12.0f) && cell(1, P::effectFxSendOns, 0) == "1",
-                      "X13f: the send from old effect 2 followed it down to column 1");
-                check(isAt(1, P::effectFxSendLevels, 1, D::effectFxSendLevelDefault)
-                          && cell(1, P::effectFxSendOns, 1) == "0",
-                      "X13f: the deleted channel's send did not shift onto the survivor's own diagonal");
-                check(cell(0, P::effectFxSendOns, 0) == "0",
-                      "X13f: ...and the other survivor's diagonal is off at its new index too");
+                // Effect 2 is first in the list now, 3 second
+                check(isAt(0, P::effectFxSendLevels, 2, -3.0f) && cell(0, P::effectFxSendOns, 2) == "1",
+                      "X13f: effect 2 is still fed by effect 3");
+                check(isAt(1, P::effectFxSendLevels, 1, -12.0f) && cell(1, P::effectFxSendOns, 1) == "1",
+                      "X13f: effect 3 still by effect 2");
+                check(isAt(1, P::effectFxSendLevels, 0, D::effectFxSendLevelDefault)
+                          && cell(1, P::effectFxSendOns, 0) == "0",
+                      "X13f: ...and no more by effect 1, or a new one of that number would play in it");
+                check(cell(0, P::effectFxSendOns, 1) == "0" && cell(1, P::effectFxSendOns, 2) == "0",
+                      "X13f: neither feeds itself");
+                check(vts.getEffectFxSendOnFromEffect(0, 1) && vts.getEffectFxSendOnFromEffect(1, 0),
+                      "X13f: by place, each is fed by the other");
                 check(nonIdle(0, P::effectFxSendLevels) == 1 && nonIdle(1, P::effectFxSendLevels) == 1,
-                      "X13f: one send each - the deleted column was removed, not blanked in place");
+                      "X13f: one send each");
             }
 
             // ---- X13g: an output count change refits the per-output rows ------
@@ -12165,6 +12178,7 @@ void MainComponent::runChannelListSelfTest()
                 {
                     return juce::StringArray::fromTokens(row, ",", "");
                 };
+                vts.setNumEffectChannels(0);    // X13f left effects 2 and 3
                 vts.setNumEffectChannels(2);
                 check(fm.saveEffectsConfig(), "X13h: save two channels the app itself wrote");
 
@@ -13878,7 +13892,7 @@ void MainComponent::runChannelListSelfTest()
         {
             return keyPressed(KP(code, shift ? juce::ModifierKeys::shiftModifier : 0, 0));
         };
-        auto shownGroup = [&] { return vts.getEffectLinkGroup(effectsTab->getCurrentChannel() - 1); };
+        auto shownGroup = [&] { return vts.getEffectLinkGroup(getShownEffectSlot()); };
 
         const int inputSlot = vts.getSlotForChannelNumber(inputsTab->getCurrentChannel());
         const int inputClusterBefore = vts.getIntParameter(WFSParameterIDs::inputCluster, inputSlot);
@@ -16868,6 +16882,56 @@ void MainComponent::sizeCallbackBuffers()
     wfsOutputBuffer.setSize (juce::jmax (1, numOutputChannels), callbackBlockSize, false, false, true);
 }
 
+int MainComponent::getShownEffectSlot() const
+{
+    return effectsTab != nullptr ? parameters.getValueTreeState().getSlotForEffectNumber (effectsTab->getCurrentChannel()) : -1;
+}
+
+void MainComponent::followEffectOrder (bool sameShow)
+{
+    auto& vts = parameters.getValueTreeState();
+    const auto before = std::exchange (effectsSeen, {});
+    for (int slot = 0; slot < vts.getNumEffectChannels(); ++slot)
+        effectsSeen.emplace_back (vts.getEffectState (slot), vts.getEffectChannelNumber (slot));
+    if (! sameShow || before == effectsSeen)
+        return;
+
+    if (mapTab != nullptr)
+        mapTab->forgetSelectedEffect();
+
+    // The columns of a scope's grid (WFSFileManager::effectScopeColumn): the
+    // slots, then the ghosts, by number
+    constexpr int ghosts = WFSFileManager::firstGhostEffectColumn;
+    std::vector<int> cameFrom (static_cast<size_t> (ghosts + WFSParameterDefaults::maxEffectChannels), -1);
+    std::iota (cameFrom.begin() + ghosts, cameFrom.end(), ghosts);
+    const auto columnOf = [&cameFrom] (int column) -> int& { return cameFrom[static_cast<size_t> (column)]; };
+
+    std::vector<bool> stillThere (before.size(), false);
+    for (size_t slot = 0; slot < effectsSeen.size(); ++slot)
+    {
+        const auto& [node, number] = effectsSeen[slot];
+        const auto was = std::find_if (before.begin(), before.end(), [&n = node] (const auto& b) { return b.first == n; });
+        if (was != before.end())
+        {
+            columnOf (static_cast<int> (slot)) = static_cast<int> (was - before.begin());
+            stillThere[static_cast<size_t> (was - before.begin())] = true;
+        }
+        else if (juce::isPositiveAndNotGreaterThan (number, WFSParameterDefaults::maxEffectChannels) && number > 0)
+            columnOf (static_cast<int> (slot)) = ghosts + number - 1;   // back again
+    }
+    for (const auto& [node, number] : effectsSeen)
+        if (number > 0)
+            columnOf (ghosts + number - 1) = -1;
+    for (size_t b = 0; b < before.size(); ++b)
+        if (const int number = before[b].second; ! stillThere[b] && number > 0 && vts.getSlotForEffectNumber (number) < 0)
+            columnOf (ghosts + number - 1) = static_cast<int> (b);
+
+    if (snapshotSession != nullptr)
+        snapshotSession->effectChannelsMoved (cameFrom);
+    cameFrom.resize (effectsSeen.size());       // no mark for one that is gone
+    parameters.getDirtyTracker().rearrangeEffects (cameFrom);
+}
+
 void MainComponent::handleChannelCountChange()
 {
     // The four counts come from the tree - the one place every caller used to
@@ -16942,6 +17006,7 @@ void MainComponent::handleChannelCountChange()
             parameters.getDirtyTracker().rearrangeInputs (cameFrom);
         }
     }
+    followEffectOrder (true);
 
     {
         auto* device = deviceManager.getCurrentAudioDevice();
@@ -17716,7 +17781,7 @@ void MainComponent::exportSnapshotToGoDot (const juce::String& snapshotName,
     WFSNetwork::GoDotCueBuilder::Skipped skipped;
     auto cue = WFSNetwork::GoDotCueBuilder::buildSnapshotCue (snapshotName, inputsData, effScope, numChannels,
                                                               numberToSlot, vts.getHighestOutputNumber(),
-                                                              effectsData, parameters.getNumEffectChannels(),
+                                                              effectsData, [&vts] (int number) { return vts.getSlotForEffectNumber (number); },
                                                               &skipped);
 
     if (skipped.oneOutputMuteRows + skipped.notNumbers + skipped.unnamed > 0)
@@ -17936,6 +18001,7 @@ void MainComponent::handleConfigReloaded (std::function<bool (int slot)> recallL
         // Seen here, or the next edit of the channel list would take what the
         // load moved for a move made then, and shift the scope of the next
         // snapshot with it.
+        followEffectOrder (false);
         std::vector<int> cameFrom;
         samplerChannelOrder.moved (numInputChannels, [this] (int i) { return parameters.getValueTreeState().getInputChannelSection (i); }, cameFrom);
     }
@@ -20637,7 +20703,7 @@ void MainComponent::timerCallback()
                 effectOtomoProcessor->setInputLevels (fx, level.peakDb, level.rmsDb);
 
                 // The tab's two trigger indicators, for the channel it shows.
-                if (effectsTab != nullptr && fx == effectsTab->getCurrentChannel() - 1)
+                if (effectsTab != nullptr && fx == getShownEffectSlot())
                     effectsTab->updateOtomoLevelIndicators (level.peakDb, level.rmsDb);
             }
         }
@@ -20687,7 +20753,7 @@ void MainComponent::timerCallback()
                 anyEffectLfoMoving = anyEffectLfoMoving
                                   || std::abs (ox) > 0.001f || std::abs (oy) > 0.001f || std::abs (oz) > 0.001f;
 
-                if (effectsTab != nullptr && fx == effectsTab->getCurrentChannel() - 1)
+                if (effectsTab != nullptr && fx == getShownEffectSlot())
                     effectsTab->updateLFOIndicators (effectLfoProcessor->getRampProgress (fx),
                                                      effectLfoProcessor->isActive (fx),
                                                      effectLfoProcessor->getNormalizedX (fx),
@@ -21200,7 +21266,7 @@ void MainComponent::timerCallback()
         // it is derived here from the send row rather than stored.
         if (effectsTab != nullptr && calculationEngine != nullptr)
         {
-            const int fx = effectsTab->getCurrentChannel() - 1;
+            const int fx = getShownEffectSlot();
 
             if (fx >= 0 && fx < parameters.getValueTreeState().getNumEffectChannels())
             {

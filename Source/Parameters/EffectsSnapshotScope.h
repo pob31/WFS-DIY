@@ -138,7 +138,7 @@ namespace EffectsSnapshotScope
         using namespace WFSParameterIDs;
 
         juce::ValueTree entry (Effect);
-        entry.setProperty (id, fx + 1, nullptr);
+        entry.setProperty (id, vts.getEffectChannelNumber (fx), nullptr);
 
         auto effect = vts.getEffectState (fx);
         if (! effect.isValid())

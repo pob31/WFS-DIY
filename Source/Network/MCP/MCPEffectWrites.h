@@ -1,6 +1,7 @@
 #pragma once
 
 #include <JuceHeader.h>
+#include "MCPChannelIds.h"
 #include "../../Parameters/WFSValueTreeState.h"
 #include "../../Parameters/WFSParameterIDs.h"
 
@@ -72,7 +73,7 @@ inline bool isLive (WFSValueTreeState& state, int channelIndex)
 inline juce::String notLiveMessage (WFSValueTreeState& state, int effectId)
 {
     return "effect_id " + juce::String (effectId) + " is not a live effect channel (this session has "
-         + juce::String (state.getNumEffectChannels()) + "; ids are dense and start at 1)";
+         + juce::String (state.getNumEffectChannels()) + "; session_get_state lists their numbers)";
 }
 
 /** Write one flat per-channel effect value the way OSC does. */
@@ -128,7 +129,7 @@ inline juce::String refuseRegistryTarget (WFSValueTreeState& state, const juce::
         return "'" + id.toString() + "' exists once per EQ/dynamics module, band or delay tap, "
                "which channel_id alone cannot name. Call `" + toolName + "` with its "
                "instance / effect_band / tap argument instead.";
-    if (! isLive (state, effectId - 1))
+    if (! isLive (state, MCPChannel::slotOf (state, "effect", effectId)))
         return notLiveMessage (state, effectId);
     return {};
 }

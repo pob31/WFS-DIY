@@ -251,4 +251,178 @@ inline void outputs (const Check& check)
     folder.deleteRecursively();
 }
 
+inline juce::String effectOrder (const WFSValueTreeState& s)
+{
+    std::vector<int> numbers;
+    for (int slot = 0; slot < s.getNumEffectChannels(); ++slot)
+        numbers.push_back (s.getEffectChannelNumber (slot));
+    return text (numbers);
+}
+
+/** Who feeds whom, by number, as the engine reads it: "2<3 4<1". */
+inline juce::String effectFeeds (const WFSValueTreeState& s)
+{
+    std::set<juce::String> feeds;
+    for (int slot = 0; slot < s.getNumEffectChannels(); ++slot)
+    {
+        std::array<float, WFSParameterDefaults::maxInputChannels> inLevels;
+        std::array<uint8_t, WFSParameterDefaults::maxInputChannels> inOns;
+        std::array<float, WFSParameterDefaults::maxEffectChannels> levels;
+        std::array<uint8_t, WFSParameterDefaults::maxEffectChannels> ons;
+        s.readEffectSendRows (slot, inLevels, inOns, levels, ons);
+        for (int from = 0; from < s.getNumEffectChannels(); ++from)
+        {
+            jassert ((ons[(size_t) from] != 0) == s.getEffectFxSendOnFromEffect (slot, from));
+            if (ons[(size_t) from] != 0)
+                feeds.insert (juce::String (s.getEffectChannelNumber (slot)) + "<" + juce::String (s.getEffectChannelNumber (from))
+                              + "@" + juce::String (levels[(size_t) from], 0));
+        }
+        for (size_t in = 0; in < inOns.size(); ++in)
+            if (inOns[in] != 0)
+                feeds.insert (juce::String (s.getEffectChannelNumber (slot)) + "<in" + juce::String ((int) in + 1));
+    }
+    juce::StringArray all;
+    for (const auto& f : feeds)
+        all.add (f);
+    return all.joinIntoString (" ");
+}
+
+inline void effects (const Check& check)
+{
+    using namespace WFSParameterIDs;
+    const auto is = [&check] (const juce::String& got, const juce::String& wanted, const juce::String& what)
+    {
+        check (got == wanted, what + " (" + got + (got == wanted ? ")" : ", wanted " + wanted + ")"));
+    };
+
+    // Four effects: 3 feeds 2, 1 feeds 4, 4 feeds 1, and input 2 feeds 3
+    const auto setUp = [] (WFSValueTreeState& s)
+    {
+        s.setNumOutputChannels (4);
+        s.setNumEffectChannels (4);
+        for (const auto& [to, from, level] : { std::tuple (2, 3, -3.0f), std::tuple (4, 1, -6.0f), std::tuple (1, 4, -9.0f) })
+        {
+            s.setEffectFxSendLevelFromEffect (to - 1, from - 1, level);
+            s.setEffectFxSendOnFromEffect (to - 1, from - 1, true);
+        }
+        s.setEffectSendOnFromInput (2, 2, true);
+        s.setEffectParameter (1, effectName, "Plate");
+        s.setEffectParameter (1, effectMutes, "0,0,0,1");
+    };
+    const juce::String asSetUp = "1<4@-9 2<3@-3 3<in2 4<1@-6";
+
+    WFSValueTreeState used;
+    setUp (used);
+    used.markChannelNumbersUserOwned ("channel order self-test");
+    is (effectFeeds (used), asSetUp, "F1: (set-up) the sends");
+
+    used.addEffectChannel();
+    used.moveEffectChannel (5, 0);
+    is (effectOrder (used), "5 1 2 3 4", "F2: a new effect goes first");
+    is (effectFeeds (used), asSetUp, "F2: ...and every send stays between the same two");
+    is (used.getEffectParameter (used.getSlotForEffectNumber (2), effectName).toString() + " "
+            + mutedIn (used.getEffectParameter (used.getSlotForEffectNumber (2), effectMutes)), "Plate 4", "F2: ...with their settings");
+    check (! used.setEffectFxSendOnFromEffect (0, 0, true), "F2: it cannot feed itself");
+    used.setEffectParameter (0, effectFxSendOns, "1,1,1,1,1");
+    is (effectFeeds (used), "1<4@-9 2<3@-3 3<in2 4<1@-6 5<1@0 5<2@0 5<3@0 5<4@0", "F2: ...nor through a row that says so");
+    used.setEffectParameter (0, effectFxSendOns, "0,0,0,0,0");
+
+    used.removeEffectChannel (1);
+    is (effectOrder (used), "5 2 3 4", "F3: one taken out leaves a gap");
+    is (effectFeeds (used), "2<3@-3 3<in2", "F3: ...and its sends are gone, no other has moved");
+    used.addEffectChannel();
+    is (effectOrder (used), "5 2 3 4 6", "F3: the next one gets a new number");
+
+    // ---- Its files
+    const auto folder = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("wfs-selftest-effect-order");
+    folder.deleteRecursively();
+    folder.getChildFile ("show").createDirectory();
+    const auto file = [&folder] (const char* name) { return folder.getChildFile (juce::String (name) + ".xml"); };
+    const auto order = effectOrder (used), feeds = effectFeeds (used);
+    WFSFileManager files (used);
+    check (files.exportSystemConfig (file ("system")) && files.exportEffectsConfig (file ("effects")), "F4: (set-up) exported");
+    {
+        WFSValueTreeState other;
+        WFSFileManager otherFiles (other);
+        const WFSFileManager::ScopedChannelIdentityBypass bypass (otherFiles);
+        check (otherFiles.importSystemConfig (file ("system")), "F4: the system file loads on its own");
+        is (effectOrder (other), order, "F4: ...with the effects' numbers and order");
+        check (otherFiles.importEffectsConfig (file ("effects")), "F4: the effects file loads after it");
+        is (effectOrder (other) + " / " + effectFeeds (other), order + " / " + feeds, "F4: ...and brings the sends");
+        check (! other.getIOState().getChildWithName (EffectChannelList).isValid(), "F4: the list in the file does not stay in the session");
+
+        other.rearrangeEffects ({ 6, 4 });
+        check (otherFiles.importEffectsConfig (file ("effects")), "F5: the effects file on its own");
+        is (effectOrder (other) + " / " + effectFeeds (other), order + " / " + feeds, "F5: ...puts them back in its order");
+    }
+    {
+        // A show from before, over a rearranged session
+        WFSValueTreeState old;
+        setUp (old);
+        WFSFileManager oldFiles (old);
+        oldFiles.exportSystemConfig (file ("old-system"));
+        oldFiles.exportEffectsConfig (file ("old-effects"));
+        auto xml = juce::parseXML (file ("old-system"));
+        if (auto* io = xml != nullptr ? xml->getChildByName (Config.toString())->getChildByName (IO.toString()) : nullptr)
+            io->deleteAllChildElementsWithTagName (EffectChannelList.toString());
+        xml->writeTo (file ("old-system"));
+        const WFSFileManager::ScopedChannelIdentityBypass bypass (files);
+        check (files.importSystemConfig (file ("old-system")) && files.importEffectsConfig (file ("old-effects")), "F6: an older show loads over it");
+        is (effectOrder (used) + " / " + effectFeeds (used), "1 2 3 4 / " + asSetUp, "F6: ...as it was saved");
+    }
+
+    // ---- A snapshot, with its scope, stored before
+    {
+        WFSValueTreeState show;
+        setUp (show);
+        WFSFileManager showFiles (show);
+        showFiles.setProjectFolder (folder.getChildFile ("show"));
+        WFSFileManager::ExtendedSnapshotScope scope;
+        scope.applyMode = WFSFileManager::ExtendedSnapshotScope::ApplyMode::OnRecall;
+        scope.effects.setIncluded ("fxMutes", 3, false);        // effect 4's
+        show.setEffectParameter (2, effectMutes, "1,0,0,0");
+        show.setEffectParameter (3, effectMutes, "0,1,0,0");
+        check (showFiles.saveInputSnapshotWithExtendedScope ("before", scope), "F7: (set-up) a snapshot that leaves effect 4's mutes alone");
+
+        show.addEffectChannel();
+        show.moveEffectChannel (5, 0);
+        show.removeEffectChannel (1);
+        for (int slot = 0; slot < show.getNumEffectChannels(); ++slot)
+            show.setEffectParameter (slot, effectMutes, "1,1,1,1");
+        const auto stored = showFiles.getExtendedSnapshotScope ("before");
+        check (! stored.effects.isIncluded ("fxMutes", show.getSlotForEffectNumber (4)) && stored.effects.isIncluded ("fxMutes", 0)
+                   && stored.effects.isIncluded ("fxMutes", 1), "F7: its scope is read back onto effect 4, wherever it is now");
+        check (showFiles.loadInputSnapshotWithExtendedScope ("before", stored), "F7: recalled after effects came, went and moved");
+        const auto mutesOf = [&show] (int number) { return mutedIn (show.getEffectParameter (show.getSlotForEffectNumber (number), effectMutes)); };
+        is (mutesOf (2) + " / " + mutesOf (3) + " / " + mutesOf (4) + " / " + mutesOf (5), "4 / 1 / 1 2 3 4 / 1 2 3 4", "F7: each effect gets its own back");
+
+        // Stored again now: effect 1 is not there, and neither its data nor its scope is lost
+        auto again = stored;
+        again.effects.setIncluded ("fxChain", WFSFileManager::effectScopeColumn (show, 1), false);
+        check (showFiles.saveInputSnapshotWithExtendedScope ("before", again), "F8: stored again without effect 1");
+        const auto xml = juce::parseXML (folder.getChildFile ("show").getChildFile ("snapshots/inputs/before.xml"));
+        const auto kept = xml != nullptr ? xml->toString() : juce::String();
+        check (xml != nullptr && xml->getChildByName ("Effects") != nullptr
+                   && xml->getChildByName ("Effects")->getChildByAttribute ("id", "1") != nullptr, "F8: ...which keeps effect 1's part");
+        const auto back = showFiles.getExtendedSnapshotScope ("before");
+        check (! back.effects.isIncluded ("fxChain", WFSFileManager::effectScopeColumn (show, 1))
+                   && ! back.effects.isIncluded ("fxMutes", show.getSlotForEffectNumber (4)), "F8: ...and both scopes");
+    }
+
+    // ---- A fresh session: the numbers follow the order
+    {
+        WFSValueTreeState fresh;
+        setUp (fresh);
+        fresh.rearrangeEffects ({ 4 });         // 4 1 2 3 become 1 2 3 4
+        is (effectOrder (fresh), "1 2 3 4", "F9: fresh, the numbers follow the order");
+        is (effectFeeds (fresh), "1<2@-6 2<1@-9 3<4@-3 4<in2", "F9: ...and the sends their effects");
+        is (fresh.getEffectParameter (0, effectName).toString() + "/" + fresh.getEffectParameter (2, effectName).toString(), "Effect 1/Plate",
+            "F9: a name nobody typed follows the number");
+        fresh.removeEffectChannel (1);
+        is (effectOrder (fresh) + " / " + effectFeeds (fresh), "1 2 3 / 2<3@-3 3<in2", "F9: a delete leaves no gap");
+    }
+
+    folder.deleteRecursively();
+}
+
 } // namespace ChannelOrderSelfTest

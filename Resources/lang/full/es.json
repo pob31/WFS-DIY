@@ -87,6 +87,15 @@
       "deleteTitle": "Eliminar salida",
       "deleteMessage": "¿Eliminar la salida {number} ({name})? Sus ajustes y sus mutes se descartan. Las demás salidas conservan sus mutes y sus salidas de hardware y, en cuanto la sesión está en uso, también sus números."
     },
+    "effectList": {
+      "title": "Organizar canales de efectos",
+      "add": "Añadir un canal de efectos",
+      "status": "{count} canales de efectos",
+      "hintFresh": "Arrastra los canales de efectos para cambiar su orden; selecciona varios para moverlos juntos. Sesión nueva: los números siguen este orden. Los envíos y los mutes se quedan siempre con su canal.",
+      "hintInUse": "Arrastra los canales de efectos para cambiar su orden; selecciona varios para moverlos juntos. Sesión en uso: los números son permanentes, y un canal nuevo recibe el siguiente libre lo pongas donde lo pongas. Cada canal conserva su cadena, sus mutes y los envíos que entran y salen de él, y los snapshots, cues y remotos siguen apuntando a él.",
+      "deleteTitle": "Eliminar canal de efectos",
+      "deleteMessage": "¿Eliminar el canal de efectos {number} ({name})? Su cadena, sus ajustes y los envíos que entran y salen de él se descartan. Los demás canales conservan los suyos y, en cuanto la sesión está en uso, también sus números."
+    },
     "sections": {
       "show": "Show",
       "io": "E/S",
@@ -225,6 +234,7 @@
       "inputChannels": "Número de canales de entrada mono. Aumentar añade canales después del último; reducir elimina los canales mono con los números más altos. Bloqueado mientras el DSP está en marcha.",
       "editChannels": "Organizar los canales de entrada: arrastra para intercalar mono y estéreo en cualquier orden, o elimina un canal concreto. En una sesión nueva los números siguen el orden de visualización; se vuelven permanentes en cuanto la sesión está en uso — un proyecto cargado, la pestaña Inputs o Map abierta, la ventana de patch abierta, un snapshot guardado o un control externo conectado. A partir de ahí un canal conserva su número allá donde lo arrastres y un número eliminado queda retirado como hueco — el patch, los snapshots, los cues de QLab y las asignaciones del plug-in DAW nunca se rompen. Bloqueado mientras el DSP está en marcha.",
       "editOutputs": "Organizar las salidas: arrastra para cambiar su orden, añade una en cualquier lugar de la lista o elimina una concreta. Los mutes y el patch de hardware se quedan con cada altavoz. Bloqueado cuando el DSP está en marcha.",
+      "editEffects": "Organizar los canales de efectos: arrastra para cambiar su orden, añade uno en cualquier lugar de la lista o elimina uno concreto. Los envíos y los mutes se quedan con cada canal. Bloqueado cuando el DSP está en marcha.",
       "stereoInputChannels": "Número de entradas estéreo (pares). Cada par conserva un número de canal y ocupa dos entradas de hardware (L y R) en el patch. Aumentar añade después del último canal; reducir elimina los estéreo con los números más altos. Bloqueado mientras el DSP está en marcha.",
       "outputChannels": "Número de canales de salida.",
       "reverbChannels": "Número de canales de reverberación.",
@@ -351,7 +361,7 @@
       "exportSystemConfig": "Exportar configuración del sistema",
       "reduceEffectChannels": {
         "title": "¿Reducir canales de efectos?",
-        "message": "Reducir de {current} a {new} canales de efectos eliminará la configuración de los canales {start} a {end}.\n\nEsta acción no se puede deshacer."
+        "message": "Reducir de {current} a {new} canales de efectos eliminará la configuración de los canales {channels}.\n\nEsta acción no se puede deshacer."
       },
       "channelIdentity": {
         "title": "La lista de canales difiere del archivo",

@@ -290,7 +290,7 @@ WFSValueTreeState::WFSValueTreeState()
         if (property == effectSendLevels || property == effectSendOns
          || property == effectFxSendLevels || property == effectFxSendOns)
         {
-            const int selfIndex = denseEffectIndexOfNode (node);
+            const int selfColumn = ownFxSendColumn (node);
             const int columns   = (property == effectSendLevels || property == effectSendOns)
                                       ? maxInputChannels : maxEffectChannels;
 
@@ -303,12 +303,12 @@ WFSValueTreeState::WFSValueTreeState()
             if (isPackedRowWrite (proposed, columns))
                 return juce::var (canonicalEffectSendRow (property,
                                                           mergePackedRow (node.getProperty (property), proposed),
-                                                          selfIndex));
+                                                          selfColumn));
 
             logRefusedRowWrite (property, proposed);
             return node.hasProperty (property)
                        ? node.getProperty (property)
-                       : juce::var (canonicalEffectSendRow (property, {}, selfIndex));
+                       : juce::var (canonicalEffectSendRow (property, {}, selfColumn));
         }
 
         // A PARAMETER WITH BOUNDS TAKES A FINITE NUMBER, AND NOTHING ELSE
@@ -1064,14 +1064,15 @@ void WFSValueTreeState::beginEditStep (const juce::String& name)
 
 namespace
 {
-    /** Where a node is: its place under each parent, up to the root. An output is
-        known by its number, which it keeps when the list is rearranged. */
+    /** Where a node is: its place under each parent, up to the root. An output or
+        an effect is known by its number, which it keeps when the list is
+        rearranged. */
     juce::String treePathOf (juce::ValueTree node)
     {
         juce::String path;
         for (auto parent = node.getParent(); parent.isValid(); node = parent, parent = node.getParent())
             path = node.getType().toString()
-                 + (node.hasType (Output) ? "#" + node.getProperty (id).toString() : juce::String (parent.indexOf (node)))
+                 + (node.hasType (Output) || node.hasType (Effect) ? "#" + node.getProperty (id).toString() : juce::String (parent.indexOf (node)))
                  + "/" + path;
         return path;
     }
@@ -2753,7 +2754,7 @@ juce::String WFSValueTreeState::normaliseSendSwitchList (const juce::var& list, 
 
 juce::String WFSValueTreeState::canonicalEffectSendRow (const juce::Identifier& rowId,
                                                         const juce::var& list,
-                                                        int selfEffectIndex)
+                                                        int selfColumn)
 {
     using namespace WFSParameterDefaults;
 
@@ -2775,22 +2776,22 @@ juce::String WFSValueTreeState::canonicalEffectSendRow (const juce::Identifier& 
     if (rowId == effectSendOns)
         return normaliseSendSwitchList (list, maxInputChannels);
 
-    // The fx rows carry the DIAGONAL. Forced here, so every writer inherits it:
-    // effect n may not feed itself, and a self-send is a feedback loop around a
+    // The fx rows carry the DIAGONAL, at the channel's own number. Forced here, so
+    // every writer inherits it: effect n may not feed itself, and a self-send is a feedback loop around a
     // delay line rather than a routing choice anyone asked for. The level cell
     // goes back to the default beside the switch, because a dB sitting in a cell
     // that can never sound is a number no reader may trust - and after a channel
     // removal shifts the columns, a stale level is exactly what would land
     // there.
-    auto withDiagonalOff = [selfEffectIndex] (juce::String row, const juce::String& offToken)
+    auto withDiagonalOff = [selfColumn] (juce::String row, const juce::String& offToken)
     {
-        if (selfEffectIndex < 0 || selfEffectIndex >= maxEffectChannels)
-            return row;   // a detached node under construction knows no index
+        if (selfColumn < 0 || selfColumn >= maxEffectChannels)
+            return row;   // a detached node under construction knows no number
 
         juce::StringArray tokens;
         tokens.addTokens (row, ",", "");
-        if (selfEffectIndex < tokens.size())
-            tokens.set (selfEffectIndex, offToken);
+        if (selfColumn < tokens.size())
+            tokens.set (selfColumn, offToken);
         return tokens.joinIntoString (",");
     };
 
@@ -2833,6 +2834,11 @@ int WFSValueTreeState::denseEffectIndexOfNode (const juce::ValueTree& node) cons
     return -1;
 }
 
+int WFSValueTreeState::ownFxSendColumn (const juce::ValueTree& node) const
+{
+    return getEffectChannelNumber (denseEffectIndexOfNode (node)) - 1;
+}
+
 juce::String WFSValueTreeState::readEffectSendCell (int channelIndex, const juce::Identifier& rowId,
                                                     int column) const
 {
@@ -2848,7 +2854,7 @@ juce::String WFSValueTreeState::readEffectSendCell (int channelIndex, const juce
     // the tail.
     juce::StringArray tokens;
     tokens.addTokens (canonicalEffectSendRow (rowId, sends.getProperty (rowId),
-                                              denseEffectIndexOfNode (sends)),
+                                              ownFxSendColumn (sends)),
                       ",", "");
     return column < tokens.size() ? tokens[column] : juce::String();
 }
@@ -2863,10 +2869,9 @@ bool WFSValueTreeState::writeEffectSendCell (int channelIndex, const juce::Ident
     if (! sends.isValid() || ! sends.hasProperty (rowId))
         return false;
 
-    const int selfIndex = denseEffectIndexOfNode (sends);
 
     juce::StringArray tokens;
-    tokens.addTokens (canonicalEffectSendRow (rowId, sends.getProperty (rowId), selfIndex), ",", "");
+    tokens.addTokens (canonicalEffectSendRow (rowId, sends.getProperty (rowId), ownFxSendColumn (sends)), ",", "");
     if (column >= tokens.size())
         return false;
 
@@ -2908,7 +2913,7 @@ bool WFSValueTreeState::setEffectSendOnFromInput (int channelIndex, int inputPer
 
 float WFSValueTreeState::getEffectFxSendLevelFromEffect (int channelIndex, int sourceEffectIndex) const
 {
-    const auto cell = readEffectSendCell (channelIndex, effectFxSendLevels, sourceEffectIndex);
+    const auto cell = readEffectSendCell (channelIndex, effectFxSendLevels, getEffectChannelNumber (sourceEffectIndex) - 1);
     return cell.isEmpty() ? effectFxSendLevelDefault : cell.getFloatValue();
 }
 
@@ -2923,13 +2928,13 @@ bool WFSValueTreeState::setEffectFxSendLevelFromEffect (int channelIndex, int so
         return false;
 
     const float clamped = juce::jlimit (effectFxSendLevelMin, effectFxSendLevelMax, levelDb);
-    return writeEffectSendCell (channelIndex, effectFxSendLevels, sourceEffectIndex,
+    return writeEffectSendCell (channelIndex, effectFxSendLevels, getEffectChannelNumber (sourceEffectIndex) - 1,
                                 juce::String (clamped));
 }
 
 bool WFSValueTreeState::getEffectFxSendOnFromEffect (int channelIndex, int sourceEffectIndex) const
 {
-    return readEffectSendCell (channelIndex, effectFxSendOns, sourceEffectIndex).getIntValue() != 0;
+    return readEffectSendCell (channelIndex, effectFxSendOns, getEffectChannelNumber (sourceEffectIndex) - 1).getIntValue() != 0;
 }
 
 bool WFSValueTreeState::setEffectFxSendOnFromEffect (int channelIndex, int sourceEffectIndex, bool on)
@@ -2937,7 +2942,7 @@ bool WFSValueTreeState::setEffectFxSendOnFromEffect (int channelIndex, int sourc
     if (channelIndex == sourceEffectIndex)
         return false;   // see setEffectFxSendLevelFromEffect
 
-    return writeEffectSendCell (channelIndex, effectFxSendOns, sourceEffectIndex, on ? "1" : "0");
+    return writeEffectSendCell (channelIndex, effectFxSendOns, getEffectChannelNumber (sourceEffectIndex) - 1, on ? "1" : "0");
 }
 
 void WFSValueTreeState::readEffectSendRows (int channelIndex,
@@ -2956,35 +2961,32 @@ void WFSValueTreeState::readEffectSendRows (int channelIndex,
         return;
 
     // Canonicalised on the way out, as readEffectSendCell does, so a short or
-    // hand-edited row answers for every column it is supposed to have. The self
-    // index is the channel's own dense index: this section came from it, so
-    // the fx diagonal is forced off before anyone downstream can read it.
-    auto unpackLevels = [&] (const juce::Identifier& rowId, float* dest, int width)
+    // hand-edited row answers for every column it is supposed to have, and the
+    // fx diagonal is forced off before anyone downstream can read it.
+    const int self = getEffectChannelNumber (channelIndex) - 1;
+    auto tokensOf = [&] (const juce::Identifier& rowId)
     {
-        if (! sends.hasProperty (rowId))
-            return;
-
         juce::StringArray tokens;
-        tokens.addTokens (canonicalEffectSendRow (rowId, sends.getProperty (rowId), channelIndex), ",", "");
-        for (int i = 0; i < width && i < tokens.size(); ++i)
-            dest[i] = tokens[i].getFloatValue();
+        if (sends.hasProperty (rowId))
+            tokens.addTokens (canonicalEffectSendRow (rowId, sends.getProperty (rowId), self), ",", "");
+        return tokens;
     };
 
-    auto unpackSwitches = [&] (const juce::Identifier& rowId, uint8_t* dest, int width)
+    const auto inLevels = tokensOf (effectSendLevels), inSwitches = tokensOf (effectSendOns);
+    for (int i = 0; i < maxInputChannels; ++i)
     {
-        if (! sends.hasProperty (rowId))
-            return;
+        if (i < inLevels.size())   inLevelsDb[static_cast<size_t> (i)] = inLevels[i].getFloatValue();
+        if (i < inSwitches.size()) inOns[static_cast<size_t> (i)] = inSwitches[i].getIntValue() != 0 ? 1 : 0;
+    }
 
-        juce::StringArray tokens;
-        tokens.addTokens (canonicalEffectSendRow (rowId, sends.getProperty (rowId), channelIndex), ",", "");
-        for (int i = 0; i < width && i < tokens.size(); ++i)
-            dest[i] = tokens[i].getIntValue() != 0 ? 1 : 0;
-    };
-
-    unpackLevels   (effectSendLevels,   inLevelsDb.data(), maxInputChannels);
-    unpackSwitches (effectSendOns,      inOns.data(),      maxInputChannels);
-    unpackLevels   (effectFxSendLevels, fxLevelsDb.data(), maxEffectChannels);
-    unpackSwitches (effectFxSendOns,    fxOns.data(),      maxEffectChannels);
+    // The other two are kept by number and wanted by slot
+    const auto fxLevels = tokensOf (effectFxSendLevels), fxSwitches = tokensOf (effectFxSendOns);
+    for (int slot = 0; slot < juce::jmin (maxEffectChannels, getNumEffectChannels()); ++slot)
+    {
+        const int column = getEffectChannelNumber (slot) - 1;
+        if (juce::isPositiveAndBelow (column, fxLevels.size()))   fxLevelsDb[static_cast<size_t> (slot)] = fxLevels[column].getFloatValue();
+        if (juce::isPositiveAndBelow (column, fxSwitches.size())) fxOns[static_cast<size_t> (slot)] = fxSwitches[column].getIntValue() != 0 ? 1 : 0;
+    }
 }
 
 void WFSValueTreeState::zeroEffectSendColumnsForInput (int inputPermanentNumber)
@@ -3094,43 +3096,30 @@ void WFSValueTreeState::remapEffectSendColumnsByInputNumber (const std::map<int,
     }
 }
 
-void WFSValueTreeState::dropEffectFxSendColumn (int removedEffectIndex)
+void WFSValueTreeState::remapEffectFxSendColumns (const std::map<int, int>& oldToNewNumbers)
 {
-    if (removedEffectIndex < 0 || removedEffectIndex >= maxEffectChannels)
-        return;
-
-    const juce::String levelDefault (effectFxSendLevelDefault);
-    const int total = getNumEffectChannels();
-
-    for (int ch = 0; ch < total; ++ch)
+    // One pass, every read from `before`, for the reason
+    // remapEffectSendColumnsByInputNumber gives. A column nothing moved into is
+    // idle again; one the map does not mention is left alone.
+    for (int slot = 0; slot < getNumEffectChannels(); ++slot)
     {
-        auto sends = getEffectSendsSection (ch);
-        if (! sends.isValid())
-            continue;
-
-        for (auto rowId : { effectFxSendLevels, effectFxSendOns })
+        auto sends = getEffectSendsSection (slot);
+        for (const auto& rowId : { effectFxSendLevels, effectFxSendOns })
         {
             if (! sends.hasProperty (rowId))
                 continue;
 
-            const juce::String idle = (rowId == effectFxSendLevels) ? levelDefault : juce::String ("0");
+            const juce::String idle = rowId == effectFxSendLevels ? juce::String (effectFxSendLevelDefault) : juce::String ("0");
+            const auto before = juce::StringArray::fromTokens (canonicalEffectSendRow (rowId, sends.getProperty (rowId), -1), ",", "");
+            auto after = before;
+            for (const auto& [from, to] : oldToNewNumbers)
+                after.set (from - 1, idle);
+            for (const auto& [from, to] : oldToNewNumbers)
+                if (to > 0)
+                    after.set (to - 1, before[from - 1]);
 
-            // Canonicalised with NO self index: the diagonal is forced after the
-            // shift, at the channel's new index, never before it at the old one.
-            juce::StringArray tokens;
-            tokens.addTokens (canonicalEffectSendRow (rowId, sends.getProperty (rowId), -1), ",", "");
-            if (removedEffectIndex < tokens.size())
-            {
-                tokens.remove (removedEffectIndex);
-                tokens.add (idle);         // the width is fixed; the tail refills with idle
-            }
-
-            // ch IS the survivor's new dense index, which is what the diagonal
-            // has to be forced at: everything above the hole has just moved down
-            // one, this channel among them.
-            sends.setProperty (rowId,
-                               canonicalEffectSendRow (rowId, tokens.joinIntoString (","), ch),
-                               nullptr);
+            // The diagonal last, at the number the channel has now
+            sends.setProperty (rowId, canonicalEffectSendRow (rowId, after.joinIntoString (","), getEffectChannelNumber (slot) - 1), nullptr);
         }
     }
 }
@@ -4975,6 +4964,24 @@ bool WFSValueTreeState::migrateOutputChannelModel()
     return true;
 }
 
+namespace
+{
+    /** The numbers an inventory lists, in its order; without one, 1 to `count`. */
+    std::vector<int> numbersIn (const juce::ValueTree& inventory, int highest, int count)
+    {
+        std::vector<int> numbers;
+        for (const auto& ch : inventory)
+            if (const int number = static_cast<int> (ch.getProperty (chNumber, 0));
+                ch.hasType (Ch) && number > 0 && number <= highest
+                && std::find (numbers.begin(), numbers.end(), number) == numbers.end())
+                numbers.push_back (number);
+        if (numbers.empty())
+            for (int number = 1; number <= juce::jmin (highest, count); ++number)
+                numbers.push_back (number);
+        return numbers;
+    }
+}
+
 juce::ValueTree WFSValueTreeState::buildOutputChannelInventory() const
 {
     juce::ValueTree inventory (OutputChannelList);
@@ -4986,18 +4993,7 @@ juce::ValueTree WFSValueTreeState::buildOutputChannelInventory() const
 
 void WFSValueTreeState::applyOutputChannelInventory (const juce::ValueTree& inventory, int countWithoutInventory)
 {
-    std::vector<int> wanted;
-    for (const auto& ch : inventory)
-        if (const int number = static_cast<int> (ch.getProperty (chNumber, 0));
-            ch.hasType (Ch) && number > 0 && number <= maxOutputChannels
-            && std::find (wanted.begin(), wanted.end(), number) == wanted.end())
-            wanted.push_back (number);
-
-    // Written before outputs could be rearranged: they are 1 to N, in order
-    if (wanted.empty())
-        for (int number = 1; number <= juce::jlimit (1, maxOutputChannels, countWithoutInventory); ++number)
-            wanted.push_back (number);
-
+    const auto wanted = numbersIn (inventory, maxOutputChannels, juce::jmax (1, countWithoutInventory));
     auto outputs = getOutputsState();
     const int previousHighest = getHighestOutputNumber();
     normalizeOutputPatchRows();   // a row per output, or the rows below would go with the wrong one
@@ -5111,59 +5107,90 @@ void WFSValueTreeState::setNumReverbChannels (int numChannels)
         clearAllUndoHistories();
 }
 
+//==============================================================================
+// Effect channels: permanent numbers, display order (see the header)
+//==============================================================================
+
+int WFSValueTreeState::getEffectChannelNumber (int slot) const
+{
+    const auto effect = const_cast<WFSValueTreeState*> (this)->getEffectState (slot);
+    return effect.isValid() ? static_cast<int> (effect.getProperty (id, 0)) : 0;
+}
+
+int WFSValueTreeState::getSlotForEffectNumber (int number) const
+{
+    // One walk: the screens ask this for every value they show, 50 times a second
+    int slot = 0;
+    if (number > 0)
+        for (const auto& child : getEffectsState())
+            if (child.hasType (Effect))
+            {
+                if (static_cast<int> (child.getProperty (id, 0)) == number)
+                    return slot;
+                ++slot;
+            }
+    return -1;
+}
+
+int WFSValueTreeState::getHighestEffectNumber() const
+{
+    int highest = 0;
+    for (int slot = getNumEffectChannels(); --slot >= 0;)
+        highest = juce::jmax (highest, getEffectChannelNumber (slot));
+    return highest;
+}
+
+int WFSValueTreeState::getNextEffectNumber() const
+{
+    if (const int next = getHighestEffectNumber() + 1; next <= maxEffectChannels)
+        return next;
+    for (int number = 1; number <= maxEffectChannels; ++number)
+        if (getSlotForEffectNumber (number) < 0)
+            return number;
+    return 0;
+}
+
+void WFSValueTreeState::publishEffectCount()
+{
+    // Written directly, NOT via setParameter, which routes it back to setNumEffectChannels
+    if (auto io = getIOState(); io.isValid())
+        io.setProperty (effectChannels, getNumEffectChannels(), nullptr);
+    getEffectsState().setProperty (count, getNumEffectChannels(), nullptr);
+}
+
 void WFSValueTreeState::setNumEffectChannels (int numChannels)
 {
     // Floor of ZERO, like reverbs and unlike inputs/outputs: a show that uses no
     // effects keeps an empty container, and that is the default.
     numChannels = juce::jlimit (0, maxEffectChannels, numChannels);
 
+    if (! getEffectsState().isValid())
+        createEffectsSection();
     auto effects = getEffectsState();
     if (! effects.isValid())
+        return;
+
+    const int originalCount = getNumEffectChannels();
+
+    // The TARGET count is passed so each new channel is laid on the ring the
+    // finished set will use, not on the ring that existed while it was born.
+    for (int slot = originalCount; slot < numChannels; ++slot)
+        effects.appendChild (createDefaultEffectChannel (slot, numChannels, getNextEffectNumber()), nullptr);
+
+    // From the end of the list. The sends out of a channel go with it, or one
+    // re-created at its number would inherit them.
+    std::map<int, int> gone;
+    while (getNumEffectChannels() > numChannels)
     {
-        createEffectsSection();
-        effects = getEffectsState();
-        if (! effects.isValid())
-            return;
+        const auto last = getEffectState (getNumEffectChannels() - 1);
+        gone[static_cast<int> (last.getProperty (id, 0))] = 0;
+        effects.removeChild (last, nullptr);
     }
+    gone.erase (0);
+    if (! gone.empty())
+        remapEffectFxSendColumns (gone);
 
-    int currentCount = getNumEffectChannels();
-    const int originalCount = currentCount;
-
-    // Structural edits are not undoable (see addEffectChannel): every write here
-    // passes nullptr, and the histories are cleared at the end if anything moved.
-    if (numChannels > currentCount)
-    {
-        // The TARGET count is passed so each new channel is laid on the ring the
-        // finished set will use, not on the ring that existed while it was born.
-        for (int i = currentCount; i < numChannels; ++i)
-            effects.appendChild (createDefaultEffectChannel (i, numChannels), nullptr);
-    }
-    else if (numChannels < currentCount)
-    {
-        for (int i = effects.getNumChildren() - 1; i >= 0 && currentCount > numChannels; --i)
-        {
-            if (effects.getChild (i).hasType (Effect))
-            {
-                effects.removeChild (i, nullptr);
-                --currentCount;
-            }
-        }
-
-        // The fx send columns of the channels that just went. They are ABOVE
-        // every survivor, so nothing shifts and each drop simply refills the
-        // tail with idle - but leaving them would mean a channel re-created at
-        // that index inherits the sends of the one that used to be there, which
-        // is the same defect the input delete closes on its own key. Same call
-        // as removeEffectChannel uses, so there is one rule and not two.
-        for (int dead = originalCount - 1; dead >= numChannels; --dead)
-            dropEffectFxSendColumn (dead);
-    }
-
-    // Written DIRECTLY, never through setParameter: setParameter routes
-    // effectChannels straight back into this function.
-    if (auto io = getIOState(); io.isValid())
-        io.setProperty (effectChannels, numChannels, nullptr);
-    effects.setProperty (count, numChannels, nullptr);
+    publishEffectCount();
 
     if (originalCount != numChannels)
     {
@@ -5175,98 +5202,155 @@ void WFSValueTreeState::setNumEffectChannels (int numChannels)
         if (! areEffectPositionsUserOwned())
             redistributeAllEffectPositions();
 
-        // Guarded on a real move, and deliberately HERE rather than nowhere.
-        // That this is the setter a remote surface reaches (setParameter routes
-        // effectChannels straight into it) argues FOR the clear, not against it:
-        // a write of inputChannels over that same route already empties the
-        // stack today, through addInputChannel / removeInputChannel, and so do
-        // the output and reverb counts. The structural writes pass nullptr, so
-        // the only alternative to clearing is an undo stack whose entries
-        // replay onto renumbered nodes.
+        // Structural edits are not undoable, the rule every family here follows:
+        // a channel subtree that Ctrl+Z can half-restore is worse than no undo.
         clearAllUndoHistories();
     }
 }
 
 juce::Result WFSValueTreeState::addEffectChannel()
 {
-    auto effects = getEffectsState();
-    if (! effects.isValid())
-    {
-        createEffectsSection();
-        effects = getEffectsState();
-        if (! effects.isValid())
-            return juce::Result::fail ("effects section is missing");
-    }
-
     const int total = getNumEffectChannels();
     if (total >= maxEffectChannels)
-        return juce::Result::fail ("effect list is full ("
-                                   + juce::String (maxEffectChannels) + " channels)");
+        return juce::Result::fail ("effect list is full (" + juce::String (maxEffectChannels) + " channels)");
 
-    effects.appendChild (createDefaultEffectChannel (total, total + 1), nullptr);
+    setNumEffectChannels (total + 1);
+    return juce::Result::ok();
+}
 
-    if (auto io = getIOState(); io.isValid())
-        io.setProperty (effectChannels, total + 1, nullptr);
-    effects.setProperty (count, total + 1, nullptr);
+juce::Result WFSValueTreeState::removeEffectChannel (int effectNumber)
+{
+    const auto victim = getEffectState (getSlotForEffectNumber (effectNumber));
+    if (! victim.isValid())
+        return juce::Result::fail ("effect channel " + juce::String (effectNumber) + " is not live");
 
+    forgetEqShapes (victim);
+    getEffectsState().removeChild (victim, nullptr);
+    remapEffectFxSendColumns ({ { effectNumber, 0 } });
+    publishEffectCount();
+    if (! areChannelNumbersUserOwned())
+        compactEffectNumbersToDisplayOrder();
     if (! areEffectPositionsUserOwned())
         redistributeAllEffectPositions();
-
-    // Structural edits are not undoable, the rule every family here follows:
-    // a channel subtree that Ctrl+Z can half-restore is worse than no undo.
     clearAllUndoHistories();
     return juce::Result::ok();
 }
 
-juce::Result WFSValueTreeState::removeEffectChannel (int channelIndex)
+juce::Result WFSValueTreeState::moveEffectChannel (int effectNumber, int targetSlot)
 {
-    auto effects = getEffectsState();
-    const int total = getNumEffectChannels();
-    if (channelIndex < 0 || channelIndex >= total)
-        return juce::Result::fail ("effect channel " + juce::String (channelIndex + 1)
-                                   + " is not live");
+    const int from = getSlotForEffectNumber (effectNumber);
+    if (from < 0)
+        return juce::Result::fail ("effect channel " + juce::String (effectNumber) + " is not live");
 
-    // By TYPE, like getEffectState and getNumEffectChannels: channelIndex is the
-    // nth <Effect>, which is only the nth child while nothing unrecognised sits
-    // in the list - and a merged file can put something there.
-    auto victim = getEffectState (channelIndex);
-    if (! victim.hasType (Effect))
-        return juce::Result::fail ("effect channel " + juce::String (channelIndex + 1)
-                                   + " is not an effect node");
+    std::vector<int> order;
+    for (int slot = 0; slot < getNumEffectChannels(); ++slot)
+        if (slot != from)
+            order.push_back (getEffectChannelNumber (slot));
+    order.insert (order.begin() + juce::jlimit (0, static_cast<int> (order.size()), targetSlot), effectNumber);
+    return rearrangeEffects (order);
+}
 
-    effects.removeChild (effects.indexOf (victim), nullptr);
-
-    // Effect ids are DENSE, so the hole closes: everything above moves down one.
-    // No number is retired and none is ever reused, because an effect return is
-    // addressed by its place in the list rather than by a permanent number.
-    // Only the <Effect> children are numbered - stamping an id onto a foreign
-    // sibling would invent a channel that is not one, and the merge matches
-    // children by type AND id, so the invention would stick to the file.
-    int renumbered = 0;
-    for (int i = 0; i < effects.getNumChildren(); ++i)
-        if (auto child = effects.getChild (i); child.hasType (Effect))
-            child.setProperty (id, ++renumbered, nullptr);
-
-    const int remaining = renumbered;   // by type, never getNumChildren()
-    if (auto io = getIOState(); io.isValid())
-        io.setProperty (effectChannels, remaining, nullptr);
-    effects.setProperty (count, remaining, nullptr);
-
-    // THE FX SEND COLUMNS FOLLOW THE IDS. They are keyed by dense index, so the
-    // hole that just closed in the channel list has to close in every survivor's
-    // row too: leave the columns where they are and every send above the deleted
-    // channel silently re-points one channel down. The input-keyed rows are NOT
-    // touched here - an input's permanent number means nothing to an effect
-    // delete - which is the whole reason the two conventions are named apart.
-    // AFTER the renumber loop: the call forces each survivor's diagonal at its
-    // NEW index, and the new index is what that loop has just established.
-    dropEffectFxSendColumn (channelIndex);
-
-    if (! areEffectPositionsUserOwned())
-        redistributeAllEffectPositions();
-
+juce::Result WFSValueTreeState::rearrangeEffects (const std::vector<int>& numbersInDisplayOrder)
+{
+    arrangeEffectsByNumber (numbersInDisplayOrder);
+    if (! areChannelNumbersUserOwned())
+        compactEffectNumbersToDisplayOrder();
     clearAllUndoHistories();
     return juce::Result::ok();
+}
+
+void WFSValueTreeState::arrangeEffectsByNumber (const std::vector<int>& numbersInDisplayOrder)
+{
+    auto effects = getEffectsState();
+    int target = 0;
+    for (const int number : numbersInDisplayOrder)
+    {
+        const int from = getSlotForEffectNumber (number);   // earlier moves have shifted the slots
+        if (from < target)
+            continue;   // not live, or listed twice
+        // By child, not by slot: a merged file can have put something else in the list
+        if (from != target)
+            effects.moveChild (effects.indexOf (getEffectState (from)), effects.indexOf (getEffectState (target)), nullptr);
+        ++target;
+    }
+}
+
+void WFSValueTreeState::compactEffectNumbersToDisplayOrder()
+{
+    std::map<int, int> oldToNew;
+    for (int slot = 0; slot < getNumEffectChannels(); ++slot)
+        if (const int number = getEffectChannelNumber (slot); number > 0)
+            oldToNew[number] = slot + 1;
+    if (std::all_of (oldToNew.begin(), oldToNew.end(), [] (const auto& p) { return p.first == p.second; }))
+        return;
+
+    forgetEqShapes (getEffectsState());   // kept by number
+    for (int slot = 0; slot < getNumEffectChannels(); ++slot)
+    {
+        auto effect = getEffectState (slot);
+        const int before = getEffectChannelNumber (slot);
+        effect.setProperty (id, slot + 1, nullptr);
+
+        // A name nobody typed says the number, and follows it
+        if (auto channel = effect.getChildWithName (Channel);
+            channel.getProperty (effectName).toString() == getDefaultEffectName (before - 1))
+            channel.setProperty (effectName, getDefaultEffectName (slot), nullptr);
+    }
+    remapEffectFxSendColumns (oldToNew);   // after the ids: each row's diagonal is at the new number
+}
+
+bool WFSValueTreeState::migrateEffectChannelModel()
+{
+    // As for the outputs. The send rows are left: there is no telling whose they were.
+    juce::SortedSet<int> seen;
+    for (int slot = 0; slot < getNumEffectChannels(); ++slot)
+        if (const int number = getEffectChannelNumber (slot); number > 0 && number <= maxEffectChannels)
+            seen.add (number);
+    if (seen.size() == getNumEffectChannels())
+        return false;
+    for (int slot = 0; slot < getNumEffectChannels(); ++slot)
+        getEffectState (slot).setProperty (id, slot + 1, nullptr);
+    return true;
+}
+
+juce::ValueTree WFSValueTreeState::buildEffectChannelInventory() const
+{
+    juce::ValueTree inventory (EffectChannelList);
+    for (int slot = 0; slot < getNumEffectChannels(); ++slot)
+        if (const int number = getEffectChannelNumber (slot); number > 0)
+            inventory.appendChild (juce::ValueTree (Ch, { { chNumber, number } }), nullptr);
+    return inventory;
+}
+
+void WFSValueTreeState::applyEffectChannelInventory (const juce::ValueTree& inventory, int countWithoutInventory)
+{
+    if (! getEffectsState().isValid())
+        createEffectsSection();
+    const auto wanted = numbersIn (inventory, maxEffectChannels, countWithoutInventory);
+    const int before = getNumEffectChannels();
+
+    auto effects = getEffectsState();
+    bool changed = false;
+    for (int slot = getNumEffectChannels(); --slot >= 0;)
+        if (const int number = getEffectChannelNumber (slot); std::find (wanted.begin(), wanted.end(), number) == wanted.end())
+        {
+            effects.removeChild (getEffectState (slot), nullptr);
+            if (number > 0)
+                remapEffectFxSendColumns ({ { number, 0 } });
+            changed = true;
+        }
+    for (const int number : wanted)
+        if (getSlotForEffectNumber (number) < 0)
+        {
+            effects.appendChild (createDefaultEffectChannel (getNumEffectChannels(), static_cast<int> (wanted.size()), number), nullptr);
+            changed = true;
+        }
+
+    arrangeEffectsByNumber (wanted);
+    publishEffectCount();
+    if ((changed || before != getNumEffectChannels()) && ! areEffectPositionsUserOwned())
+        redistributeAllEffectPositions();
+    clearAllUndoHistories();
 }
 
 bool WFSValueTreeState::areEffectPositionsUserOwned() const
@@ -5657,6 +5741,7 @@ void WFSValueTreeState::replaceState (const juce::ValueTree& newState)
         // preempt the legacy tail-split stamp for pre-rework files.
         migrateInputChannelModel();
         migrateOutputChannelModel();
+        migrateEffectChannelModel();
         // Strays that older files carry in <IO> because nothing stamped them
         // anywhere. Must precede ensureCompleteSchema, or the backfill stamps a
         // default in the proper section and the real value stays orphaned.
@@ -5954,7 +6039,7 @@ void WFSValueTreeState::backfillEffectChannelsFromTemplate()
             continue;
 
         const int denseIndex = fxIdx++;
-        auto tmpl = createDefaultEffectChannel (denseIndex, effectCount);
+        auto tmpl = createDefaultEffectChannel (denseIndex, effectCount, getEffectChannelNumber (denseIndex));
         backfillFromTemplate (child, tmpl, um);
 
         // THE FOUR SEND ROWS, CANONICALISED ON THE WAY IN. Every accessor
@@ -5966,9 +6051,8 @@ void WFSValueTreeState::backfillEffectChannelsFromTemplate()
         // out. A row this build wrote is already canonical, so this is a no-op on
         // every file the app itself produced.
         //
-        // denseIndex, never the file's id: the diagonal belongs at the position
-        // every other effect accessor calls this channel by, and a merged file
-        // can contradict its own ids.
+        // The diagonal is at the channel's number, which migrateEffectChannelModel
+        // has made sure of by now.
         auto sends = child.getChildWithName (Sends);
         if (sends.isValid())
         {
@@ -5978,7 +6062,7 @@ void WFSValueTreeState::backfillEffectChannelsFromTemplate()
                     continue;   // an absent row is the backfill's business, not this one's
 
                 const juce::String stored = sends.getProperty (rowId).toString();
-                const juce::String canonical = canonicalEffectSendRow (rowId, stored, denseIndex);
+                const juce::String canonical = canonicalEffectSendRow (rowId, stored, getEffectChannelNumber (denseIndex) - 1);
                 if (canonical != stored)
                 {
                     sends.setProperty (rowId, canonical, um);
@@ -6118,7 +6202,7 @@ int WFSValueTreeState::resolveChannelIndex (const juce::ValueTree& changedNode) 
     // The notified index is the SLOT (dense child index): for inputs the id
     // is the permanent channel number and the list may have gaps, so it must
     // go through the number->slot lookup — id - 1 would point at the wrong
-    // channel. Outputs have permanent numbers and gaps too. Reverbs and effects
+    // channel. Outputs and effects have permanent numbers and gaps too. Reverbs
     // stay dense (id == index + 1).
     //
     // The walk is exactly two levels, which is what an <Effect> needs: a flat
@@ -6131,6 +6215,8 @@ int WFSValueTreeState::resolveChannelIndex (const juce::ValueTree& changedNode) 
             return getSlotForChannelNumber (static_cast<int> (node.getProperty (id)));
         if (node.getType() == Output)
             return getOutputsState().indexOf (node);
+        if (node.getType() == Effect)
+            return denseEffectIndexOfNode (node);
         return static_cast<int> (node.getProperty (id)) - 1;
     };
 
@@ -7490,10 +7576,13 @@ juce::ValueTree WFSValueTreeState::createReverbPostExpSection()
     return postExp;
 }
 
-juce::ValueTree WFSValueTreeState::createDefaultEffectChannel (int index, int totalCount)
+juce::ValueTree WFSValueTreeState::createDefaultEffectChannel (int index, int totalCount, int number)
 {
+    if (number <= 0)
+        number = index + 1;
+
     juce::ValueTree effect (Effect);
-    effect.setProperty (id, index + 1, nullptr);
+    effect.setProperty (id, number, nullptr);
 
     // ONE layout call for the whole channel. The position and the feed bearing
     // are two halves of one placement - a node that keeps its old bearing after
@@ -7503,7 +7592,7 @@ juce::ValueTree WFSValueTreeState::createDefaultEffectChannel (int index, int to
     const auto nodes = layoutEffectNodes (juce::jmax (1, totalCount));
     const auto node  = nodes[(size_t) juce::jlimit (0, (int) nodes.size() - 1, index)];
 
-    effect.appendChild (createEffectChannelSection (index), nullptr);
+    effect.appendChild (createEffectChannelSection (number), nullptr);
     effect.appendChild (createEffectPositionSection (node), nullptr);
     effect.appendChild (createEffectFeedSection (node.orientationDeg), nullptr);
     effect.appendChild (createEffectReturnSection (getHighestOutputNumber()), nullptr);
@@ -7528,7 +7617,7 @@ juce::ValueTree WFSValueTreeState::createDefaultEffectChannel (int index, int to
     effect.appendChild (createEffectDelaySection(), nullptr);
     effect.appendChild (createEffectCrushSection(), nullptr);
 
-    effect.appendChild (createEffectSendsSection (index), nullptr);
+    effect.appendChild (createEffectSendsSection (number), nullptr);
 
     return effect;
 }
@@ -7570,10 +7659,10 @@ bool WFSValueTreeState::isEffectArrayAttenId (const juce::Identifier& paramId)
     return false;
 }
 
-juce::ValueTree WFSValueTreeState::createEffectChannelSection (int index)
+juce::ValueTree WFSValueTreeState::createEffectChannelSection (int number)
 {
     juce::ValueTree channel (Channel);
-    channel.setProperty (effectName, getDefaultEffectName (index), nullptr);
+    channel.setProperty (effectName, getDefaultEffectName (number - 1), nullptr);
     channel.setProperty (effectAttenuation, effectAttenuationDefault, nullptr);
     channel.setProperty (effectDelayLatency, effectDelayLatencyDefault, nullptr);
     channel.setProperty (effectMinimalLatency, effectMinimalLatencyDefault, nullptr);
@@ -7725,7 +7814,7 @@ juce::ValueTree WFSValueTreeState::createEffectChainSection()
     return chain;
 }
 
-juce::ValueTree WFSValueTreeState::createEffectSendsSection (int channelIndex)
+juce::ValueTree WFSValueTreeState::createEffectSendsSection (int number)
 {
     juce::ValueTree sends (Sends);
 
@@ -7747,7 +7836,7 @@ juce::ValueTree WFSValueTreeState::createEffectSendsSection (int channelIndex)
     // every switch is off, so a channel is born routed to nothing and one switch
     // is all it takes to hear a source at the level the grid already shows.
     for (auto rowId : { effectSendLevels, effectSendOns, effectFxSendLevels, effectFxSendOns })
-        sends.setProperty (rowId, canonicalEffectSendRow (rowId, {}, channelIndex), nullptr);
+        sends.setProperty (rowId, canonicalEffectSendRow (rowId, {}, number - 1), nullptr);
 
     return sends;
 }

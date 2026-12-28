@@ -1,6 +1,6 @@
 # Proofreading checklist — Chinese (中文)
 
-Locale: `zh`  |  Total keys: 1191  |  Source: `Resources/lang/en.json` vs `Resources/lang/zh.json`
+Locale: `zh`  |  Total keys: 1198  |  Source: `Resources/lang/en.json` vs `Resources/lang/zh.json`
 
 ## How to use this file
 
@@ -5438,8 +5438,8 @@ Walk through each section. For every entry:
   - [ ] OK    Fix: 
 
 - **`reduceEffectChannels.message`**
-  - EN: Reducing from {current} to {new} effects channels will remove settings for channels {start} to {end}.\n\nThis cannot be undone.
-  - ZH: 从 {current} 减少到 {new} 个效果通道将删除通道 {start} 到 {end} 的设置。\n\n此操作无法撤销。
+  - EN: Reducing from {current} to {new} effects channels will remove settings for channels {channels}.\n\nThis cannot be undone.
+  - ZH: 从 {current} 减少到 {new} 个效果通道将删除通道 {channels} 的设置。\n\n此操作无法撤销。
   - [ ] OK    Fix: 
 
 - **`reduceEffectChannels.title`**
@@ -5485,6 +5485,38 @@ Walk through each section. For every entry:
 - **`selectProjectFolder`**
   - EN: Select Project Folder
   - ZH: 选择项目文件夹
+  - [ ] OK    Fix: 
+
+## `systemConfig.effectList`
+
+- **`deleteMessage`**
+  - EN: Remove effects channel {number} ({name})? Its chain, its settings and the sends into it and from it are discarded. The other channels keep theirs, and once the session is in use also their numbers.
+  - ZH: 移除效果通道 {number}（{name}）？其效果链、设置以及进出它的发送将被丢弃。其他通道保留各自的内容，会话一旦开始使用，也保留各自的编号。
+  - [ ] OK    Fix: 
+
+- **`deleteTitle`**
+  - EN: Remove Effects Channel
+  - ZH: 移除效果通道
+  - [ ] OK    Fix: 
+
+- **`hintFresh`**
+  - EN: Drag effects channels to change their order; select several to move them together. Fresh session: the numbers follow this order. Sends and mutes always stay with their channel.
+  - ZH: 拖动效果通道以更改顺序；可多选后一起移动。全新会话: 编号跟随此顺序。发送和静音始终跟随各自的通道。
+  - [ ] OK    Fix: 
+
+- **`hintInUse`**
+  - EN: Drag effects channels to change their order; select several to move them together. Session in use: numbers are permanent, and a new channel gets the next free one wherever you put it. Each channel keeps its chain, its mutes and the sends into it and from it, and snapshots, cues and remotes keep pointing at it.
+  - ZH: 拖动效果通道以更改顺序；可多选后一起移动。会话使用中: 编号已固定，新通道无论放在哪里都使用下一个空闲编号。每个通道保留其效果链、静音以及进出它的发送，快照、提示和遥控仍指向同一通道。
+  - [ ] OK    Fix: 
+
+- **`status`**
+  - EN: {count} effects channels
+  - ZH: {count} 个效果通道
+  - [ ] OK    Fix: 
+
+- **`title`**
+  - EN: Arrange Effects Channels
+  - ZH: 排列效果通道
   - [ ] OK    Fix: 
 
 ## `systemConfig.help`
@@ -5622,6 +5654,11 @@ Walk through each section. For every entry:
 - **`editChannels`**
   - EN: Arrange the input channels: drag to interleave mono and stereo channels in any order, or remove a specific channel. On a fresh session the numbers follow the display order; they become permanent once the session is in use — a project loaded, the Inputs or Map tab opened, the patch window opened, a snapshot stored, or external control connected. From then on a channel keeps its number wherever you drag it and a removed number is retired as a gap, so the patch, snapshots, QLab cues and DAW plug-in mappings never break. Locked when DSP is running.
   - ZH: 排列输入通道：拖动可以任意顺序交错单声道与立体声通道，或移除某个通道。在全新会话中，编号跟随显示顺序；会话一旦开始使用，编号即固定为永久 — 载入工程、打开 Inputs 或 Map 标签页、打开跳线窗口、保存快照，或连接外部控制。此后通道无论拖到哪里都保留其编号，被移除的编号作为空缺保留，因此跳线、快照、QLab提示和DAW插件映射永不失效。DSP运行时锁定。
+  - [ ] OK    Fix: 
+
+- **`editEffects`**
+  - EN: Arrange the effects channels: drag to change their order, add one anywhere in the list, or remove a specific one. Sends and mutes stay with each channel. Locked when DSP is running.
+  - ZH: 排列效果通道: 拖动更改顺序，在列表任意位置添加，或移除指定通道。发送和静音跟随各自的通道。DSP 运行时锁定。
   - [ ] OK    Fix: 
 
 - **`editOutputs`**

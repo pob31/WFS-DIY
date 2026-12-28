@@ -2382,7 +2382,7 @@ void OSCManager::handleEffectVerb (const juce::String& verb, const juce::OSCMess
     if (verb == "selected")
     {
         const int id = intArg (0);
-        if (id < 1 || id > numEffects)
+        if (resolveExternalEffectSlot (id) < 0)
         {
             refuse ("effect " + juce::String (id) + " does not exist (" + juce::String (numEffects) + " effects channel(s))");
             return;
@@ -2408,7 +2408,7 @@ void OSCManager::handleEffectVerb (const juce::String& verb, const juce::OSCMess
     if (verb == "clear")
     {
         const int id = intArg (0);
-        if (id < 1 || id > numEffects)
+        if (resolveExternalEffectSlot (id) < 0)
         {
             refuse ("effect " + juce::String (id) + " does not exist (" + juce::String (numEffects) + " effects channel(s))");
             return;
@@ -2478,12 +2478,12 @@ bool OSCManager::handleOtomoTransport (const juce::OSCMessage& message, const ju
         if (effects)
         {
             const int numEffects = state.getNumEffectChannels();
-            if (id < 1 || id > numEffects)
+            slot = resolveExternalEffectSlot (id);
+            if (slot < 0)
             {
                 refuse ("effect " + juce::String (id) + " does not exist (" + juce::String (numEffects) + " effects channel(s))");
                 return true;
             }
-            slot = id - 1;  // effect ids are dense
         }
         else
         {
@@ -2569,33 +2569,35 @@ void OSCManager::logRefusalToSession (const juce::String& address, const juce::S
                        : juce::String()));
 }
 
+static juce::String noSuchEffect (const WFSValueTreeState& state, int number)
+{
+    return "effect " + juce::String (number) + " does not exist (this show has "
+         + juce::String (state.getNumEffectChannels()) + "). Set the count with"
+           " /wfs/config/effectChannels while processing is stopped. Nothing was written.";
+}
+
 void OSCManager::applyEffectUpdate (const PendingParamUpdate& upd)
 {
     using Kind = OSCMessageRouter::ParsedEffectMessage::Kind;
 
-    // THE CHANNEL HAS TO EXIST, AND THIS IS THE FIRST PLACE THAT CAN KNOW IT.
+    // THE CHANNEL HAS TO EXIST.
     //
     // parseEffectMessage bounds the effect id against maxEffectChannels, which
     // is the CEILING (32) and not the LIVE count: the parser is static and has
-    // no session to ask. So `/wfs/effect/attenuation 9 -9.5` sent to a show with
+    // no session to ask. Without a check, `/wfs/effect/attenuation 9 -9.5` sent to a show with
     // two effects parses as perfectly valid and then evaporates - setEffectParameter
     // returns void on an invalid tree, and the Instanced, Band and Tap arms below
     // are all `if (node.isValid())` with nothing on the other side. Five of the
     // six per-channel shapes said nothing at all; only the two cell kinds spoke,
     // and only because their accessors happen to return bool.
     //
-    // One check here covers all six, on the message thread, where the tree is
-    // safe to read - which is exactly why it cannot live in the parser.
+    // One check covers all six: where the message arrives, and here again for
+    // an effect that has gone meanwhile.
     if (! state.getEffectState (upd.channelId).isValid())
     {
-        const juce::String reason =
-            "effect " + juce::String (upd.channelId + 1) + " does not exist (this show has "
-            + juce::String (state.getNumEffectChannels()) + "). Effect ids are dense and start"
-              " at 1; set the count with /wfs/config/effectChannels while processing is stopped."
-              " Nothing was written.";
-
-        logger.logText ("Effect " + juce::String (upd.channelId + 1) + " "
-                        + upd.paramId.toString() + ": " + reason);
+        // Gone since it was queued: one that was never there is refused on arrival
+        const auto reason = noSuchEffect (state, upd.channelId + 1);
+        logger.logText (upd.paramId.toString() + ": " + reason);
         logRefusalToSession (upd.address, reason);
         return;
     }
@@ -2675,7 +2677,7 @@ void OSCManager::applyEffectUpdate (const PendingParamUpdate& upd)
             {
                 const juce::String why = "input " + juce::String (upd.subA)
                                        + " is not a column of this row - nothing was written";
-                logger.logText ("Effect " + juce::String (upd.channelId + 1) + " "
+                logger.logText ("Effect " + juce::String (state.getEffectChannelNumber (upd.channelId)) + " "
                                 + upd.paramId.toString() + ": " + why);
                 logRefusalToSession (upd.address, why);
             }
@@ -2684,10 +2686,10 @@ void OSCManager::applyEffectUpdate (const PendingParamUpdate& upd)
 
         case Kind::FxCell:
         {
-            // The column is a DENSE effect index here, so the 1-based id on the
-            // wire becomes subA - 1. The accessors refuse the diagonal (an
-            // effect may not feed itself) by returning false.
-            const int sourceIndex = upd.subA - 1;
+            // The accessors take the source's slot, and refuse one that is not
+            // there and the diagonal (an effect may not feed itself) by
+            // returning false.
+            const int sourceIndex = resolveExternalEffectSlot (upd.subA);
             const bool ok = (upd.paramId == WFSParameterIDs::effectFxSendLevel)
                 ? state.setEffectFxSendLevelFromEffect (upd.channelId, sourceIndex,
                                                         static_cast<float> (static_cast<double> (upd.value)))
@@ -2698,7 +2700,7 @@ void OSCManager::applyEffectUpdate (const PendingParamUpdate& upd)
                 const juce::String why = "source effect " + juce::String (upd.subA)
                                        + " was refused (an effect may not feed itself, and the column"
                                          " must exist) - nothing was written";
-                logger.logText ("Effect " + juce::String (upd.channelId + 1) + " "
+                logger.logText ("Effect " + juce::String (state.getEffectChannelNumber (upd.channelId)) + " "
                                 + upd.paramId.toString() + ": " + why);
                 logRefusalToSession (upd.address, why);
             }
@@ -2908,6 +2910,12 @@ int OSCManager::resolveExternalInputSlot(int channelNumber)
     // session starting — before the operator has addressed anything at all.
     state.markChannelNumbersUserOwned("inbound network message naming an input by number");
     return state.getSlotForChannelNumber(channelNumber);
+}
+
+int OSCManager::resolveExternalEffectSlot(int effectNumber)
+{
+    state.markChannelNumbersUserOwned("inbound network message naming an effect by number");
+    return state.getSlotForEffectNumber(effectNumber);
 }
 
 int OSCManager::resolveExternalOutputSlot(int outputNumber)
@@ -3440,13 +3448,17 @@ void OSCManager::handleStandardOSCMessage(const juce::OSCMessage& message,
                                        ? "(the effects family cannot ramp yet)"
                                        : "(this parameter is not fade-capable)"));
 
-            // Effect ids are DENSE - id == index + 1 - unlike input numbers,
-            // which are permanent and may have gaps. No slot resolution here,
-            // and none wanted: a delete closes the list up behind it.
-            const int channelIndex = parsed.channelId - 1;
-
             const bool isGlobal =
                 parsed.kind == OSCMessageRouter::ParsedEffectMessage::Kind::Global;
+            const int channelIndex = isGlobal ? -1 : resolveExternalEffectSlot (parsed.channelId);
+
+            if (! isGlobal && channelIndex < 0)
+            {
+                const auto why = noSuchEffect (state, parsed.channelId);
+                logger.logRejected (address, senderIP, port, transport, why);
+                logRefusalToSession (address, why);
+                return;
+            }
 
             if (isGlobal)
             {

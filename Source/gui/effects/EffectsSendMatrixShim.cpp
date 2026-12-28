@@ -1,7 +1,7 @@
 // The one file in Source/gui/effects that names both the shared send matrix
 // and the application's schema. The widget is schema-free by design; this is
-// where the effects family's two row keyings - input PERMANENT number for the
-// first block of rows, dense effect index for the second - are folded into
+// where the two ways of naming a source - an input by its PERMANENT number in
+// the first block of rows, an effect by its slot in the second - are folded into
 // the plain (row, column) the widget speaks.
 
 #include "EffectsSendsPanel.h"
@@ -40,9 +40,8 @@ SendMatrixConfig makeEffectsSendMatrixConfig (EffectsTabContext& ctx,
     };
 
     //--------------------------------------------------------------------------
-    // Labels. An input is named by its PERMANENT number, which is what every
-    // wire protocol and the send row itself are keyed by; an effect by its
-    // dense index, because effect ids are dense.
+    // Labels. An input and an effect are named by their PERMANENT number, which
+    // is what every wire protocol and the send rows themselves are keyed by.
     config.rowLabel = [&params] (int row)
     {
         auto& vts = params.getValueTreeState();
@@ -58,14 +57,15 @@ SendMatrixConfig makeEffectsSendMatrixConfig (EffectsTabContext& ctx,
 
         const int fx = row - numInputs;
         const auto name = vts.getEffectParameter (fx, WFSParameterIDs::effectName).toString();
-        return LOC ("effects.sends.effectPrefix") + " " + juce::String (fx + 1)
+        return LOC ("effects.sends.effectPrefix") + " " + juce::String (vts.getEffectChannelNumber (fx))
              + (name.isNotEmpty() ? " " + name : juce::String());
     };
 
     config.columnLabel = [&params] (int column)
     {
-        const auto name = params.getValueTreeState().getEffectParameter (column, WFSParameterIDs::effectName).toString();
-        return juce::String (column + 1) + (name.isNotEmpty() ? "\n" + name : juce::String());
+        const auto& vts = params.getValueTreeState();
+        const auto name = vts.getEffectParameter (column, WFSParameterIDs::effectName).toString();
+        return juce::String (vts.getEffectChannelNumber (column)) + (name.isNotEmpty() ? "\n" + name : juce::String());
     };
 
     config.rowColour = [&params] (int row)

@@ -595,6 +595,12 @@ public:
     /** The scope of the next store is by slot: keep it on its channels. */
     void inputChannelsMoved (const std::vector<int>& cameFrom) { currentScope.inputs.rearrange (cameFrom); }
 
+    /** The effects' twin: here a channel that went is a ghost of the scope from
+        now on, and one that is back takes its columns again.
+        cameFrom: for each column of the grid (WFSFileManager::effectScopeColumn),
+        the one its channel was in, -1 for none. */
+    void effectChannelsMoved (const std::vector<int>& cameFrom) { currentScope.effects.rearrange (cameFrom); }
+
 private:
     WfsParameters& parameters;
     juce::ListenerList<Listener> listeners;

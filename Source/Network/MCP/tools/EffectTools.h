@@ -106,19 +106,23 @@ namespace detail
             message = "The session has no effect channels (create one with effect_create first)";
             return std::nullopt;
         }
-        const auto id = Args::wholeNumber (obj.getProperty (argName), argName, 1, numEffects, code, message);
+        const auto id = Args::wholeNumber (obj.getProperty (argName), argName, 1, WFSParameterDefaults::maxEffectChannels, code, message);
         if (! id.has_value())
+            return std::nullopt;
+        const int slot = MCPChannel::slotOf (state, "effect", *id);
+        if (slot < 0)
         {
-            message += " (effects are 1-" + juce::String (numEffects) + ")";
+            code = "invalid_args";
+            message = argName + (": " + MCPEffect::notLiveMessage (state, *id));
             return std::nullopt;
         }
-        return Resolved { *id, *id - 1 };
+        return Resolved { *id, slot };
     }
 
     inline juce::String effectDisplay (WFSValueTreeState& state, int index)
     {
         const auto name = state.getEffectParameter (index, WFSParameterIDs::effectName).toString();
-        return "effect " + juce::String (index + 1) + (name.isNotEmpty() ? " (" + name + ")" : juce::String());
+        return "effect " + juce::String (state.getEffectChannelNumber (index)) + (name.isNotEmpty() ? " (" + name + ")" : juce::String());
     }
 
     inline juce::var payload (const juce::Identifier& id, const juce::var& value)
@@ -130,13 +134,13 @@ namespace detail
 
     /** A record the undo engine reverses through MCPEffect::writeChannelValue:
         one parameter on the effect's dense index. */
-    inline void fillRecord (ChangeRecord& record, const juce::String& description, int effectIndex,
+    inline void fillRecord (WFSValueTreeState& state, ChangeRecord& record, const juce::String& description, int effectIndex,
                             const juce::String& group, const juce::Identifier& id,
                             const juce::var& before, const juce::var& after)
     {
         record.operatorDescription = description;
         record.affectedParameters.add (id.toString());
-        record.affectedGroups.push_back ({ effectIndex + 1, group });
+        record.affectedGroups.push_back ({ state.getEffectChannelNumber (effectIndex), group });
         record.beforeState = payload (id, before);
         record.afterState  = payload (id, after);
 
@@ -242,14 +246,14 @@ inline ToolResult get (WFSValueTreeState& state, const juce::var& args)
         if (state.getEffectFxSendOnFromEffect (fx->index, other))
         {
             auto s = std::make_unique<juce::DynamicObject>();
-            s->setProperty ("effect_id", other + 1);
+            s->setProperty ("effect_id", state.getEffectChannelNumber (other));
             s->setProperty ("level_db",  state.getEffectFxSendLevelFromEffect (fx->index, other));
             fromEffects.add (juce::var (s.release()));
         }
         if (state.getEffectFxSendOnFromEffect (other, fx->index))
         {
             auto s = std::make_unique<juce::DynamicObject>();
-            s->setProperty ("effect_id", other + 1);
+            s->setProperty ("effect_id", state.getEffectChannelNumber (other));
             s->setProperty ("level_db",  state.getEffectFxSendLevelFromEffect (other, fx->index));
             intoEffects.add (juce::var (s.release()));
         }
@@ -337,7 +341,7 @@ inline ToolResult setChainOrder (WFSValueTreeState& state, const juce::var& args
         return ToolResult::error ("internal_error", "The chain order was refused by the state; nothing changed");
 
     if (record != nullptr)
-        detail::fillRecord (*record, "Set the chain order of " + detail::effectDisplay (state, fx->index)
+        detail::fillRecord (state, *record, "Set the chain order of " + detail::effectDisplay (state, fx->index)
                                          + " to " + newOrder,
                             fx->index, "Chain", WFSParameterIDs::effectChainOrder, before, after);
 
@@ -424,7 +428,7 @@ inline ToolResult setModuleOn (WFSValueTreeState& state, const juce::var& args, 
     {
         const auto description = juce::String (*on ? "Switched on " : "Switched off ") + detail::moduleLabel (token)
                                 + " on " + detail::effectDisplay (state, fx->index);
-        detail::fillRecord (*record, description, fx->index, "Chain", bypassId, before, after);
+        detail::fillRecord (state, *record, description, fx->index, "Chain", bypassId, before, after);
 
         // eq1/eq2 and dyn1/dyn2 share their names: a reversal by name would
         // land on whichever instance comes first. Call this tool again instead.
@@ -523,7 +527,7 @@ inline ToolResult setFxSend (WFSValueTreeState& state, const juce::var& args, Ch
     const auto after = state.getEffectParameter (dest->index, rowId);
 
     if (record != nullptr)
-        detail::fillRecord (*record, what, dest->index, "Effect Sends", rowId, before, after);
+        detail::fillRecord (state, *record, what, dest->index, "Effect Sends", rowId, before, after);
 
     auto result = std::make_unique<juce::DynamicObject>();
     result->setProperty ("effect_id",        dest->id);
@@ -627,7 +631,7 @@ inline ToolDescriptor describeClear (WFSValueTreeState& state, const std::functi
         (*onEffectClear) (index);
 
         auto result = std::make_unique<juce::DynamicObject>();
-        result->setProperty ("cleared", index < 0 ? juce::var ("all") : juce::var (index + 1));
+        result->setProperty ("cleared", index < 0 ? juce::var ("all") : juce::var (state.getEffectChannelNumber (index)));
         return ToolResult::ok (juce::var (result.release()));
     };
     return d;
