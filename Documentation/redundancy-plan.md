@@ -5,7 +5,8 @@ Approved 2026-12-28. This file is the shared reference for the four repositories
 | Stage | State |
 |---|---|
 | R0 unattended running | built on `feature/redundancy-unattended` (2026-12-28) |
-| R1 to R9, T1 to T4, PL1 | not started |
+| T1 one sender (tablet) | built on the tablet's `feature/two-processors` (2026-12-28); to try on a real tablet |
+| R1 to R9, T2 to T4, PL1 | not started |
 | G1 to G5 | not started; no edit in Go.dot before its 0.2.15 release |
 
 ## Context
@@ -164,9 +165,10 @@ Each stage is one PR against `main`. New code in `Source/Network/Pair/`; queue-l
 
 ## Tablet (`D:\dev\WFS_DIY_remote`, branch `master`)
 
-**T1. One sender** (no change in behaviour, can ship alone)
+**T1. One sender** (no change in behaviour, can ship alone) - built
 - `sendPacket(context, bytes, target)` in `OSCfunctions.kt` replaces the load, validate, socket and send block of the 30 senders. Targets: both (default), the processor that asked (`sendOscPong` `:2020`, `sendOscHeartbeatAck` `:2139`), one named processor.
 - The fan-out sits below `OscThrottleManager`, which is keyed by address and id.
+- As built: `sendOscPacket(context, bytes, target)` and `sendOscPacketTo(bytes, ip, port)`; `OscTarget` has every processor and the one that asked, the named one comes with T2. Check: `OscPacketSenderTest`; the refactor removed only the 30 load-check-socket blocks.
 
 **T2. Two processors**
 - Backup IP: prefs (`MainActivity.kt:56-59, 242-258`), field in `NetworkTab.kt` with blank allowed (`isValidIpAddress`, `OSCfunctions.kt:2005`).
