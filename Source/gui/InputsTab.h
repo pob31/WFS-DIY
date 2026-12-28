@@ -2069,10 +2069,12 @@ private:
         const InputSubTab tab = getCurrentSubTabId();
         const int numOutputs = parameters.getNumOutputChannels();
 
-        auto anySpeakerHas = [this, numOutputs](const char* paramName)
+        // An output switched off for the show is no speaker here
+        auto& outputState = parameters.getValueTreeState();
+        auto anySpeakerHas = [this, numOutputs, &outputState](const char* paramName)
         {
             for (int o = 0; o < numOutputs; ++o)
-                if (static_cast<int>(parameters.getOutputParam(o, paramName)) != 0)
+                if (outputState.isOutputEnabled(o) && static_cast<int>(parameters.getOutputParam(o, paramName)) != 0)
                     return true;
             return false;
         };
@@ -2093,7 +2095,8 @@ private:
         bool anyFRspeaker = false;
         for (int o = 0; o < numOutputs; ++o)
         {
-            if (static_cast<int>(parameters.getOutputParam(o, "outputFRenable")) != 0
+            if (outputState.isOutputEnabled(o)
+                && static_cast<int>(parameters.getOutputParam(o, "outputFRenable")) != 0
                 && static_cast<float>(parameters.getOutputParam(o, "outputHparallax")) > 0.0f
                 && static_cast<float>(parameters.getOutputParam(o, "outputVparallax")) > 0.0f)
             {
@@ -7586,9 +7589,24 @@ private:
             property == WFSParameterIDs::outputLSattenEnable ||
             property == WFSParameterIDs::outputFRenable ||
             property == WFSParameterIDs::outputHparallax ||
-            property == WFSParameterIDs::outputVparallax)
+            property == WFSParameterIDs::outputVparallax ||
+            property == WFSParameterIDs::outputEnabled)
         {
             juce::MessageManager::callAsync ([this]() { updateFeatureWarnings(); });
+        }
+
+        // An output was switched off for the show, or back on: its bars leave the
+        // Visualisation and its mute button dims. Coalesced as above (the Arrange
+        // window switches a whole selection at once).
+        if (property == WFSParameterIDs::outputEnabled && !outputEnabledRefreshPending)
+        {
+            outputEnabledRefreshPending = true;
+            juce::MessageManager::callAsync ([this]()
+            {
+                outputEnabledRefreshPending = false;
+                visualisationComponent.refreshEnabledOutputs();
+                dimMuteButtonsOfOutputsOff();
+            });
         }
 
         // Check if a solo state changed (per-channel Channel.inputSolo)
@@ -8228,6 +8246,15 @@ private:
             helpTextMap[&muteButtons[i]] = LOC("inputs.help.muteButton").replace("{num}", number);
             oscMethodMap[&muteButtons[i]] = "/wfs/input/mutes <ID> " + number + " <0|1>";
         }
+        dimMuteButtonsOfOutputsOff();
+    }
+
+    /** The mute of an output that is switched off for the show can still be set,
+        for the day it is back on: its button stays, dimmed. */
+    void dimMuteButtonsOfOutputsOff()
+    {
+        for (int i = 0; i < juce::jmin(maxMuteButtons, parameters.getNumOutputChannels()); ++i)
+            muteButtons[i].setAlpha(parameters.getValueTreeState().isOutputEnabled(i) ? 1.0f : 0.35f);
     }
 
     void saveMuteStates()
@@ -8261,6 +8288,7 @@ private:
     bool isSelfWriting = false;            // True while this tab writes the tree itself (controls already up to date, skip reload)
     bool channelReloadPending = false;     // At most one queued loadChannelParameters at a time (external writes are coalesced)
     bool arrayAttenDimmingPending = false; // At most one queued updateArrayAttenDimming (outputArray bursts are coalesced)
+    bool outputEnabledRefreshPending = false; // The same, for outputs switched off or on
     StatusBar* statusBar = nullptr;
     AutomOtionProcessor* automOtionProcessor = nullptr;
     std::map<juce::Component*, juce::String> helpTextMap;

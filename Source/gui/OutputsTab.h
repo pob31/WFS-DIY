@@ -224,6 +224,18 @@ public:
         mapVisibilityButton.setButtonText(LOC("outputs.buttons.speakerVisible"));
         mapVisibilityButton.onClick = [this]() { toggleMapVisibility(); };
 
+        // Output on / off for the whole show (lit while it is off)
+        addAndMakeVisible(outputOnButton);
+        outputOnButton.setButtonText(LOC("outputs.buttons.outputOn"));
+        outputOnButton.setColour(juce::TextButton::buttonOnColourId, juce::Colour(0xFFB71C1C));
+        outputOnButton.setColour(juce::TextButton::textColourOnId, juce::Colours::white);
+        outputOnButton.onClick = [this]() {
+            const bool nowOn = ! parameters.getValueTreeState().isOutputEnabled(channelSlot());
+            saveOutputParam(WFSParameterIDs::outputEnabled, nowOn ? 1 : 0);
+            updateOutputOnButtonState();
+            TTSManager::getInstance().announceValueChange("Output", outputOnButton.getButtonText());
+        };
+
         // Level Meter button
         addAndMakeVisible(levelMeterButton);
         levelMeterButton.setButtonText(LOC("systemConfig.buttons.levelMeter"));
@@ -496,6 +508,8 @@ public:
         applyToArraySelector.setBounds(row1.removeFromLeft(scaled(100)));
         row1.removeFromLeft(spacing * 2);
         mapVisibilityButton.setBounds(row1.removeFromLeft(scaled(180)));
+        row1.removeFromLeft(spacing * 2);
+        outputOnButton.setBounds(row1.removeFromLeft(scaled(150)));   // "Sortie désactivée"
 
         // Right-aligned buttons (from right to left)
         arrayPositionHelperButton.setBounds(row1.removeFromRight(scaled(130)));
@@ -1957,6 +1971,7 @@ private:
         isLoadingParameters = false;
         updateApplyToArrayEnabledState();
         updateMapVisibilityButtonState();
+        updateOutputOnButtonState();
         updateArrayLinkIndicators();
         updateArrayColours();
     }
@@ -2169,6 +2184,14 @@ private:
             bool visible = val.isVoid() || static_cast<int>(val) != 0;
             mapVisibilityButton.setButtonText(visible ? LOC("outputs.buttons.speakerVisible") : LOC("outputs.buttons.speakerHidden"));
         }
+    }
+
+    /** Lit, and saying so, while the output is switched off for the show. */
+    void updateOutputOnButtonState()
+    {
+        const bool on = parameters.getValueTreeState().isOutputEnabled(channelSlot());
+        outputOnButton.setToggleState(! on, juce::dontSendNotification);
+        outputOnButton.setButtonText(on ? LOC("outputs.buttons.outputOn") : LOC("outputs.buttons.outputOff"));
     }
 
     // ==================== TEXT EDITOR LISTENER ====================
@@ -2562,6 +2585,7 @@ private:
         helpTextMap[&advancedHelpButton] = LOC("help.outputAdvanced.title");
         helpTextMap[&mapVisibilityButton] = LOC("outputs.help.mapVisibility");
         helpTextMap[&arrayMuteButton] = LOC("outputs.help.arrayMute");
+        helpTextMap[&outputOnButton] = LOC("outputs.help.outputOn");
         // EQ controls
         helpTextMap[&eqEnableButton] = LOC("outputs.help.eqEnable");
         helpTextMap[&eqFlattenButton] = LOC("outputs.help.eqFlatten");
@@ -2588,6 +2612,7 @@ private:
         oscMethodMap[&nameEditor] = "/wfs/output/name <ID> <value>";
         oscMethodMap[&arraySelector] = "/wfs/output/array <ID> <value>";
         oscMethodMap[&arrayMuteButton] = "/arrayAdjust/mute <array ID> <0/1>";
+        oscMethodMap[&outputOnButton] = "/wfs/output/enabled <ID> <0/1>";
         oscMethodMap[&applyToArraySelector] = "/wfs/output/applyToArray <ID> <value>";
         oscMethodMap[&attenuationSlider] = "/wfs/output/attenuation <ID> <value>";
         oscMethodMap[&delayLatencySlider] = "/wfs/output/delayLatency <ID> <value>";
@@ -2755,6 +2780,7 @@ private:
     juce::Label applyToArrayLabel;
     juce::ComboBox applyToArraySelector;
     juce::TextButton mapVisibilityButton;
+    juce::TextButton outputOnButton;
     juce::TextButton levelMeterButton;
 
     // Sub-tab bar

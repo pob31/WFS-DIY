@@ -3992,7 +3992,8 @@ private:
                 visible = val.isVoid() || static_cast<int>(val) != 0;
             }
 
-            if (!visible)
+            // An output switched off for the show is not on the stage
+            if (!visible || !parameters.getValueTreeState().isOutputEnabled(i))
                 continue;
 
             // Output positions are already origin-relative (like inputs)
@@ -5202,7 +5203,7 @@ private:
                 auto val = parameters.getOutputParam(i, "outputArrayMapVisible");
                 visible = val.isVoid() || static_cast<int>(val) != 0;
             }
-            if (!visible)
+            if (!visible || !parameters.getValueTreeState().isOutputEnabled(i))
                 continue;
 
             float posX = static_cast<float>(parameters.getOutputParam(i, "outputPositionX"));

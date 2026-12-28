@@ -53,8 +53,10 @@
     "outputList": {
       "title": "Organiser les sorties",
       "status": "{count} sorties",
+      "statusOff": "{count} sorties, dont {off} désactivées",
       "hintFresh": "Glissez les sorties pour changer leur ordre ; sélectionnez-en plusieurs pour les déplacer ensemble. Session neuve : les numéros suivent cet ordre. Les mutes et les sorties matérielles restent toujours avec leur enceinte.",
       "hintInUse": "Glissez les sorties pour changer leur ordre ; sélectionnez-en plusieurs pour les déplacer ensemble. Session en cours : les numéros sont permanents, et une nouvelle sortie prend le prochain numéro libre où que vous la placiez. Chaque enceinte garde ses mutes et sa sortie matérielle, et les snapshots, cues et télécommandes continuent de la viser.",
+      "hintOnOff": "Le bouton d’une ligne désactive cette sortie pour tout le spectacle, ou la réactive. Désactivée, elle est muette et masquée, et garde son numéro, ses mutes et les réglages de son groupe. Sur une ligne sélectionnée, toute la sélection suit.",
       "deleteTitle": "Supprimer la sortie",
       "deleteMessage": "Supprimer la sortie {number} ({name}) ? Ses réglages et ses mutes sont perdus. Les autres sorties gardent leurs mutes et leurs sorties matérielles, et, dès que la session est utilisée, aussi leurs numéros."
     },
@@ -516,6 +518,7 @@
       "hfDamping": "Perte de hautes fréquences en fonction de la distance de l'objet à la sortie. (les modifications peuvent affecter le reste du groupe)",
       "wizardOfOutZ": "Ouvrir le Wizard of OutZ pour positionner les groupes d'enceintes facilement.",
       "mapVisibility": "Rendre visible ou masquer la sortie sélectionnée sur la carte.",
+      "outputOn": "Désactiver cette sortie pour tout le spectacle, ou la réactiver. Désactivée, elle ne reçoit plus rien et est masquée sur la carte, sur la tablette et dans la visualisation des entrées. Elle garde son numéro, sa sortie matérielle, ses mutes et les réglages de son groupe.",
       "arrayMute": "Couper ou rétablir tous les haut-parleurs du groupe de cette sortie. Valable pour la session seulement : non enregistré avec le projet et annulé au chargement d'un projet. Indisponible pour les sorties Single.",
       "storeConfig": "Enregistrer la configuration des sorties dans un fichier (avec sauvegarde).",
       "reloadConfig": "Recharger la configuration des sorties depuis un fichier.",

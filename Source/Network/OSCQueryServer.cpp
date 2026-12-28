@@ -911,6 +911,7 @@ OSCQueryServer::ParamRange OSCQueryServer::getParamRange(const juce::Identifier&
     if (paramId == outputApplyToArray)       return { 0, 2, true };
     if (paramId == outputAttenuation)        return { outputAttenuationMin, outputAttenuationMax, true };
     if (paramId == outputDelayLatency)       return { outputDelayLatencyMin, outputDelayLatencyMax, true };
+    if (paramId == outputEnabled)            return { 0, 1, true };
     if (paramId == outputPositionX || paramId == outputPositionY || paramId == outputPositionZ)
         return { outputPositionMin, outputPositionMax, true };
     if (paramId == outputOrientation)        return { (float)outputOrientationMin, (float)outputOrientationMax, true };

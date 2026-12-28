@@ -219,6 +219,7 @@ const std::map<juce::Identifier, OSCMessageBuilder::ParamMapping>& OSCMessageBui
         { WFSParameterIDs::outputApplyToArray,       { "/wfs/output/applyToArray",      "/remoteInput/output/applyToArray" } },
         { WFSParameterIDs::outputAttenuation,        { "/wfs/output/attenuation",       "/remoteInput/output/attenuation" } },
         { WFSParameterIDs::outputDelayLatency,       { "/wfs/output/delayLatency",      "/remoteInput/output/delayLatency" } },
+        { WFSParameterIDs::outputEnabled,            { "/wfs/output/enabled",           "/remoteInput/output/enabled" } },
 
         // Position
         { WFSParameterIDs::outputPositionX,          { "/wfs/output/positionX",         "/remoteInput/output/positionX" } },

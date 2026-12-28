@@ -51,6 +51,7 @@ change and need to stay visible.
 | `input_create` / `input_delete` (also output, reverb, effect) | Channel lifecycle. Tier 2, stopped-only. |
 | `input_move` / `input_reorder` | Rearrange the inputs' display order; numbers, settings and hardware inputs travel with each channel. Tier 2, stopped-only. |
 | `output_move` / `effect_move` | Put an output or an effect elsewhere in its list, for example front fills first. It keeps its number, mutes, and hardware output or sends. Tier 2, stopped-only. |
+| `output_header_set_enabled` | Switch an output off for the whole show, or back on: a rig that travels with more speakers than a venue has. Off, it gets no signal, is not the nearest speaker for Minimal Latency or Common Attenuation and is hidden on the Map; it keeps its number, mutes and array settings. Not a mute: use it for speakers that are absent, not for routing. Tier 2. |
 | `input_renumber` | Give the inputs new permanent numbers without moving them. Tier 3: snapshots, cues and OSC then reach different channels. |
 | `effect_set_chain_order` / `effect_set_module_on` | An effect's module order and its module switches. |
 | `effect_set_fx_send_level` / `effect_set_fx_send_on` | One effect feeding another (the Effects Matrix). |

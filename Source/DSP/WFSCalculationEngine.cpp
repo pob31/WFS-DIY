@@ -1491,6 +1491,29 @@ void WFSCalculationEngine::recalculateMatrix (const float* lsGains)
     }
 
     // ==========================================================================
+    // OUTPUTS SWITCHED OFF FOR THE SHOW
+    // ==========================================================================
+    // Such an output (outputEnabled = 0) is silent for every source, as if each
+    // of them were muted on it, and is no candidate for the nearest speaker of
+    // Minimal Latency or of Common Attenuation. The mute rows are not touched:
+    // they are read through mutesBySlot, which adds these outputs to them.
+    // With no level on any of its routes the processors skip them.
+    std::vector<bool> outputOn (static_cast<size_t> (numOutputs), false);
+    for (int outIdx = 0; outIdx < liveOutputs; ++outIdx)
+        outputOn[static_cast<size_t> (outIdx)] = valueTreeState.isOutputEnabled (outIdx);
+
+    const auto mutesBySlot = [this, &outputOn, liveOutputs] (const juce::var& row)
+    {
+        auto mutes = valueTreeState.perOutputRowBySlot (row);
+        if (mutes.size() < static_cast<size_t> (liveOutputs))
+            mutes.resize (static_cast<size_t> (liveOutputs), 0);
+        for (size_t o = 0; o < static_cast<size_t> (liveOutputs); ++o)
+            if (! outputOn[o])
+                mutes[o] = 1;
+        return mutes;
+    };
+
+    // ==========================================================================
     // EFFECTS: PER-CHANNEL PARAMETERS, READ ONCE
     // ==========================================================================
     // Shared by the three effect passes below (the return rows, the
@@ -1556,8 +1579,7 @@ void WFSCalculationEngine::recalculateMatrix (const float* lsGains)
                                                                                              effectCommonAttenDefault))) / 100.0f;
         p.hfShelfDb         = returnSection.getProperty (effectHFshelf, effectHFshelfDefault);
         p.muteReverbSends   = static_cast<int> (returnSection.getProperty (effectMuteReverbSends, effectMuteReverbSendsDefault)) != 0;
-        if (returnSection.isValid())
-            p.mutesPerOutput = valueTreeState.perOutputRowBySlot (returnSection.getProperty (effectMutes));
+        p.mutesPerOutput = mutesBySlot (returnSection.getProperty (effectMutes));
 
         // The per-array trim (R5-4), read here with everything else this
         // channel contributes rather than inside the output loop: it is ten
@@ -1611,8 +1633,7 @@ void WFSCalculationEngine::recalculateMatrix (const float* lsGains)
     // Track which outputs are valid for common attenuation calculation (per input)
     // An output is valid if: NOT muted, NOT angleOff'd
     std::vector<bool> validForCommonAtten (static_cast<size_t> (numOutputs), false);
-    std::vector<bool> everyOutput (static_cast<size_t> (numOutputs), false);    // none is left out of that one
-    std::fill_n (everyOutput.begin(), liveOutputs, true);
+    const std::vector<bool>& everyOutput = outputOn;    // none that is on is left out of that one
 
     // Cache output array assignments (0 = Single, 1-10 = Array 1-10)
     std::vector<int> outputArrayAssignments (static_cast<size_t> (numOutputs), 0);
@@ -1678,9 +1699,7 @@ void WFSCalculationEngine::recalculateMatrix (const float* lsGains)
         auto inputMutesSection = valueTreeState.getInputMutesSection (inIdx);
 
         // Parse the per-output routing-mute row once per input, not once per output
-        std::vector<uint8_t> inputMutesPerOutput;
-        if (inputMutesSection.isValid())
-            inputMutesPerOutput = valueTreeState.perOutputRowBySlot (inputMutesSection.getProperty (inputMutes));
+        const auto inputMutesPerOutput = mutesBySlot (inputMutesSection.getProperty (inputMutes));
 
         std::array<float, 10> arrayAttenDb = {0.0f};
         arrayAttenDb[0] = inputMutesSection.getProperty (inputArrayAtten1, inputArrayAttenDefault);
@@ -1739,7 +1758,7 @@ void WFSCalculationEngine::recalculateMatrix (const float* lsGains)
             auto outputPositionSection = valueTreeState.getOutputPositionSection (outIdx);
 
             int outputMiniLatEnable = outputOptionsSection.getProperty (outputMiniLatencyEnable, 1);
-            enabledForMinLatency[static_cast<size_t> (outIdx)] = outputMiniLatEnable == 1;
+            enabledForMinLatency[static_cast<size_t> (outIdx)] = outputMiniLatEnable == 1 && outputOn[static_cast<size_t> (outIdx)];
 
             // ==========================================
             // MUTING CHECK
@@ -2398,7 +2417,7 @@ void WFSCalculationEngine::recalculateMatrix (const float* lsGains)
                 auto outputOptionsSection = valueTreeState.getOutputOptionsSection (outIdx);
                 auto outputPositionSection = valueTreeState.getOutputPositionSection (outIdx);
                 const int outputMiniLatEnable = outputOptionsSection.getProperty (outputMiniLatencyEnable, 1);
-                enabledForMinLatency[static_cast<size_t> (outIdx)] = outputMiniLatEnable == 1;
+                enabledForMinLatency[static_cast<size_t> (outIdx)] = outputMiniLatEnable == 1 && outputOn[static_cast<size_t> (outIdx)];
                 const float outputDistAttenPercent = outputOptionsSection.getProperty (outputDistanceAttenPercent, 100.0f);
                 const float outputHFdamp = outputPositionSection.getProperty (outputHFdamping, outputHFdampingDefault);
 
@@ -3301,7 +3320,7 @@ void WFSCalculationEngine::recalculateMatrix (const float* lsGains)
         std::fill (tempReverbReturnAttenDb.begin(), tempReverbReturnAttenDb.end(), -92.0f);
         std::fill (tempReverbReturnAngularAtten.begin(), tempReverbReturnAngularAtten.end(), 0.0f);
 
-        const auto mutesPerOutput = valueTreeState.perOutputRowBySlot (valueTreeState.getReverbReturnSection (revIdx).getProperty (reverbMutes));
+        const auto mutesPerOutput = mutesBySlot (valueTreeState.getReverbReturnSection (revIdx).getProperty (reverbMutes));
 
         for (int outIdx = 0; outIdx < liveOutputs; ++outIdx)
         {
@@ -4325,6 +4344,7 @@ void WFSCalculationEngine::valueTreePropertyChanged (juce::ValueTree& tree,
                                    property == outputDistanceAttenPercent ||
                                    property == outputDelayLatency ||
                                    property == outputArray ||      // Array assignment affects per-array attenuation
+                                   property == outputEnabled ||    // Switched off for the show: silent, and out of the searches
                                    property == outputFRenable ||   // Floor Reflection per-output enable (affects all inputs' FR)
                                    property == outputLSattenEnable);  // Live Source Tamer per-output enable
 

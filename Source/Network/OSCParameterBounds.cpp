@@ -337,6 +337,7 @@ namespace
             BIND_I (outputApplyToArray);
             BIND_F (outputAttenuation);
             BIND_F (outputDelayLatency);
+            BIND_BOOL (outputEnabled);
 
             //------------------------------------------------------------------
             // Output / Position

@@ -239,6 +239,78 @@ inline void outputs (const Check& check)
         is (mutes (fresh), "in 8 9 / reverb 8 / fx 9", "O12: ...and moves the mutes with their speakers");
     }
 
+    // ---- Outputs switched off for the show -------------------------------------------
+    {
+        const auto off = [] (const WFSValueTreeState& s)
+        {
+            std::vector<int> numbers;
+            for (int slot = 0; slot < s.getNumOutputChannels(); ++slot)
+                if (! s.isOutputEnabled (slot))
+                    numbers.push_back (s.getOutputChannelNumber (slot));
+            std::sort (numbers.begin(), numbers.end());
+            return text (numbers);
+        };
+
+        WFSValueTreeState show;
+        setUp (show);
+        show.markChannelNumbersUserOwned ("channel order self-test");
+        show.rearrangeOutputs ({ 3, 1, 2, 4, 5, 6, 7, 8 });
+        const auto rowsBefore = mutes (show);
+        is (off (show), "", "O14: (set-up) every output is on");
+
+        show.setOutputEnabled (show.getSlotForOutputNumber (3), false);
+        show.setOutputEnabled (show.getSlotForOutputNumber (7), false);
+        is (off (show), "3 7", "O14: two outputs switched off");
+        is (mutes (show), rowsBefore, "O14: ...and no mute row is written");
+        check (show.getNumOutputChannels() == 8 && show.getNumEnabledOutputs() == 6, "O14: they stay in the list");
+        check (! WFSValueTreeState::isArrayLinkedParameter (outputEnabled), "O14: the switch is one output's, not its array's");
+
+        // What its array is given, and a mute, reach it all the same
+        const int slot3 = show.getSlotForOutputNumber (3), slot4 = show.getSlotForOutputNumber (4);
+        for (const int slot : { slot3, slot4 })
+        {
+            show.setOutputParameter (slot, outputArray, 2);
+            show.setOutputParameter (slot, outputApplyToArray, 1);
+        }
+        show.setOutputParameterWithArrayPropagation (slot4, outputAttenuation, -6.0f, true);
+        check (std::abs (static_cast<float> (show.getOutputParameter (slot3, outputAttenuation)) + 6.0f) < 0.001f,
+               "O14: what its array is given reaches it all the same");
+        is (off (show), "3 7", "O14: ...and switches nothing on");
+        show.setInputOutputMute (0, slot3, true);
+        is (mutedIn (show.getInputParameter (0, inputMutes)), "3 7 8", "O14: ...and so does a mute");
+
+        show.rearrangeOutputs ({ 8, 7, 6, 5, 4, 3, 2, 1 });
+        is (off (show), "3 7", "O14: put elsewhere in the list, they are still off");
+
+        // Saved with the outputs
+        WFSFileManager showFiles (show);
+        check (showFiles.exportOutputConfig (file ("off-outputs")), "O15: (set-up) exported");
+        {
+            WFSValueTreeState other;
+            setUp (other);
+            WFSFileManager otherFiles (other);
+            const WFSFileManager::ScopedChannelIdentityBypass bypass (otherFiles);
+            check (otherFiles.importOutputConfig (file ("off-outputs")), "O15: the output file loads");
+            is (off (other), "3 7", "O15: ...with the same outputs off");
+        }
+
+        // A file from before outputs could be switched off, over a session that has some off
+        auto xml = juce::parseXML (file ("off-outputs"));
+        int stripped = 0;
+        if (auto* list = xml != nullptr ? xml->getChildByName (Outputs.toString()) : nullptr)
+            for (auto* output : list->getChildIterator())
+                if (auto* channel = output->getChildByName (Channel.toString()))
+                {
+                    channel->removeAttribute (outputEnabled.toString());
+                    ++stripped;
+                }
+        check (stripped == 8 && xml->writeTo (file ("plain-outputs")) && ! file ("plain-outputs").loadFileAsString().contains ("outputEnabled"),
+               "O15: (set-up) an output file that says nothing of it");
+        const WFSFileManager::ScopedChannelIdentityBypass bypass (showFiles);
+        check (showFiles.importOutputConfig (file ("plain-outputs")), "O15: ...loads");
+        is (off (show), "", "O15: ...and has every output on");
+    }
+
     // ---- The window ------------------------------------------------------------------
     {
         using Editor = ChannelOrderListEditor;

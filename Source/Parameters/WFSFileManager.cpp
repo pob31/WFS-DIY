@@ -4302,6 +4302,21 @@ bool WFSFileManager::applyOutputsSection (const juce::ValueTree& outputsTree)
         const int highestBeforeMerge = valueTreeState.getHighestOutputNumber();
         valueTreeState.forgetEqShapes (existingOutputs);
         mergeTreeRecursive (existingOutputs, outputsTree, valueTreeState.getUndoManager());
+
+        // The merge keeps what a file does not say. Not this one: a show saved
+        // before outputs could be switched off has them all on, whatever the
+        // session it is loaded into had switched off. (Before the numbers are
+        // looked over: here they are still the file's.)
+        for (const auto& fileOutput : outputsTree)
+            if (fileOutput.hasType (Output)
+                && ! fileOutput.getChildWithName (WFSParameterIDs::Channel).hasProperty (WFSParameterIDs::outputEnabled))
+            {
+                auto channel = existingOutputs.getChildWithProperty (WFSParameterIDs::id, fileOutput.getProperty (WFSParameterIDs::id))
+                                              .getChildWithName (WFSParameterIDs::Channel);
+                if (channel.isValid())
+                    channel.setProperty (WFSParameterIDs::outputEnabled, 1, valueTreeState.getUndoManager());
+            }
+
         const bool renumbered = valueTreeState.migrateOutputChannelModel();
         valueTreeState.backfillChannelsFromTemplate (Output);
         valueTreeState.normalizeOutputPatchRows();   // the added ones too, before any of them moves

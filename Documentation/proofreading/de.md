@@ -1,6 +1,6 @@
 # Proofreading checklist — German (Deutsch)
 
-Locale: `de`  |  Total keys: 1198  |  Source: `Resources/lang/en.json` vs `Resources/lang/de.json`
+Locale: `de`  |  Total keys: 1201  |  Source: `Resources/lang/en.json` vs `Resources/lang/de.json`
 
 ## How to use this file
 
@@ -4316,6 +4316,11 @@ Walk through each section. For every entry:
   - DE: Angezeigter Name des Ausgangskanals (bearbeitbar).
   - [ ] OK    Fix: 
 
+- **`outputOn`**
+  - EN: Switch this output off for the whole show, or back on. Off, nothing is sent to it and it is hidden on the Map, on the tablet and in the input visualisation. It keeps its number, its hardware output, its mutes and its array settings.
+  - DE: Diesen Ausgang für die ganze Show abschalten oder wieder einschalten. Abgeschaltet erhält er kein Signal und ist auf der Karte, auf dem Tablet und in der Eingangsvisualisierung ausgeblendet. Er behält seine Nummer, seinen Hardware-Ausgang, seine Mutes und die Einstellungen seines Arrays.
+  - [ ] OK    Fix: 
+
 - **`pitch`**
   - EN: Output Channel Vertical Orientation used to Determine which Objects get amplified. (changes may affect the rest of the array)
   - DE: Vertikale Orientierung des Ausgangskanals zur Bestimmung, welche Objekte verstärkt werden. (Änderungen können den Rest des Arrays betreffen)
@@ -6085,9 +6090,19 @@ Walk through each section. For every entry:
   - DE: Ausgänge ziehen, um ihre Reihenfolge zu ändern; mehrere auswählen, um sie zusammen zu verschieben. Session in Benutzung: Nummern sind dauerhaft, und ein neuer Ausgang bekommt die nächste freie, egal wohin er kommt. Jeder Lautsprecher behält seine Mutes und seinen Hardware-Ausgang, und Snapshots, Cues und Fernbedienungen zeigen weiter auf ihn.
   - [ ] OK    Fix: 
 
+- **`hintOnOff`**
+  - EN: The switch on a row turns that output off for the whole show, or back on. Off, it is silent and hidden, and keeps its number, its mutes and its array settings. On a selected row, the whole selection follows.
+  - DE: Der Schalter einer Zeile schaltet diesen Ausgang für die ganze Show ab oder wieder ein. Abgeschaltet ist er stumm und ausgeblendet und behält seine Nummer, seine Mutes und die Einstellungen seines Arrays. Bei einer ausgewählten Zeile folgt die ganze Auswahl.
+  - [ ] OK    Fix: 
+
 - **`status`**
   - EN: {count} outputs
   - DE: {count} Ausgänge
+  - [ ] OK    Fix: 
+
+- **`statusOff`**
+  - EN: {count} outputs, {off} switched off
+  - DE: {count} Ausgänge, {off} abgeschaltet
   - [ ] OK    Fix: 
 
 - **`title`**

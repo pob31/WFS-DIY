@@ -3,7 +3,8 @@
 On a temp copy of the golden fixture: two outputs are added and put first in the
 list, and one is taken out of the middle. Then, over MCP, OSC and OSCQuery, a
 number has to reach the same speaker as before, a number that is gone nobody,
-and the mute list and the patch have to say the same. A save and the files it
+and the mute list and the patch have to say the same. An output is switched off
+for the show, which has to write no mute and be saved. A save and the files it
 leaves come last. The same with the effects, their sends and a snapshot.
 
 Usage:  python channel_order_check.py [--exe path] [--keep-temp]
@@ -98,6 +99,23 @@ def check_outputs(c: Checker, project: Path) -> None:
                                                 "center_x": 0, "center_y": 0, "spacing": 1}, confirm=True)
     c.expect("an array goes to outputs that are side by side", [s["output_id"] for s in laid["speakers"]] == [created[1], before[0]], laid)
 
+    # An output switched off for the show: by number, with no mute written, and saved
+    off = before[1]
+    rows = c.get("inputMutes", 1)
+    osc.send("/wfs/output/enabled", [("i", off), ("i", 0)])
+    osc.send("/wfs/output/enabled", [("i", gone), ("i", 0)])
+    time.sleep(0.5)
+    switched = {n: float(c.get("outputEnabled", n)) for n in left}
+    c.expect("OSC switches an output off for the show", switched[off] == 0.0, switched)
+    c.expect("...and no other", all(v == 1.0 for n, v in switched.items() if n != off), switched)
+    c.expect("...which writes no mute", c.get("inputMutes", 1) == rows, c.get("inputMutes", 1))
+    c.expect("...and leaves it in the list", order(c, "outputs") == left, order(c, "outputs"))
+    value = common.oscquery_get(f"/wfs/output/{off}/enabled")
+    c.expect("OSCQuery says so", value and float(value[0]) == 0.0, value)
+    c.ok("output_header_set_enabled", {"output_id": off, "value": "ON"}, confirm=True)
+    c.expect("an assistant switches it back on, once confirmed", float(c.get("outputEnabled", off)) == 1.0, c.get("outputEnabled", off))
+    c.ok("output_header_set_enabled", {"output_id": off, "value": "OFF"}, confirm=True)
+
     c.ok("session_save", {}, confirm=True)
     system = (project / "system.xml").read_text(encoding="utf-8")
     listed = re.search(r"<OutputChannelList>(.*?)</OutputChannelList>", system, re.S)
@@ -105,6 +123,8 @@ def check_outputs(c: Checker, project: Path) -> None:
              listed and [int(n) for n in re.findall(r'\bn="(\d+)"', listed.group(1))] == left, listed and listed.group(1))
     outputs = (project / "outputs.xml").read_text(encoding="utf-8")
     c.expect("outputs.xml too", [int(n) for n in re.findall(r'<Output [^>]*\bid="(\d+)"', outputs)] == left)
+    saved_off = [int(n) for n in re.findall(r'<Output [^>]*\bid="(\d+)"[^>]*>\s*<Channel [^>]*\boutputEnabled="0"', outputs)]
+    c.expect("...with the output that is off", saved_off == [off] and outputs.count("outputEnabled=") == len(left), saved_off)
     osc.close()
 
 

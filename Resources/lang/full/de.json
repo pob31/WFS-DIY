@@ -82,8 +82,10 @@
       "title": "Ausgänge anordnen",
       "add": "Ausgang hinzufügen",
       "status": "{count} Ausgänge",
+      "statusOff": "{count} Ausgänge, {off} abgeschaltet",
       "hintFresh": "Ausgänge ziehen, um ihre Reihenfolge zu ändern; mehrere auswählen, um sie zusammen zu verschieben. Frische Session: Die Nummern folgen dieser Reihenfolge. Mutes und Hardware-Ausgänge bleiben immer bei ihrem Lautsprecher.",
       "hintInUse": "Ausgänge ziehen, um ihre Reihenfolge zu ändern; mehrere auswählen, um sie zusammen zu verschieben. Session in Benutzung: Nummern sind dauerhaft, und ein neuer Ausgang bekommt die nächste freie, egal wohin er kommt. Jeder Lautsprecher behält seine Mutes und seinen Hardware-Ausgang, und Snapshots, Cues und Fernbedienungen zeigen weiter auf ihn.",
+      "hintOnOff": "Der Schalter einer Zeile schaltet diesen Ausgang für die ganze Show ab oder wieder ein. Abgeschaltet ist er stumm und ausgeblendet und behält seine Nummer, seine Mutes und die Einstellungen seines Arrays. Bei einer ausgewählten Zeile folgt die ganze Auswahl.",
       "deleteTitle": "Ausgang entfernen",
       "deleteMessage": "Ausgang {number} ({name}) entfernen? Seine Einstellungen und seine Mutes werden verworfen. Die anderen Ausgänge behalten ihre Mutes und ihre Hardware-Ausgänge und, sobald die Session in Benutzung ist, auch ihre Nummern."
     },
@@ -1107,6 +1109,8 @@
       "latency": "Latenz:"
     },
     "buttons": {
+      "outputOn": "Ausgang ein",
+      "outputOff": "Ausgang aus",
       "speakerVisible": "Lautsprecher auf Karte sichtbar",
       "speakerHidden": "Lautsprecher auf Karte ausgeblendet",
       "arrayVisible": "Array auf Karte sichtbar",
@@ -1188,6 +1192,7 @@
       "hfDamping": "Hochfrequenzverlust abhängig von der Entfernung des Objekts zum Ausgang. (Änderungen können den Rest des Arrays betreffen)",
       "wizardOfOutZ": "Wizard of OutZ öffnen, um Lautsprecher-Arrays bequem zu positionieren.",
       "mapVisibility": "Den ausgewählten Ausgang auf der Karte sichtbar machen oder ausblenden.",
+      "outputOn": "Diesen Ausgang für die ganze Show abschalten oder wieder einschalten. Abgeschaltet erhält er kein Signal und ist auf der Karte, auf dem Tablet und in der Eingangsvisualisierung ausgeblendet. Er behält seine Nummer, seinen Hardware-Ausgang, seine Mutes und die Einstellungen seines Arrays.",
       "arrayMute": "Alle Lautsprecher des Arrays dieses Ausgangs stummschalten oder wieder freigeben. Nur für die Sitzung: wird nicht mit dem Projekt gespeichert und beim Laden eines Projekts aufgehoben. Für Einzeln-Ausgänge nicht verfügbar.",
       "storeConfig": "Ausgangskonfiguration in Datei speichern (mit Backup).",
       "reloadConfig": "Ausgangskonfiguration aus Datei neu laden.",

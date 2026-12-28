@@ -56,8 +56,10 @@
     "outputList": {
       "title": "Organizar Saídas",
       "status": "{count} saídas",
+      "statusOff": "{count} saídas, {off} desativadas",
       "hintFresh": "Arraste as saídas para alterar a sua ordem; selecione várias para as mover em conjunto. Sessão nova: os números seguem esta ordem. Os mutes e as saídas de hardware ficam sempre com a sua coluna.",
       "hintInUse": "Arraste as saídas para alterar a sua ordem; selecione várias para as mover em conjunto. Sessão em uso: os números são permanentes, e uma nova saída recebe o próximo livre onde quer que a coloque. Cada coluna mantém os seus mutes e a sua saída de hardware, e os snapshots, cues e controlos remotos continuam a apontar para ela.",
+      "hintOnOff": "O botão de uma linha desativa essa saída para todo o espetáculo, ou reativa-a. Desativada, fica em silêncio e oculta, e mantém o seu número, os seus mutes e as definições do seu array. Numa linha selecionada, toda a seleção a acompanha.",
       "deleteTitle": "Remover Saída",
       "deleteMessage": "Remover a saída {number} ({name})? As suas definições e os seus mutes são descartados. As outras saídas mantêm os seus mutes e as suas saídas de hardware e, quando a sessão já está em uso, também os seus números."
     },
@@ -525,6 +527,7 @@
       "hfDamping": "Perda de altas frequências em função da distância do objeto à saída. (as alterações podem afetar o resto do array)",
       "wizardOfOutZ": "Abrir o Wizard of OutZ para posicionar arrays de altifalantes convenientemente.",
       "mapVisibility": "Tornar visível ou ocultar a saída selecionada no mapa.",
+      "outputOn": "Desativar esta saída para todo o espetáculo, ou reativá-la. Desativada, não recebe nada e fica oculta no mapa, no tablet e na visualização das entradas. Mantém o seu número, a sua saída de hardware, os seus mutes e as definições do seu array.",
       "arrayMute": "Silenciar ou reativar todos os altifalantes do array desta saída. Apenas para a sessão: não é guardado com o projeto e é anulado ao carregar um. Indisponível para saídas Single.",
       "storeConfig": "Guardar a configuração de saída em ficheiro (com backup).",
       "reloadConfig": "Recarregar a configuração de saída a partir do ficheiro.",

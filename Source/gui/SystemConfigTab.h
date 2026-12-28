@@ -5601,6 +5601,15 @@ public:
         f.add      = [&vts] { return vts.addOutputChannel(); };
         f.remove   = [&vts](int number) { return vts.removeOutputChannel(number); };
         f.numbersArePermanent = [&vts] { return vts.areChannelNumbersUserOwned(); };
+        f.isOn     = [&vts](int slot) { return vts.isOutputEnabled(slot); };
+        f.setOn    = [&vts](const std::vector<int>& slots, bool on)
+        {
+            // One undo step for the whole selection, in the outputs' history
+            WFSValueTreeState::ScopedUndoDomain scope(vts, UndoDomain::Output);
+            vts.beginUndoTransaction("Outputs on/off");
+            for (const int slot : slots)
+                vts.setOutputEnabled(slot, on);
+        };
         f.onChange = afterListChange();
         return f;
     }

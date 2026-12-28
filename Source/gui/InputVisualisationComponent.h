@@ -249,7 +249,31 @@ public:
             addAndMakeVisible(slider);
         }
 
+        refreshEnabledOutputs();    // lays them out
+    }
+
+    /**
+     * An output switched off for the show has no bars: nothing is sent to it.
+     * Call this when one is switched off or back on. The bars stay in the three
+     * rows, by slot, and are only hidden, so the matrix is read as before.
+     */
+    void refreshEnabledOutputs()
+    {
+        for (int i = 0; i < numOutputs; ++i)
+        {
+            const bool on = parameters == nullptr || parameters->getValueTreeState().isOutputEnabled(i);
+            for (auto* row : { &delaySliders, &hfSliders, &levelSliders })
+                if (i < row->size())
+                    (*row)[i]->setVisible(on);
+        }
         resized();
+    }
+
+    /** Whether an output has its bars (see refreshEnabledOutputs). */
+    bool isOutputShown(int outputSlot) const
+    {
+        return outputSlot >= 0 && outputSlot < numOutputs && outputSlot < levelSliders.size()
+            && levelSliders[outputSlot]->isVisible();
     }
 
     /**
@@ -364,14 +388,19 @@ public:
         const int spacing = sc(2);
         const int gapBetweenOutputsAndReverbs = sc(10);  // Double padding between groups
 
-        int totalSliders = numOutputs + numReverbs + numEffects;
+        // The outputs that are switched off take no room (see refreshEnabledOutputs)
+        int shownOutputs = 0;
+        for (int i = 0; i < numOutputs && i < delaySliders.size(); ++i)
+            shownOutputs += delaySliders[i]->isVisible() ? 1 : 0;
+
+        int totalSliders = shownOutputs + numReverbs + numEffects;
         if (totalSliders == 0) totalSliders = 1;
 
         // Calculate slider width accounting for the gaps between the groups
         int availableWidth = bounds.getWidth() - labelWidth - sc(10);
-        if (numOutputs > 0 && numReverbs > 0)
+        if (shownOutputs > 0 && numReverbs > 0)
             availableWidth -= gapBetweenOutputsAndReverbs;
-        if (numOutputs + numReverbs > 0 && numEffects > 0)
+        if (shownOutputs + numReverbs > 0 && numEffects > 0)
             availableWidth -= gapBetweenOutputsAndReverbs;
         int sliderWidth = juce::jmax(sc(15), availableWidth / totalSliders);
         int rowHeight = (bounds.getHeight() - sc(6)) / 3;
@@ -382,10 +411,13 @@ public:
             int x = spacing;
             for (int i = 0; i < sliders.size(); ++i)
             {
+                if (! sliders[i]->isVisible())
+                    continue;
+
                 // Add a gap before each following group
-                if (i == numOutputs && numReverbs > 0)
+                if (i == numOutputs && numReverbs > 0 && shownOutputs > 0)
                     x += gapBetweenOutputsAndReverbs;
-                if (i == numOutputs + numReverbs && numEffects > 0)
+                if (i == numOutputs + numReverbs && numEffects > 0 && shownOutputs + numReverbs > 0)
                     x += gapBetweenOutputsAndReverbs;
 
                 sliders[i]->setBounds(x, row.getY() + spacing,

@@ -1288,6 +1288,19 @@ public:
 
     /** The permanent number of the output in a slot; 0 if there is none. */
     int getOutputChannelNumber (int slot) const;
+
+    /** An output can be switched off for the show (outputEnabled = 0, saved with
+        the outputs): a rig that travels with every speaker it may ever have, and
+        a date that has fewer. It stays in the list with its number, its patch row
+        and its columns in every mute row, and goes on taking what its array is
+        given, so that switching it back on finds it as the others are. Off, the
+        engine holds it silent for every source and leaves it out of the nearest-
+        speaker searches (Minimal Latency, Common Attenuation), and the Map, the
+        tablet and the input visualisation do not show it. Nothing is written
+        anywhere else: no mute row, no snapshot. Absent = on. */
+    bool isOutputEnabled (int slot) const;
+    void setOutputEnabled (int slot, bool enabled);
+    int getNumEnabledOutputs() const;
     /** The slot of an output, by number; -1 if it is not live. */
     int getSlotForOutputNumber (int number) const;
     int getHighestOutputNumber() const;

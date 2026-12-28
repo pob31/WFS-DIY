@@ -69,7 +69,8 @@ struct ShapeOut
 };
 
 /** Visible speakers, as MapTab::drawOutputs decides: a single speaker follows
-    outputMapVisible, an array member outputArrayMapVisible; absent = visible. */
+    outputMapVisible, an array member outputArrayMapVisible; absent = visible.
+    None that is switched off for the show (outputEnabled). */
 inline std::vector<Speaker> collectSpeakers (const WFSValueTreeState& state)
 {
     using namespace WFSParameterIDs;
@@ -79,7 +80,7 @@ inline std::vector<Speaker> collectSpeakers (const WFSValueTreeState& state)
     {
         const int array = WFSVar::toInt (state.getOutputParameter (i, outputArray), 0);
         const auto visibleVar = state.getOutputParameter (i, array == 0 ? outputMapVisible : outputArrayMapVisible);
-        if (! WFSVar::toBool (visibleVar, true))
+        if (! WFSVar::toBool (visibleVar, true) || ! state.isOutputEnabled (i))
             continue;
 
         Speaker s;

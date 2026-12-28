@@ -188,6 +188,7 @@ const std::map<juce::String, juce::Identifier>& OSCMessageRouter::getOutputAddre
         { "applyToArray",       WFSParameterIDs::outputApplyToArray },
         { "attenuation",        WFSParameterIDs::outputAttenuation },
         { "delayLatency",       WFSParameterIDs::outputDelayLatency },
+        { "enabled",            WFSParameterIDs::outputEnabled },
 
         // Position
         { "positionX",          WFSParameterIDs::outputPositionX },
