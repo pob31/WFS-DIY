@@ -14,9 +14,14 @@ namespace wfs::plugin
         OscTransport();
         ~OscTransport();
 
+        /** False when the port cannot be had or nobody knows the name. A name is
+            looked up here, which can take seconds when it is not known. */
         bool connect (const juce::String& host, int udpPort);
         void disconnect();
         bool isConnected() const { return connected.load(); }
+
+        /** The numeric address the messages go to; empty when not connected. */
+        juce::String getAddress() const { std::lock_guard<std::mutex> sl (lock); return address; }
 
         /** The UDP port our messages leave from, 0 when not connected. The app is
             told it, to know them from those of other programs on this computer. */
@@ -41,7 +46,8 @@ namespace wfs::plugin
         template <typename... Values>
         bool sendTo (const juce::String& oscPath, Values... values);
 
-        std::mutex lock;
+        mutable std::mutex lock;
+        juce::String address;
         std::unique_ptr<juce::DatagramSocket> socket;    // before the sender, which borrows it
         juce::OSCSender sender;
         std::atomic<int> sourcePort { 0 };
