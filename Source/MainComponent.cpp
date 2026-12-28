@@ -430,6 +430,8 @@ MainComponent::MainComponent()
     });
 
     systemConfigTab->setConfigReloadedCallback([this]() {
+        if (calculationEngine != nullptr)
+            calculationEngine->forgetOpenOutputs();
         handleConfigReloaded();
     });
 
@@ -566,6 +568,8 @@ MainComponent::MainComponent()
     };
 
     inputsTab->onConfigReloaded = [this]() {
+        if (calculationEngine != nullptr)
+            calculationEngine->forgetOpenOutputs();
         handleConfigReloaded();
     };
 
@@ -2685,11 +2689,9 @@ MainComponent::MainComponent()
         return automOtionProcessor && automOtionProcessor->isMotionActive (inputIndex);
     };
 
-    // Connect InputsTab channel selection to OSCManager and StreamDeck
+    // Connect InputsTab channel selection to the Stream Deck and the tablets' mirror
     inputsTab->onChannelSelected = [this](int channelId)
     {
-        if (oscManager)
-            oscManager->setRemoteSelectedChannel(channelId);
         if (streamDeckManager)
             streamDeckManager->setChannel(channelId);
         sendVisualisationToRemotes();
@@ -12360,6 +12362,153 @@ void MainComponent::runChannelListSelfTest()
                 }
             }
 
+            // Y3b: a mute on the outputs turns nothing else down, and moves nothing
+            // while the level fades
+            {
+                // A mono input: a stereo pair has no floor reflection
+                int in = 0;
+                while (in + 1 < inputsBefore && vts.isInputChannelStereo(in))
+                    ++in;
+
+                struct Held { juce::Identifier id; juce::var value; };
+                std::vector<Held> heldInput, heldEffect;
+                const auto setInput = [&] (const juce::Identifier& id, const juce::var& value)
+                {
+                    heldInput.push_back({ id, vts.getInputParameter(in, id) });
+                    vts.setInputParameter(in, id, value);
+                };
+                const auto setEffect = [&] (const juce::Identifier& id, const juce::var& value)
+                {
+                    heldEffect.push_back({ id, vts.getEffectParameter(0, id) });
+                    vts.setEffectParameter(0, id, value);
+                };
+                const auto everywhere = [&] (const char* value)
+                {
+                    juce::StringArray row;
+                    for (int o = 0; o < liveOutputs; ++o)
+                        row.add(value);
+                    return row.joinIntoString(",");
+                };
+                const auto rowOf = [&] (const float* matrix, int slot)
+                {
+                    return std::vector<float>(matrix + slot * numOutputs, matrix + slot * numOutputs + liveOutputs);
+                };
+
+                setInput(P::inputCommonAtten, 0);
+                setInput(P::inputMinimalLatency, 1);
+                setInput(P::inputDirectivity, 90);
+                setInput(P::inputHFshelf, -20.0f);
+                setInput(P::inputRotation, 180);
+                setInput(P::inputHeightFactor, 100);
+                const auto heldPosition = calc->getSpeedLimitedPosition(in);    // what the engine goes by
+                calc->setSpeedLimitedPosition(in, 0.0f, 20.0f, 2.0f);
+                std::vector<juce::var> earHeights, speakerX;
+                for (int o = 0; o < liveOutputs; ++o)
+                {
+                    speakerX.push_back(vts.getOutputParameter(o, P::outputPositionX));
+                    vts.setOutputParameter(o, P::outputPositionX, 1.5f * (float) o);        // some nearer than others
+                    earHeights.push_back(vts.getOutputParameter(o, P::outputVparallax));
+                    vts.setOutputParameter(o, P::outputVparallax, 1.5f);    // on the floor, both paths are as long
+                }
+                setInput(P::inputFRactive, 1);
+                setInput(P::inputMutes, everywhere("0"));
+                setEffect(P::effectCommonAtten, 0);
+                setEffect(P::effectMutes, everywhere("0"));
+                const bool inputWasSent = vts.getEffectSendOnFromInput(0, vts.getInputChannelNumber(in));
+                vts.setEffectSendOnFromInput(0, vts.getInputChannelNumber(in), true);
+                vts.setEffectFxSendOnFromEffect(1, 0, true);
+                calc->recalculateAllListenerPositions();
+                calc->recalculateMatrix(nullptr);
+
+                const float inputFeed = cellFx(in, 0), returnFeed = cellFx(firstFx, 1);
+                const auto delays = rowOf(calc->getDelayTimesMs(), in), hf = rowOf(calc->getHFAttenuationDb(), in),
+                           reflection = rowOf(calc->getFRDelayTimesMs(), in), returnHf = rowOf(calc->getHFAttenuationDb(), firstFx);
+                check(inputFeed > 0.0f && returnFeed > 0.0f && rowMax(in) > 0.0f, "Y3b: (set-up) the input and the return sound");
+                check(*std::max_element(reflection.begin(), reflection.end()) > 0.0f, "Y3b: (set-up) the floor reflection has a delay");
+                check(*std::min_element(hf.begin(), hf.end()) < -1.0f, "Y3b: (set-up) the shelf is heard somewhere");
+
+                vts.setInputParameter(in, P::inputMutes, everywhere("1"));
+                vts.setEffectParameter(0, P::effectMutes, everywhere("1"));
+                calc->recalculateMatrix(nullptr);
+                check(rowMax(in) == 0.0f && rowMax(firstFx) == 0.0f, "Y3b: muted on every output, both are silent there");
+                check(std::abs(cellFx(in, 0) / inputFeed - 1.0f) < 1e-4f,
+                      "Y3b: Mute All leaves what an input sends to an effect (" + juce::String(cellFx(in, 0) / inputFeed, 3) + ")");
+                check(std::abs(cellFx(firstFx, 1) / returnFeed - 1.0f) < 1e-4f,
+                      "Y3b: ...and what an effect return sends to another (" + juce::String(cellFx(firstFx, 1) / returnFeed, 3) + ")");
+                check(rowOf(calc->getDelayTimesMs(), in) == delays, "Y3b: the delays stay while the level fades");
+                check(rowOf(calc->getHFAttenuationDb(), in) == hf && rowOf(calc->getHFAttenuationDb(), firstFx) == returnHf,
+                      "Y3b: ...the HF too, or the end of the sound is bright");
+                check(rowOf(calc->getFRDelayTimesMs(), in) == reflection, "Y3b: ...and the floor reflection's delay");
+                const auto reflected = rowOf(calc->getFRLevels(), in);
+                check(*std::max_element(reflected.begin(), reflected.end()) == 0.0f, "Y3b: ...with no level");
+
+                // A cue that mutes it, when the nearest speakers were muted already.
+                // Every recall installs the same layout again.
+                auto sorted = delays;
+                std::sort(sorted.begin(), sorted.end());
+                juce::StringArray nearMuted;
+                for (const float d : delays)
+                    nearMuted.add(d <= sorted[sorted.size() / 2] && sorted.front() < sorted.back() ? "1" : "0");
+                vts.setInputParameter(in, P::inputMutes, nearMuted.joinIntoString(","));
+                calc->recalculateMatrix(nullptr);
+                const auto farDelays = rowOf(calc->getDelayTimesMs(), in);
+                const float farFeed = cellFx(in, 0);
+                check(rowMax(in) > 0.0f && farDelays != delays, "Y3b: (set-up) the far speakers alone have other delays");
+                calc->setRenderSourceMap(map);
+                vts.setInputParameter(in, P::inputMutes, everywhere("1"));
+                calc->recalculateMatrix(nullptr);
+                check(rowOf(calc->getDelayTimesMs(), in) == farDelays && std::abs(cellFx(in, 0) - farFeed) < 1e-5f,
+                      "Y3b: a cue that mutes the rest of them moves nothing either");
+
+                // Muted, it goes on moving: its sends follow where it is
+                vts.setInputParameter(in, P::inputMutes, everywhere("0"));
+                calc->recalculateMatrix(nullptr);
+                vts.setInputParameter(in, P::inputMutes, everywhere("1"));
+                calc->recalculateMatrix(nullptr);
+                calc->setSpeedLimitedPosition(in, 8.0f, 6.0f, 2.0f);
+                calc->recalculateMatrix(nullptr);
+                const float movedFeed = cellFx(in, 0);
+                const auto movedDelays = rowOf(calc->getDelayTimesMs(), in);
+                vts.setInputParameter(in, P::inputMutes, everywhere("0"));
+                calc->recalculateMatrix(nullptr);
+                check(movedFeed > 0.0f && std::abs(cellFx(in, 0) / movedFeed - 1.0f) < 1e-4f && rowOf(calc->getDelayTimesMs(), in) == movedDelays,
+                      "Y3b: moved while muted, it comes back without a jump");
+
+                // Outputs taken out of Minimal Latency one by one, the input open:
+                // no other delays than a fresh engine gives
+                vts.setInputParameter(in, P::inputMutes, everywhere("0"));
+                vts.setEffectParameter(0, P::effectMutes, everywhere("0"));
+                std::vector<juce::var> miniLatency;
+                for (int o = 0; o < liveOutputs; ++o)
+                {
+                    miniLatency.push_back(vts.getOutputParameter(o, P::outputMiniLatencyEnable));
+                    vts.setOutputParameter(o, P::outputMiniLatencyEnable, 0);
+                    calc->recalculateMatrix(nullptr);
+                }
+                const auto oneByOne = rowOf(calc->getDelayTimesMs(), in);
+                calc->forgetOpenOutputs();
+                calc->markAllInputsDirty();
+                calc->recalculateMatrix(nullptr);
+                check(rowOf(calc->getDelayTimesMs(), in) == oneByOne,
+                      "Y3b: an output out of Minimal Latency is not the nearest speaker any more");
+                for (int o = 0; o < liveOutputs; ++o)
+                {
+                    vts.setOutputParameter(o, P::outputMiniLatencyEnable, miniLatency[(size_t) o]);
+                    vts.setOutputParameter(o, P::outputVparallax, earHeights[(size_t) o]);
+                    vts.setOutputParameter(o, P::outputPositionX, speakerX[(size_t) o]);
+                }
+
+                vts.setEffectFxSendOnFromEffect(1, 0, false);
+                vts.setEffectSendOnFromInput(0, vts.getInputChannelNumber(in), inputWasSent);
+                for (auto h = heldInput.rbegin(); h != heldInput.rend(); ++h)
+                    vts.setInputParameter(in, h->id, h->value);
+                for (auto h = heldEffect.rbegin(); h != heldEffect.rend(); ++h)
+                    vts.setEffectParameter(0, h->id, h->value);
+                calc->setSpeedLimitedPosition(in, heldPosition.x, heldPosition.y, heldPosition.z);
+                calc->recalculateAllListenerPositions();
+                calc->recalculateMatrix(nullptr);
+            }
+
             // Y4: effect -> effect
             {
                 check(vts.setEffectFxSendOnFromEffect(1, 0, true), "Y4: the switch 'effect 1 receives effect 0' takes");
@@ -15359,6 +15508,8 @@ void MainComponent::recomputeRenderSourceCount()
             juce::ignoreUnused (ok);
         }
         builtRenderSourceLayout = layout;
+        if (calculationEngine)
+            calculationEngine->forgetOpenOutputs();     // the return rows have moved
 
         // The single write of numRenderSources, a function of the layout like
         // the map. Every message-thread copy loop that reads a calculation-
@@ -16516,6 +16667,12 @@ void MainComponent::handleProcessingChange(bool enabled)
     if (enabled)
         loadAudioPatches();
 
+    // The reverb's thread before the callback feeds it: what is pushed with nobody
+    // pulling yet stays ahead of the reverb, which is that much later until the
+    // next start
+    if (enabled && audioEngineStarted && reverbEngine)
+        reverbEngine->startProcessing();
+
     processingEnabled = enabled;
 
     // When starting processing, close the audio interface window and stop test signals
@@ -16629,6 +16786,10 @@ void MainComponent::handleChannelCountChange()
     const int outputs = parameters.getNumOutputChannels();
     const int reverbs = parameters.getNumReverbChannels();
     const int effects = parameters.getNumEffectChannels();
+
+    // A channel can have taken the slot of another
+    if (calculationEngine != nullptr)
+        calculationEngine->forgetOpenOutputs();
 
     WFSLogger::getInstance().logInfo ("Channel count changed: " + juce::String (inputs) + " inputs, "
                                       + juce::String (outputs) + " outputs, "
@@ -17185,7 +17346,11 @@ void MainComponent::openProjectFromFile (const juce::File& folder)
             // With a section missing the others were applied, channel counts
             // included, so the engine has to follow them all the same.
             if (hadFiles)
+            {
+                if (calculationEngine != nullptr)
+                    calculationEngine->forgetOpenOutputs();
                 handleConfigReloaded();
+            }
             tracker.endSuppressionAndClear();
 
             if (hadFiles && ! loaded)
@@ -21230,6 +21395,15 @@ void MainComponent::timerCallback()
             // Check for reverb dropouts every ~1s (200 ticks at 5ms)
             if ((timerTicksSinceLastRandom % 200) == 100)
             {
+                // Once: it stays so until the buffer size changes
+                if (const double later = reverbEngine->getExtraDelayMs(); later != reverbExtraDelayLoggedMs)
+                {
+                    reverbExtraDelayLoggedMs = later;
+                    if (later > 0.0)
+                        WFSLogger::getInstance().logWarning ("Reverb: its blocks kept arriving late, so it now plays up to "
+                                                             + juce::String (later, 1) + " ms later and stays whole");
+                }
+
                 uint64_t drops = reverbEngine->getAndResetDropoutCount();
                 if (drops > 0)
                 {

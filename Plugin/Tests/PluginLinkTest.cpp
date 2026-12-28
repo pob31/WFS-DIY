@@ -701,6 +701,57 @@ namespace
         pump (30);
         editor.reset();
         check (stored() == "/newer", "and when the window is closed over it");
+
+        // Undo in the DAW, or another project, with the window open: what it still
+        // shows is not to be written over it when it closes
+        const auto addressNow = [&] { registry.edit (TargetProfileRegistry::kIdCustom, [] (TargetProfile& p) { p.paramAddressMap["positionX"] = "/old"; }); };
+        addressNow();
+        juce::MemoryBlock project;
+        master.getStateInformation (project);
+        for (const bool atOnce : { true, false })
+        {
+            editor.reset (master.createEditor());
+            field = find (*editor);
+            check (field != nullptr, "(set-up) the row is there");
+            if (field == nullptr)
+                return;
+            field->setText ("/changed");
+            field->onReturnKey();
+            check (stored() == "/changed", "(set-up) an address typed is taken");
+            field->setText ("/changed again");
+            pump (30);
+            master.setStateInformation (project.getData(), (int) project.getSize());
+            if (! atOnce)
+                check (eventually ([&] { return find (*editor) != nullptr; }, 1500), "an open window shows what the DAW restored");
+            editor.reset();
+            check (stored() == "/old", juce::String ("closing the window leaves what the DAW restored") + (atOnce ? ", at once" : ""));
+        }
+
+        // The same with another profile in use: its rows had never been filled in
+        registry.setActive (TargetProfileRegistry::kIdWfsDiy);
+        editor.reset (master.createEditor());
+        registry.edit (TargetProfileRegistry::kIdCustom, [] (TargetProfile& p) { p.paramAddressMap.clear(); });
+        master.setStateInformation (project.getData(), (int) project.getSize());
+        registry.setActive (TargetProfileRegistry::kIdWfsDiy);
+        editor.reset();
+        check (stored() == "/old", "nor does it erase them while another profile is in use");
+    }
+
+    /** On Windows this very name has an IPv6 address first. */
+    void hostByName()
+    {
+        std::cout << "The app's computer given by name" << std::endl;
+        FakeApp app;
+        MasterProcessor master;
+        TrackProcessor track (cartesian());
+        master.prepareToPlay (48000.0, 512);
+        track.prepareToPlay (48000.0, 512);
+        check (master.connectToApp ("localhost", FakeApp::oscPort, FakeApp::httpPort, 0), "connects");
+        eventually ([&] { return std::abs (getParam (track, "positionZ") - 3.25f) < 0.01f; });
+        setParam (track, "positionX", 5.0f);
+        check (eventually ([&] { return std::abs (app.last ("/wfs/input/positionX 1") - 5.0f) < 0.01f; }, 1500), "and the moves arrive");
+        master.disconnectFromApp();
+        check (! master.connectToApp ("no-such-computer.invalid", FakeApp::oscPort, FakeApp::httpPort, 0), "a name nobody knows is not a connection");
     }
 
     void masterState()
@@ -890,6 +941,7 @@ int main (int argc, char** argv)
     admFront();
     admOscProfile();
     customProfile();
+    hostByName();
     masterState();
     switchedOff();
     slowApp();

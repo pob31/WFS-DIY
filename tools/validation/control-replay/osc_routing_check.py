@@ -165,6 +165,76 @@ def main() -> int:
                 time.sleep(0.15)
                 seen.append(offset(axis))
             check(seen == [-2.0, -2.0, -2.0, 0.0, 1.0], f"B2: offsetR along {axis} keeps its direction, through 0 as well ({seen})")
+
+        # The height moves meanwhile, and says nothing about that direction
+        # (audit of the fixes since beta75, oscman-1)
+        def put(name: str, value: float) -> None:
+            polar.send(f"/wfs/input/{name}", [("i", 3), ("f", value)])
+            time.sleep(0.12)
+
+        def at() -> tuple[float, ...]:
+            return tuple(round(float(common.oscquery_get(f"/wfs/input/3/position{axis}")[0]), 2) for axis in "XYZ")
+
+        for name, value in (("offsetX", 2.0), ("offsetY", 0.0), ("offsetZ", 0.0)):
+            put(name, value)
+        seen = []
+        for step in range(5):
+            put("offsetZ", 0.1 * (step + 1))
+            put("offsetR", -2.0)
+            seen.append(offset("X"))
+        check(seen == [-2.0] * 5, f"offsetR keeps its side while offsetZ moves ({seen})")
+        for name in ("offsetX", "offsetZ"):
+            put(name, 0.0)
+
+        for name, value in (("positionX", 3.0), ("positionY", 0.0), ("positionZ", 1.0)):
+            put(name, value)
+        seen = []
+        for step, radius in enumerate((3.0, 2.0, 1.0, 0.0, 1.0, 2.0, 3.0)):
+            put("positionZ", 1.0 + 0.1 * step)
+            put("positionR", radius)
+            seen.append(at()[:2])
+        check(seen == [(r, 0.0) for r in (3.0, 2.0, 1.0, 0.0, 1.0, 2.0, 3.0)], f"a fade through the origin stays on its line while the height moves ({seen})")
+
+        put("positionZ", 0.0)
+        put("positionR", 4.0)
+        start = at()
+        put("positionTheta", 45.0)
+        put("positionR", 200.0)          # past the edge of any stage
+        for angle in range(50, 121, 5):
+            put("positionTheta", float(angle))
+        put("positionR", 4.0)
+        put("positionTheta", 90.0)
+        check(at() == start, f"turning a source along the edge of the stage does not pull it in ({at()}, {start})")
+
+        put("positionZ", 3.0)
+        put("positionR", 4.0)
+        put("positionRsph", 6.0)
+        x, y, z = at()
+        check(abs(z / max(0.01, (x * x + y * y) ** 0.5) - 0.75) < 0.02, f"a spherical radius after a flat one goes along the elevation there is now ({at()})")
+
+        # Straight overhead a source is over no side: it went on below the floor
+        for name in ("offsetX", "offsetY", "offsetZ"):
+            put(name, 0.0)
+        seen = []
+        for name, value in (("offsetRsph", 3.0), ("offsetPhi", 90.0), ("offsetTheta", 45.0), ("offsetRsph", 2.0),
+                            ("offsetTheta", 30.0), ("offsetPhi", 90.0), ("offsetRsph", 3.0)):
+            put(name, value)
+            seen.append(offset("Z"))
+        check(seen[1:] == [3.0, 3.0, 2.0, 2.0, 2.0, 3.0], f"straight up stays up ({seen})")
+        put("offsetPhi", 0.0)
+        check(abs(offset("X") - 1.5) < 0.01 and abs(offset("Y") - 2.598) < 0.01, f"...and comes down along its azimuth ({offset('X')}, {offset('Y')})")
+
+        # A negative spherical radius too, while the height moves
+        put("offsetTheta", 90.0)
+        put("offsetRsph", -3.0)
+        seen = [offset("X")]
+        for step in range(3):
+            put("offsetZ", 0.1 * (step + 1))
+            put("offsetRsph", -2.9)
+            seen.append(offset("X"))
+        check(seen[0] == -3.0 and all(-2.91 < x < -2.85 for x in seen[1:]), f"a negative spherical radius keeps its side while the height moves ({seen})")
+        for name in ("offsetX", "offsetY", "offsetZ"):
+            put(name, 0.0)
         polar.close()
 
         # MCP stands in for a desktop edit: OSC would not be echoed to OSC.

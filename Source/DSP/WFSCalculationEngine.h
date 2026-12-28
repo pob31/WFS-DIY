@@ -179,6 +179,12 @@ public:
         See recalculateMatrixIfDirty() for the lsGains contract. */
     void recalculateMatrix (const float* lsGains);
 
+    /** For another show in place of this one, or sources that move to other slots:
+        which outputs a source was last heard on is of the old one (see
+        findNearestAmong). Not for a snapshot, which can mute a source that is
+        sounding. */
+    void forgetOpenOutputs() { lastMutesForMinLatency.clear(); lastMutesForCommonAtten.clear(); }
+
     /** Check if matrix needs recalculation */
     bool isMatrixDirty() const { return matrixDirty.load(); }
 
@@ -475,12 +481,21 @@ private:
     std::vector<float> commonAttenRampOffsetDb;     // [inputIndex] - Current ramp offset in dB (decays to 0)
     std::vector<float> commonAttenRampTimeRemaining; // [inputIndex] - Remaining ramp time in seconds
 
-    /** Which outputs the shortest delay is looked for among, for a source that is
-        silent on all of them: the ones it was last heard on. Minimal Latency takes
-        that delay off every route, so without it they would glide to another value
-        while the level fades, and back at the unmute, and the pitch would bend. */
-    void keepLastOpenOutputs (std::vector<bool>& open, const std::vector<bool>& enabled, int source);
-    std::map<int, std::vector<bool>> lastOpenOutputs;   // [render source], recalculateMatrix() only
+    /** The outputs a source is sent to, and those of them that face it. */
+    struct Openings { std::vector<bool> unmuted, facing; };
+
+    /** The outputs, of the `enabled` ones, among which the nearest speaker of a
+        source is looked for. Those it is heard on; while it is muted on all of
+        them, those it would be heard on with the mutes it had before. Minimal
+        Latency takes that speaker's delay off every route: another speaker would
+        make them all glide while the level fades, and back at the unmute, and the
+        pitch would bend. Common Attenuation takes its attenuation off, on the way
+        to the reverb and the effects too, which a mute on the outputs must not
+        turn down. */
+    using LastMutes = std::map<int, std::vector<bool>>;     // [render source], the outputs not muted
+    static void findNearestAmong (std::vector<bool>& among, const Openings&, const std::vector<bool>& enabled,
+                                  LastMutes&, int source);
+    LastMutes lastMutesForMinLatency, lastMutesForCommonAtten;      // message thread
 
     // How many of each the matrices hold results for: the show's, not the room
     // there is for them (numOutputs and numReverbs, which are the strides)

@@ -1,3 +1,5 @@
+#include "../../../spatcore/control/osc/HostLookup.h"     // first
+
 #include "OscTransport.h"
 
 namespace wfs::plugin
@@ -11,15 +13,25 @@ namespace wfs::plugin
 
     bool OscTransport::connect (const juce::String& host, int udpPort)
     {
+        // By name, JUCE would send to the first address it finds, which can be an
+        // IPv6 one: nothing arrives, and nothing says so
+        const auto addresses = spatcore::control::osc::HostLookup::addressesOf (host.trim());
+        if (addresses.isEmpty())
+        {
+            disconnect();
+            return false;
+        }
+
         std::lock_guard<std::mutex> sl (lock);
         if (connected.load())
             sender.disconnect();
 
         // Our own socket, as juce::OSCSender would make it, to know its port
         socket = std::make_unique<juce::DatagramSocket> (true);
-        const bool ok = socket->bindToPort (0) && sender.connectToSocket (*socket, host, udpPort);
+        const bool ok = socket->bindToPort (0) && sender.connectToSocket (*socket, addresses[0], udpPort);
         sourcePort.store (ok ? juce::jmax (0, socket->getBoundPort()) : 0);
         connected.store (ok);
+        address = ok ? addresses[0] : juce::String();
         return ok;
     }
 
@@ -31,6 +43,7 @@ namespace wfs::plugin
             sender.disconnect();
             socket.reset();
             sourcePort.store (0);
+            address.clear();
             connected.store (false);
         }
     }

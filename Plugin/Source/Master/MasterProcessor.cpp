@@ -294,7 +294,10 @@ namespace wfs::plugin
     bool MasterProcessor::connectToApp (const juce::String& host, int udpPort, int httpPort, int admRxPort)
     {
         if (! transport.connect (host, udpPort))
+        {
+            diagLog.add ("Cannot send to " + host + ":" + juce::String (udpPort) + " - is the host name right?");
             return false;
+        }
 
         rateLimiter.forgetSentValues();
 
@@ -307,7 +310,9 @@ namespace wfs::plugin
         if (wantOscQuery)
         {
             query.setOscSourcePort (transport.getSourcePort());
-            if (! query.connect (host, httpPort))
+            // At the address the moves leave for: the app knows them by it, and by
+            // name this one could go to another (IPv6), and hear its moves again
+            if (! query.connect (transport.getAddress(), httpPort))
             {
                 transport.disconnect();
                 return false;

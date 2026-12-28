@@ -1,13 +1,4 @@
-#if defined (_WIN32)
- #ifndef NOMINMAX
-  #define NOMINMAX
- #endif
- #include <winsock2.h>
- #include <ws2tcpip.h>
-#else
- #include <netdb.h>
- #include <sys/socket.h>
-#endif
+#include "../../spatcore/control/osc/HostLookup.h"     // first
 
 #include "OSCConnection.h"
 #include "../../spatcore/control/osc/OSCSerializer.h"
@@ -18,32 +9,12 @@ namespace WFSNetwork
 
 bool HostLookup::isAddress(const juce::String& host)
 {
-    return host.containsOnly("0123456789.") || host.containsChar(':');
+    return spatcore::control::osc::HostLookup::isAddress(host);
 }
 
 juce::StringArray HostLookup::addressesOf(const juce::String& host)
 {
-    if (isAddress(host))
-        return { host };
-
-    const juce::DatagramSocket startsWinsock;
-
-    addrinfo hints {};
-    hints.ai_family = AF_INET;      // what juce's sockets are bound to
-    hints.ai_socktype = SOCK_STREAM;
-    addrinfo* found = nullptr;
-    juce::StringArray addresses;
-    if (getaddrinfo(host.toRawUTF8(), nullptr, &hints, &found) != 0)
-        return addresses;
-
-    for (auto* a = found; a != nullptr; a = a->ai_next)
-    {
-        char text[NI_MAXHOST] {};
-        if (getnameinfo(a->ai_addr, (socklen_t) a->ai_addrlen, text, sizeof(text), nullptr, 0, NI_NUMERICHOST) == 0)
-            addresses.addIfNotAlreadyThere(text);
-    }
-    freeaddrinfo(found);
-    return addresses;
+    return spatcore::control::osc::HostLookup::addressesOf(host);
 }
 
 //==============================================================================
@@ -375,7 +346,19 @@ juce::String OSCConnection::lookUp(const juce::String& host, int generation)
         }
         juce::Thread::sleep(10);
     }
+    if (! lookup->addresses.isEmpty())
+    {
+        const juce::ScopedLock sl(knownNameLock);
+        knownName = host;
+        knownAddresses = lookup->addresses;
+    }
     return lookup->addresses[0];
+}
+
+bool OSCConnection::isAddressOf(const juce::String& name, const juce::String& numeric) const
+{
+    const juce::ScopedLock sl(knownNameLock);
+    return name.isNotEmpty() && knownName == name && knownAddresses.contains(numeric);
 }
 
 void OSCConnection::run()

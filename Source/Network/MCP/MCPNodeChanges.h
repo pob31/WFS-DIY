@@ -66,15 +66,35 @@ public:
             if (after->getProperties().isEmpty())
                 continue;
 
-            ChangeSubWrite sw;
-            sw.node        = w.node;
-            sw.beforeState = juce::var (before.release());
-            sw.afterState  = juce::var (after.release());
-            record->subWrites.push_back (std::move (sw));
+            file (*record, w.node, juce::var (before.release()), juce::var (after.release()));
         }
     }
 
+    /** One property of one node, whether it changed or not: a record that only
+        names the node by its place in a list loses it when an earlier one goes. */
+    static void addNode (ChangeRecord* record, const juce::ValueTree& node, const juce::Identifier& property, const juce::var& before)
+    {
+        if (record == nullptr || ! node.isValid()
+            || std::any_of (record->subWrites.begin(), record->subWrites.end(), [&node] (const auto& sw) { return sw.node == node; }))
+            return;
+
+        auto was = std::make_unique<juce::DynamicObject>(), is = std::make_unique<juce::DynamicObject>();
+        was->setProperty (property, before);
+        is->setProperty (property, node.getProperty (property));
+        record->affectedParameters.addIfNotAlreadyThere (property.toString());
+        file (*record, node, juce::var (was.release()), juce::var (is.release()));
+    }
+
 private:
+    static void file (ChangeRecord& record, const juce::ValueTree& node, juce::var before, juce::var after)
+    {
+        ChangeSubWrite sw;
+        sw.node        = node;
+        sw.beforeState = std::move (before);
+        sw.afterState  = std::move (after);
+        record.subWrites.push_back (std::move (sw));
+    }
+
     struct Watched
     {
         juce::ValueTree node;

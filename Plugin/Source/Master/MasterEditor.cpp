@@ -28,6 +28,7 @@ namespace wfs::plugin
         void rebuildRows()
         {
             rows.clear();
+            shownRevision = processor.getConnectionRevision();
 
             const auto& profile = std::as_const (processor).getProfileRegistry().get (TargetProfileRegistry::kIdCustom);
 
@@ -41,6 +42,7 @@ namespace wfs::plugin
                 row->keyEditor.setText (key, juce::dontSendNotification);
                 row->keyEditor.setReadOnly (false);
                 row->valueEditor.setText (addr, juce::dontSendNotification);
+                row->shown = addr;
                 row->valueEditor.setIndents (6, 4);
                 row->keyEditor.setIndents (6, 4);
                 auto* rowPtr = row.get();
@@ -87,6 +89,7 @@ namespace wfs::plugin
         struct Row
         {
             juce::String key;
+            juce::String shown;         // the address as it was read or last taken
             juce::TextEditor keyEditor;
             juce::TextEditor valueEditor;
         };
@@ -110,11 +113,15 @@ namespace wfs::plugin
             }
         }
 
+        /** Not over a project the DAW has restored since. */
+        bool isOfThisProject() const { return shownRevision == processor.getConnectionRevision(); }
+
         void commitRow (Row* row)
         {
-            if (row == nullptr) return;
+            if (row == nullptr || ! isOfThisProject()) return;
             const auto value = row->valueEditor.getText().trim();
-            if (row->key.isEmpty() || value == storedAddress (row->key)) return;
+            // A row that merely shows an address does not write it back
+            if (row->key.isEmpty() || value == std::exchange (row->shown, value) || value == storedAddress (row->key)) return;
             processor.getProfileRegistry().edit (TargetProfileRegistry::kIdCustom, [&] (TargetProfile& profile)
             {
                 if (value.isEmpty())
@@ -133,7 +140,7 @@ namespace wfs::plugin
 
         void renameRow (Row* row)
         {
-            if (row == nullptr) return;
+            if (row == nullptr || ! isOfThisProject()) return;
             const auto oldKey = row->key;
             const auto newKey = row->keyEditor.getText().trim();
             if (newKey == oldKey || newKey.isEmpty()) return;
@@ -150,6 +157,7 @@ namespace wfs::plugin
         }
 
         MasterProcessor& processor;
+        int shownRevision = 0;      // of the project the rows were read from
         std::vector<juce::String>  reservedKeys;
         std::vector<std::unique_ptr<Row>> rows;
     };
@@ -473,7 +481,11 @@ namespace wfs::plugin
     void MasterEditor::timerCallback()
     {
         if (shownConnectionRevision != processor.getConnectionRevision())
+        {
             showConnectionSettings();
+            rebuildProfilePane();               // the values of the profile in use
+            addressMapEditor->rebuildRows();    // and the rows, whichever it is
+        }
 
         statusLabel.setText (processor.getConnectionStatus(), juce::dontSendNotification);
         tracksLabel.setText ("Registered Tracks: "
