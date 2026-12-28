@@ -550,11 +550,11 @@ juce::String OSCQueryServer::resolveOSCPath(const juce::ValueTree& tree,
         juce::String parentType = parent.getType().toString();
         if (parentType == "Inputs" || parentType == "Outputs" || parentType == "Reverbs")
         {
-            // Inputs are addressed by their PERMANENT number (the node's id;
-            // the list may have gaps). Outputs/reverbs stay dense positional.
-            const int channelNumber = parentType == "Inputs"
-                ? static_cast<int>(current.getProperty(WFSParameterIDs::id))
-                : parent.indexOf(current) + 1;
+            // Inputs and outputs are addressed by their PERMANENT number (the
+            // node's id; the list may have gaps). Reverbs stay dense positional.
+            const int channelNumber = parentType == "Reverbs"
+                ? parent.indexOf(current) + 1
+                : static_cast<int>(current.getProperty(WFSParameterIDs::id));
             return "/wfs/" + entry.category + "/" + juce::String(channelNumber) + "/" + entry.oscName;
         }
 
@@ -1108,8 +1108,8 @@ juce::DynamicObject* OSCQueryServer::buildTree(const juce::String& onlyFamily, c
         auto* contents = container->getProperties()["CONTENTS"].getDynamicObject();
         int count = state.getNumOutputChannels();
         for (int i = 0; i < count; ++i)
-            if (wantedChannel(juce::String(i + 1)))
-                contents->setProperty(juce::String(i + 1), juce::var(buildOutputChannelJson(i)));
+            if (const juce::String name(state.getOutputChannelNumber(i)); wantedChannel(name))
+                contents->setProperty(name, juce::var(buildOutputChannelJson(i)));
         wfsContents->setProperty("output", juce::var(container));
     }
 
@@ -1321,8 +1321,9 @@ juce::DynamicObject* OSCQueryServer::makeEventNode(const juce::String& fullPath,
 
 juce::DynamicObject* OSCQueryServer::buildOutputChannelJson(int channelIndex)
 {
-    juce::String basePath = "/wfs/output/" + juce::String(channelIndex + 1);
-    auto* channel = makeContainerNode(basePath, "Output " + juce::String(channelIndex + 1));
+    const juce::String number(state.getOutputChannelNumber(channelIndex));
+    juce::String basePath = "/wfs/output/" + number;
+    auto* channel = makeContainerNode(basePath, "Output " + number);
     auto* contents = channel->getProperties()["CONTENTS"].getDynamicObject();
 
     const auto& addrMap = OSCMessageRouter::getOutputAddressMap();

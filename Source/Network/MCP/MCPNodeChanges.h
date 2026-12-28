@@ -175,7 +175,7 @@ namespace MCPEqBand
                            : family == Family::ReverbPre ? state.getNumReverbChannels() : 0;
         if (family != Family::ReverbPost && (channelIndex < 0 || channelIndex >= channels))
             return "'" + id.toString() + "' needs the number of " + (family == Family::Output ? "an output" : "a reverb")
-                 + ", 1 to " + juce::String (channels);
+                 + ", 1 to " + juce::String (family == Family::Output ? state.getHighestOutputNumber() : channels);
 
         return node (state, family, channelIndex, band - 1).isValid() ? juce::String() : "that EQ band does not exist";
     }

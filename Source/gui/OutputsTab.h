@@ -143,9 +143,8 @@ public:
         };
 
         // ==================== HEADER SECTION ====================
-        // Channel Selector - use configured output count
-        int numOutputs = parameters.getNumOutputChannels();
-        channelSelector.setNumChannels(numOutputs > 0 ? numOutputs : 16);  // Default to 16 if not set
+        // Channel Selector - the live outputs by number, in the order of the list
+        channelSelector.setChannelIds(liveOutputNumbers());
         channelSelector.onChannelChanged = [this](int channel) {
             loadChannelParameters(channel);
             if (onChannelSelected)
@@ -154,7 +153,7 @@ public:
         // Set color provider to match array colors from Map tab
         channelSelector.setChannelColorProvider([this](int channelId) -> juce::Colour {
             // Get the array assignment for this output (0 = Single, 1-10 = Array 1-10)
-            int array = static_cast<int>(parameters.getOutputParam(channelId - 1, "outputArray"));
+            int array = static_cast<int>(parameters.getOutputParam(slotOf(channelId), "outputArray"));
             if (array == 0)
                 return juce::Colour(0xFF2A2A2A);  // Dark gray for "Single" outputs
             else
@@ -162,12 +161,12 @@ public:
         });
         // Set name provider to show output names on selector tiles
         channelSelector.setChannelNameProvider([this](int channelId) -> juce::String {
-            juce::String name = parameters.getOutputParam(channelId - 1, "outputName").toString();
+            juce::String name = parameters.getOutputParam(slotOf(channelId), "outputName").toString();
             return name.isEmpty() ? juce::String() : name;
         });
         // Set text color provider - white for "Single" outputs, black for array outputs
         channelSelector.setTextColorProvider([this](int channelId) -> juce::Colour {
-            int array = static_cast<int>(parameters.getOutputParam(channelId - 1, "outputArray"));
+            int array = static_cast<int>(parameters.getOutputParam(slotOf(channelId), "outputArray"));
             return (array == 0) ? juce::Colours::white : juce::Colours::black;
         });
         addAndMakeVisible(channelSelector);
@@ -362,7 +361,7 @@ public:
     void closeFieldForTest (juce::TextEditor& editor)  { textEditorFocusLost (editor); }
     void escapeFieldForTest (juce::TextEditor& editor) { textEditorEscapeKeyPressed (editor); }
 
-    /** Select a specific channel (1-based). Triggers UI update.
+    /** Select a specific output, by number. Triggers UI update.
      *  Uses programmatic selection to prevent keyboard Enter from triggering overlay.
      */
     void selectChannel(int channel)
@@ -387,14 +386,9 @@ public:
                 ioTree.addListener(this);
         }
 
-        // Update channel selector count
-        int numOutputs = parameters.getNumOutputChannels();
-        if (numOutputs > 0)
-        {
-            channelSelector.setNumChannels(numOutputs);
-            if (currentChannel > numOutputs)
-                currentChannel = 1;
-        }
+        // Update channel selector list; it moves off an output that is gone
+        channelSelector.setChannelIds(liveOutputNumbers());
+        currentChannel = channelSelector.getSelectedChannel();
 
         loadChannelParameters(currentChannel);
     }
@@ -408,7 +402,7 @@ public:
     /** Callback when the array position helper (Wizard of OutZ) is opened */
     std::function<void()> onArrayHelperOpened;
 
-    /** Callback when output channel selection changes (1-based channel ID). */
+    /** Callback when output channel selection changes (the output's number). */
     std::function<void(int)> onChannelSelected;
 
     /** Callback when the subtab changes (0=Parameters, 1=EQ). */
@@ -427,14 +421,8 @@ public:
     /** Cycle to next/previous channel. delta=1 for next, delta=-1 for previous. Wraps around. */
     void cycleChannel(int delta)
     {
-        int numChannels = parameters.getNumOutputChannels();
-        if (numChannels <= 0) return;
-
-        int newChannel = currentChannel + delta;
-        if (newChannel > numChannels) newChannel = 1;
-        else if (newChannel < 1) newChannel = numChannels;
-
-        selectChannel(newChannel);
+        if (delta != 0)
+            selectChannel(channelSelector.adjacentChannel(delta));
     }
 
     /** Set array assignment for current output. 0=Single, 1-10=Array 1-10. */
@@ -1017,7 +1005,7 @@ private:
             eqBandToggle[i].onClick = [this, i]() {
                 bool on = eqBandToggle[i].getToggleState();
                 auto& vts = parameters.getValueTreeState();
-                const auto band = vts.getOutputEQBand(currentChannel - 1, i);
+                const auto band = vts.getOutputEQBand(channelSlot(), i);
                 if (! on)
                     vts.noteEqShape(band, WFSParameterIDs::eqShape);
                 int shape = on ? vts.getEqShapeBeforeOff(band, WFSParameterIDs::eqShape, eqBandShapeSelector[i].getSelectedId()) : 0;
@@ -1759,7 +1747,7 @@ private:
     void updatePositionLabelsAndValues()
     {
         // Get current coordinate mode
-        int mode = static_cast<int>(parameters.getOutputParam(currentChannel - 1, "outputCoordinateMode"));
+        int mode = static_cast<int>(parameters.getOutputParam(channelSlot(), "outputCoordinateMode"));
         auto coordMode = static_cast<WFSCoordinates::Mode>(mode);
 
         // Update selector to match (in case called from loadChannelParameters)
@@ -1784,9 +1772,9 @@ private:
         helpTextMap[&posZEditor] = LOC("outputs.help.position3").replace("{name}", n3).replace("{unit}", unit3);
 
         // Get Cartesian values from storage
-        float x = static_cast<float>(parameters.getOutputParam(currentChannel - 1, "outputPositionX"));
-        float y = static_cast<float>(parameters.getOutputParam(currentChannel - 1, "outputPositionY"));
-        float z = static_cast<float>(parameters.getOutputParam(currentChannel - 1, "outputPositionZ"));
+        float x = static_cast<float>(parameters.getOutputParam(channelSlot(), "outputPositionX"));
+        float y = static_cast<float>(parameters.getOutputParam(channelSlot(), "outputPositionY"));
+        float z = static_cast<float>(parameters.getOutputParam(channelSlot(), "outputPositionZ"));
 
         // Convert to display coordinates
         float v1, v2, v3;
@@ -1823,7 +1811,7 @@ private:
 
         // Helper functions for getting parameters with defaults
         auto getParam = [this, channel](const juce::String& paramName) -> juce::var {
-            return parameters.getOutputParam(channel - 1, paramName);
+            return parameters.getOutputParam(slotOf(channel), paramName);
         };
 
         auto getFloatParam = [&getParam](const juce::String& paramName, float defaultVal) -> float {
@@ -1920,7 +1908,7 @@ private:
         eqEnableButton.setButtonText(eqEnabled ? LOC("eq.status.on") : LOC("eq.status.off"));
 
         // Load EQ band parameters
-        auto eqTree = parameters.getValueTreeState().getOutputEQSection(channel - 1);
+        auto eqTree = parameters.getValueTreeState().getOutputEQSection(slotOf(channel));
         if (eqTree.isValid())
         {
             for (int i = 0; i < numEqBands; ++i)
@@ -1984,7 +1972,7 @@ private:
         // the message queue.
         const juce::ScopedValueSetter<bool> selfWriteScope(isSelfWriting, true);
         parameters.getValueTreeState().beginEditStep("Output " + juce::String(currentChannel) + " " + paramId.toString());
-        parameters.getArrayEdit().write(currentChannel - 1, paramId, value);
+        parameters.getArrayEdit().write(channelSlot(), paramId, value);
     }
 
     void saveEqBandParam(int bandIndex, const juce::Identifier& paramId, const juce::var& value)
@@ -1992,7 +1980,7 @@ private:
         if (isLoadingParameters) return;
         const juce::ScopedValueSetter<bool> selfWriteScope(isSelfWriting, true);
         parameters.getValueTreeState().beginEditStep("Output " + juce::String(currentChannel) + " EQ");
-        parameters.getArrayEdit().writeEQ(currentChannel - 1, bandIndex, paramId, value);
+        parameters.getArrayEdit().writeEQ(channelSlot(), bandIndex, paramId, value);
     }
 
     /** Pushes one EQ band's stored state onto its toggle, shape box, sliders,
@@ -2006,7 +1994,7 @@ private:
         if (bandIndex < 0 || bandIndex >= numEqBands || currentChannel <= 0)
             return;
 
-        auto eqTree = parameters.getValueTreeState().getOutputEQSection(currentChannel - 1);
+        auto eqTree = parameters.getValueTreeState().getOutputEQSection(channelSlot());
         if (!eqTree.isValid()) return;
 
         auto band = eqTree.getChild(bandIndex);
@@ -2136,7 +2124,7 @@ private:
             int array = arraySelector.getSelectedId() - 1;
 
             // Get current visibility state
-            auto currentVal = parameters.getOutputParam(currentChannel - 1, "outputArrayMapVisible");
+            auto currentVal = parameters.getOutputParam(channelSlot(), "outputArrayMapVisible");
             bool currentlyVisible = currentVal.isVoid() || static_cast<int>(currentVal) != 0;
             bool newVisible = !currentlyVisible;
 
@@ -2156,7 +2144,7 @@ private:
         else
         {
             // Toggle individual speaker visibility
-            auto currentVal = parameters.getOutputParam(currentChannel - 1, "outputMapVisible");
+            auto currentVal = parameters.getOutputParam(channelSlot(), "outputMapVisible");
             bool currentlyVisible = currentVal.isVoid() || static_cast<int>(currentVal) != 0;
             bool newVisible = !currentlyVisible;
 
@@ -2171,13 +2159,13 @@ private:
 
         if (isPartOfArray)
         {
-            auto val = parameters.getOutputParam(currentChannel - 1, "outputArrayMapVisible");
+            auto val = parameters.getOutputParam(channelSlot(), "outputArrayMapVisible");
             bool visible = val.isVoid() || static_cast<int>(val) != 0;
             mapVisibilityButton.setButtonText(visible ? LOC("outputs.buttons.arrayVisible") : LOC("outputs.buttons.arrayHidden"));
         }
         else
         {
-            auto val = parameters.getOutputParam(currentChannel - 1, "outputMapVisible");
+            auto val = parameters.getOutputParam(channelSlot(), "outputMapVisible");
             bool visible = val.isVoid() || static_cast<int>(val) != 0;
             mapVisibilityButton.setButtonText(visible ? LOC("outputs.buttons.speakerVisible") : LOC("outputs.buttons.speakerHidden"));
         }
@@ -2197,13 +2185,13 @@ private:
         // first, so the focus loss that follows writes nothing.
         typedEdits.forget(editor);
         if (&editor == &nameEditor)
-            editor.setText(parameters.getOutputParam(currentChannel - 1, "outputName").toString(), false);
+            editor.setText(parameters.getOutputParam(channelSlot(), "outputName").toString(), false);
         else if (&editor == &posXEditor || &editor == &posYEditor || &editor == &posZEditor)
             updatePositionLabelsAndValues();  // Restores display-coordinate values for current mode
         else if (&editor == &hParallaxEditor)
-            editor.setText(juce::String((float)parameters.getOutputParam(currentChannel - 1, "outputHparallax"), 2), false);
+            editor.setText(juce::String((float)parameters.getOutputParam(channelSlot(), "outputHparallax"), 2), false);
         else if (&editor == &vParallaxEditor)
-            editor.setText(juce::String((float)parameters.getOutputParam(currentChannel - 1, "outputVparallax"), 2), false);
+            editor.setText(juce::String((float)parameters.getOutputParam(channelSlot(), "outputVparallax"), 2), false);
 
         editor.giveAwayKeyboardFocus();
         grabKeyboardFocus();  // Grab focus back so keyboard shortcuts work
@@ -2223,7 +2211,7 @@ private:
 
             // The stored position in this mode's display terms, with the one
             // axis typed into replaced (re-audit F8).
-            const int slot = currentChannel - 1;
+            const int slot = channelSlot();
             int mode = static_cast<int>(parameters.getOutputParam(slot, "outputCoordinateMode"));
             auto coordMode = static_cast<WFSCoordinates::Mode>(mode);
             float v[3];
@@ -2256,7 +2244,7 @@ private:
                 return;
 
             const bool isH = &editor == &hParallaxEditor;
-            const float stored = static_cast<float>(parameters.getOutputParam(currentChannel - 1,
+            const float stored = static_cast<float>(parameters.getOutputParam(channelSlot(),
                                                                              isH ? "outputHparallax" : "outputVparallax"));
             const auto typed = TypedTextField::read(editor, juce::String(stored, 2));
             if (! typed)
@@ -2280,7 +2268,7 @@ private:
         // so editing it cannot flip one into the other
         if (label == &delayLatencyValueLabel)
         {
-            editor.setText (juce::String (static_cast<float> (parameters.getOutputParam (currentChannel - 1, "outputDelayLatency")), 1), false);
+            editor.setText (juce::String (static_cast<float> (parameters.getOutputParam (channelSlot(), "outputDelayLatency")), 1), false);
             editor.selectAll();
         }
 
@@ -2672,14 +2660,7 @@ private:
         // Check if output channel count changed (stored in IO tree)
         if (tree == ioTree && property == WFSParameterIDs::outputChannels)
         {
-            int numOutputs = parameters.getNumOutputChannels();
-            if (numOutputs > 0)
-            {
-                channelSelector.setNumChannels(numOutputs);
-                // If current selection is beyond new limit, reset to 1
-                if (channelSelector.getSelectedChannel() > numOutputs)
-                    channelSelector.setSelectedChannel(1);
-            }
+            channelSelector.setChannelIds(liveOutputNumbers());   // moves off an output that is gone
         }
 
         // Check if this is a parameter change for the current channel (e.g., from OSC)
@@ -2737,7 +2718,18 @@ private:
     StatusBar* statusBar = nullptr;
     std::map<juce::Component*, juce::String> helpTextMap;
     std::map<juce::Component*, juce::String> oscMethodMap;
-    int currentChannel = 1;
+    int currentChannel = 1;             // the output's permanent number, not its place in the list
+
+    int slotOf(int number) const { return parameters.getValueTreeState().getSlotForOutputNumber(number); }
+    int channelSlot() const      { return slotOf(currentChannel); }
+
+    std::vector<int> liveOutputNumbers() const
+    {
+        std::vector<int> numbers;
+        for (int slot = 0; slot < parameters.getNumOutputChannels(); ++slot)
+            numbers.push_back(parameters.getValueTreeState().getOutputChannelNumber(slot));
+        return numbers;
+    }
 
     int headerHeight = 60;
     int footerHeight = 50;

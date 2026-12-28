@@ -18,6 +18,7 @@
 #include "Network/GoDotCueBuilder.h"
 #include "Network/OSCMessageRouter.h"
 #include "Helpers/OutputAutoPatch.h"
+#include "SelfTests/ChannelOrderSelfTest.h"
 #include "Helpers/CoordinateConverter.h"
 #include "Helpers/ArrayGeometryCalculator.h"
 #include "MapShapes/MapShapeData.h"
@@ -670,7 +671,7 @@ MainComponent::MainComponent()
         const auto numberToSlot = [&vts] (int number) { return vts.getSlotForChannelNumber (number); };
 
         const int numEffects = parameters.getNumEffectChannels();
-        const int numOutputs = parameters.getNumOutputChannels();
+        const int numOutputs = vts.getHighestOutputNumber();   // a mute list has an entry per number
         int cueCount = WFSNetwork::QLabCueBuilder::countCues (inputsData, effScope, numChannels, numberToSlot,
                                                              effectsData, numEffects, numOutputs);
 
@@ -981,8 +982,8 @@ MainComponent::MainComponent()
                 tabbedComponent.setCurrentTabIndex(TabIndex::Inputs);
                 // The Map hands out a SLOT; the selector holds permanent
                 // channel NUMBERS, which have gaps and are not in slot order
-                // after a reorder. Cluster/output/reverb/effect ids below ARE
-                // dense slot positions, so their + 1 stays.
+                // after a reorder. The same goes for an output. Cluster/reverb/effect
+                // ids below ARE dense slot positions, so their + 1 stays.
                 inputsTab->selectChannel (parameters.getValueTreeState().getInputChannelNumber (index));
                 break;
             case 1:  // Cluster
@@ -991,7 +992,7 @@ MainComponent::MainComponent()
                 break;
             case 2:  // Output
                 tabbedComponent.setCurrentTabIndex(TabIndex::Outputs);
-                outputsTab->selectChannel(index + 1);   // Convert 0-based to 1-based
+                outputsTab->selectChannel (parameters.getValueTreeState().getOutputChannelNumber (index));
                 break;
             case 3:  // Reverb
                 tabbedComponent.setCurrentTabIndex(TabIndex::Reverb);
@@ -1844,8 +1845,11 @@ MainComponent::MainComponent()
             else if (mainTab == OutputsTabPages::OUTPUTS_MAIN_TAB_INDEX)
             {
                 auto& vts = parameters.getValueTreeState();
+                const int outputSlot = vts.getSlotForOutputNumber (channel);   // a number, as for the inputs
+                if (outputSlot < 0)
+                    return;
                 streamDeckManager->registerPage (mainTab, subTab,
-                    OutputsTabPages::createPage (subTab, vts, parameters.getArrayEdit(), channel - 1, outputEqBandState, onEqBandSelectedGui));
+                    OutputsTabPages::createPage (subTab, vts, parameters.getArrayEdit(), outputSlot, outputEqBandState, onEqBandSelectedGui));
             }
             else if (mainTab == NetworkTabPages::NETWORK_MAIN_TAB_INDEX)
             {
@@ -1908,11 +1912,10 @@ MainComponent::MainComponent()
         {
             juce::MessageManager::callAsync ([this, tabIndex, itemIndex]()
             {
-                // Output and reverb ids ARE dense slot positions, so + 1 is
-                // their identity. The input case cannot share it: itemIndex is
-                // a SLOT there and the selector holds permanent channel
-                // NUMBERS, which have gaps and are not in slot order after a
-                // reorder.
+                // Reverb ids ARE dense slot positions, so + 1 is their
+                // identity. Inputs and outputs cannot share it: itemIndex is a
+                // SLOT and their selectors hold permanent channel NUMBERS,
+                // which have gaps and are not in slot order after a reorder.
                 int channel = itemIndex + 1;
                 switch (tabIndex)
                 {
@@ -1920,7 +1923,10 @@ MainComponent::MainComponent()
                         if (inputsTab)
                             inputsTab->selectChannel (parameters.getValueTreeState().getInputChannelNumber (itemIndex));
                         break;
-                    case TabIndex::Outputs:  if (outputsTab)  outputsTab->selectChannel (channel);  break;
+                    case TabIndex::Outputs:
+                        if (outputsTab)
+                            outputsTab->selectChannel (parameters.getValueTreeState().getOutputChannelNumber (itemIndex));
+                        break;
                     case TabIndex::Reverb:   if (reverbTab)   reverbTab->selectChannel (channel);   break;
                     default: break;
                 }
@@ -3334,6 +3340,9 @@ MainComponent::MainComponent()
     else if (std::getenv("WFS_TEST_STEREO_COUNTS") != nullptr)
         WFSLogger::getInstance().logInfo("SELF-TEST: WFS_TEST_STEREO_COUNTS is superseded by WFS_TEST_CHANNEL_LIST");
 
+    if (std::getenv("WFS_TEST_CHANNEL_ORDER") != nullptr)
+        runChannelOrderSelfTest();
+
     // Hidden diagnostic: WFS_TEST_STEREO_GEOMETRY=1 exercises the stereo image
     // mapping on its own. Kept out of the chain above because it shares nothing
     // with the channel-list test — that one must stay purely structural, and
@@ -3445,6 +3454,23 @@ void MainComponent::renderUiSnapshots (const juce::File& dir)
     for (int i = 0; i < tabbedComponent.getNumTabs(); ++i)
         if (auto* content = tabbedComponent.getTabContentComponent (i))
             save (*content, "tab-" + juce::String (i) + "-" + tabbedComponent.getTabNames()[i]);
+
+    // The Arrange windows, with two rows selected
+    const auto saveList = [&] (ChannelOrderListEditor::Family family, const juce::String& name)
+    {
+        ChannelOrderListEditor editor (std::move (family));
+        editor.setLookAndFeel (&getLookAndFeel());
+        editor.selectRowsForTest ({ 1, 2 });
+        juce::Component backdrop;
+        backdrop.setLookAndFeel (&getLookAndFeel());
+        backdrop.setSize (editor.getWidth(), editor.getHeight());
+        backdrop.addAndMakeVisible (editor);
+        save (backdrop, name);
+        editor.setLookAndFeel (nullptr);
+        backdrop.setLookAndFeel (nullptr);
+    };
+    if (systemConfigTab != nullptr)
+        saveList (systemConfigTab->outputFamily(), "arrange-outputs");
 
     // The Network tab again with a polar ADM mapping in its panel.
     if (networkTab != nullptr && networkTab->getWidth() > 0)
@@ -5680,7 +5706,7 @@ void MainComponent::runValueGatesSelfTest()
             patch.copyPropertiesAndChildrenFrom (savedPatch, nullptr);
             {
                 const auto [node, written] = remove();
-                check (written != before, "G22 gui-R15: ...and still follows an output removed by hand");
+                check (written == before, "G22 gui-R15: ...nor when an output goes by hand: its row goes with it");
                 outputs.appendChild (node, nullptr);
             }
             patch.copyPropertiesAndChildrenFrom (savedPatch, nullptr);
@@ -7167,6 +7193,104 @@ void MainComponent::runMcpSurfaceSelfTest()
 
     logLine (result.deadCount() == 0 ? "SELF-TEST RESULT: ALL PASS"
                                      : "SELF-TEST RESULT: FAIL");
+}
+
+void MainComponent::runChannelOrderSelfTest()
+{
+    using namespace WFSParameterIDs;
+    auto& vts = parameters.getValueTreeState();
+    int failures = 0;
+    const auto check = [&failures] (bool ok, const juce::String& what)
+    {
+        failures += ok ? 0 : 1;
+        WFSLogger::getInstance().logInfo (juce::String ("SELF-TEST ") + (ok ? "PASS " : "FAIL ") + what);
+    };
+
+    ChannelOrderSelfTest::outputs (check);
+
+    // The live engine: an output is added and put first, as in the Arrange window
+    if (calculationEngine != nullptr && outputsTab != nullptr && vts.getNumOutputChannels() >= 2 && vts.getNumOutputChannels() < WFSParameterDefaults::maxOutputChannels)
+    {
+        vts.markChannelNumbersUserOwned ("channel order self-test");   // the project may not be open yet
+        const auto mutesBefore = vts.getInputParameter (0, inputMutes);
+        const int muted = vts.getOutputChannelNumber (1);
+
+        // Seen by the input from everywhere, so that a mute is the only silence
+        std::vector<std::pair<juce::ValueTree, juce::ValueTree>> positions;
+        const auto openUp = [&] (int slot)
+        {
+            auto position = vts.getOutputPositionSection (slot);
+            positions.emplace_back (position, position.createCopy());
+            position.setProperty (outputAngleOff, 0, nullptr);
+            position.setProperty (outputAngleOn, 180, nullptr);
+        };
+        for (int slot = 0; slot < vts.getNumOutputChannels(); ++slot)
+            openUp (slot);
+
+        const auto heard = [&]
+        {
+            calculationEngine->recalculateAllListenerPositions();
+            calculationEngine->recalculateMatrix (nullptr);
+            std::set<int> numbers;
+            for (int slot = 0; slot < vts.getNumOutputChannels(); ++slot)
+                if (calculationEngine->getLevels()[slot] > 0.0f)
+                    numbers.insert (vts.getOutputChannelNumber (slot));
+            return numbers;
+        };
+
+        vts.setInputParameter (0, inputMutes, vts.perOutputRowWithSlots ({}, std::vector<uint8_t> (static_cast<size_t> (vts.getNumOutputChannels()), 0)));
+        handleChannelCountChange();
+        auto expected = heard();
+        check (expected.count (muted) == 1, "O20: (set-up) the input is heard on output " + juce::String (muted));
+        vts.setInputOutputMute (0, 1, true);
+        expected.erase (muted);
+        check (heard() == expected, "O20: (set-up) ...and, muted, on the others only");
+
+        const int hardware = outputPatchMap.size() > 1 ? outputPatchMap[1] : -2;
+        outputsTab->selectChannel (muted);
+
+        vts.addOutputChannel();
+        const int added = vts.getOutputChannelNumber (vts.getNumOutputChannels() - 1);
+        openUp (vts.getNumOutputChannels() - 1);
+        vts.moveOutputChannel (added, 0);
+        handleChannelCountChange();
+
+        const int slotNow = vts.getSlotForOutputNumber (muted);
+        auto now = heard();
+        now.erase (added);
+        check (slotNow == 2 && vts.getSlotForOutputNumber (added) == 0, "O21: an output added and put first");
+        check (now == expected, "O21: the engine keeps output " + juce::String (muted) + " silent and no other");
+        check (outputPatchMap[static_cast<size_t> (slotNow)] == hardware, "O21: ...and plays each one on its hardware output");
+        check (outputsTab->getCurrentChannel() == muted, "O21: the Outputs tab still shows it");
+        check (RemoteMapGeometry::collectSpeakers (vts).front().number == added
+                   || WFSVar::toInt (vts.getOutputParameter (0, outputMapVisible), 1) == 0, "O21: the tablet's map names it by number");
+
+        // The window, as a drag would drive it
+        if (systemConfigTab != nullptr)
+        {
+            ChannelOrderListEditor editor (systemConfigTab->outputFamily());
+            juce::Array<juce::var> dragged { juce::var (muted) };
+            const juce::DragAndDropTarget::SourceDetails drop (juce::var (dragged), &editor, { 60, 107 });   // the top of the first row
+            check (editor.isInterestedInDragSource (drop), "O22: (set-up) the list takes its rows");
+            editor.itemDragEnter (drop);
+            editor.itemDropped (drop);
+            check (vts.getSlotForOutputNumber (muted) == 0, "O22: a row dropped at the top goes there");
+            auto then = heard();
+            then.erase (added);
+            check (then == expected, "O22: ...and the engine with it");
+        }
+
+        vts.removeOutputChannel (added);
+        for (auto& [position, before] : positions)
+            position.copyPropertiesFrom (before, nullptr);
+        vts.setInputParameter (0, inputMutes, mutesBefore);
+        handleChannelCountChange();
+    }
+    else
+        check (false, "O20: a session with two outputs or more");
+
+    WFSLogger::getInstance().logInfo (failures == 0 ? juce::String ("SELF-TEST RESULT: ALL PASS")
+                                                    : "SELF-TEST RESULT: " + juce::String (failures) + " FAILED");
 }
 
 void MainComponent::runChannelListSelfTest()
@@ -15990,38 +16114,6 @@ void MainComponent::resendRemotePadConfig()
     oscManager->sendRemotePadConfig (true, cols, rows, sensitivity, zoneMap);
 }
 
-void MainComponent::growPatchData(juce::ValueTree& patchTree, int newChannelCount, int numHardwareCols)
-{
-    if (! patchTree.isValid())
-        return;
-
-    juce::String patchDataStr = patchTree.getProperty(WFSParameterIDs::patchData).toString();
-    juce::StringArray rows = juce::StringArray::fromTokens(patchDataStr, ";", "");
-    int existingRows = rows.size();
-
-    if (newChannelCount <= existingRows)
-    {
-        // Shrink: truncate rows beyond newChannelCount
-        if (newChannelCount < existingRows)
-        {
-            juce::StringArray trimmed;
-            for (int i = 0; i < newChannelCount; ++i)
-                trimmed.add(rows[i]);
-            patchTree.setProperty(WFSParameterIDs::patchData, trimmed.joinIntoString(";"), nullptr);
-            patchTree.setProperty(WFSParameterIDs::rows, newChannelCount, nullptr);
-        }
-        return;
-    }
-
-    // Grow (output patch only — input rows are mirrored per-op by the
-    // WFSValueTreeState structural channel ops and normalizeInputPatchRows)
-    OutputAutoPatch::growRows(rows, newChannelCount, numHardwareCols,
-                              parameters.getValueTreeState().getBinauralOutputChannel());
-
-    patchTree.setProperty(WFSParameterIDs::patchData, rows.joinIntoString(";"), nullptr);
-    patchTree.setProperty(WFSParameterIDs::rows, newChannelCount, nullptr);
-}
-
 void MainComponent::autoPatchStereoRightColumns()
 {
     // Auto-diagonal companion for stereo rows: a pair whose L is patched but
@@ -16858,18 +16950,11 @@ void MainComponent::handleChannelCountChange()
         resizeReverbAttenuation(reverbs, sr);
     }
 
-    // Patch rows: the structural channel ops already mirror input rows 1:1
-    // (row = slot); this normalize only reconciles after a wholesale
-    // patchData rewrite (config load). Output rows keep the count-driven
-    // grow/truncate. (PatchMatrixComponent may not exist if the Audio
-    // Interface window was never opened.)
-    {
-        auto audioPatchTree = parameters.getValueTreeState().getState().getChildWithName(WFSParameterIDs::AudioPatch);
-        auto outputPatchTree = audioPatchTree.getChildWithName(WFSParameterIDs::OutputPatch);
-        int hwOutCols = outputPatchTree.isValid() ? (int) outputPatchTree.getProperty(WFSParameterIDs::cols, WFSParameterDefaults::maxOutputChannels) : WFSParameterDefaults::maxOutputChannels;
-        parameters.getValueTreeState().normalizeInputPatchRows();
-        growPatchData(outputPatchTree, outputs, hwOutCols);
-    }
+    // Patch rows: the structural channel ops already mirror them 1:1 (row =
+    // slot), inputs and outputs alike; this only reconciles after a wholesale
+    // patchData rewrite (config load).
+    parameters.getValueTreeState().normalizeInputPatchRows();
+    parameters.getValueTreeState().normalizeOutputPatchRows();
 
     // Count changes can move the mono/stereo boundary: rows that became mono
     // may hold a leftover second column — drop it (lower column = L is kept);
@@ -17630,7 +17715,7 @@ void MainComponent::exportSnapshotToGoDot (const juce::String& snapshotName,
 
     WFSNetwork::GoDotCueBuilder::Skipped skipped;
     auto cue = WFSNetwork::GoDotCueBuilder::buildSnapshotCue (snapshotName, inputsData, effScope, numChannels,
-                                                              numberToSlot, parameters.getNumOutputChannels(),
+                                                              numberToSlot, vts.getHighestOutputNumber(),
                                                               effectsData, parameters.getNumEffectChannels(),
                                                               &skipped);
 
@@ -21662,13 +21747,14 @@ void MainComponent::confirmChannelSelection()
                 // The operator types a permanent channel NUMBER, which may
                 // exceed the channel COUNT once the list has gaps — so the
                 // number must be tested for liveness, not bounded by the
-                // count. Output/reverb ids below ARE dense slot positions.
+                // count. An output's too; reverb ids ARE dense slot positions.
                 if (inputsTab != nullptr
                     && parameters.getValueTreeState().getSlotForChannelNumber (channelNum) >= 0)
                     inputsTab->selectChannel(channelNum);
                 break;
             case ChannelSelectionMode::Output:
-                if (outputsTab != nullptr && channelNum <= outputsTab->getNumChannels())
+                if (outputsTab != nullptr
+                    && parameters.getValueTreeState().getSlotForOutputNumber (channelNum) >= 0)
                     outputsTab->selectChannel(channelNum);
                 break;
             case ChannelSelectionMode::Reverb:
@@ -22009,7 +22095,7 @@ void MainComponent::nudgeOutputPosition(int axis, float delta)
     if (outputsTab == nullptr)
         return;
 
-    int channel = outputsTab->getCurrentChannel() - 1;  // Convert to 0-based
+    const int channel = parameters.getValueTreeState().getSlotForOutputNumber (outputsTab->getCurrentChannel());
     if (channel < 0)
         return;
 

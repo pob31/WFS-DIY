@@ -1,6 +1,7 @@
 #include "MCPUndoEngine.h"
 #include "MCPParameterRegistry.h"
 #include "MCPGenericDispatch.h"
+#include "MCPChannelIds.h"
 #include "MCPEffectWrites.h"
 #include "MCPNodeChanges.h"
 #include "MCPGeneratedToolLoader.h"
@@ -22,13 +23,9 @@ namespace
         entry; the channelId is the channel's external id for per-channel
         tools and 0 for globals. Returns -1 (= global) when there is no
         group or the channelId is 0, and nullopt when the record names an
-        input channel number that no longer belongs to a live channel.
+        channel number that no longer belongs to a live channel.
 
-        Scope decides how that id maps to an index. Output / reverb / cluster
-        ids ARE dense slot positions, but an input id is a permanent number:
-        it keeps gaps after a delete and stops following slot order after a
-        drag-reorder, so `displayId - 1` would reverse the write on a
-        different channel than the record touched — silently. The payload's
+        Scope decides how that id maps to an index (MCPChannel). The payload's
         parameter name is the only scope evidence a record carries, and every
         producer of the legacy single-channel path writes that payload with
         the canonical variable name the registry is keyed on. An empty
@@ -48,9 +45,9 @@ namespace
             const auto paramName = payloadObj->getProperties().getName (0).toString();
             if (const auto* rec = MCPParameterRegistry::getInstance().findByVariable (paramName))
             {
-                if (rec->scope == "input")
+                if (MCPChannel::hasPermanentNumbers (rec->scope))
                 {
-                    const int slot = state.getSlotForChannelNumber (displayId);
+                    const int slot = MCPChannel::slotOf (state, rec->scope, displayId);
                     if (slot < 0)
                         return std::nullopt;
                     return slot;
@@ -537,8 +534,8 @@ void MCPUndoEngine::valueTreeChildOrderChanged (juce::ValueTree& parent, int, in
 {
     nodesCameOrWent (parent, parent.getChild (newIndex));
 
-    // An input keeps its number wherever it is dragged; the other families'
-    // ids are their places.
+    // An input keeps its number wherever it is dragged. So does an output, but
+    // its records hold the slots of the whole array they wrote to.
     if (! parent.hasType (WFSParameterIDs::Inputs))
         forgetRecordsOf (parent.getType());
 }

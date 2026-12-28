@@ -1,6 +1,6 @@
 # Proofreading checklist — Korean (한국어)
 
-Locale: `ko`  |  Total keys: 1181  |  Source: `Resources/lang/en.json` vs `Resources/lang/ko.json`
+Locale: `ko`  |  Total keys: 1191  |  Source: `Resources/lang/en.json` vs `Resources/lang/ko.json`
 
 ## How to use this file
 
@@ -455,6 +455,11 @@ Walk through each section. For every entry:
 - **`import`**
   - EN: Import
   - KO: 가져오기
+  - [ ] OK    Fix: 
+
+- **`importFailed`**
+  - EN: {file} could not be copied into the project folder.
+  - KO: {file}을(를) 프로젝트 폴더에 복사할 수 없습니다.
   - [ ] OK    Fix: 
 
 - **`load`**
@@ -4101,6 +4106,11 @@ Walk through each section. For every entry:
   - KO: 비밀번호는 비워둘 수 없습니다.
   - [ ] OK    Fix: 
 
+- **`portUnavailable`**
+  - EN: {what}: port {port} could not be opened. Another program may be using it.
+  - KO: {what}: 포트 {port}을(를) 열 수 없습니다. 다른 프로그램이 사용 중일 수 있습니다.
+  - [ ] OK    Fix: 
+
 - **`selectFolderFirst`**
   - EN: Please select a project folder in System Config first.
   - KO: System Config에서 먼저 프로젝트 폴더를 선택하세요.
@@ -5043,6 +5053,11 @@ Walk through each section. For every entry:
   - KO: (missing — falls back to English)
   - [ ] OK    Fix: 
 
+- **`qlabExportFailed`**
+  - EN: QLab export failed for {targets}: no reply. The cues may be there without their group.
+  - KO: (missing — falls back to English)
+  - [ ] OK    Fix: 
+
 - **`qlabExportStarted`**
   - EN: Writing {count} cues to QLab...
   - KO: (missing — falls back to English)
@@ -5448,8 +5463,8 @@ Walk through each section. For every entry:
   - [ ] OK    Fix: 
 
 - **`reduceOutputChannels.message`**
-  - EN: Reducing from {current} to {new} output channels will remove settings for channels {start} to {end}.\n\nThis cannot be undone.
-  - KO: {current}에서 {new}개의 출력 채널로 줄이면 채널 {start}부터 {end}까지의 설정이 제거됩니다.\n\n이 작업은 취소할 수 없습니다.
+  - EN: Reducing from {current} to {new} output channels will remove settings for channels {channels}.\n\nThis cannot be undone.
+  - KO: {current}에서 {new}개의 출력 채널로 줄이면 채널 {channels}의 설정이 제거됩니다.\n\n이 작업은 취소할 수 없습니다.
   - [ ] OK    Fix: 
 
 - **`reduceOutputChannels.title`**
@@ -5607,6 +5622,11 @@ Walk through each section. For every entry:
 - **`editChannels`**
   - EN: Arrange the input channels: drag to interleave mono and stereo channels in any order, or remove a specific channel. On a fresh session the numbers follow the display order; they become permanent once the session is in use — a project loaded, the Inputs or Map tab opened, the patch window opened, a snapshot stored, or external control connected. From then on a channel keeps its number wherever you drag it and a removed number is retired as a gap, so the patch, snapshots, QLab cues and DAW plug-in mappings never break. Locked when DSP is running.
   - KO: 입력 채널 정렬: 드래그로 모노와 스테레오를 자유롭게 섞거나 특정 채널을 제거합니다. 새 세션에서는 번호가 표시 순서를 따릅니다. 세션이 사용 중이 되면 번호가 영구 고정됩니다 — 프로젝트를 불러오거나, Inputs 또는 Map 탭을 열거나, 패치 창을 열거나, 스냅샷을 저장하거나, 외부 컨트롤이 연결될 때입니다. 그 이후에는 채널을 어디로 옮겨도 번호를 유지하고 제거된 번호는 공번으로 남으므로 패치, 스냅샷, QLab 큐, DAW 플러그인 매핑이 깨지지 않습니다. DSP 실행 중에는 잠깁니다.
+  - [ ] OK    Fix: 
+
+- **`editOutputs`**
+  - EN: Arrange the outputs: drag to change their order, add one anywhere in the list, or remove a specific one. Mutes and the hardware patch stay with each speaker. Locked when DSP is running.
+  - KO: 출력을 정렬합니다: 드래그해 순서를 바꾸거나, 목록의 원하는 위치에 추가하거나, 특정 출력을 제거합니다. 뮤트와 하드웨어 패치는 각 스피커를 따라갑니다. DSP가 실행 중일 때는 잠깁니다.
   - [ ] OK    Fix: 
 
 - **`exportLogs`**
@@ -6004,6 +6024,38 @@ Walk through each section. For every entry:
 - **`translationTierChanged`**
   - EN: Translation set to: {tier} (requires restart for full effect)
   - KO: 번역을 {tier}(으)로 설정했습니다 (완전히 적용하려면 다시 시작해야 합니다)
+  - [ ] OK    Fix: 
+
+## `systemConfig.outputList`
+
+- **`deleteMessage`**
+  - EN: Remove output {number} ({name})? Its settings and its mutes are discarded. The other outputs keep their mutes and their hardware outputs, and once the session is in use also their numbers.
+  - KO: 출력 {number}({name})을(를) 제거할까요? 설정과 뮤트는 삭제됩니다. 다른 출력은 뮤트와 하드웨어 출력을 유지하며, 세션이 사용 중이 되면 번호도 유지합니다.
+  - [ ] OK    Fix: 
+
+- **`deleteTitle`**
+  - EN: Remove Output
+  - KO: 출력 제거
+  - [ ] OK    Fix: 
+
+- **`hintFresh`**
+  - EN: Drag outputs to change their order; select several to move them together. Fresh session: the numbers follow this order. Mutes and hardware outputs always stay with their speaker.
+  - KO: 출력을 드래그해 순서를 바꿉니다. 여러 개를 선택하면 함께 이동합니다. 새 세션: 번호는 이 순서를 따릅니다. 뮤트와 하드웨어 출력은 항상 해당 스피커를 따라갑니다.
+  - [ ] OK    Fix: 
+
+- **`hintInUse`**
+  - EN: Drag outputs to change their order; select several to move them together. Session in use: numbers are permanent, and a new output gets the next free one wherever you put it. Each speaker keeps its mutes and its hardware output, and snapshots, cues and remotes keep pointing at it.
+  - KO: 출력을 드래그해 순서를 바꿉니다. 여러 개를 선택하면 함께 이동합니다. 사용 중인 세션: 번호는 고정되며, 새 출력은 어디에 두든 다음 빈 번호를 받습니다. 각 스피커는 뮤트와 하드웨어 출력을 유지하고, 스냅샷·큐·리모트는 같은 스피커를 계속 가리킵니다.
+  - [ ] OK    Fix: 
+
+- **`status`**
+  - EN: {count} outputs
+  - KO: 출력 {count}개
+  - [ ] OK    Fix: 
+
+- **`title`**
+  - EN: Arrange Outputs
+  - KO: 출력 정렬
   - [ ] OK    Fix: 
 
 ## `updateBanner`

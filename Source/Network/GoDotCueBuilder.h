@@ -41,7 +41,7 @@ public:
                                         const WFSFileManager::ExtendedSnapshotScope& scope,
                                         int numChannels,
                                         const std::function<int (int)>& numberToSlot,
-                                        int numOutputs,
+                                        int highestOutput,
                                         const juce::ValueTree& effectsData,
                                         int numEffects,
                                         Skipped* skipped = nullptr)
@@ -61,7 +61,7 @@ public:
             if (channelIndex < 0)
                 continue;
 
-            QLabCueBuilder::forEachInScopeInputParameter (inputData, channelIndex, scope, numOutputs,
+            QLabCueBuilder::forEachInScopeInputParameter (inputData, channelIndex, scope, highestOutput,
                 [&] (const juce::Identifier& paramId, const juce::String&, const juce::var& value, bool isMuteList)
                 {
                     const auto name = GoDot::inputNameOf (paramId);
@@ -91,7 +91,7 @@ public:
                 });
         }
 
-        appendEffectMessages (cue, effectsData, scope.effects, numEffects, numOutputs, gaps);
+        appendEffectMessages (cue, effectsData, scope.effects, numEffects, highestOutput, gaps);
         return cue;
     }
 
@@ -134,7 +134,7 @@ private:
         parameters QLabCueBuilder::collectEffectCues exports. */
     static void appendEffectMessages (GoDot::Cue& cue, const juce::ValueTree& effectsData,
                                       const WFSFileManager::ScopeMatrix& grid,
-                                      int numEffects, int numOutputs, Skipped& gaps)
+                                      int numEffects, int highestOutput, Skipped& gaps)
     {
         using Kind = OSCMessageRouter::ParsedEffectMessage::Kind;
         const auto& paths = OSCMessageBuilder::getEffectMappings();
@@ -191,7 +191,7 @@ private:
                         case Kind::Row:
                         {
                             const auto text = paramId == WFSParameterIDs::effectMutes
-                                                  ? WFSValueTreeState::normaliseMuteList (value, numOutputs)
+                                                  ? WFSValueTreeState::normaliseMuteList (value, highestOutput)
                                                   : value.toString().trim();
 
                             // A row is ONE string; a lone number is not one, and the

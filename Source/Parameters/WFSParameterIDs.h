@@ -127,6 +127,7 @@ namespace WFSParameterIDs
     // ambiguous. Absent = "legacy file, fall back to the sum". Same rule, and
     // the same hazard, as channelNumbersUserOwned above.
     const juce::Identifier InputChannelList  ("InputChannelList");  // <IO> child, display order
+    const juce::Identifier OutputChannelList ("OutputChannelList"); // the same for the outputs: n only
     const juce::Identifier Ch                ("Ch");                // one per live channel
     // Short attribute names, deliberately long C++ names: this header is pulled
     // in under `using namespace WFSParameterIDs`, where a bare `n` or `type`
@@ -908,7 +909,7 @@ namespace WFSParameterIDs
     const juce::Identifier effectDistanceRatio   ("effectDistanceRatio");
     const juce::Identifier effectCommonAtten     ("effectCommonAtten");
     const juce::Identifier effectHFshelf         ("effectHFshelf");
-    const juce::Identifier effectMutes           ("effectMutes");              // packed CSV, one token per output
+    const juce::Identifier effectMutes           ("effectMutes");              // packed CSV, one token per output number
     const juce::Identifier effectMuteMacro       ("effectMuteMacro");
     const juce::Identifier effectMuteReverbSends ("effectMuteReverbSends");
     // Per-array trim of the return, the mirror of inputArrayAtten1..10. Level 3

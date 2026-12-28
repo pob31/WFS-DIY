@@ -1,6 +1,7 @@
 #pragma once
 
 #include <JuceHeader.h>
+#include "../MCPChannelIds.h"
 #include "../MCPCompat.h"
 #include "../MCPParameterValidation.h"
 #include "../../../Parameters/WFSValueTreeState.h"
@@ -139,7 +140,7 @@ inline juce::var buildSetOutputMuteSchema()
     auto outputId = std::make_unique<juce::DynamicObject>();
     outputId->setProperty ("type", "integer");
     outputId->setProperty ("minimum", 1);
-    outputId->setProperty ("description", "Output channel number (1-based).");
+    outputId->setProperty ("description", "Output channel number (1-based, permanent).");
 
     auto muted = std::make_unique<juce::DynamicObject>();
     muted->setProperty ("type", "boolean");
@@ -189,15 +190,14 @@ inline ToolResult setOutputMute (WFSValueTreeState& state, const juce::var& args
     if (channelIndex < 0)
         return ToolResult::error ("invalid_args", "input_id is not a live input channel: " + juce::String (inputId));
 
-    const int numOutputs = state.getNumOutputChannels();
-    if (outputId < 1 || outputId > numOutputs)
-        return ToolResult::error ("invalid_args", "output_id out of range: " + juce::String (outputId)
-                                                     + " (outputs are 1-" + juce::String (numOutputs) + ")");
+    const int outputSlot = MCPChannel::slotOf (state, "output", outputId);
+    if (outputSlot < 0)
+        return ToolResult::error ("invalid_args", "output_id is not a live output channel: " + juce::String (outputId));
 
     const juce::String before = WFSValueTreeState::normaliseMuteList (
-        state.getInputParameter (channelIndex, WFSParameterIDs::inputMutes), numOutputs);
+        state.getInputParameter (channelIndex, WFSParameterIDs::inputMutes), state.getHighestOutputNumber());
 
-    if (! state.setInputOutputMute (channelIndex, outputId - 1, muted))
+    if (! state.setInputOutputMute (channelIndex, outputSlot, muted))
         return ToolResult::error ("internal_error", "Input " + juce::String (inputId) + " has no mute list");
 
     const juce::String after = state.getInputParameter (channelIndex, WFSParameterIDs::inputMutes).toString();

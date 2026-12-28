@@ -764,7 +764,11 @@ private:
     // added or removed, a drawn shape added or deleted.
     void valueTreeChildAdded(juce::ValueTree& parent, juce::ValueTree& child) override;
     void valueTreeChildRemoved(juce::ValueTree& parent, juce::ValueTree& child, int) override;
-    void valueTreeChildOrderChanged(juce::ValueTree&, int, int) override {}
+    void valueTreeChildOrderChanged(juce::ValueTree& parent, int, int newIndex) override
+    {
+        auto moved = parent.getChild(newIndex);
+        valueTreeChildAdded(parent, moved);
+    }
     void valueTreeParentChanged(juce::ValueTree&) override {}
 
     //==========================================================================
@@ -881,6 +885,8 @@ private:
      *  getSlotForChannelNumber directly — see the implementation.
      *  Message thread only; the ownership latch writes the ValueTree. */
     int resolveExternalInputSlot(int channelNumber);
+    /** The same for an output: its number is permanent too. */
+    int resolveExternalOutputSlot(int outputNumber);
 
     /** Send ADM-OSC position for an input to all ADM-OSC targets (transmit). */
     void sendADMOSCPosition(int channelIndex);

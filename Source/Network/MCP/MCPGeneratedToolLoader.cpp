@@ -3,6 +3,7 @@
 #include "MCPParameterValidation.h"
 #include "MCPCompat.h"
 #include "MCPLogger.h"
+#include "MCPChannelIds.h"
 #include "MCPEffectWrites.h"
 #include "MCPNodeChanges.h"
 #include "MCPOutputWrites.h"
@@ -99,16 +100,8 @@ namespace
         return {};
     }
 
-    /** Resolve a per-channel tool's 1-based id arg to a 0-based slot.
-
-        input_id is a permanent channel number, so the list can carry gaps after
-        deletions and it has to go through the state lookup rather than id - 1.
-        Naming a channel by number also makes that number an external reference
-        an MCP client will quote back later, so the numbering is frozen first —
-        without that, a drag-reorder in the GUI between two tool calls would
-        silently retarget the cached id. output_id / reverb_id / cluster_id are
-        dense slot positions rather than permanent numbers, and must leave input
-        numbering alone. */
+    /** Resolve a per-channel tool's 1-based id arg to a 0-based slot; -1 when it
+        names no live input, output or effect. */
     int resolveChannelSlot (WFSValueTreeState& state,
                             const juce::String& channelArgName,
                             int displayId)
@@ -119,11 +112,7 @@ namespace
         if (channelArgName == "effect_id")
             return MCPEffect::isLive (state, displayId - 1) ? displayId - 1 : -1;
 
-        if (channelArgName != "input_id")
-            return displayId - 1;
-
-        state.markChannelNumbersUserOwned ("MCP tool addressing an input by number");
-        return state.getSlotForChannelNumber (displayId);
+        return MCPChannel::slotOf (state, channelArgName, displayId);
     }
 
     /** The node a sub-tree tool writes and the property on it - for the
@@ -456,7 +445,7 @@ namespace Detail
 
         {
             auto muteCheck = MCPValidation::validateInputMuteList (binding.internalVariable, value,
-                                                                   state.getNumOutputChannels());
+                                                                   state.getHighestOutputNumber());
             if (! muteCheck.success)
                 return muteCheck;
 

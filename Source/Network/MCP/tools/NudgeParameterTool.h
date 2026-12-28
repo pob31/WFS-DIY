@@ -166,8 +166,8 @@ inline ToolResult nudge (WFSValueTreeState& state,
     // after a reorder, so that arithmetic addresses a different channel than
     // the caller named, silently. Renaming the arg on a private copy puts the
     // dispatch back on the lookup path without adding a second name to the
-    // schema. Output / reverb / cluster ids really are dense slot positions,
-    // so they keep channel_id and its - 1.
+    // schema. Reverb and cluster ids are slot positions, so they keep channel_id
+    // and its - 1; an output is renamed below.
     juce::var dispatchArgs = args;
     if (rec->scope == "input")
     {
@@ -194,8 +194,9 @@ inline ToolResult nudge (WFSValueTreeState& state,
         binding.channelArgName = "input_id";
     }
 
-    // Outputs: dense ids, but Apply to Array is keyed on the arg name output_id
-    // in the shared nudge (MCPOutputWrites.h), as for the generated tools.
+    // Outputs: the number is looked up, and Apply to Array is keyed, by the arg
+    // name output_id in the shared nudge (MCPOutputWrites.h), as for the
+    // generated tools.
     if (rec->scope == "output" && obj->hasProperty ("channel_id"))
     {
         auto renamedArgs = obj->clone();

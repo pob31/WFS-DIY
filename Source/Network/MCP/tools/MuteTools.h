@@ -1,6 +1,7 @@
 #pragma once
 
 #include <JuceHeader.h>
+#include "../MCPChannelIds.h"
 #include "../MCPCompat.h"
 #include "../MCPEffectWrites.h"
 #include "../../../Parameters/WFSValueTreeState.h"
@@ -23,7 +24,7 @@
 
     A write is read-modify-write of the WHOLE row through the family's setter,
     and the record carries the whole row before and after, so undo puts it back
-    exactly. The row is never cut back to the live output count
+    exactly. The row is never cut back to the live outputs
     (WFSValueTreeState::perOutputRowWidth).
 */
 namespace WFSNetwork::Tools::Mutes
@@ -75,7 +76,7 @@ namespace detail
         if (f.kind == "input")       raw = state.getInputParameter  (slot, f.rowId);
         else if (f.kind == "reverb") raw = state.getReverbParameter (slot, f.rowId);
         else                         raw = state.getEffectParameter (slot, f.rowId);
-        const int width = WFSValueTreeState::perOutputRowWidth (raw, state.getNumOutputChannels());
+        const int width = WFSValueTreeState::perOutputRowWidth (raw, state.getHighestOutputNumber());
         return WFSValueTreeState::normaliseMuteList (raw, width);
     }
 
@@ -105,13 +106,14 @@ namespace detail
         record->afterState = juce::var (a.release());
     }
 
-    inline juce::var mutedOutputs (const juce::String& row, int numOutputs)
+    /** The numbers of the live outputs it is muted on, in display order. */
+    inline juce::var mutedOutputs (WFSValueTreeState& state, const juce::String& row)
     {
         juce::Array<juce::var> muted;
-        auto tokens = juce::StringArray::fromTokens (row, ",", "");
-        for (int i = 0; i < juce::jmin (numOutputs, tokens.size()); ++i)
-            if (tokens[i].trim() == "1")
-                muted.add (i + 1);
+        const auto bySlot = state.perOutputRowBySlot (row);
+        for (size_t slot = 0; slot < bySlot.size(); ++slot)
+            if (bySlot[slot] != 0)
+                muted.add (state.getOutputChannelNumber (static_cast<int> (slot)));
         return juce::var (muted);
     }
 }
@@ -130,7 +132,7 @@ inline ToolDescriptor describeSetOutputMute (WFSValueTreeState& state, const juc
                   + kind + " 2 on output 12'. Undoable.";
     auto props = std::make_unique<juce::DynamicObject>();
     props->setProperty (f.idArg, Args::integerArg ("The " + kind + " channel number (1-based).", 1));
-    props->setProperty ("output_id", Args::integerArg ("Output channel number (1-based).", 1));
+    props->setProperty ("output_id", Args::integerArg ("Output channel number (1-based, permanent).", 1));
     props->setProperty ("muted", Args::booleanArg ("true mutes the output for this channel, false unmutes it."));
     d.inputSchema   = Args::schemaOf (std::move (props), { f.idArg.toRawUTF8(), "output_id", "muted" });
     d.modifiesState = true;
@@ -145,10 +147,9 @@ inline ToolDescriptor describeSetOutputMute (WFSValueTreeState& state, const juc
                 return ToolResult::error ("invalid_args", "Missing required arg: " + arg);
 
         juce::String code, message;
-        const int numOutputs = state.getNumOutputChannels();
         const auto id = Args::wholeNumber (obj->getProperty (f.idArg), f.idArg.toRawUTF8(), 1, 128, code, message);
         if (! id.has_value()) return ToolResult::error (code, message);
-        const auto out = Args::wholeNumber (obj->getProperty ("output_id"), "output_id", 1, juce::jmax (1, numOutputs), code, message);
+        const auto out = Args::wholeNumber (obj->getProperty ("output_id"), "output_id", 1, WFSParameterDefaults::maxOutputChannels, code, message);
         if (! out.has_value()) return ToolResult::error (code, message);
         const auto muted = Args::boolean (obj->getProperty ("muted"), "muted", code, message);
         if (! muted.has_value()) return ToolResult::error (code, message);
@@ -156,12 +157,14 @@ inline ToolDescriptor describeSetOutputMute (WFSValueTreeState& state, const juc
         const int slot = detail::resolve (state, f, *id, message);
         if (slot < 0) return ToolResult::error ("invalid_args", message);
 
+        const int outputSlot = MCPChannel::slotOf (state, "output", *out);
+        if (outputSlot < 0)
+            return ToolResult::error ("invalid_args", "output_id is not a live output channel: " + juce::String (*out));
+
         const auto before = detail::readRow (state, f, slot);
-        auto tokens = juce::StringArray::fromTokens (before, ",", "");
-        if (*out > tokens.size())
-            return ToolResult::error ("internal_error", "The mute row has no column for output " + juce::String (*out));
-        tokens.set (*out - 1, *muted ? "1" : "0");
-        detail::writeRow (state, f, slot, tokens.joinIntoString (","));
+        auto bySlot = state.perOutputRowBySlot (before);
+        bySlot[static_cast<size_t> (outputSlot)] = *muted ? 1 : 0;
+        detail::writeRow (state, f, slot, state.perOutputRowWithSlots (before, bySlot));
         const auto after = detail::readRow (state, f, slot);
 
         detail::fillRecord (record, f, *id, juce::String (*muted ? "Muted " : "Unmuted ") + f.kind + " "
@@ -172,7 +175,7 @@ inline ToolDescriptor describeSetOutputMute (WFSValueTreeState& state, const juc
         result->setProperty (f.idArg, *id);
         result->setProperty ("output_id", *out);
         result->setProperty ("muted", *muted);
-        result->setProperty ("muted_outputs", detail::mutedOutputs (after, numOutputs));
+        result->setProperty ("muted_outputs", detail::mutedOutputs (state, after));
         return ToolResult::ok (juce::var (result.release()));
     };
     return d;
@@ -196,30 +199,29 @@ inline bool isEverythingMuted (const juce::String& row)
     return ! tokens.isEmpty();
 }
 
-/** The row as `macro` leaves it. `inArray` counts the outputs a *_array macro
-    found; the outputs past the live count keep what they had. */
-inline juce::StringArray rowAfterMacro (WFSValueTreeState& state, const juce::String& row,
-                                        const juce::String& macro, int array, int& inArray)
+/** The mutes of the live outputs, by slot, as `macro` leaves them. `inArray`
+    counts the outputs a *_array macro found. */
+inline std::vector<uint8_t> mutesAfterMacro (WFSValueTreeState& state, const juce::String& row,
+                                             const juce::String& macro, int array, int& inArray)
 {
-    auto tokens = juce::StringArray::fromTokens (row, ",", "");
+    auto bySlot = state.perOutputRowBySlot (row);
     inArray = 0;
-    for (int i = 0; i < juce::jmin (state.getNumOutputChannels(), tokens.size()); ++i)
+    for (size_t slot = 0; slot < bySlot.size(); ++slot)
     {
-        const bool was = tokens[i].trim() == "1";
-        bool now = was;
-        if      (macro == "mute_all")   now = true;
-        else if (macro == "unmute_all") now = false;
-        else if (macro == "invert")     now = ! was;
-        else if (macro == "mute_odd")   now = (i % 2) == 0;
-        else if (macro == "mute_even")  now = (i % 2) == 1;
-        else if (WFSVar::toInt (state.getOutputParameter (i, WFSParameterIDs::outputArray)) == array)
+        auto& muted = bySlot[slot];
+        const bool odd = state.getOutputChannelNumber (static_cast<int> (slot)) % 2 == 1;
+        if      (macro == "mute_all")   muted = 1;
+        else if (macro == "unmute_all") muted = 0;
+        else if (macro == "invert")     muted = muted != 0 ? 0 : 1;
+        else if (macro == "mute_odd")   muted = odd ? 1 : 0;
+        else if (macro == "mute_even")  muted = odd ? 0 : 1;
+        else if (WFSVar::toInt (state.getOutputParameter (static_cast<int> (slot), WFSParameterIDs::outputArray)) == array)
         {
-            now = macro == "mute_array";
+            muted = macro == "mute_array" ? 1 : 0;
             ++inArray;
         }
-        tokens.set (i, now ? "1" : "0");
     }
-    return tokens;
+    return bySlot;
 }
 
 /** Whether the macro would silence a channel that is still heard somewhere. Any
@@ -239,12 +241,12 @@ inline bool macroSilencesTheChannel (WFSValueTreeState& state, const detail::Fam
 
     int inArray = 0;
     const auto before = detail::readRow (state, f, slot);
-    auto after = rowAfterMacro (state, before, macro, static_cast<int> (args.getProperty ("array", 0)), inArray);
-    auto was = juce::StringArray::fromTokens (before, ",", "");
-    const int numOutputs = state.getNumOutputChannels();
-    after.removeRange (numOutputs, after.size());
-    was.removeRange (numOutputs, was.size());
-    return isEverythingMuted (after.joinIntoString (",")) && ! isEverythingMuted (was.joinIntoString (","));
+    const auto after = mutesAfterMacro (state, before, macro, static_cast<int> (args.getProperty ("array", 0)), inArray);
+    const auto allMuted = [] (const std::vector<uint8_t>& mutes)
+    {
+        return ! mutes.empty() && std::all_of (mutes.begin(), mutes.end(), [] (uint8_t m) { return m != 0; });
+    };
+    return allMuted (after) && ! allMuted (state.perOutputRowBySlot (before));
 }
 
 /** A tier is asked for on the server's thread, before the tool runs, and the
@@ -319,14 +321,13 @@ inline ToolDescriptor describeApplyMuteMacro (WFSValueTreeState& state, const ju
         const int slot = detail::resolve (state, f, *id, message);
         if (slot < 0) return ToolResult::error ("invalid_args", message);
 
-        const int numOutputs = state.getNumOutputChannels();
         const auto before = detail::readRow (state, f, slot);
         int inArray = 0;
-        const auto tokens = rowAfterMacro (state, before, macro, array, inArray);
+        const auto mutes = mutesAfterMacro (state, before, macro, array, inArray);
         if (array > 0 && inArray == 0)
             return ToolResult::error ("invalid_args", "No output belongs to array " + juce::String (array));
 
-        detail::writeRow (state, f, slot, tokens.joinIntoString (","));
+        detail::writeRow (state, f, slot, state.perOutputRowWithSlots (before, mutes));
         const auto after = detail::readRow (state, f, slot);
 
         detail::fillRecord (record, f, *id, "Applied " + macro + (array > 0 ? " " + juce::String (array) : juce::String())
@@ -336,7 +337,7 @@ inline ToolDescriptor describeApplyMuteMacro (WFSValueTreeState& state, const ju
         auto result = std::make_unique<juce::DynamicObject>();
         result->setProperty (f.idArg, *id);
         result->setProperty ("macro", macro);
-        result->setProperty ("muted_outputs", detail::mutedOutputs (after, numOutputs));
+        result->setProperty ("muted_outputs", detail::mutedOutputs (state, after));
         return ToolResult::ok (juce::var (result.release()));
     };
     return d;

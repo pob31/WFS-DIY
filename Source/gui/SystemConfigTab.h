@@ -8,6 +8,7 @@
 #include "../Localization/LocalizationManager.h"
 #include "StatusBar.h"
 #include "ColorScheme.h"
+#include "ColorUtilities.h"
 #include "SliderUIComponents.h"
 #include "dials/WfsRotationDial.h"
 #include "buttons/LongPressButton.h"
@@ -21,6 +22,7 @@
 #include "../../spatcore/controllers/lightpad/LightpadTypes.h"
 #include "HelpCard.h"
 #include "InputChannelListEditor.h"
+#include "ChannelOrderListEditor.h"
 #include "ChannelIdentityGate.h"
 #include "../Parameters/InputChannelDescription.h"
 #include "LightpadArrangementOverlay.h"
@@ -537,6 +539,9 @@ public:
         outputChannelsLabel.setText(LOC("systemConfig.labels.outputChannels"), juce::dontSendNotification);
         addAndMakeVisible(outputChannelsEditor);
         // (outputChannelsEditor uses default border)
+        addAndMakeVisible(editOutputsButton);
+        editOutputsButton.setButtonText(LOC("systemConfig.channelList.edit"));
+        editOutputsButton.onClick = [this] { openOutputListEditor(); };
 
         addAndMakeVisible(reverbChannelsLabel);
         reverbChannelsLabel.setText(LOC("systemConfig.labels.reverbChannels"), juce::dontSendNotification);
@@ -1650,6 +1655,7 @@ public:
             outputChannelsEditor.setBounds(x + labelWidth + ei, y, editorWidth - ei * 2, rowHeight);
             outputShiftButton.setBounds(shiftBtnX, y, shiftBtnSize, rowHeight);
             outputShiftDismissButton.setBounds(shiftBtnX + shiftBtnSize + spacing, y, shiftBtnSize, rowHeight);
+            editOutputsButton.setBounds(shiftBtnX + (shiftBtnSize + spacing) * 2, y, scaled(110), rowHeight);
             y += rowHeight + spacing;
 
             reverbChannelsLabel.setBounds(x, y, labelWidth, rowHeight);
@@ -3004,8 +3010,8 @@ private:
                         "systemConfig.dialogs.reduceOutputChannels.message",
                         {{"current", juce::String(currentOutputs)},
                          {"new", juce::String(newOutputs)},
-                         {"start", juce::String(newOutputs + 1)},
-                         {"end", juce::String(currentOutputs)}}))
+                         {"channels", numbersFromSlot(newOutputs, currentOutputs, [this](int slot)
+                              { return parameters.getValueTreeState().getOutputChannelNumber(slot); })}}))
                     .withButton(LOC("systemConfig.dialogs.reduce"), 1)
                     .withButton(juce::MessageBoxButtonOptions(LOC("common.cancel"), 0).withRole(juce::MessageBoxButtonRole::cancel))
                     .withAssociatedComponent(this);
@@ -3703,6 +3709,7 @@ public:
         stereoChannelsEditor.setEnabled(enabled);
         editChannelsButton.setEnabled(enabled);
         outputChannelsEditor.setEnabled(enabled);
+        editOutputsButton.setEnabled(enabled);
         reverbChannelsEditor.setEnabled(enabled);
         // Stopped-only like every other count: an accepted write reaches
         // handleChannelCountChange, which stops processing to rebuild the
@@ -4969,6 +4976,7 @@ public:
         helpTextMap[&stereoChannelsEditor] = LOC("systemConfig.help.stereoInputChannels");
         helpTextMap[&editChannelsButton] = LOC("systemConfig.help.editChannels");
         helpTextMap[&outputChannelsEditor] = LOC("systemConfig.help.outputChannels");
+        helpTextMap[&editOutputsButton] = LOC("systemConfig.help.editOutputs");
         helpTextMap[&reverbChannelsEditor] = LOC("systemConfig.help.reverbChannels");
         helpTextMap[&gettingStartedButton] = LOC("wizard.buttons.gettingStartedHelp");
         helpTextMap[&audioPatchingButton] = LOC("systemConfig.help.audioPatch");
@@ -5187,6 +5195,7 @@ public:
     juce::TextButton editChannelsButton;
     juce::Label outputChannelsLabel;
     juce::TextEditor outputChannelsEditor;
+    juce::TextButton editOutputsButton;
     juce::Label reverbChannelsLabel;
     juce::TextEditor reverbChannelsEditor;
     juce::Label effectChannelsLabel;
@@ -5515,20 +5524,7 @@ public:
                 loadParametersToUI();
             });
 
-        juce::DialogWindow::LaunchOptions options;
-        options.content.setOwned(content);
-        options.dialogTitle = LOC("systemConfig.channelList.title");
-        options.dialogBackgroundColour = getLookAndFeel().findColour(juce::ResizableWindow::backgroundColourId);
-        options.escapeKeyTriggersCloseButton = true;
-        options.useNativeTitleBar = false;
-        options.resizable = false;
-
-        // launchAsync() without the show, so Compatible rendering applies before it
-        auto* dialog = options.create();
-        ScreenShareRendering::apply(*dialog);
-        dialog->enterModalState(true, nullptr, true);
-
-        if (dialog != nullptr)
+        if (auto* dialog = showListEditor(content, LOC("systemConfig.channelList.title")))
         {
             // Arranging is itself the act that renumbers a fresh session, so the
             // per-type default names are resequenced once, when the user is done
@@ -5553,6 +5549,85 @@ public:
                     safeThis->loadParametersToUI();
                 }));
         }
+    }
+
+    /** Open one of the Arrange windows, which it owns. */
+    juce::DialogWindow* showListEditor(juce::Component* content, const juce::String& title)
+    {
+        juce::DialogWindow::LaunchOptions options;
+        options.content.setOwned(content);
+        options.dialogTitle = title;
+        options.dialogBackgroundColour = getLookAndFeel().findColour(juce::ResizableWindow::backgroundColourId);
+        options.escapeKeyTriggersCloseButton = true;
+        options.useNativeTitleBar = false;
+        options.resizable = false;
+
+        // launchAsync() without the show, so Compatible rendering applies before it
+        auto* dialog = options.create();
+        ScreenShareRendering::apply(*dialog);
+        dialog->enterModalState(true, nullptr, true);
+        return dialog;
+    }
+
+    void openOutputListEditor()
+    {
+        showListEditor(new ChannelOrderListEditor(outputFamily()), LOC("systemConfig.outputList.title"));
+    }
+
+public:
+    /** What the Arrange window of the outputs works on; for the self-test's pictures too. */
+    ChannelOrderListEditor::Family outputFamily()
+    {
+        auto& vts = parameters.getValueTreeState();
+        ChannelOrderListEditor::Family f;
+        f.texts    = "systemConfig.outputList";
+        f.most     = WFSParameterDefaults::maxOutputChannels;
+        f.count    = [&vts] { return vts.getNumOutputChannels(); };
+        f.numberOf = [&vts](int slot) { return vts.getOutputChannelNumber(slot); };
+        f.name     = [&vts](int slot) { return vts.getOutputParameter(slot, WFSParameterIDs::outputName).toString(); };
+
+        const auto arrayOf = [&vts](int slot) { return static_cast<int>(vts.getOutputParameter(slot, WFSParameterIDs::outputArray)); };
+        f.detail = [arrayOf](int slot)
+        {
+            const int array = arrayOf(slot);
+            return array == 0 ? LOC("outputs.arrayModes.single") : LOC("outputs.arrayModes.array") + " " + juce::String(array);
+        };
+        f.colour = [arrayOf](int slot)
+        {
+            const int array = arrayOf(slot);
+            return array == 0 ? ColorScheme::get().textSecondary : WfsColorUtilities::getArrayColor(array);
+        };
+        f.arrange  = [&vts](const std::vector<int>& numbers) { return vts.rearrangeOutputs(numbers); };
+        f.add      = [&vts] { return vts.addOutputChannel(); };
+        f.remove   = [&vts](int number) { return vts.removeOutputChannel(number); };
+        f.numbersArePermanent = [&vts] { return vts.areChannelNumbersUserOwned(); };
+        f.onChange = [safeThis = juce::Component::SafePointer<SystemConfigTab>(this)]
+        {
+            if (safeThis == nullptr)
+                return;
+            safeThis->notifyChannelCountChanged();
+            safeThis->loadParametersToUI();
+        };
+        return f;
+    }
+
+private:
+    /** The numbers of the channels from one place in a list to its end: "33-40", "3, 7". */
+    static juce::String numbersFromSlot(int first, int end, const std::function<int(int)>& numberOf)
+    {
+        juce::StringArray runs;
+        for (int slot = juce::jmax(0, first); slot < end; ++slot)
+        {
+            const int from = numberOf(slot);
+            int to = from;
+            while (slot + 1 < end && numberOf(slot + 1) == to + 1)
+            {
+                ++slot;
+                ++to;
+            }
+            runs.add(from == to ? juce::String(from) : juce::String(from) + "-" + juce::String(to));
+        }
+        return runs.joinIntoString(", ");
     }
 
     // Helper to notify MainComponent of any channel count change

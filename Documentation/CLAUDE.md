@@ -963,6 +963,21 @@ position / inputs order-only keeps its row / pair mismatch / fingerprint / hardw
 and **V** (a count reduction names the channel it removes) gate all of this; V was verified to
 fail under the old highest-number prediction.
 
+**Outputs have the same two identities** (`getOutputChannelNumber` / `getSlotForOutputNumber`,
+section "Output channels" of `WFSValueTreeState.h`): `<Output id>` is a permanent number, the
+place in the list is the slot, and `channelNumbersUserOwned` is the one latch for both families.
+- **A per-output row (`inputMutes`, `reverbMutes`, `effectMutes`) has a column per output NUMBER**,
+  in the tree, in files and snapshots, over OSC and MCP and in cues. Only `perOutputRowBySlot` and
+  `perOutputRowWithSlots` go between a row and the slots; nothing else may index one.
+- **The hardware patch follows the speaker, latched or not** (`moveOutputChannelNodeAndRow`). There
+  is no re-flow for outputs: adding a speaker above another must not change its amplifier. A new
+  output is patched by `OutputAutoPatch`.
+- Lowering the count keeps the mute columns of the outputs that go; `removeOutputChannel` (the
+  Arrange window, MCP) clears its column.
+- `system.xml` carries `<OutputChannelList>`, for the same reason as `<InputChannelList>`. It is
+  ignored when it disagrees with `outputChannels`: a version that does not know it carries it along.
+- Self-test: `WFS_TEST_CHANNEL_ORDER=1` (`Source/SelfTests/ChannelOrderSelfTest.h`).
+
 **Three id spaces** (never conflate):
 | Space | Range | Owns |
 |---|---|---|

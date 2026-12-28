@@ -82,14 +82,15 @@ namespace detail
         }
         for (int i = 0; i < state.getNumOutputChannels(); ++i)
         {
-            addChannel (s, "outputs", i + 1,
+            const int number = state.getOutputChannelNumber (i);
+            addChannel (s, "outputs", number,
                 state.getOutputParameter (i, WFSParameterIDs::outputName).toString(),
                 state.getOutputParameter (i, WFSParameterIDs::outputPositionX),
                 state.getOutputParameter (i, WFSParameterIDs::outputPositionY),
                 state.getOutputParameter (i, WFSParameterIDs::outputPositionZ));
-            s[pathFor ("outputs", i + 1, "orientation")] = state.getOutputParameter (i, WFSParameterIDs::outputOrientation);
-            s[pathFor ("outputs", i + 1, "pitch")]       = state.getOutputParameter (i, WFSParameterIDs::outputPitch);
-            s[pathFor ("outputs", i + 1, "array")]       = state.getOutputParameter (i, WFSParameterIDs::outputArray);
+            s[pathFor ("outputs", number, "orientation")] = state.getOutputParameter (i, WFSParameterIDs::outputOrientation);
+            s[pathFor ("outputs", number, "pitch")]       = state.getOutputParameter (i, WFSParameterIDs::outputPitch);
+            s[pathFor ("outputs", number, "array")]       = state.getOutputParameter (i, WFSParameterIDs::outputArray);
         }
         for (int i = 0; i < state.getNumReverbChannels(); ++i)
         {

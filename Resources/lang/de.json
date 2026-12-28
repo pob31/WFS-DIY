@@ -53,6 +53,14 @@
       "deleteMessage": "Eingangskanal {number} entfernen? Seine Einstellungen werden verworfen. In einer frischen Sitzung werden die übrigen Kanäle in Anzeigereihenfolge neu nummeriert; sobald die Sitzung in Gebrauch ist, bleibt seine Nummer als Lücke reserviert und die übrigen Kanäle behalten ihre, sodass Patch, Snapshots, QLab-Cues und DAW-Zuordnungen gültig bleiben.",
       "deleteConfirm": "Entfernen"
     },
+    "outputList": {
+      "title": "Ausgänge anordnen",
+      "status": "{count} Ausgänge",
+      "hintFresh": "Ausgänge ziehen, um ihre Reihenfolge zu ändern; mehrere auswählen, um sie zusammen zu verschieben. Frische Session: Die Nummern folgen dieser Reihenfolge. Mutes und Hardware-Ausgänge bleiben immer bei ihrem Lautsprecher.",
+      "hintInUse": "Ausgänge ziehen, um ihre Reihenfolge zu ändern; mehrere auswählen, um sie zusammen zu verschieben. Session in Benutzung: Nummern sind dauerhaft, und ein neuer Ausgang bekommt die nächste freie, egal wohin er kommt. Jeder Lautsprecher behält seine Mutes und seinen Hardware-Ausgang, und Snapshots, Cues und Fernbedienungen zeigen weiter auf ihn.",
+      "deleteTitle": "Ausgang entfernen",
+      "deleteMessage": "Ausgang {number} ({name}) entfernen? Seine Einstellungen und seine Mutes werden verworfen. Die anderen Ausgänge behalten ihre Mutes und ihre Hardware-Ausgänge und, sobald die Session in Benutzung ist, auch ihre Nummern."
+    },
     "help": {
       "gpuPipelineDepth": "GPU-Pipeline-Tiefe in Audioblöcken. Fügt depth x Puffer/Abtastrate an konstanter Latenz hinzu (vorab von den WFS-Verzögerungen abgezogen) und gleicht GPU-Aussetzer gleicher Länge aus: tiefer = immun gegen Desktop-/UI-Ruckler, flacher = geringere Latenz. Wird live angewendet. Standard 4.",
       "showName": "Name der aktuellen Show.",
@@ -60,6 +68,7 @@
       "inputChannels": "Anzahl der Mono-Eingangskanäle. Erhöhen hängt Kanäle hinter dem letzten an; Verringern entfernt die Mono-Kanäle mit den höchsten Nummern. Gesperrt, solange der DSP läuft.",
       "stereoInputChannels": "Anzahl der Stereo-Paar-Eingänge. Jedes Paar behält eine Kanalnummer und belegt zwei Hardware-Eingänge (L und R) im Patch. Erhöhen hängt hinter dem letzten Kanal an; Verringern entfernt die Stereo-Kanäle mit den höchsten Nummern. Gesperrt, solange der DSP läuft.",
       "editChannels": "Eingangskanäle anordnen: Mono- und Stereo-Kanäle per Ziehen beliebig mischen oder einen bestimmten Kanal entfernen. In einer frischen Sitzung folgen die Nummern der Anzeigereihenfolge; sie werden dauerhaft, sobald die Sitzung in Gebrauch ist — ein Projekt geladen, der Inputs- oder Map-Tab geöffnet, das Patch-Fenster geöffnet, ein Snapshot gespeichert oder eine externe Steuerung verbunden. Ab dann behält ein Kanal seine Nummer, wohin er auch gezogen wird, und eine entfernte Nummer bleibt als Lücke reserviert — Patch, Snapshots, QLab-Cues und DAW-Zuordnungen bleiben gültig. Gesperrt, solange der DSP läuft.",
+      "editOutputs": "Ausgänge anordnen: ziehen, um die Reihenfolge zu ändern, an beliebiger Stelle einen hinzufügen oder einen bestimmten entfernen. Mutes und Hardware-Patch bleiben bei jedem Lautsprecher. Gesperrt, solange die DSP läuft.",
       "outputChannels": "Anzahl der Output Channels.",
       "reverbChannels": "Anzahl der Reverb Channels.",
       "audioPatch": "Öffnet das Audio-Interface und Patch-Fenster.",
@@ -207,7 +216,7 @@
       },
       "reduceOutputChannels": {
         "title": "Output Channels reduzieren?",
-        "message": "Reduzierung von {current} auf {new} Ausgangskanäle entfernt die Einstellungen für Kanäle {start} bis {end}.\n\nDies kann nicht rückgängig gemacht werden."
+        "message": "Reduzierung von {current} auf {new} Ausgangskanäle entfernt die Einstellungen für Kanäle {channels}.\n\nDies kann nicht rückgängig gemacht werden."
       },
       "reduceReverbChannels": {
         "title": "Reverb Channels reduzieren?",

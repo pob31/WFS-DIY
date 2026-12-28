@@ -1317,7 +1317,7 @@ namespace
         }
 
         result.invalidReason = "inputMutes takes <output> <0|1>, or the full list \"0,1,...\" "
-                               "(one 0 or 1 per output)";
+                               "(one 0 or 1 per output number)";
     }
 }
 

@@ -988,15 +988,16 @@ private:
         const int numOutputs = juce::jlimit (0, maxMuteButtons, ctx.parameters.getNumOutputChannels());
         auto section = ctx.parameters.getValueTreeState().getEffectReturnSection (ctx.slot());
 
-        juce::StringArray tokens;
-        if (section.isValid())
-            tokens.addTokens (section.getProperty (WFSParameterIDs::effectMutes).toString(), ",", "");
-
+        // In the order of the output list, and named by number
+        auto& vts = ctx.parameters.getValueTreeState();
+        const auto muted = vts.perOutputRowBySlot (section.getProperty (WFSParameterIDs::effectMutes));
         for (int i = 0; i < maxMuteButtons; ++i)
         {
-            muteButtons[i].setVisible (i < numOutputs);
-            muteButtons[i].setToggleState (i < tokens.size() && tokens[i].getIntValue() != 0,
-                                           juce::dontSendNotification);
+            const bool live = i < numOutputs;
+            muteButtons[i].setVisible (live);
+            if (live)
+                muteButtons[i].setButtonText (juce::String (vts.getOutputChannelNumber (i)));
+            muteButtons[i].setToggleState (live && muted[static_cast<size_t> (i)] != 0, juce::dontSendNotification);
         }
     }
 
@@ -1008,11 +1009,11 @@ private:
         // Only the LIVE outputs are written: a hidden button has no output to
         // speak for, and writing it would invent a row wider than the rig.
         const int numOutputs = juce::jlimit (1, maxMuteButtons, ctx.parameters.getNumOutputChannels());
-        juce::StringArray row;
+        std::vector<uint8_t> muted;
         for (int i = 0; i < numOutputs; ++i)
-            row.add (muteButtons[i].getToggleState() ? "1" : "0");
+            muted.push_back (muteButtons[i].getToggleState() ? 1 : 0);
 
-        ctx.write (WFSParameterIDs::effectMutes, row.joinIntoString (","));
+        ctx.write (WFSParameterIDs::effectMutes, ctx.parameters.getValueTreeState().perOutputRowWithSlots ({}, muted));
     }
 
     void applyMuteMacro (int macro)
@@ -1022,13 +1023,14 @@ private:
         for (int i = 0; i < numOutputs; ++i)
         {
             bool state = muteButtons[i].getToggleState();
+            const bool odd = ctx.parameters.getValueTreeState().getOutputChannelNumber (i) % 2 == 1;
             switch (macro)
             {
                 case 1: state = true;           break;   // mute all
                 case 2: state = false;          break;   // unmute all
                 case 3: state = ! state;        break;   // invert
-                case 4: state = (i % 2) == 0;   break;   // mute odd (1-based)
-                case 5: state = (i % 2) == 1;   break;   // mute even (1-based)
+                case 4: state = odd;            break;
+                case 5: state = ! odd;          break;
                 default: break;
             }
             muteButtons[i].setToggleState (state, juce::dontSendNotification);

@@ -50,6 +50,7 @@ change and need to stay visible.
 | `wfs_nudge_parameter` | Relative moves ("a bit louder"). Clamps at the range limit. Tier 1. Numeric, non-EQ, tier-1 parameters only. |
 | `input_create` / `input_delete` (also output, reverb, effect) | Channel lifecycle. Tier 2, stopped-only. |
 | `input_move` / `input_reorder` | Rearrange the inputs' display order; numbers, settings and hardware inputs travel with each channel. Tier 2, stopped-only. |
+| `output_move` | Put an output elsewhere in the output list, for example front fills first. It keeps its number, mutes and hardware output. Tier 2, stopped-only. |
 | `input_renumber` | Give the inputs new permanent numbers without moving them. Tier 3: snapshots, cues and OSC then reach different channels. |
 | `effect_set_chain_order` / `effect_set_module_on` | An effect's module order and its module switches. |
 | `effect_set_fx_send_level` / `effect_set_fx_send_on` | One effect feeding another (the Effects Matrix). |

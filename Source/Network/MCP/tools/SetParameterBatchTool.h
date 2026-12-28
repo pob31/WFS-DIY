@@ -1,6 +1,7 @@
 #pragma once
 
 #include <JuceHeader.h>
+#include "../MCPChannelIds.h"
 #include "../MCPCompat.h"
 #include "../MCPParameterRegistry.h"
 #include "../MCPEffectWrites.h"
@@ -236,27 +237,19 @@ inline ToolResult batch (WFSValueTreeState& state, const juce::var& args, Change
                 return fail ("invalid_args", i,
                     "channel_id out of range: " + juce::String (w.displayId));
 
-            // Naming an input by number makes that number an external
-            // reference the client quotes back, so it stops reflowing before
-            // pass 2 writes anything. Scope-gated: output / reverb / cluster
-            // ids are dense slot positions and must not freeze input
-            // numbering.
+            // The resolved slot is what passes 2-4 read and write through, and it
+            // is copied into the undo record's sub-writes.
             if (const auto* rec = reg.findByVariable (w.variable))
-                if (rec->scope == "input")
+            {
+                const juce::String kind = MCPEqBand::familyOf (juce::Identifier (w.variable)) == MCPEqBand::Family::Output
+                                              ? juce::String ("output") : rec->scope;
+                w.inputScope = kind == "input";
+                if (MCPChannel::hasPermanentNumbers (kind))
                 {
-                    w.inputScope = true;
-                    state.markChannelNumbersUserOwned ("MCP set_parameter_batch on an input");
-
-                    // Permanent input numbers may have gaps and stop following
-                    // slot order after a drag-reorder, so displayId - 1 would
-                    // address a different channel than the caller named. The
-                    // resolved slot is what passes 2-4 read and write through,
-                    // and it is copied into the undo record's sub-writes, so a
-                    // wrong slot here also misdirects every later undo/redo.
-                    w.channelIndex = state.getSlotForChannelNumber (w.displayId);
+                    w.channelIndex = MCPChannel::slotOf (state, kind, w.displayId);
                     if (w.channelIndex < 0)
                         return fail ("invalid_args", i,
-                            "channel_id is not a live input channel: "
+                            "channel_id is not a live " + kind + " channel: "
                             + juce::String (w.displayId));
                 }
                 else if (rec->scope == "effect")
@@ -266,6 +259,7 @@ inline ToolResult batch (WFSValueTreeState& state, const juce::var& args, Change
                     if (why.isNotEmpty())
                         return fail ("invalid_args", i, why);
                 }
+            }
         }
         else if (const auto* rec = reg.findByVariable (w.variable); rec != nullptr && rec->scope == "effect")
         {
@@ -289,7 +283,7 @@ inline ToolResult batch (WFSValueTreeState& state, const juce::var& args, Change
         }
 
         {
-            auto muteCheck = MCPValidation::validateInputMuteList (w.variable, w.value, state.getNumOutputChannels());
+            auto muteCheck = MCPValidation::validateInputMuteList (w.variable, w.value, state.getHighestOutputNumber());
             if (! muteCheck.success)
                 return fail (muteCheck.errorCode, i, muteCheck.errorMessage);
 

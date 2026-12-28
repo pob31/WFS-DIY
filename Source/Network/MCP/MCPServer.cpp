@@ -218,6 +218,7 @@ MCPServer::MCPServer (WFSValueTreeState& state,
     registry->registerTool (Tools::ChannelLifecycle::describeInputMove     (state, &channelTopologyChanged));
     registry->registerTool (Tools::ChannelLifecycle::describeInputReorder  (state, &channelTopologyChanged));
     registry->registerTool (Tools::ChannelLifecycle::describeInputRenumber (state, &channelTopologyChanged));
+    registry->registerTool (Tools::ChannelLifecycle::describeOutputMove    (state, &channelTopologyChanged));
 
     // The Map tab's drawn outline shapes (<Config><MapShapes>). The tablet only
     // receives them, so these are the only writers besides the Map tab editor.

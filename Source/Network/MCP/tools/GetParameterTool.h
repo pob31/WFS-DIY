@@ -1,6 +1,7 @@
 #pragma once
 
 #include <JuceHeader.h>
+#include "../MCPChannelIds.h"
 #include "../MCPCompat.h"
 #include "../MCPParameterRegistry.h"
 #include "../MCPEffectWrites.h"
@@ -145,23 +146,16 @@ namespace detail
                     return out;
                 }
 
-                // Input channel_ids are permanent numbers — the list may have
-                // gaps after deletions, so re-resolve through the state
-                // lookup instead of bounds-checking the dense index.
-                if (rec->scope == "input")
+                const juce::String kind = out.value.eqFamily == EqFamily::Output ? juce::String ("output") : rec->scope;
+                if (MCPChannel::hasPermanentNumbers (kind))
                 {
-                    // A read by number is as much an external reference as a
-                    // write: the client caches what it read back and quotes it
-                    // on the next call. Freeze the numbering here or a reorder
-                    // between the two calls answers about a different channel.
-                    state.markChannelNumbersUserOwned ("MCP get_parameter on an input");
-                    out.value.channelIndex = state.getSlotForChannelNumber (out.value.displayId);
+                    out.value.channelIndex = MCPChannel::slotOf (state, kind, out.value.displayId);
                     if (out.value.channelIndex < 0)
                     {
                         out.errorCode    = "invalid_args";
                         out.errorMessage = "channel_id "
                                            + juce::String (out.value.displayId)
-                                           + " is not a live input channel";
+                                           + " is not a live " + scopeForMessage + " channel";
                         return out;
                     }
                 }

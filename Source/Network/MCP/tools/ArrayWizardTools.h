@@ -1,6 +1,7 @@
 #pragma once
 
 #include <JuceHeader.h>
+#include "../MCPChannelIds.h"
 #include "../MCPCompat.h"
 #include "../../../Parameters/WFSValueTreeState.h"
 #include "../../../Parameters/WFSParameterIDs.h"
@@ -40,7 +41,7 @@ inline ToolDescriptor describe (WFSValueTreeState& state)
 
     auto props = std::make_unique<juce::DynamicObject>();
     props->setProperty ("array", Args::integerArg ("Output array number (1-10).", 1, 10));
-    props->setProperty ("start_output", Args::integerArg ("First output channel (1-based).", 1));
+    props->setProperty ("start_output", Args::integerArg ("Number of the first output; the others are the ones after it in the output list.", 1));
     props->setProperty ("count", Args::integerArg ("Number of speakers (pairs for surround_pairs).", 1, 128));
     props->setProperty ("method", Args::enumArg ("Geometry.", { "straight_center", "straight_endpoints", "curved",
                                                                 "circle", "surround_pairs" }));
@@ -64,8 +65,11 @@ inline ToolDescriptor describe (WFSValueTreeState& state)
         const int numOutputs = state.getNumOutputChannels();
         const auto arrayId = Args::wholeNumber (obj->getProperty ("array"), "array", 1, 10, code, message);
         if (! arrayId) return ToolResult::error (code, message);
-        const auto start = Args::wholeNumber (obj->getProperty ("start_output"), "start_output", 1, juce::jmax (1, numOutputs), code, message);
+        const auto start = Args::wholeNumber (obj->getProperty ("start_output"), "start_output", 1, WFSParameterDefaults::maxOutputChannels, code, message);
         if (! start) return ToolResult::error (code, message);
+        const int startSlot = MCPChannel::slotOf (state, "output", *start);
+        if (startSlot < 0)
+            return ToolResult::error ("invalid_args", "start_output is not a live output channel: " + juce::String (*start));
         const auto count = Args::wholeNumber (obj->getProperty ("count"), "count", 1, 128, code, message);
         if (! count) return ToolResult::error (code, message);
         const auto method = obj->getProperty ("method").toString();
@@ -128,9 +132,9 @@ inline ToolDescriptor describe (WFSValueTreeState& state)
         for (const auto& p : positions)
             if (! std::isfinite (p.x) || ! std::isfinite (p.y) || ! std::isfinite (p.z) || ! std::isfinite (p.orientation))
                 return ToolResult::error ("out_of_range", "These measures are too large to place speakers with");
-        if (*start - 1 + n > numOutputs)
+        if (startSlot + n > numOutputs)
             return ToolResult::error ("out_of_range", juce::String (n) + " speakers from output " + juce::String (*start)
-                                                        + " need more than the " + juce::String (numOutputs) + " outputs");
+                                                        + " need more than the " + juce::String (numOutputs - startSlot) + " outputs from there");
 
         using namespace WFSParameterDefaults;
         auto opt = [&] (const char* name, float lo, float hi) -> std::optional<float>
@@ -155,7 +159,7 @@ inline ToolDescriptor describe (WFSValueTreeState& state)
         juce::Array<juce::var> placed;
         for (int i = 0; i < n; ++i)
         {
-            const int idx = *start - 1 + i;
+            const int idx = startSlot + i;
             const auto& p = positions[(size_t) i];
             auto pos  = state.getOutputPositionSection (idx);
             auto opts = state.getOutputOptionsSection (idx);
@@ -194,7 +198,7 @@ inline ToolDescriptor describe (WFSValueTreeState& state)
                 }
 
             auto s = std::make_unique<juce::DynamicObject>();
-            s->setProperty ("output_id", idx + 1);
+            s->setProperty ("output_id", state.getOutputChannelNumber (idx));
             s->setProperty ("x", pos.getProperty (WFSParameterIDs::outputPositionX));   // as stored
             s->setProperty ("y", pos.getProperty (WFSParameterIDs::outputPositionY));
             s->setProperty ("z", pos.getProperty (WFSParameterIDs::outputPositionZ));
@@ -204,7 +208,7 @@ inline ToolDescriptor describe (WFSValueTreeState& state)
 
         if (record != nullptr)
         {
-            record->operatorDescription = "Laid out outputs " + juce::String (*start) + "-" + juce::String (*start + n - 1)
+            record->operatorDescription = "Laid out outputs " + juce::String (*start) + "-" + juce::String (state.getOutputChannelNumber (startSlot + n - 1))
                                         + " as array " + juce::String (*arrayId) + " (" + method
                                         + "; undo on the Outputs tab, not over MCP)";
             record->affectedParameters.add ("outputPositionX");

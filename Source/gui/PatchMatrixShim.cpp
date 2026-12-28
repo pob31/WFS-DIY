@@ -103,44 +103,27 @@ PatchMatrixComponent::makeConfig (WFSValueTreeState& parameters, bool isInputPat
                                                      : WFSParameterIDs::outputName).toString();
     };
 
-    // Input rows are labeled by the PERMANENT channel number (the list may
-    // have gaps after deletions); outputs stay dense row + 1. The host's
-    // structural ops (add/remove/drag) edit the input rows atomically with
-    // the channel list, so the matrix must only mirror, never write back.
-    if (isInputPatch)
+    // Rows are labeled by the PERMANENT channel number (the list may have gaps
+    // after deletions, and another order). The host's structural ops
+    // (add/remove/drag) edit the rows atomically with the channel list, so the
+    // matrix must only mirror, never write back.
+    config.hostManagesRows = true;
+    config.rowIdProvider = [&parameters, isInputPatch] (int row) -> int
     {
-        config.hostManagesRows = true;
-        config.rowIdProvider = [&parameters] (int row) -> int
-        {
-            return parameters.getInputChannelNumber (row);
-        };
-    }
+        return isInputPatch ? parameters.getInputChannelNumber (row)
+                            : parameters.getOutputChannelNumber (row);
+    };
 
     config.rowColourProvider = [&parameters, isInputPatch] (int channel) -> juce::Colour
     {
         if (isInputPatch)
             return WfsInputColour::resolveForSlot (parameters, channel);
 
-        // Outputs are coloured by the array they belong to. Note the lookup is
-        // by NAME ("Output7"), not by index — the two differ once outputs have
-        // been reordered.
-        auto outputTree = parameters.getState()
-                            .getChildWithName (WFSParameterIDs::Outputs)
-                            .getChildWithName (WFSParameterIDs::Output + juce::String (channel + 1));
-
-        if (outputTree.isValid())
-        {
-            auto channelTree = outputTree.getChildWithName (WFSParameterIDs::Channel);
-            const int arrayNum = static_cast<int> (channelTree.getProperty (WFSParameterIDs::outputArray));
-
-            // Single (0) belongs to no array. getArrayColor has no "none" hue:
-            // 0 lands on hue 0, Array 10's colour (10 * 36 wraps to 0), so a
-            // Single row read as a member of Array 10. Grey, as for a missing tree.
-            return arrayNum >= 1 ? WfsColorUtilities::getArrayColor (arrayNum)
-                                 : juce::Colours::grey;
-        }
-
-        return juce::Colours::grey;
+        // Outputs are coloured by the array they belong to. Single (0) belongs to
+        // none, and getArrayColor has no "none" hue: 0 lands on Array 10's colour.
+        const int arrayNum = static_cast<int> (parameters.getOutputParameter (channel, WFSParameterIDs::outputArray));
+        return arrayNum >= 1 ? WfsColorUtilities::getArrayColor (arrayNum)
+                             : juce::Colours::grey;
     };
 
     config.contrastingTextProvider = [] (juce::Colour background)

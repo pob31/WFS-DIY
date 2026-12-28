@@ -1,6 +1,7 @@
 #pragma once
 
 #include <JuceHeader.h>
+#include "../MCPChannelIds.h"
 #include "../MCPCompat.h"
 #include "../MCPNodeChanges.h"
 #include "../../../Parameters/WFSValueTreeState.h"
@@ -256,23 +257,12 @@ inline ToolResult getChannelFull (WFSValueTreeState& state, const juce::var& arg
         return ToolResult::error ("invalid_args", "Missing required arg: channel_id");
     const int displayId = static_cast<int> (obj->getProperty ("channel_id"));
 
-    // A client that asked about input 7 will quote 7 again next call, so the
-    // number has to stop reflowing before the lookup — otherwise a reorder
-    // between the two calls describes a different channel. Only inputs: output
-    // and reverb ids are dense slot positions and must not freeze input
-    // numbering.
-    if (channelType == "input")
-        state.markChannelNumbersUserOwned ("MCP channel inspection");
-
-    // Input ids are permanent channel numbers (list may have gaps after
-    // deletions); output/reverb ids stay dense 1..N.
-    const int channelIndex = channelType == "input"
-        ? state.getSlotForChannelNumber (displayId)
-        : displayId - 1;
+    const bool permanent = channelType == "input" || channelType == "output";
+    const int channelIndex = MCPChannel::slotOf (state, channelType, displayId);
     if (channelIndex < 0)
         return ToolResult::error ("invalid_args",
-            channelType == "input" ? "channel_id is not a live input channel"
-                                   : "channel_id must be >= 1");
+            permanent ? "channel_id is not a live " + channelType + " channel"
+                      : juce::String ("channel_id must be >= 1"));
 
     juce::ValueTree section;
     int maxIndex = 0;

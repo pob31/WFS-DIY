@@ -389,9 +389,6 @@ private:
 
     static float distance3D (const Position& a, const Position& b);
 
-    /** Check if input→output routing is muted */
-    bool isRoutingMuted (int inputIndex, int outputIndex) const;
-
     /** Calculate sideline attenuation factor (0.0 = muted, 1.0 = full) for an input.
         Based on stage shape (box vs cylinder/dome) and source position relative to edges.
         Box: attenuates near left, right, and upstage edges (NOT downstage).
@@ -422,9 +419,6 @@ private:
 
     /** Check if input→reverb routing is muted (inputMuteReverbSends) */
     bool isInputReverbMuted (int inputIndex) const;
-
-    /** Check if reverb→output routing is muted (reverbMutes array) */
-    bool isReverbOutputMuted (int reverbIndex, int outputIndex) const;
 
     /** Update cached effect positions from parameters (positionLock held). */
     void updateEffectFeedPosition (int effectIndex);

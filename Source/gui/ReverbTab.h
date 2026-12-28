@@ -3641,12 +3641,13 @@ private:
         if (!returnSection.isValid())
             return;
 
-        juce::String mutesStr = returnSection.getProperty (WFSParameterIDs::reverbMutes).toString();
-        juce::StringArray muteValues;
-        muteValues.addTokens (mutesStr, ",", "");
-
-        for (int i = 0; i < maxMuteButtons && i < muteValues.size(); ++i)
-            muteButtons[i].setToggleState (muteValues[i].getIntValue() != 0, juce::dontSendNotification);
+        // In the order of the output list, and named by number
+        const auto muted = vts.perOutputRowBySlot (returnSection.getProperty (WFSParameterIDs::reverbMutes));
+        for (int i = 0; i < maxMuteButtons && i < static_cast<int> (muted.size()); ++i)
+        {
+            muteButtons[i].setButtonText (juce::String (vts.getOutputChannelNumber (i)));
+            muteButtons[i].setToggleState (muted[static_cast<size_t> (i)] != 0, juce::dontSendNotification);
+        }
     }
 
     // Returns the ValueTree section that holds `paramId` for the given reverb channel
@@ -4550,34 +4551,22 @@ private:
     {
         if (isLoadingParameters) return;
 
-        int numOutputs = parameters.getNumOutputChannels();
-        if (numOutputs <= 0) numOutputs = 16;
-
-        juce::StringArray muteValues;
-        for (int i = 0; i < numOutputs; ++i)
-            muteValues.add (muteButtons[i].getToggleState() ? "1" : "0");
-
         auto& vts = parameters.getValueTreeState();
-        const juce::String mutesStr = muteValues.joinIntoString (",");
+        std::vector<uint8_t> muted;
+        for (int i = 0; i < juce::jmin (maxMuteButtons, parameters.getNumOutputChannels()); ++i)
+            muted.push_back (muteButtons[i].getToggleState() ? 1 : 0);
 
-        // MERGED onto the stored row rather than written over it. This grid has
-        // one button per LIVE output, so on a rig that has shrunk - an interface
-        // that dropped, a System Config edit about to be undone - the row it
-        // builds is NARROWER than the row on the node, and a plain setProperty
-        // would cut the operator's mutes for the outputs that are not there
-        // today. setNumOutputChannels stopped doing exactly that; this write
-        // bypasses the store's interceptor entirely (it is a raw setProperty on
-        // the node), so it has to carry the rule itself - and it carries it by
-        // calling the same helper rather than by repeating it here.
-        auto writeMutes = [&vts, &mutesStr] (juce::ValueTree returnSection)
+        // PUT INTO the stored row rather than written over it: this grid has one
+        // button per LIVE output, and the row can hold the mutes of outputs that
+        // are not there today.
+        auto writeMutes = [&vts, &muted] (juce::ValueTree returnSection)
         {
             if (! returnSection.isValid())
                 return;
 
             returnSection.setProperty (
                 WFSParameterIDs::reverbMutes,
-                WFSValueTreeState::mergePackedRow (
-                    returnSection.getProperty (WFSParameterIDs::reverbMutes), mutesStr),
+                vts.perOutputRowWithSlots (returnSection.getProperty (WFSParameterIDs::reverbMutes), muted),
                 vts.getUndoManager());
         };
 
@@ -4598,6 +4587,7 @@ private:
     {
         int numOutputs = parameters.getNumOutputChannels();
         if (numOutputs <= 0) numOutputs = 16;
+        const auto isOdd = [this] (int slot) { return parameters.getValueTreeState().getOutputChannelNumber (slot) % 2 == 1; };
 
         switch (macroId)
         {
@@ -4618,12 +4608,12 @@ private:
 
             case 5:  // MUTE ODD
                 for (int i = 0; i < numOutputs; ++i)
-                    muteButtons[i].setToggleState ((i % 2) == 0, juce::dontSendNotification);
+                    muteButtons[i].setToggleState (isOdd (i), juce::dontSendNotification);
                 break;
 
             case 6:  // MUTE EVEN
                 for (int i = 0; i < numOutputs; ++i)
-                    muteButtons[i].setToggleState ((i % 2) == 1, juce::dontSendNotification);
+                    muteButtons[i].setToggleState (! isOdd (i), juce::dontSendNotification);
                 break;
 
             default:
