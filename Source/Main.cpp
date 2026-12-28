@@ -18,6 +18,8 @@
 #include "UpdateChecker.h"
 #include "AppSettings.h"
 
+#include <iterator>
+
 #if ! JUCE_WINDOWS
  #include <csignal>
 #endif
@@ -134,26 +136,31 @@ public:
         for (const auto& option : launch.unknown)
             WFSLogger::getInstance().logWarning ("Launch option " + option + " is not known to this version, ignored");
 
-        auto pendingProjectFolder = projectFolderOf (launch.showPath);
+        // The show this launch opens by itself: the one it names or, with none
+        // named, the one that was open last (asked for on the command line, or
+        // by this computer's setting). A computer told to open its last show
+        // starts by itself: that launch is unattended.
+        launchUnattendedAsked = launch.unattended;
 
-        if (launch.showPath.isNotEmpty() && ! pendingProjectFolder.isDirectory())
-            WFSLogger::getInstance().logWarning ("Launch: no show file at " + launch.showPath);
-
-        // With no show named, the one that was open last: asked for on the
-        // command line, or by this computer's setting. Nobody chose it just
-        // now, so the launch is unattended from here on.
-        const bool unattendedAsked = launch.unattended;
-        bool openingLastShow = false;
-
-        if (launch.showPath.isEmpty() && (launch.openLast || AppSettings::getOpenLastShowAtLaunch()))
+        if (launch.showPath.isNotEmpty())
         {
-            const auto lastFolder = AppSettings::getLastFolder ("lastProjectFolder", juce::File());
+            // As a full path, whether it was given whole or from the current folder
+            launchShowPath = juce::File::getCurrentWorkingDirectory().getChildFile (launch.showPath).getFullPathName();
+            launchShowFolder = juce::File (launchShowPath).getParentDirectory();
+            launchShowPending = true;
+        }
+        else if (launch.openLast || AppSettings::getOpenLastShowAtLaunch())
+        {
+            launchOpensLastShow = true;
+            launch.unattended = true;
 
-            if (lastFolder.isDirectory() && WFSFileManager::hasSectionFiles (lastFolder))
+            // As it is stored, there or not: a disk or a share may mount after the login
+            const auto lastPath = AppSettings::getLastFolderPath ("lastProjectFolder");
+
+            if (lastPath.isNotEmpty())
             {
-                pendingProjectFolder = lastFolder;
-                launch.unattended = true;
-                openingLastShow = true;
+                launchShowFolder = juce::File (lastPath);
+                launchShowPending = true;
             }
             else
             {
@@ -212,33 +219,8 @@ public:
 
         // Deferred project open: MainComponent constructor has finished but we need
         // the message loop running before loading configs
-        if (pendingProjectFolder.isDirectory())
-        {
-            auto folder = pendingProjectFolder;
-            const bool unattended = launch.unattended;
-            launchShowFolder = folder;
-            launchShowPending = true;
-
-            juce::MessageManager::callAsync ([this, folder, unattended, openingLastShow, unattendedAsked]()
-            {
-                launchShowPending = false;
-
-                // macOS hands a show opened from the Finder to anotherInstanceStarted,
-                // not to the command line: with the app closed it arrives before
-                // this does. The show somebody chose must not be replaced by the
-                // one this launch was going to open by itself.
-                if (showNamedSinceLaunch)
-                {
-                    WFSLogger::getInstance().logInfo ("Launch: its own show is left out, a show was named meanwhile");
-                    if (openingLastShow)
-                        LaunchOptions::ofThisLaunch().unattended = unattendedAsked;
-                    return;
-                }
-
-                if (auto* mainComp = dynamic_cast<MainComponent*> (mainWindow->getContentComponent()))
-                    mainComp->openProjectFromFile (folder, unattended);
-            });
-        }
+        if (launchShowPending)
+            juce::MessageManager::callAsync ([this] { openLaunchShow (0); });
 
         // Check for updates on GitHub (non-blocking background thread)
         updateChecker = std::make_unique<UpdateChecker> (
@@ -318,11 +300,23 @@ public:
         // macOS also hands the show of the command line here (AppKit takes an
         // argument that is a file for a document to open), ahead of the open
         // initialise has queued: that one opens it, once, with what the launch
-        // asked for.
-        if (launchShowPending && isSameFolder (folder, launchShowFolder))
-            return;
+        // asked for. The same show named by hand while it waits (a second
+        // launch, the Finder) makes it somebody's: it is then opened as theirs,
+        // unless the launch itself said that nobody is there.
+        if (isSameFolder (folder, launchShowFolder))
+        {
+            if (launchShowPending)
+            {
+                if (! options.unattended && ! launchUnattendedAsked)
+                    launchShowByHand = true;
+                return;
+            }
 
-        showNamedSinceLaunch = true;
+            // Its copy, late: the show was opened, or declined, a moment ago
+            if (launchShowOpenedMs != 0 && juce::Time::getMillisecondCounter() - launchShowOpenedMs < 10000)
+                return;
+        }
+
         const bool unattended = options.unattended;
 
         auto open = [folder, unattended]
@@ -415,12 +409,82 @@ private:
     std::unique_ptr<UpdateChecker> updateChecker;
     std::unique_ptr<ScreenShareRendering::Watcher> screenShareWatcher;
 
-    // A later launch, or the Finder, named a show: see initialise
-    bool showNamedSinceLaunch = false;
-
-    // The show this launch opens by itself, until its queued open has run
+    // The show this launch opens by itself (see initialise): named on its
+    // command line (launchShowPath, the .wfs) or the last one, in launchShowFolder
+    juce::String launchShowPath;
     juce::File launchShowFolder;
-    bool launchShowPending = false;
+    bool launchOpensLastShow = false;
+    bool launchUnattendedAsked = false;     // --unattended on its command line
+    bool launchShowPending = false;         // its open has not run yet
+    bool launchShowByHand = false;          // somebody named that same show meanwhile
+    juce::uint32 launchShowOpenedMs = 0;    // when its open ran
+
+    /** Opens the show of this launch, or leaves it out when somebody's show is
+        open by then. Unattended, a show that is not there yet (a disk or a
+        share that mounts after the login) is looked for again after 3, 6, 12,
+        24, 48 and 96 s; attended, once, as before. */
+    void openLaunchShow (int tries)
+    {
+        static constexpr int retryDelaysSeconds[] = { 3, 6, 12, 24, 48, 96 };
+        const int numRetries = (int) std::size (retryDelaysSeconds);
+
+        auto* mainComp = mainWindow != nullptr ? dynamic_cast<MainComponent*> (mainWindow->getContentComponent()) : nullptr;
+        if (mainComp == nullptr)
+        {
+            launchShowPending = false;
+            return;
+        }
+
+        // A show is open by now: a later launch or the Finder named one (macOS
+        // hands a show opened from the Finder to anotherInstanceStarted, with
+        // the app closed too, and ahead of this), or the operator opened one
+        // while this waited for its folder. Theirs stays.
+        if (mainComp->isShowOpen())
+        {
+            launchShowPending = false;
+            WFSLogger::getInstance().logInfo ("Launch: its own show is left out, a show was opened meanwhile");
+            if (launchOpensLastShow)
+                LaunchOptions::ofThisLaunch().unattended = launchUnattendedAsked;
+            return;
+        }
+
+        const auto what = launchOpensLastShow ? launchShowFolder.getFullPathName() : launchShowPath;
+        const auto folder = launchOpensLastShow
+                                ? (launchShowFolder.isDirectory() && WFSFileManager::hasSectionFiles (launchShowFolder)
+                                       ? launchShowFolder : juce::File())
+                                : projectFolderOf (launchShowPath);
+
+        if (! folder.isDirectory())
+        {
+            // What a launcher adds to a command line (macOS's -psn, Xcode's own
+            // arguments) names no show: nothing to look for, nothing to say
+            const bool namesAShow = launchOpensLastShow || what.endsWithIgnoreCase (".wfs");
+
+            if (namesAShow && LaunchOptions::ofThisLaunch().unattended && tries < numRetries)
+            {
+                WFSLogger::getInstance().logWarning ("Launch: no show at " + what + " yet, next look in "
+                                                     + juce::String (retryDelaysSeconds[tries]) + " s");
+                juce::Timer::callAfterDelay (retryDelaysSeconds[tries] * 1000, [this, tries] { openLaunchShow (tries + 1); });
+                return;
+            }
+
+            launchShowPending = false;
+            if (namesAShow)
+                WFSLogger::getInstance().logWarning ((launchOpensLastShow ? "Open last show at launch: no show at "
+                                                                          : "Launch: no show file at ") + what);
+            return;
+        }
+
+        launchShowPending = false;
+        launchShowFolder = folder;
+        launchShowOpenedMs = juce::Time::getMillisecondCounter();
+
+        const bool byHand = launchShowByHand && ! launchUnattendedAsked;
+        if (byHand && launchOpensLastShow)
+            LaunchOptions::ofThisLaunch().unattended = false;
+
+        mainComp->openProjectFromFile (folder, LaunchOptions::ofThisLaunch().unattended && ! byHand);
+    }
 
     /** The same folder, also when one path goes through a link (/tmp and
         /private/tmp on macOS, where the Finder names the second). */

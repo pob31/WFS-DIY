@@ -153,6 +153,11 @@ public:
         current project asks this first. */
     bool areSectionFilesReadable (const juce::File& folder);
 
+    /** True once the config in memory is the current folder's: loaded from it,
+        or explicitly saved to it. A project folder that was only restored at
+        launch, or one whose load was refused, reads false. */
+    bool isSystemConfigSynced() const { return systemConfigSynced; }
+
     /** Whether the folder holds any section file at all. */
     static bool hasSectionFiles (const juce::File& folder);
 

@@ -8,6 +8,8 @@ closes it. What must hold:
   open-last    --open-last opens the show the settings name as the last one
   setting      openLastShowAtLaunch=true in the settings does the same
   no-last      --open-last with no last show: says so, opens nothing
+  late-show    --open-last while the last show's folder is not there yet (a
+               disk that mounts late): looked for again, opened once there
   unknown      an option this version does not know is said and ignored, and
                the show named beside it still opens
   asked        a show whose system.xml and inputs.xml disagree, attended: the
@@ -99,10 +101,12 @@ class Launch:
     def __init__(self, exe: Path, args: list[str], wfs: Path | None,
                  env: dict[str, str], wait_for: list[str], timeout: float,
                  second: tuple[list[str], Path] | None = None,
-                 force_close: bool = False):
+                 force_close: bool = False,
+                 after: tuple[str, object] | None = None):
         """second: (options, show) of a second launch made once the first is
         up; it hands them to the first and ends. force_close: the app is left
-        with processing running, which asks before it quits."""
+        with processing running, which asks before it quits. after: (text,
+        function), the function is called once when the log holds the text."""
         logs_before = set(LOG_DIR.glob("WFS-DIY_*.log"))
         for k, v in env.items():
             os.environ[k] = v
@@ -130,6 +134,9 @@ class Launch:
                     # The first one made: the instance this launch started
                     log = min(fresh, key=lambda f: f.stat().st_ctime)
                     self.text = log.read_text(encoding="utf-8", errors="replace")
+                    if after is not None and after[0] in self.text:
+                        after[1]()
+                        after = None
                     if all(w in self.text for w in wait_for):
                         break
                 time.sleep(0.5)
@@ -225,7 +232,19 @@ def main() -> int:
             run = Launch(exe, ["--open-last"], None, {}, ["there is no last show"], 30.0)
             check(run.has("there is no last show to open"), "no-last: says there is no last show")
             check(not run.has(opening), "no-last: opens nothing")
-            check(not run.has("Unattended launch"), "no-last: not unattended, nothing was opened for anybody")
+            check(run.has("Unattended launch"), "no-last: unattended all the same, the computer starts by itself")
+
+        if wanted("late-show"):
+            ran += 1
+            fresh_project()
+            late = WORK_ROOT / "late" / common.FIXTURE_DIR.name
+            write_settings(base, device, late, open_last=False)
+            run = Launch(exe, ["--open-last"], None, {}, [opening], 40.0,
+                         after=("yet, next look in 3 s",
+                                lambda: shutil.copytree(common.FIXTURE_DIR, late)))
+            check(run.has("Launch: no show at " + str(late) + " yet"),
+                  "late-show: the last show's folder is not there, the log says so")
+            check(run.has(opening + str(late)), "late-show: it is opened once it is there")
 
         if wanted("unknown"):
             ran += 1

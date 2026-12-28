@@ -17,6 +17,14 @@ struct AppSettings
         return defaultDir;
     }
 
+    /** The stored path as it is, there or not. getLastFolder gives the default
+        for a folder that is not there, which loses where it should be. */
+    static juce::String getLastFolderPath (const juce::String& key)
+    {
+        juce::PropertiesFile props (getOptions());
+        return props.getValue (key, "");
+    }
+
     static void setLastFolder (const juce::String& key, const juce::File& folder)
     {
         juce::PropertiesFile props (getOptions());

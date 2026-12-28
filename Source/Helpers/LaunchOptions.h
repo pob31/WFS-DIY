@@ -1,6 +1,7 @@
 #pragma once
 
 #include <JuceHeader.h>
+#include <vector>
 
 /**
     What a launch asks for besides a show.
@@ -12,18 +13,20 @@
       --unattended    nobody is there to answer: the launch never waits on a
                       question, and a missing audio device is tried again
 
-    An option is a word `--name` or `--name=value`, anywhere on the line, its
-    name made of letters, digits and dashes after a first letter. A value with
-    spaces is quoted, either way a launcher writes it: --peer="a b" as typed
-    on Windows, "--peer=a b" as JUCE (macOS, Linux), Python and PowerShell
-    rebuild an argument that holds a space. The options later versions add
-    are read too: one this version does not know is kept in `unknown` so that
-    the log can say so, and never taken for part of the path.
+    An option is a word `--name` or `--name=value`, its name made of letters,
+    digits and dashes after a first letter. Options stand before the show and
+    after it, never inside it. A value with spaces is quoted, either way a
+    launcher writes it: --peer="a b" as typed on Windows, "--peer=a b" as JUCE
+    (macOS, Linux), Python and PowerShell rebuild an argument that holds a
+    space. The options later versions add are read too: one this version does
+    not know is kept in `unknown` so that the log can say so, and never taken
+    for part of the path.
 
-    The show is what is left once the options are out, as it was typed: the
-    whole line used to be the path, so one with spaces that nobody quoted
-    still opens. A folder named "Hall --tour" stays a folder: "--tour/x.wfs"
-    is not an option's spelling.
+    The show is everything between the options, as it was typed: the whole
+    line used to be the path, so one with spaces that nobody quoted still
+    opens, whatever its words look like ("Tour --final mix"). A folder named
+    "Hall --tour" stays a folder too: "--tour/x.wfs" is not an option's
+    spelling.
 */
 struct LaunchOptions
 {
@@ -35,20 +38,21 @@ struct LaunchOptions
     static LaunchOptions parse (const juce::String& commandLine)
     {
         LaunchOptions options;
-        juce::String rest;
+
+        // The words of the line, each up to the next space that is not between quotes
+        struct Word { int start, end; };
+        std::vector<Word> words;
 
         const int length = commandLine.length();
-        int i = 0;
 
-        while (i < length)
+        for (int i = 0; i < length;)
         {
             if (juce::CharacterFunctions::isWhitespace (commandLine[i]))
             {
-                rest << commandLine[i++];
+                ++i;
                 continue;
             }
 
-            // One word: up to the next space that is not between quotes
             const int start = i;
             bool quoted = false;
             while (i < length && (quoted || ! juce::CharacterFunctions::isWhitespace (commandLine[i])))
@@ -58,18 +62,28 @@ struct LaunchOptions
                 ++i;
             }
 
-            const auto word = commandLine.substring (start, i);
-
-            // A launcher that quotes each argument quotes an option whole
-            const auto bare = word.unquoted();
-
-            if (isOption (bare))
-                options.take (bare);
-            else
-                rest << word;
+            words.push_back ({ start, i });
         }
 
-        options.showPath = rest.trim().unquoted().trim();
+        // A launcher that quotes each argument quotes an option whole
+        auto bare = [&commandLine] (const Word& word)
+        {
+            return commandLine.substring (word.start, word.end).unquoted();
+        };
+
+        // Options are taken from both ends only: whatever stands between two
+        // words of the path is the path's, however it is spelled
+        size_t first = 0, last = words.size();
+
+        while (first < last && isOption (bare (words[first])))
+            options.take (bare (words[first++]));
+
+        while (last > first && isOption (bare (words[last - 1])))
+            options.take (bare (words[--last]));
+
+        if (first < last)
+            options.showPath = commandLine.substring (words[first].start, words[last - 1].end).trim().unquoted().trim();
+
         return options;
     }
 

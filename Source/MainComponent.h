@@ -156,6 +156,10 @@ public:
         system.xml and inputs.xml disagree is left closed and the log says why. */
     void openProjectFromFile (const juce::File& projectFolder, bool unattended = false);
 
+    /** A show's config is in memory: one was loaded, or stored, since the app
+        was launched. False for the default session a plain launch starts in. */
+    bool isShowOpen() { return parameters.getFileManager().isSystemConfigSynced(); }
+
     /** The single recall-by-name seam: the Inputs tab long-press, the OSC
         address /wfs/input/snapshot/load and a MIDI note all land here.
 
@@ -759,6 +763,10 @@ private:
     // how many times opening it was tried (the try at launch included).
     juce::String launchDeviceStateXml, launchDeviceType, launchDeviceName;
     int launchDeviceTries = 0;
+
+    // The operator went to the audio settings: the saved device is not tried
+    // again behind them, whatever they left there (another device, or none)
+    bool savedDeviceRetriesEnded = false;
 
     /** Opens the device saved at the last exit, at launch. On an unattended
         launch a device that is not there yet is tried again a few times,

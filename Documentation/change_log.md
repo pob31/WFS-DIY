@@ -5,7 +5,7 @@ All notable changes to WFS DIY are documented in this file, organized by release
 ## Unreleased
 
 ### Added
-- **The app can start with nobody at the screen**, for a backup computer or a rig that powers on with the venue. `--open-last` on the command line, or `openLastShowAtLaunch` set to `1` in the settings file, opens the show that was open last. `--unattended` leaves no question waiting on the screen: a show whose files disagree about the channel list stays closed, and the session log says why. On such a launch a saved audio device that is not there yet is tried again six times over about three minutes, for an interface or a driver that comes up after the login; if processing was switched on meanwhile, the engine starts when the device opens. Processing still never starts by itself. A second launch with `--unattended` that names a show asks nothing either, and never replaces a show that is playing. The README says how to start the app at login on each system.
+- **The app can start with nobody at the screen**, for a backup computer or a rig that powers on with the venue. `--open-last` on the command line, or `openLastShowAtLaunch` set to `1` in the settings file, opens the show that was open last. `--unattended` leaves no question waiting on the screen: a show whose files disagree about the channel list stays closed, and the session log says why. On such a launch a saved audio device that is not there yet is tried again six times over about three minutes, for an interface or a driver that comes up after the login; if processing was switched on meanwhile, the engine starts when the device opens. A show whose folder is not there yet (a disk or a share that mounts late) is looked for again in the same way. Processing still never starts by itself. A second launch with `--unattended` that names a show asks nothing either, and never replaces a show that is playing. The README says how to start the app at login on each system.
 - Launch options go before or after the show. One this version does not know is named in the session log and ignored; it is no longer read as part of the show's path.
 
 ### Changed
@@ -13,6 +13,7 @@ All notable changes to WFS DIY are documented in this file, organized by release
 
 ### Fixed
 - A launch on a computer that reports no display at all no longer reads a display that is not there.
+- macOS: a show named on the command line was loaded twice.
 
 ## v1.0.0beta77 — 2026-12-28 (also tagged plugins-v0.0.14)
 

@@ -14863,6 +14863,10 @@ void MainComponent::runLaunchOptionsSelfTest()
         { "\"/home/me/Shows/Hall --tour/Hall.wfs\"",      "/home/me/Shows/Hall --tour/Hall.wfs", false, false, "" },
         { "--tour/Hall.wfs",                              "--tour/Hall.wfs",        false, false, "" },
         { "--unattended \"/home/me/Shows/Hall --tour/Hall.wfs\"", "/home/me/Shows/Hall --tour/Hall.wfs", false, true, "" },
+        // Options stand at the ends: a word between two words of the path is the path's
+        { "C:\\Shows\\Tour --final mix\\Hall.wfs",        "C:\\Shows\\Tour --final mix\\Hall.wfs", false, false, "" },
+        { "--unattended C:\\Shows\\Tour --final mix\\Hall.wfs --open-last", "C:\\Shows\\Tour --final mix\\Hall.wfs", true, true, "" },
+        { "Hall.wfs --hold --unattended",                 "Hall.wfs",               false, true,  "--hold" },
     };
 
     for (const auto& c : cases)
@@ -15611,9 +15615,8 @@ void MainComponent::openSavedAudioDevice()
                 if (safe == nullptr)
                     return;
 
-                // A device opened meanwhile, or somebody is choosing one: theirs to decide
-                if (safe->deviceManager.getCurrentAudioDevice() != nullptr
-                    || (safe->audioInterfaceWindow != nullptr && safe->audioInterfaceWindow->isVisible()))
+                // A device opened meanwhile, or somebody went to choose one: theirs to decide
+                if (safe->deviceManager.getCurrentAudioDevice() != nullptr || safe->savedDeviceRetriesEnded)
                 {
                     WFSLogger::getInstance().logInfo ("Audio device: no further try for the saved device");
                     return;
@@ -18879,6 +18882,9 @@ void MainComponent::openAudioInterfaceWindow()
             juce::AccessibilityHandler::AnnouncementPriority::medium);
         return;
     }
+
+    // From here the device is the operator's choice (see openSavedAudioDevice)
+    savedDeviceRetriesEnded = true;
 
     // Opening this window no longer spends the latch — merely LOOKING at the
     // default patch must leave a fresh session fresh. The latch moved to the

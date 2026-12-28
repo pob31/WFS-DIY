@@ -110,9 +110,10 @@ Each stage is one PR against `main`. New code in `Source/Network/Pair/`; queue-l
 **R0. Unattended running** (no pairing, useful alone) - built
 - Launch options, read by `Source/Helpers/LaunchOptions.h`: `--open-last`, `--unattended`, before or after the show. The bare path still works, quoted or not. An option this version does not know is logged and ignored, so `--role=` and `--peer=` (R1) never become part of a path.
 - Machine setting `openLastShowAtLaunch` (`Source/AppSettings.h`). No screen control yet: it joins the Redundancy section in R1.
-- A launch is unattended when `--unattended` is given, or when the app opens the last show by itself.
+- A launch is unattended when `--unattended` is given, or when it is told to open the last show by itself.
 - Unattended, the channel-list question is not put (`ChannelIdentityGate::Context::unattended`): the show stays closed, the log says why. A question left open would also cancel every later load.
-- Unattended, a saved audio device that is not there is tried again after 3, 6, 12, 24, 48 and 96 s (`MainComponent::openSavedAudioDevice`). An attended launch tries once, as before. A try stops as soon as a device is open or the Audio Interface window is.
+- Unattended, a saved audio device that is not there is tried again after 3, 6, 12, 24, 48 and 96 s (`MainComponent::openSavedAudioDevice`). An attended launch tries once, as before. The tries end for good as soon as a device is open or the operator asks for the Audio Interface window.
+- Unattended, a show whose folder is not there yet (a disk or a share that mounts late) is looked for again on the same schedule (`WFSDIYApplication::openLaunchShow`). The launch's own show is left out when another one was opened meanwhile.
 - Processing switched on while the device was still missing starts its engine when a later try opens the device (it used to read ON and stay silent).
 - A second launch with `--unattended` that names a show is not asked either, and leaves a show that is playing alone. On macOS a show opened from the Finder with the app closed is not replaced by the last show.
 - Null check on `getPrimaryDisplay()` in the `MainComponent` constructor.
