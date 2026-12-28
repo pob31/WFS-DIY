@@ -13,6 +13,35 @@ All notable changes to WFS DIY are documented in this file, organized by release
 - **Mute lists have one entry per output number** (`/wfs/input/mutes`, cues, snapshots). For the shows you have, nothing changes: their outputs are numbered in order. **Do not open a show with rearranged outputs in an older version:** it reads those lists by place again.
 - Mute Odd and Mute Even go by the output's number.
 - The patch window colours each output row by its array. The rows were always grey.
+- **A reverb whose blocks keep arriving just too late plays one device block later.** A block that is late once still leaves one hole, and the reverb is on time again. After the third within a minute, the reverb plays one device block later from then on and has no more holes, until the device set-up changes. The log says so once, with the time in milliseconds.
+- **Each tablet follows its own input.** Which input's parameters are sent was one choice for all the tablets and the desktop. An edit on one tablet reaches the others, and not the one that made it. Names and rotations of every input go to every tablet, for its map.
+- A new IR Length or Trim is applied once the value has rested for a quarter of a second.
+
+### Fixed
+
+**Sound**
+- **Moving IR Length or Trim could crash the app.**
+- The reverb has no holes after the engine was held up. They stayed until the next Stop and Start.
+- The reverb is no longer a little late after some starts, until the next one.
+- **Mute All leaves the sends to the reverb and the effects as they were.** With Common Attenuation below 100 %, they dropped by up to 17 dB once the input was muted on every output.
+- An output taken out of Minimal Latency no longer counts as the nearest speaker.
+- A muted route keeps its HF and the delay of its floor reflection while the level fades, stereo inputs included. The end of the sound was bright, or chirped.
+- A change to an output reaches the effect returns.
+
+**Tablets and OSC**
+- A tablet given by host name connects, and its messages are accepted.
+- When a tablet turns a Shared Position cluster, the new offsets of its inputs are sent out.
+- Polar addresses (`/wfs/input/offsetR`, `positionTheta`, `positionRsph` and the others): a negative radius keeps its side, and a fade through 0 its direction, while the height moves in between. Turning along the edge of the stage no longer pulls the source in. A spherical address after a cylindrical one uses the elevation there is now, and straight overhead stays overhead.
+
+**AI assistant**
+- Undo finds its map shape or its sampler set after others were added or deleted. It changed the next one in the list, or was refused and blamed the operator.
+- Undoing a value that was not there before takes it away again.
+- Position changes stay quick however long the assistant's history is.
+- A refused undo names the assistant when a later call of its own changed the value, and shows values as the assistant knows them.
+
+**DAW plugins**
+- Closing the Master's window no longer overwrites or erases the Custom addresses that the DAW restored meanwhile. An open window shows the restored project, ADM values included.
+- With the app's computer given by name, the moves arrive. They went to its first address, often an IPv6 one. A name nobody knows is reported.
 
 ## v1.0.0beta76 — 2026-12-27 (also tagged plugins-v0.0.13)
 
