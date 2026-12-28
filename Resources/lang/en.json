@@ -3738,6 +3738,9 @@
       "takeOver": "Long press: this computer sends from now on, and the other one follows it.",
       "handOver": "Long press: the other computer sends from now on, and this one follows it.",
       "keep": "Long press: this computer keeps the show, and the other one follows it."
+    },
+    "messages": {
+      "exportHeld": "Not sent: this computer is not the one that sends. Do it on the other computer."
     }
   }
 }

@@ -9,6 +9,7 @@
 #include "RemoteProtocol.h"
 #include "RemoteMapGeometry.h"
 #include "OSCConnection.h"
+#include "Pair/PairGate.h"
 #include "../../spatcore/control/osc/OSCRateLimiter.h"
 #include "OSCLogger.h"
 #include "OSCMessageBuilder.h"
@@ -99,6 +100,38 @@ public:
 
         return ! address.startsWith ("/remote/") || address.startsWith ("/remote/pad/");
     }
+
+    //==========================================================================
+    // A main and a backup processor (Network/Pair/, stage R2 of
+    // Documentation/redundancy-plan.md)
+    //==========================================================================
+
+    /** What this machine's seat asks of the network side. Message thread.
+
+        holds: this machine does not send. Nothing goes to its targets but the
+        tablets' handshake (Pair::sendsWhileHolding), whichever path it would
+        have taken. When the hold ends the targets are started again: every
+        tablet that answers gets the whole state, Go.dot is declared to.
+
+        follows: this machine acts on the other one's stream only. What the
+        controllers send it directly is held back (Pair::Gate), except a
+        tablet's answers to the handshake and the commands of wire W2.
+
+        replaySinceMs: when the gate opens, what was held back since then
+        (juce::Time::getMillisecondCounter) is acted on after all, in the order
+        it arrived: the last the other machine was heard. */
+    void setPairSeat (bool holds, bool follows, juce::uint32 replaySinceMs);
+
+    /** How long what is held back is kept: the silence that loses the link, and some more. */
+    void setPairHoldBackMs (int ms)             { pairGate.setKeepMs (ms); }
+
+    bool isPairHolding() const noexcept         { return pairHolding.load(); }
+    const Pair::Gate& getPairGate() const       { return pairGate; }
+
+    /** An operator asked this machine to write cues into QLab or Go.dot while
+        it holds: not done, and said. Message thread, after the caller's own
+        "started" text. */
+    std::function<void()> onExportHeld;
 
     /**
      * Start listening on configured ports.
@@ -1042,6 +1075,38 @@ private:
     // Inbound coalesce + bounded FIFO. UDP and TCP receivers push raw
     // bytes here; the queue posts a single drain callAsync per tick.
     std::unique_ptr<OSCIngestQueue> ingestQueue;
+
+    // A main and a backup processor: the gate in front of that queue, and the
+    // hold on the way out (setPairSeat)
+    Pair::Gate pairGate;
+    std::atomic<bool> pairHolding { false };
+    juce::uint32 pairTargetsStartMs = 0;        // when the tablets get the whole state after a hold; 0: not waiting
+    void startTargetsAfterHold();
+
+    // What the gate held goes by as fast as the ingest queue takes it, never
+    // faster: its FIFO drops what arrives when it is full, the newest first
+    static constexpr int pairReplayMostWaiting = 2048;      // of the queue's 4096
+    juce::uint64 pairReplayPumped = 0;          // handed to the queue since the gate began to open
+    juce::uint64 pairReplayBaseline = 0;        // what the queue had dealt with by then
+    juce::uint64 ingestDealtWith() const;
+    int pairReplayWaitingInQueue() const;
+    void pumpPairReplay();
+
+    class PairReplayTimer : public juce::Timer
+    {
+    public:
+        explicit PairReplayTimer (OSCManager& o) : owner (o) {}
+        void timerCallback() override { owner.pumpPairReplay(); }
+    private:
+        OSCManager& owner;
+    };
+    PairReplayTimer pairReplayTimer { *this };
+    void dumpToRemote (int targetIndex);
+    bool refuseExportWhileHolding (const char* what);
+    bool heldBack (const juce::OSCMessage& message) const
+    {
+        return pairHolding.load() && ! Pair::sendsWhileHolding (message.getAddressPattern().toString());
+    }
 
     // Connections (one per target)
     std::array<std::unique_ptr<OSCConnection>, MAX_TARGETS> connections;

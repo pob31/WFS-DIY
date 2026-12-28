@@ -123,7 +123,7 @@ Stage R0 of the main + backup plan (`Documentation/redundancy-plan.md`, which al
 - Checks: `WFS_TEST_LAUNCH_OPTIONS=1` (parser), `WFS_TEST_AUDIO_DEVICE_LATE=<n>` (first n device tries find nothing), `tools/validation/control-replay/unattended_check.py`.
 - On a Mac, a fresh ad-hoc build that opens a device with inputs blocks the message thread inside CoreAudio until the microphone prompt is answered at the screen: test on an output-only device.
 
-### A main and a backup processor (stage R1: they find each other)
+### A main and a backup processor (stages R1 and R2: they find each other; the one that follows holds)
 `Source/Network/Pair/`, header-only. The plan and the wire are in `Documentation/redundancy-plan.md`; the rules and the words are Go.dot's (its namespace draft, section 58).
 - `PairSeat.h` is pure: `atLaunch`, `atLinkUp` (both sides work their seat out from the two hellos and must come to answers that fit: self-test `WFS_TEST_PAIR`), `atLinkLost`, `atPeerSaid`, `onCommand` with Go.dot's refusals. A machine SENDS (alone, leading, bothSending) or HOLDS (following, waiting).
 - `PairLink.h`: the main listens, the backup dials, four bytes of length and one OSC message. **Never call `StreamingSocket::waitUntilReady` for writing on a socket another thread reads**: JUCE try-locks the socket's read lock for it and returns -1 while the reader waits, which cost every send. Frames are written straight away.
@@ -134,8 +134,14 @@ Stage R0 of the main + backup plan (`Documentation/redundancy-plan.md`, which al
 - A long press acts on the command the button showed when the press began: `showStatus` calls `LongPressButton::cancelPress()` when the fitting command changes.
 - The role is the computer's: `pairRole`, `pairPeers`, `pairPort`, `pairTimeoutMs`, `pairTakePatch` in `AppSettings`, or `--role=`, `--peer=`, `--link-port=`, `--link-timeout=`.
 - Screen: `gui/RedundancyPanel.h` holds the panel, the banner and `PairText` (seat words, alarm sentences, the command that fits). `Pair::Status::alarmKind` is what the screen translates; `alarm` is the same in English for the log and the wire.
-- **Nothing depends on the seat yet** (gate, hold and stream are R2 to R6). The panel is hidden unless a role is set or `pairShowPanel=1`.
-- Checks: `tools/validation/control-replay/pair_check.py` is the other computer as a stand-in (`Peer`), on port 8102.
+- **The backup does not mirror the main yet** (the stream and the seat are R3 to R6). The panel is hidden unless a role is set or `pairShowPanel=1`.
+- **R2, the gate and the hold** (`PairGate.h`). `Manager::onSeat (holds, follows, replaySinceMs)` -> `OSCManager::setPairSeat`.
+  - The gate is closed while the machine FOLLOWS: every receiving thread hands its datagram to `Pair::Gate::receive`, never to the ingest queue. Closed, it keeps them in a ring and lets by only `Gate::passesWhileClosed` (a tablet's `/remote/pong`, `/remote/heartbeatAck`, `/remote/disconnect`, and `/wfs/pair/`). **A new receiver must go through the gate.**
+  - The hold is on whenever the machine does not SEND (following or waiting). The switch is `OSCConnection::setHeld`: `send` returns false for all but `Pair::sendsWhileHolding`, with no error counted. `OSCManager::heldBack` / `pairHolding` are early-outs for what would be built for nothing. **A new sender needs nothing; a new path that reports a failed send as an error must ask `isPairHolding()` first.**
+  - A waiting backup holds with its gate open. A tablet that answers a holding machine is Connected and gets no dump (`onRemoteConnected`); `startTargetsAfterHold` declares to Go.dot and has `timerCallback` dump to every connected tablet 200 ms or more later, after the replay was applied.
+  - `Gate::open (sinceMs)` replays what arrived since, in order, and forgets the rest. The moment comes from the manager: `lastHeardMs` for a lost link, `seatFrameMs` for the peer's `/pair/ask|hold|lead`, now for a command. All on `juce::Time::getMillisecondCounter`, compared signed.
+  - Exports (`sendToQLab`, `sendToGoDot`) are refused while holding, through `onExportHeld`, without their completion callback.
+- Checks: `tools/validation/control-replay/pair_check.py` is the other computer as a stand-in (`Peer`), on port 8102; its `gate` and `hold` cases add a show, a mock tablet and a controller. Make the mock main only when the app is to link: a listener open since launch hands over a connection the app gave up on.
 
 ### Core Systems Status
 

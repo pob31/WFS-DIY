@@ -1411,6 +1411,9 @@
       "takeOver": "Pulsación larga: este ordenador envía a partir de ahora y el otro lo sigue.",
       "handOver": "Pulsación larga: el otro ordenador envía a partir de ahora y este lo sigue.",
       "keep": "Pulsación larga: este ordenador conserva el espectáculo y el otro lo sigue."
+    },
+    "messages": {
+      "exportHeld": "No enviado: este ordenador no es el que envía. Hágalo en el otro ordenador."
     }
   }
 }

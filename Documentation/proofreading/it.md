@@ -1,6 +1,6 @@
 # Proofreading checklist — Italian (Italiano)
 
-Locale: `it`  |  Total keys: 1217  |  Source: `Resources/lang/en.json` vs `Resources/lang/it.json`
+Locale: `it`  |  Total keys: 1218  |  Source: `Resources/lang/en.json` vs `Resources/lang/it.json`
 
 ## How to use this file
 
@@ -4525,6 +4525,13 @@ Walk through each section. For every entry:
 - **`timeout`**
   - EN: Silence from the other computer, in seconds, after which the link counts as lost. The backup computer then takes over.
   - IT: Silenzio dell'altro computer, in secondi, dopo il quale il collegamento è considerato perso. Il computer Backup prende allora il controllo.
+  - [ ] OK    Fix: 
+
+## `redundancy.messages`
+
+- **`exportHeld`**
+  - EN: Not sent: this computer is not the one that sends. Do it on the other computer.
+  - IT: Non inviato: questo computer non è quello che invia. Fallo sull'altro computer.
   - [ ] OK    Fix: 
 
 ## `reverbs`

@@ -111,6 +111,16 @@ public:
     /** Reset statistics */
     void resetStats();
 
+    //==========================================================================
+    // A processor that holds (Network/Pair/PairGate.h)
+    //==========================================================================
+
+    /** While held, nothing goes out but the few messages a holding machine
+        still says (Pair::sendsWhileHolding): send() returns false for the
+        rest, and counts no error. The one switch for every way out. */
+    void setHeld(bool shouldHold) noexcept { held.store(shouldHold); }
+    bool isHeld() const noexcept { return held.load(); }
+
     /** Whether `name`, the target's, was last found to stand for this numeric
         address: a message that comes from there does not say the name. */
     bool isAddressOf(const juce::String& name, const juce::String& numeric) const;
@@ -130,6 +140,7 @@ private:
     // Statistics
     std::atomic<int64_t> messagesSent { 0 };
     std::atomic<int64_t> sendErrors { 0 };
+    std::atomic<bool> held { false };
 
     //==========================================================================
     // Private Methods

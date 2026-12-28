@@ -1,6 +1,6 @@
 # Proofreading checklist — Chinese (中文)
 
-Locale: `zh`  |  Total keys: 1217  |  Source: `Resources/lang/en.json` vs `Resources/lang/zh.json`
+Locale: `zh`  |  Total keys: 1218  |  Source: `Resources/lang/en.json` vs `Resources/lang/zh.json`
 
 ## How to use this file
 
@@ -4525,6 +4525,13 @@ Walk through each section. For every entry:
 - **`timeout`**
   - EN: Silence from the other computer, in seconds, after which the link counts as lost. The backup computer then takes over.
   - ZH: 另一台计算机在这段时间(秒)内无响应,即视为链路丢失。此时 Backup 计算机接管。
+  - [ ] OK    Fix: 
+
+## `redundancy.messages`
+
+- **`exportHeld`**
+  - EN: Not sent: this computer is not the one that sends. Do it on the other computer.
+  - ZH: 未发送:这台电脑不是发送方。请在另一台电脑上操作。
   - [ ] OK    Fix: 
 
 ## `reverbs`

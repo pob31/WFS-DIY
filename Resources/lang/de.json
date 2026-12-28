@@ -1484,6 +1484,9 @@
       "takeOver": "Langes Drücken: Dieser Rechner sendet von nun an, der andere folgt ihm.",
       "handOver": "Langes Drücken: Der andere Rechner sendet von nun an, dieser folgt ihm.",
       "keep": "Langes Drücken: Dieser Rechner behält die Show, der andere folgt ihm."
+    },
+    "messages": {
+      "exportHeld": "Nicht gesendet: Dieser Computer ist nicht der sendende. Führen Sie es auf dem anderen Computer aus."
     }
   }
 }

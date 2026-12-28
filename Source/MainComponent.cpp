@@ -3327,6 +3327,26 @@ MainComponent::MainComponent()
 
     // A main or a backup processor: find the other computer. Idle with no role.
     pairManager.onChanged = [this] { showPairStatus(); };
+
+    // What the seat asks of the network side: a machine that does not send
+    // says nothing to its targets, one that follows acts on the other's stream
+    // only (Network/Pair/PairGate.h)
+    pairManager.onSeat = [this] (bool holds, bool follows, juce::uint32 replaySinceMs)
+    {
+        if (oscManager != nullptr)
+        {
+            oscManager->setPairHoldBackMs (pairManager.getSettings().timeoutMs + 2000);
+            oscManager->setPairSeat (holds, follows, replaySinceMs);
+        }
+    };
+
+    if (oscManager != nullptr)
+        oscManager->onExportHeld = [this]
+        {
+            if (statusBar != nullptr)
+                statusBar->showTemporaryMessage (LOC ("redundancy.messages.exportHeld"), 5000);
+        };
+
     pairManager.start (Pair::Settings::load());
 
     if (networkTab != nullptr)
@@ -3336,6 +3356,8 @@ MainComponent::MainComponent()
         panel.onSettingsChanged = [this]
         {
             pairManager.applySettings (Pair::Settings::load());
+            if (oscManager != nullptr)
+                oscManager->setPairHoldBackMs (pairManager.getSettings().timeoutMs + 2000);
             networkTab->getRedundancyPanel().setPair (pairManager.getSettings(), pairManager.getStatus());
             showPairStatus();
         };

@@ -20,6 +20,19 @@ message): /pair/hello, /pair/beat, /pair/lead, /pair/hold, /pair/ask.
               another one
   typo        a role that does not read at launch is said in the log, and
               nothing of the pair starts
+  gate        the app as BACKUP with a show, a tablet and an OSC controller:
+              waiting, it acts on what it is sent and says nothing but the
+              tablet's handshake; following, it holds back what the controller
+              sends and keeps the handshake; its main falls silent and it acts
+              on what arrived since, not on what arrived before, then gives
+              the tablet the whole state; then a silence's worth larger
+              than the queue behind the gate goes by whole
+  hold        the app as MAIN with a show and a tablet: sending, an edit
+              reaches the tablet; it hands over and an edit reaches nobody,
+              or a plain OSC target, what a controller sends is held back;
+              asked to lead again, it
+              leaves out what was the other's to act on and gives the tablet
+              the whole state
 
 The audio device is never the saved one: --device "type|name", or a device
 that does not exist. The settings file is backed up and put back.
@@ -34,15 +47,18 @@ from __future__ import annotations
 
 import argparse
 import os
+import re
 import shutil
 import socket
 import struct
 import sys
+import tempfile
 import threading
 import time
 from pathlib import Path
 
 import common
+from remote_tablet_mock import MockTablet, OSC_TARGET_PORT, add_remote_target, find_dump
 from unattended_check import LOG_DIR, NO_DEVICE, SETTINGS, write_settings
 
 PORT = 8102          # not the default 8002: a real pair may be running there
@@ -203,12 +219,13 @@ class Peer:
 class Run:
     """One launch of the app and the session log it makes."""
 
-    def __init__(self, exe: Path, args: list[str], env: dict[str, str] | None = None):
+    def __init__(self, exe: Path, args: list[str], env: dict[str, str] | None = None,
+                 wfs: Path | None = None, ai: bool = False):
         self.before = set(LOG_DIR.glob("WFS-DIY_*.log"))
         self.env = env or {}
         for k, v in self.env.items():
             os.environ[k] = v
-        self.app = common.App(exe, None, ai_enabled=False, extra_args=args)
+        self.app = common.App(exe, wfs, ai_enabled=ai, extra_args=args)
         self.log: Path | None = None
 
     def text(self) -> str:
@@ -234,6 +251,34 @@ class Run:
         if not self.app.close():
             print("[pair] WARNING: the app did not close gracefully", file=sys.stderr)
         time.sleep(1.5)
+
+
+HANDSHAKE = {"/remote/ping", "/remote/heartbeat", "/remote/disconnect"}
+
+
+def show_with_tablet() -> Path:
+    """A copy of the fixture show with a Remote target at the mock tablet."""
+    work = Path(tempfile.mkdtemp(prefix="wfs-pair-"))
+    project = common.copy_fixture_to_temp(work / "work")
+    add_remote_target(project)
+    return common.fixture_wfs(project)
+
+
+def value_of(path: str) -> float:
+    return round(float(common.oscquery_get(path)[0]), 3)
+
+
+def wait_value(path: str, wanted: float, timeout: float = 3.0) -> bool:
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        if abs(value_of(path) - wanted) < 1e-3:
+            return True
+        time.sleep(0.1)
+    return False
+
+
+def said_beyond_handshake(tablet: MockTablet, mark: int) -> list[str]:
+    return sorted({a for a, _tt, _args in tablet.since(mark)} - HANDSHAKE)
 
 
 def main() -> int:
@@ -434,6 +479,186 @@ def main() -> int:
             time.sleep(1.5)
             check("this computer is the" not in run.text(), "typo: nothing of the pair starts on a guess")
             run.end()
+
+        if wanted("gate"):
+            ran += 1
+            tablet = MockTablet()
+            peer = None
+            osc = common.OSCSender()
+            run = Run(exe, as_backup, wfs=show_with_tablet())
+            x, y = "/wfs/input/1/positionX", "/wfs/input/1/positionY"
+            try:
+                run.app.wait_for_oscquery()
+                check(run.wait("Pair: this computer holds"), "gate: a backup that waits holds")
+                check("Pair: gate closed" not in run.text(), "gate: and its gate is open: it has no main to follow")
+
+                # Waiting: the tablet's handshake and nothing else
+                check(tablet.wait_for(lambda msgs: any(a == "/remote/heartbeat" for a, _t, _a in msgs), 30.0) is not None,
+                      "gate: waiting, it shakes hands with the tablet (ping, pong, heartbeat)")
+                time.sleep(2.0)
+                check(said_beyond_handshake(tablet, 0) == [],
+                      f"gate: and says nothing else to it, no dump ({said_beyond_handshake(tablet, 0)[:6]})")
+
+                # Waiting: it acts on what it is sent, as a processor alone would
+                osc.send("/wfs/input/positionX", [("i", 1), ("f", 1.5)])
+                check(wait_value(x, 1.5), "gate: waiting, it acts on what a controller sends it")
+
+                # Following: what the controller sends is held back. The main
+                # is only there now: a listener open since the launch would hand
+                # over a connection the backup gave up on long ago.
+                peer = Peer(as_main=True)
+                check(peer.connect(), "gate: it dials its main")
+                peer.wait_frame("/pair/hello")
+                peer.hello("main", sending=1, fresh=0)
+                peer.beating = True
+                check(run.wait("Pair: Backup - following [following] (link up)"), "gate: follows its main")
+                check(run.wait("Pair: gate closed"), "gate: the gate closes")
+                osc.send("/wfs/input/positionX", [("i", 1), ("f", 2.5)])
+                time.sleep(1.0)
+                check(abs(value_of(x) - 1.5) < 1e-3, f"gate: following, what a controller sends is not acted on ({value_of(x)})")
+
+                # The tablet's answers go by: past the timeout of a tablet that
+                # does not answer (6 s), it is still a heartbeat and no new ping
+                mark = tablet.mark()
+                time.sleep(7.5)
+                kept = {a for a, _t, _a in tablet.since(mark)}
+                check(kept == {"/remote/heartbeat"}, f"gate: the tablet's answers pass the gate, the handshake holds ({sorted(kept)})")
+
+                # The main falls silent. Sent before its last frame: the main's
+                # to act on. Sent after: nobody's but this machine's.
+                y_before = value_of(y)
+                osc.send("/wfs/input/positionY", [("i", 1), ("f", 3.0)])
+                time.sleep(0.4)
+                peer.beating = False
+                time.sleep(0.25)
+                osc.send("/wfs/input/positionX", [("i", 1), ("f", 4.5)])
+                mark = tablet.mark()
+                check(run.wait("Pair: Backup - sending [alone] (link lost)", 6.0), "gate: the main silent, the backup takes over")
+                check(run.wait("Pair: gate open, 1 held message(s) acted on, 1 older left out"),
+                      "gate: the gate opens on what arrived since the main was last heard")
+                check(wait_value(x, 4.5), f"gate: and that is acted on ({value_of(x)})")
+                check(abs(value_of(y) - y_before) < 1e-3, f"gate: what arrived before is left to the main ({value_of(y)})")
+                check(run.wait("Pair: this computer sends to its targets"), "gate: the hold ends")
+                check(tablet.wait_for(find_dump, 10.0, mark) is not None, "gate: the tablet gets the whole state")
+
+                # From then on it is a processor as any
+                osc.send("/wfs/input/positionX", [("i", 1), ("f", 5.5)])
+                check(wait_value(x, 5.5), "gate: then it acts on what it is sent")
+
+                # A silence's worth larger than the queue behind the gate (4096
+                # of what cannot be merged): it goes by in slices, whole, and
+                # the last value sent is the one that stands. The main is back
+                # first, as one at work, and the backup asked to hold.
+                peer.drop()
+                check(peer.connect(), "gate: the main is back")
+                peer.wait_frame("/pair/hello")
+                peer.hello("main", sending=1, fresh=0)
+                peer.beating = True
+                check(run.wait("Pair: Two mains! [bothSending] (link up)"), "gate: two mains")
+                peer.send("/pair/ask", "hold")
+                check(run.wait("Pair: Backup - following [following] (asked by the other computer)"), "gate: asked to hold, it follows")
+                time.sleep(0.5)
+                peer.beating = False
+                time.sleep(0.1)
+                burst = 6000
+                fast = common.OSCSender(delay=0.0)
+                t0 = time.monotonic()
+                for i in range(burst):
+                    fast.send("/wfs/input/mutes", [("i", 1), ("i", 1), ("i", i % 2)])
+                    if i % 50 == 49:
+                        time.sleep(0.004)       # paced, so the system's own buffer keeps them all
+                fast.send("/wfs/input/positionX", [("i", 1), ("f", 3.5)])      # inside the stage: beyond it is clamped
+                fast.close()
+                sent_in = time.monotonic() - t0
+                check(sent_in < 0.8, f"gate: {burst} messages sent inside the silence ({sent_in:.2f} s)")
+                deadline = time.monotonic() + 6.0
+                while run.text().count("[alone] (link lost)") < 2 and time.monotonic() < deadline:
+                    time.sleep(0.1)
+                check(run.text().count("[alone] (link lost)") == 2, "gate: the main silent again, the backup takes over")
+                time.sleep(0.3)
+                opened = re.findall(r"gate open, (\d+) held message", run.text())
+                check(len(opened) >= 2 and int(opened[-1]) > 4096,
+                      f"gate: more waits behind the gate than the queue takes at once ({opened[-1] if opened else None})")
+                check(wait_value(x, 3.5, 15.0), f"gate: the last of it is acted on ({value_of(x)})")
+                check("ingest queue full" not in run.text(), "gate: and the queue behind the gate never overflowed")
+                check("is lost" not in run.text().split("gate open")[-1], "gate: nothing of it is reported lost")
+            finally:
+                run.end()
+                if peer is not None:
+                    peer.close()
+                tablet.close()
+                osc.close()
+
+        if wanted("hold"):
+            ran += 1
+            tablet = MockTablet()
+            target = MockTablet(listen_port=OSC_TARGET_PORT)     # the show's plain OSC target; nothing pings it
+            peer = Peer(as_main=False)
+            osc = common.OSCSender()
+            run = Run(exe, as_main, {"WFS_TEST_PAIR_COMMAND": "handOver@40000"}, wfs=show_with_tablet(), ai=True)
+            x = "/wfs/input/1/positionX"
+            try:
+                run.app.wait_for_mcp()
+                run.app.wait_for_oscquery()
+                check(tablet.wait_for(find_dump, 30.0) is not None, "hold: a main alone gives the tablet its state, as ever")
+                check("this computer holds" not in run.text() and "gate closed" not in run.text(),
+                      "hold: it neither holds nor gates")
+                check(peer.connect(), "hold: a backup dials it")
+                peer.wait_frame("/pair/hello")
+                peer.hello("backup", sending=0, fresh=1)
+                peer.beating = True
+                check(run.wait("Pair: Main - sending [leading] (link up)"), "hold: leads")
+
+                time.sleep(1.0)
+                mark = tablet.mark()
+                target_mark = target.mark()
+                run.app.tool("output_position_set_x", {"output_id": 1, "value": 4.25})
+                check(tablet.wait_for(lambda msgs: any(a.startswith("/remote/map/") for a, _t, _a in msgs), 3.0, mark) is not None,
+                      "hold: sending, an edit reaches the tablet")
+                check(target.wait_for(lambda msgs: len(msgs) > 0, 3.0, target_mark) is not None,
+                      "hold: and the plain OSC target")
+
+                # Hand over: it holds, and gates
+                ask = peer.wait_frame("/pair/ask", 60.0)
+                check(ask == ["lead"], f"hold: Hand over asks the backup to lead ({ask})")
+                peer.sending = 1
+                peer.send("/pair/lead", "asked by the other computer")
+                check(run.wait("Pair: this computer holds"), "hold: the main holds")
+                check(run.wait("Pair: gate closed"), "hold: and its gate closes")
+
+                time.sleep(1.5)     # what was on its way out is out
+                mark = tablet.mark()
+                target_mark = target.mark()
+                run.app.tool("output_position_set_x", {"output_id": 1, "value": 5.25})
+                x_before = value_of(x)
+                osc.send("/wfs/input/positionX", [("i", 1), ("f", x_before + 1.0)])
+                time.sleep(3.0)
+                check(said_beyond_handshake(tablet, mark) == [],
+                      f"hold: holding, an edit reaches no tablet ({said_beyond_handshake(tablet, mark)[:6]})")
+                check(target.since(target_mark) == [],
+                      f"hold: nor the plain OSC target ({[a for a, _t, _a in target.since(target_mark)][:4]})")
+                check(abs(value_of(x) - x_before) < 1e-3, "hold: and what a controller sends is held back")
+
+                # Asked to lead again: what was sent while the other led stays the other's
+                mark = tablet.mark()
+                peer.send("/pair/ask", "lead")
+                check(run.wait("Pair: Main - sending [leading] (asked by the other computer)"), "hold: asked to lead, it leads")
+                check(run.wait("Pair: gate open, 0 held message(s) acted on, 1 older left out"),
+                      "hold: the gate opens, leaving out what was the other's to act on")
+                check(run.wait("Pair: this computer sends to its targets"), "hold: the hold ends")
+                check(tablet.wait_for(find_dump, 10.0, mark) is not None, "hold: the tablet gets the whole state")
+                time.sleep(0.5)
+                check(abs(value_of(x) - x_before) < 1e-3, "hold: the held message was not acted on late")
+                target_mark = target.mark()
+                run.app.tool("output_position_set_x", {"output_id": 1, "value": 6.25})
+                check(target.wait_for(lambda msgs: len(msgs) > 0, 3.0, target_mark) is not None,
+                      "hold: sending again, an edit reaches the plain OSC target")
+            finally:
+                run.end()
+                peer.close()
+                tablet.close()
+                target.close()
+                osc.close()
 
     finally:
         shutil.copy2(backup, SETTINGS)

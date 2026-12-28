@@ -75,6 +75,10 @@ OSCManager::OSCManager(WFSValueTreeState& valueTreeState)
         {
             if (auto& conn = connections[static_cast<size_t>(targetIndex)])
             {
+                // Queued before this machine began to hold: not sent, not a failure
+                if (heldBack(message))
+                    return;
+
                 const auto refusalsBefore = conn->getSendErrors();
                 const bool sent = conn->send(message);
 
@@ -234,6 +238,14 @@ OSCManager::OSCManager(WFSValueTreeState& valueTreeState)
     {
         dispatchIngestedItem(data, senderIP, port, transport);
     });
+    // In front of the queue, the gate of a processor that follows the other
+    // one: open, it is this one call.
+    pairGate.setPass([queuePtr = ingestQueue.get()] (juce::MemoryBlock data, juce::String senderIP, int port,
+                                                     ConnectionMode transport, int senderPort)
+    {
+        queuePtr->push(std::move(data), std::move(senderIP), port, transport, senderPort);
+    });
+
     ingestQueue->setDropReport([this] (uint64_t totalDropped,
                                        ConnectionMode transport)
     {
@@ -263,6 +275,7 @@ OSCManager::~OSCManager()
     stopTimer();
     clusterMemberFlushTimer.stopTimer();
     remoteMapFlushTimer.stopTimer();
+    pairReplayTimer.stopTimer();
     stopListening();
     for (auto* pool : { &remoteDumpThread, &qlabExportThread, &goDotExportThread })
         pool->removeAllJobs(true, 5000);
@@ -391,13 +404,13 @@ bool OSCManager::startListening()
     // lock, and a datagram that finds none takes the receiver's callAsync
     // path, which holds a raw pointer to it.
     {
-        auto* queuePtr = ingestQueue.get();
+        auto* gatePtr = &pairGate;
         const int udpPort = globalConfig.udpReceivePort;
-        udpReceiver->setRawDataCallback([queuePtr, udpPort]
+        udpReceiver->setRawDataCallback([gatePtr, udpPort]
             (juce::MemoryBlock data, juce::String senderIP, int senderPort)
         {
-            queuePtr->push(std::move(data), std::move(senderIP),
-                           udpPort, ConnectionMode::UDP, senderPort);
+            gatePtr->receive(std::move(data), std::move(senderIP),
+                             udpPort, ConnectionMode::UDP, senderPort);
         });
     }
     udpReceiver->addListener(&udpListener);
@@ -412,13 +425,13 @@ bool OSCManager::startListening()
     tcpReceiver = std::make_unique<OSCTCPReceiver>();
     {
         // Before connect, as for UDP above.
-        auto* queuePtr = ingestQueue.get();
+        auto* gatePtr = &pairGate;
         const int tcpPort = globalConfig.tcpReceivePort;
-        tcpReceiver->setRawDataCallback([queuePtr, tcpPort]
+        tcpReceiver->setRawDataCallback([gatePtr, tcpPort]
             (juce::MemoryBlock data, juce::String senderIP, int /*senderPort*/)
         {
-            queuePtr->push(std::move(data), std::move(senderIP),
-                           tcpPort, ConnectionMode::TCP);
+            gatePtr->receive(std::move(data), std::move(senderIP),
+                             tcpPort, ConnectionMode::TCP);
         });
         tcpReceiver->addListener(&tcpListener);
     }
@@ -598,6 +611,8 @@ void OSCManager::sendMessage(int targetIndex, const juce::OSCMessage& message)
         return;
     if (!config.txEnabled)
         return;
+    if (heldBack(message))
+        return;
 
     rateLimiter.queueMessage(targetIndex, message);
 }
@@ -609,6 +624,9 @@ void OSCManager::sendMessageDirect (int targetIndex, const juce::OSCMessage& mes
         DBG ("OSCManager::sendMessageDirect - invalid target index: " << targetIndex);
         return;
     }
+
+    if (heldBack (message))
+        return;     // this machine holds: not sent, and not a failure to log
 
     if (connections[static_cast<size_t> (targetIndex)])
     {
@@ -641,7 +659,125 @@ void OSCManager::sendMessageDirect (int targetIndex, const juce::OSCMessage& mes
 
 void OSCManager::broadcastMessage(const juce::OSCMessage& message)
 {
+    if (heldBack(message))
+        return;
+
     rateLimiter.queueBroadcast(message);
+}
+
+//==============================================================================
+// A main and a backup processor: the gate and the hold
+//==============================================================================
+
+void OSCManager::setPairSeat (bool holds, bool follows, juce::uint32 replaySinceMs)
+{
+    const bool held = pairHolding.exchange (holds);
+
+    for (auto& connection : connections)
+        if (connection)
+            connection->setHeld (holds);
+
+    if (holds != held)
+    {
+        const juce::String text = holds ? "Pair: this computer holds, nothing goes to its targets but the tablets' handshake"
+                                        : "Pair: this computer sends to its targets";
+        logger.logText (text);
+        WFSLogger::getInstance().logInfo (text);
+    }
+
+    if (follows && (! pairGate.isClosed() || pairGate.isDraining()))
+    {
+        pairReplayTimer.stopTimer();
+        pairGate.close();       // what still waited to go by stays held
+        WFSLogger::getInstance().logInfo ("Pair: gate closed, what the controllers send here is held back");
+    }
+    else if (! follows && pairGate.isClosed() && ! pairGate.isDraining())
+    {
+        const int inTheRing = pairGate.getNumHeld();
+        bool lostSome = false;
+        const int waiting = pairGate.open (replaySinceMs, &lostSome);
+        const juce::String text = "Pair: gate open, " + juce::String (waiting) + " held message(s) acted on, "
+                                + juce::String (juce::jmax (0, inTheRing - waiting)) + " older left out";
+        logger.logText (text);
+        WFSLogger::getInstance().logInfo (text);
+
+        if (lostSome)
+            WFSLogger::getInstance().logWarning ("Pair: some of what arrived since the other computer was last heard is lost:"
+                                                 " more than the hold-back ring takes, or this computer was held up");
+
+        // The first of it at once, the rest as the queue drains
+        pairReplayPumped = 0;
+        pairReplayBaseline = ingestDealtWith();
+        pumpPairReplay();
+        if (pairGate.isDraining())
+            pairReplayTimer.startTimer (16);
+    }
+
+    if (held && ! holds)
+        startTargetsAfterHold();
+    else if (holds)
+        pairTargetsStartMs = 0;
+}
+
+juce::uint64 OSCManager::ingestDealtWith() const
+{
+    // Dispatched, merged into a newer value, or dropped: no longer waiting
+    return ingestQueue->getDispatchedTotal() + ingestQueue->getCoalescedTotal() + ingestQueue->getDroppedTotal();
+}
+
+int OSCManager::pairReplayWaitingInQueue() const
+{
+    const auto dealtWith = ingestDealtWith() - pairReplayBaseline;
+    return pairReplayPumped > dealtWith ? static_cast<int> (pairReplayPumped - dealtWith) : 0;
+}
+
+void OSCManager::pumpPairReplay()
+{
+    const int room = pairReplayMostWaiting - pairReplayWaitingInQueue();
+    if (room > 0)
+        pairReplayPumped += static_cast<juce::uint64> (pairGate.pump (room));
+
+    if (! pairGate.isDraining())
+    {
+        pairReplayTimer.stopTimer();
+
+        // The tablets' dump counts from the last of the replay, not its first
+        if (pairTargetsStartMs != 0)
+            pairTargetsStartMs = juce::jmax (juce::uint32 (1), juce::Time::getMillisecondCounter());
+    }
+}
+
+void OSCManager::startTargetsAfterHold()
+{
+    // Go.dot learns who answers now, in the long form first as on a connect
+    if (hasGoDotTarget())
+    {
+        goDotDeclareSaysBundles = true;
+        goDotDeclareProbed = false;
+        declareToGoDot();
+    }
+
+    // The tablets get the whole state, a moment later (timerCallback): what
+    // the gate has just let by is applied first, so the dump is not older
+    // than the changes that follow it.
+    pairTargetsStartMs = juce::Time::getMillisecondCounter();
+    if (pairTargetsStartMs == 0)
+        pairTargetsStartMs = 1;
+}
+
+bool OSCManager::refuseExportWhileHolding (const char* what)
+{
+    if (! pairHolding.load())
+        return false;
+
+    const juce::String text = juce::String (what) + " send skipped: this computer holds, the other one sends";
+    logger.logText (text);
+    WFSLogger::getInstance().logWarning (text);
+
+    // After the caller's own "started" text, which follows this call
+    if (onExportHeld)
+        juce::MessageManager::callAsync ([said = onExportHeld] { said(); });
+    return true;
 }
 
 void OSCManager::flushMessages()
@@ -1598,19 +1734,36 @@ void OSCManager::timerCallback()
 {
     expireGoDotCaptures();
 
+    // A machine that holds says nothing here but the tablets' handshake below
+    const bool holding = pairHolding.load();
+
     // Go.dot started after WFS-DIY did not hear the declare sent on connect:
     // say it again, every ten seconds, until it answers.
-    if (! goDotDeclareAnswered && juce::Time::currentTimeMillis() - goDotLastDeclareMs > 10000 && hasGoDotTarget())
+    if (! holding && ! goDotDeclareAnswered && juce::Time::currentTimeMillis() - goDotLastDeclareMs > 10000 && hasGoDotTarget())
         declareToGoDot();
 
     auto now = juce::Time::currentTimeMillis();
 
     // Once per change of the channel list, which arrives a channel at a time
-    if (goDotChannelsChangedMs > 0 && now - goDotChannelsChangedMs > 300)
+    if (! holding && goDotChannelsChangedMs > 0 && now - goDotChannelsChangedMs > 300)
     {
         goDotChannelsChangedMs = 0;
         if (hasGoDotTarget())
             declareToGoDot();
+    }
+
+    // The hold has just ended: every tablet that answers gets the whole state,
+    // once what the gate let by has been applied (or three seconds on, under a
+    // flood that never lets the queue empty)
+    if (const auto waitedMs = juce::Time::getMillisecondCounter() - pairTargetsStartMs;
+        ! holding && pairTargetsStartMs != 0 && ! pairGate.isDraining()
+        && waitedMs >= 200 && (pairReplayWaitingInQueue() == 0 || waitedMs >= 3000))
+    {
+        pairTargetsStartMs = 0;
+        for (int i = 0; i < MAX_TARGETS; ++i)
+            if (targetConfigs[static_cast<size_t>(i)].protocol == Protocol::Remote
+                && remoteStates[static_cast<size_t>(i)].phase == RemoteConnectionState::Phase::Connected)
+                dumpToRemote (i);
     }
 
     // Poll connection statuses and handle Remote handshake/heartbeat
@@ -1748,6 +1901,9 @@ void OSCManager::timerCallback()
         }
     }
 
+    if (holding)
+        return;     // no repeats: they are the sending machine's
+
     // Array mute repeat: the change broadcast is one UDP datagram and the tablet
     // shows only what the desktop echoes, so a lost one would leave its Array
     // Adjust mute column wrong until the next dump. Kept out of the Network Log.
@@ -1852,6 +2008,11 @@ void OSCManager::flushRemoteMap()
     remoteMapPendingBroadcast |= refreshRemoteMapPayload();
     if (remoteMapPendingBroadcast == 0)
         return;
+    if (pairHolding.load())
+    {
+        remoteMapPendingBroadcast = 0;      // the dump after the hold carries the sets whole
+        return;
+    }
     const int mask = remoteMapPendingBroadcast;
     remoteMapPendingBroadcast = 0;
     sendRemoteMapTo(-1, mask);
@@ -5687,8 +5848,10 @@ void OSCManager::onRemoteConnected(int targetIndex, bool /*isReconnection*/)
     // The state dump below hands the tablet a number-keyed snapshot it caches for
     // the session, and the protocol has no "the channels were renumbered" message
     // to correct it — every control on the tablet would keep writing to whatever
-    // channel used to hold that number.
-    state.markChannelNumbersUserOwned("Remote client handshake");
+    // channel used to hold that number. A machine that holds hands it nothing:
+    // its numbers are latched with the dump it sends the day the hold ends.
+    if (! pairHolding.load())
+        state.markChannelNumbersUserOwned("Remote client handshake");
 
     // Any pin belongs to the previous session; the tablet re-sends it on reconnect.
     remoteStates[static_cast<size_t>(targetIndex)].pinnedVisChannel = 0;
@@ -5701,19 +5864,32 @@ void OSCManager::onRemoteConnected(int targetIndex, bool /*isReconnection*/)
         if (remoteState.phase != RemoteConnectionState::Phase::Connected)
             return;
 
-        // Collect all state messages on the message thread (safe to read ValueTree),
-        // then send them on a background thread as a sequence of OSC bundles. Each
-        // bundle stays under typical Ethernet MTU so the receiver gets atomic chunks
-        // of state instead of ~2,350 individual datagrams trickled at 2,000/sec.
-        auto messages = collectStateDumpMessages(targetIndex);
-        remoteDumpThread.addJob([this, targetIndex, msgs = std::move(messages)]()
+        // A machine that holds keeps the handshake and sends no state: the
+        // tablet has the sending machine's. It gets this one's whole state the
+        // day the hold ends (startTargetsAfterHold).
+        if (pairHolding.load())
+            return;
+
+        dumpToRemote(targetIndex);
+    });
+}
+
+void OSCManager::dumpToRemote(int targetIndex)
+{
+    state.markChannelNumbersUserOwned("Remote client handshake");   // see onRemoteConnected
+
+    // Collect all state messages on the message thread (safe to read ValueTree),
+    // then send them on a background thread as a sequence of OSC bundles. Each
+    // bundle stays under typical Ethernet MTU so the receiver gets atomic chunks
+    // of state instead of ~2,350 individual datagrams trickled at 2,000/sec.
+    auto messages = collectStateDumpMessages(targetIndex);
+    remoteDumpThread.addJob([this, targetIndex, msgs = std::move(messages)]()
+    {
+        sendMessagesAsBundles(targetIndex, msgs);
+        juce::MessageManager::callAsync([this, targetIndex]()
         {
-            sendMessagesAsBundles(targetIndex, msgs);
-            juce::MessageManager::callAsync([this, targetIndex]()
-            {
-                if (onRemoteConnectionReady)
-                    onRemoteConnectionReady(targetIndex);
-            });
+            if (onRemoteConnectionReady)
+                onRemoteConnectionReady(targetIndex);
         });
     });
 }
@@ -5743,6 +5919,9 @@ void OSCManager::resendStateToRemoteTargets()
     // The dump opens with /remote/channelList, so the config reload that brings us
     // here re-seeds the tablet's channel inventory along with everything else —
     // this path must not depend on the de-spam guard in sendRemoteChannelList.
+    if (pairHolding.load())
+        return;     // nothing to collect for: the dump after the hold is whole
+
     for (int i = 0; i < MAX_TARGETS; ++i)
     {
         if (targetConfigs[static_cast<size_t>(i)].protocol == Protocol::Remote &&
@@ -5767,6 +5946,9 @@ void OSCManager::resendChannelsToRemote(int targetIndex, std::vector<int> channe
     if (targetConfigs[static_cast<size_t>(targetIndex)].protocol != Protocol::Remote ||
         remoteStates[static_cast<size_t>(targetIndex)].phase != RemoteConnectionState::Phase::Connected)
         return;
+
+    if (pairHolding.load())
+        return;     // asked of a machine that holds: the sending one answers
 
     // Empty list means "resend everything" (full dump). Otherwise resend only the
     // requested channels' per-input messages. Collect on the message thread (safe
@@ -6499,7 +6681,7 @@ void OSCManager::sendClusterMembersBundle(int clusterId)
 
 void OSCManager::sendRemoteVisBundle(const juce::OSCBundle& bundle, int targetIndex)
 {
-    if (bundle.size() == 0)
+    if (bundle.size() == 0 || pairHolding.load())
         return;
 
     for (int i = 0; i < MAX_TARGETS; ++i)
@@ -6823,6 +7005,8 @@ void OSCManager::sendMessagesAsBundles(int targetIndex, const std::vector<juce::
     const auto& config = targetConfigs[static_cast<size_t>(targetIndex)];
     if (! config.txEnabled)
         return;
+    if (pairHolding.load())
+        return;     // a dump collected before this machine began to hold
     if (config.protocol == Protocol::Remote &&
         remoteStates[static_cast<size_t>(targetIndex)].phase != RemoteConnectionState::Phase::Connected)
     {
@@ -6984,6 +7168,10 @@ void OSCManager::sendToQLab (const QLabCueSequence& sequence,
             juce::MessageManager::callAsync ([onComplete]() { onComplete (0); });
         return;
     }
+
+    // A machine that holds writes no cue: nothing is said of a cue made
+    if (refuseExportWhileHolding ("QLab"))
+        return;
 
     // QLab writes these cues into its own workspace file, so the channel numbers
     // in them outlive this session and this application; nothing here can reach
@@ -7199,6 +7387,9 @@ bool OSCManager::hasGoDotTarget() const
 
 void OSCManager::declareToGoDot()
 {
+    if (pairHolding.load())
+        return;     // the machine that sends is the one Go.dot talks to
+
     const int queryPort = (oscQueryServer != nullptr && oscQueryServer->isRunning())
                               ? oscQueryServer->getHttpPort() : 0;
 
@@ -7259,6 +7450,9 @@ void OSCManager::sendToGoDot (const GoDot::Cue& cue, std::function<void (const G
             juce::MessageManager::callAsync ([onDone]() { onDone ({}); });
         return;
     }
+
+    if (refuseExportWhileHolding ("Go.dot"))
+        return;
 
     // Go.dot keeps these cues in its show file, so the channel numbers in them
     // outlive this session, exactly as QLab's do.
@@ -7720,13 +7914,13 @@ void OSCManager::updateADMOSCListeners()
         // ingest queue so ADM-OSC traffic also benefits from coalesce +
         // bounded FIFO. Set before connect, as for the main receiver.
         {
-            auto* queuePtr = ingestQueue.get();
+            auto* gatePtr = &pairGate;
             const int admPort = port;
-            el.receiver->setRawDataCallback ([queuePtr, admPort]
+            el.receiver->setRawDataCallback ([gatePtr, admPort]
                 (juce::MemoryBlock data, juce::String senderIP, int /*senderPort*/)
             {
-                queuePtr->push (std::move (data), std::move (senderIP),
-                                admPort, ConnectionMode::UDP);
+                gatePtr->receive (std::move (data), std::move (senderIP),
+                                  admPort, ConnectionMode::UDP);
             });
             el.receiver->addListener (el.listener.get());
         }

@@ -1,6 +1,6 @@
 # Proofreading checklist — Portuguese (Português)
 
-Locale: `pt`  |  Total keys: 1217  |  Source: `Resources/lang/en.json` vs `Resources/lang/pt.json`
+Locale: `pt`  |  Total keys: 1218  |  Source: `Resources/lang/en.json` vs `Resources/lang/pt.json`
 
 ## How to use this file
 
@@ -4525,6 +4525,13 @@ Walk through each section. For every entry:
 - **`timeout`**
   - EN: Silence from the other computer, in seconds, after which the link counts as lost. The backup computer then takes over.
   - PT: Silêncio do outro computador, em segundos, após o qual a ligação é dada como perdida. O computador Backup assume então.
+  - [ ] OK    Fix: 
+
+## `redundancy.messages`
+
+- **`exportHeld`**
+  - EN: Not sent: this computer is not the one that sends. Do it on the other computer.
+  - PT: Não enviado: este computador não é o que envia. Faça-o no outro computador.
   - [ ] OK    Fix: 
 
 ## `reverbs`

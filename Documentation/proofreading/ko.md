@@ -1,6 +1,6 @@
 # Proofreading checklist — Korean (한국어)
 
-Locale: `ko`  |  Total keys: 1217  |  Source: `Resources/lang/en.json` vs `Resources/lang/ko.json`
+Locale: `ko`  |  Total keys: 1218  |  Source: `Resources/lang/en.json` vs `Resources/lang/ko.json`
 
 ## How to use this file
 
@@ -4525,6 +4525,13 @@ Walk through each section. For every entry:
 - **`timeout`**
   - EN: Silence from the other computer, in seconds, after which the link counts as lost. The backup computer then takes over.
   - KO: 다른 컴퓨터가 이 시간(초) 동안 응답하지 않으면 링크가 끊긴 것으로 봅니다. 그러면 Backup 컴퓨터가 넘겨받습니다.
+  - [ ] OK    Fix: 
+
+## `redundancy.messages`
+
+- **`exportHeld`**
+  - EN: Not sent: this computer is not the one that sends. Do it on the other computer.
+  - KO: 전송되지 않음: 이 컴퓨터는 전송하는 쪽이 아닙니다. 다른 컴퓨터에서 실행하세요.
   - [ ] OK    Fix: 
 
 ## `reverbs`

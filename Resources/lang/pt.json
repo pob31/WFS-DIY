@@ -1492,6 +1492,9 @@
       "takeOver": "Pressão longa: este computador passa a enviar e o outro segue-o.",
       "handOver": "Pressão longa: o outro computador passa a enviar e este segue-o.",
       "keep": "Pressão longa: este computador fica com o espetáculo e o outro segue-o."
+    },
+    "messages": {
+      "exportHeld": "Não enviado: este computador não é o que envia. Faça-o no outro computador."
     }
   }
 }

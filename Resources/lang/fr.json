@@ -1353,6 +1353,9 @@
       "takeOver": "Appui long : cet ordinateur envoie désormais, et l'autre le suit.",
       "handOver": "Appui long : l'autre ordinateur envoie désormais, et celui-ci le suit.",
       "keep": "Appui long : cet ordinateur garde le spectacle, et l'autre le suit."
+    },
+    "messages": {
+      "exportHeld": "Non envoyé : cet ordinateur n'est pas celui qui envoie. Faites-le sur l'autre ordinateur."
     }
   }
 }

@@ -7,7 +7,8 @@ Approved 2026-12-28. This file is the shared reference for the four repositories
 | R0 unattended running | built on `feature/redundancy-unattended` (2026-12-28) |
 | R1 pair settings, link, seat | built on `feature/redundancy-pair-link`, on top of R0 (2026-12-28) |
 | T1 one sender (tablet) | built on the tablet's `feature/two-processors` (2026-12-28); to try on a real tablet |
-| R2 to R9, T2 to T4, PL1 | not started |
+| R2 gate and hold | built on `feature/redundancy-gate-hold`, on top of R1 (2026-12-28) |
+| R3 to R9, T2 to T4, PL1 | not started |
 | G1 to G5 | not started; no edit in Go.dot before its 0.2.15 release |
 
 ## Context
@@ -134,10 +135,16 @@ Each stage is one PR against `main`. New code in `Source/Network/Pair/`; queue-l
 - **Nothing depends on the seat yet.** The section is hidden unless a role is set on that computer (or `pairShowPanel=1`), so that a release before R6 cannot look like a protection.
 - Checks: self-test `WFS_TEST_PAIR=1` (32 seat rules); `tools/validation/control-replay/pair_check.py` (the app as backup and as main against a stand-in peer, 8 cases); `WFS_TEST_PAIR_COMMAND=<takeOver|handOver|keep>@<ms>` gives a command without the screen.
 
-**R2. Gate and hold**
-- Gate: while following, receive threads put datagrams in a bounded hold-back ring instead of `OSCIngestQueue::push`. Let through: `/remote/pong`, `/remote/heartbeatAck`, `/remote/disconnect`, `/wfs/pair/*`.
-- Hold: one switch in the target send paths of `OSCManager` (rate limiter flush, tablet timer, Go.dot declare, exports).
-- Takeover: replay the ring from the last beat, open the gate, start the targets.
+**R2. Gate and hold** - built
+- Gate (`Source/Network/Pair/PairGate.h`, in front of `OSCIngestQueue::push` for UDP, TCP and the ADM-OSC ports): closed while the machine FOLLOWS. What arrives is kept in a ring (8192 datagrams, 8 MB, the link's timeout + 2 s). Let through: `/remote/pong`, `/remote/heartbeatAck`, `/remote/disconnect`, `/wfs/pair/*`; never a bundle.
+- Hold: on whenever the machine does not SEND (following, or a backup waiting). One switch in `OSCConnection::send`, so no path gets round it; `OSCManager` also stops early where it would build something for nothing (rate limiter, dumps, repeats, visualisation, map, Go.dot declare). Let out: `/remote/ping`, `/remote/heartbeat`, `/remote/disconnect`, `/findDevice`.
+- A backup that WAITS (it has never seen its main) holds with its gate open: it acts on what it is sent, as a processor alone would, and says nothing. Its state is replaced by the main's when they link (R5).
+- A tablet that answers a holding machine's ping is connected to it and gets no dump. It gets one when the hold ends.
+- When the machine stops following, the gate opens on what was held since: the last frame heard from the other machine when the link was lost; otherwise the moment the other machine's `/pair/ask`, `/pair/hold` or `/pair/lead` arrived, or the moment of the operator's command. Older datagrams are left out: they were the other machine's to act on.
+- When the hold ends: Go.dot is declared to at once, and every connected tablet gets the whole state 200 to 700 ms later, after what the gate let by was applied.
+- An export to QLab or Go.dot asked on a machine that holds is not sent, and the status bar says so (`redundancy.messages.exportHeld`).
+- Known limit until R3: the boundary of a change of seat is a moment in time, not a place in the stream. A message that arrives in the few milliseconds a hand-over takes can be acted on by both machines or by the one that hands over only. R3 settles it by taking out of the ring what the stream has brought.
+- Checks: self-test `WFS_TEST_PAIR=1` (45 checks, the gate's included); `pair_check.py` cases `gate` (app as backup, with a show, a tablet and a controller) and `hold` (app as main).
 
 **R3. Stream of network commands** (W1 osc)
 - Leader: `dispatchIngestedItem` also sends the item down. Not sent: handshake messages, data requests, W2 commands.

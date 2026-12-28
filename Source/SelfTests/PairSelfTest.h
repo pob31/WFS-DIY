@@ -3,15 +3,260 @@
 #include <JuceHeader.h>
 #include <functional>
 
+#include "../Network/OSCConnection.h"
+#include "../Network/Pair/PairGate.h"
 #include "../Network/Pair/PairSeat.h"
 
 /** The seat rules of a main and a backup processor (Network/Pair/PairSeat.h),
     pure: what each machine concludes, and that the two always conclude things
-    that fit. WFS_TEST_PAIR=1 runs it (MainComponent::runPairSelfTest). */
+    that fit. Then the gate of a machine that follows (Network/Pair/PairGate.h):
+    what it holds back, what it lets by, what goes by when it opens.
+    WFS_TEST_PAIR=1 runs it (MainComponent::runPairSelfTest). */
 namespace PairSelfTest
 {
 
 using Check = std::function<void (bool ok, const juce::String& what)>;
+
+/** An OSC message's bytes: the address, padded, and ",i" with a number. */
+inline juce::MemoryBlock datagram (const char* address, int number)
+{
+    juce::MemoryOutputStream out;
+    auto padded = [&out] (const char* text)
+    {
+        const auto length = std::strlen (text);
+        out.write (text, length);
+        for (size_t i = length; i < ((length / 4) + 1) * 4; ++i)
+            out.writeByte (0);
+    };
+    padded (address);
+    padded (",i");
+    out.writeIntBigEndian (number);
+    return out.getMemoryBlock();
+}
+
+/** The switch itself: a connection that is held sends the handshake and
+    nothing else, to a socket of this test's own. */
+inline void runHold (const Check& check)
+{
+    juce::DatagramSocket listener;
+    if (! listener.bindToPort (0, "127.0.0.1"))
+    {
+        check (false, "the hold: a UDP port to listen on");
+        return;
+    }
+
+    WFSNetwork::TargetConfig config;
+    config.ipAddress = "127.0.0.1";
+    config.port = listener.getBoundPort();
+    config.protocol = WFSNetwork::Protocol::OSC;
+    config.mode = WFSNetwork::ConnectionMode::UDP;
+    config.txEnabled = true;
+
+    WFSNetwork::OSCConnection connection (0);
+    connection.configure (config);
+    connection.connect();
+
+    // The address of the next datagram, empty when none comes
+    auto heard = [&listener]() -> juce::String
+    {
+        if (listener.waitUntilReady (true, 300) != 1)
+            return {};
+        char bytes[512] = {};
+        const int size = listener.read (bytes, sizeof (bytes) - 1, false);
+        return size > 0 ? juce::String (juce::CharPointer_UTF8 (bytes)) : juce::String();
+    };
+
+    auto message = [] (const char* address) { juce::OSCMessage m (address); m.addInt32 (1); return m; };
+
+    check (connection.send (message ("/wfs/input/positionX")) && heard() == "/wfs/input/positionX",
+           "a connection that is not held sends");
+
+    connection.setHeld (true);
+    const auto errorsBefore = connection.getSendErrors();
+    check (! connection.send (message ("/wfs/input/positionX")) && ! connection.send (message ("/remote/dumpBegin"))
+               && heard().isEmpty() && connection.getSendErrors() == errorsBefore,
+           "held, it sends nothing of the show, and counts no error");
+
+    juce::OSCBundle bundle;
+    bundle.addElement (message ("/remote/ping"));
+    check (! connection.send (bundle) && heard().isEmpty(), "held, no bundle goes out, whatever it carries");
+
+    check (connection.send (message ("/remote/ping")) && heard() == "/remote/ping"
+               && connection.send (message ("/remote/heartbeat")) && heard() == "/remote/heartbeat",
+           "held, the tablet's handshake still goes out");
+
+    connection.setHeld (false);
+    check (connection.send (message ("/wfs/input/positionX")) && heard() == "/wfs/input/positionX",
+           "released, it sends again");
+}
+
+inline void runGate (const Check& check)
+{
+    using namespace Pair;
+    using Mode = Gate::ConnectionMode;
+
+    // What went by, as "address-bytes' number" in order
+    juce::Array<int> passed;
+    juce::StringArray passedFrom;
+
+    auto numberOf = [] (const juce::MemoryBlock& data)
+    {
+        return static_cast<int> (juce::ByteOrder::bigEndianInt (static_cast<const char*> (data.getData()) + data.getSize() - 4));
+    };
+
+    Gate gate;
+    gate.setPass ([&] (juce::MemoryBlock data, juce::String senderIP, int, Mode, int senderPort)
+    {
+        passed.add (numberOf (data));
+        passedFrom.add (senderIP + ":" + juce::String (senderPort));
+    });
+    gate.setKeepMs (3000);
+
+    auto send = [&gate] (juce::uint32 at, const char* address, int number)
+    {
+        gate.receiveAt (at, datagram (address, number), "10.0.0.9", 8000, Mode::UDP, 5000 + number);
+    };
+
+    // Opens from a moment and lets everything that waits go by at once
+    auto openAll = [&gate] (juce::uint32 since)
+    {
+        const int waiting = gate.open (since);
+        const int gone = gate.pump (1 << 30);
+        return waiting == gone ? gone : -1;
+    };
+
+    // Open: it is not there
+    send (1000, "/wfs/input/positionX", 1);
+    check (passed == juce::Array<int> { 1 } && gate.getNumHeld() == 0 && passedFrom[0] == "10.0.0.9:5001",
+           "an open gate lets everything by, with where it came from");
+
+    // Closed: held, but for a tablet's answers and the machine's own commands
+    gate.close();
+    passed.clear();
+    send (2000, "/wfs/input/positionX", 2);
+    send (2010, "/remote/pong", 3);
+    send (2020, "/remote/heartbeatAck", 4);
+    send (2030, "/remote/disconnect", 5);
+    send (2040, "/wfs/pair/takeOver", 6);
+    send (2050, "/remote/pongs", 7);
+    send (2060, "/remoteInput/positionX", 8);
+    send (2070, "/remote/requestResync", 9);
+    check (passed == juce::Array<int> { 3, 4, 5, 6 }, "a closed gate lets by a tablet's handshake answers and /wfs/pair/, nothing else");
+    check (gate.getNumHeld() == 4 && gate.getHeldTotal() == 4, "the rest is held");
+
+    {
+        juce::MemoryOutputStream bundle;
+        bundle.write ("#bundle", 8);
+        bundle.writeInt64BigEndian (1);
+        const auto inner = datagram ("/remote/pong", 10);
+        bundle.writeIntBigEndian (static_cast<int> (inner.getSize()));
+        bundle.write (inner.getData(), inner.getSize());
+        const auto bytes = bundle.getMemoryBlock();
+        check (! Gate::passesWhileClosed (static_cast<const char*> (bytes.getData()), static_cast<int> (bytes.getSize()))
+                   && ! Gate::passesWhileClosed ("/remote/pong", 12)
+                   && ! Gate::passesWhileClosed ("", 0),
+               "a bundle is held whatever it carries; an address that is not ended is not one");
+    }
+
+    // Opens from a moment: what arrived since goes by, in order, the rest is forgotten
+    passed.clear();
+    const int replayed = openAll (2055);
+    check (replayed == 2 && passed == juce::Array<int> { 8, 9 } && gate.getNumHeld() == 0 && ! gate.isClosed(),
+           "opening lets by what was held since the moment given, in the order it arrived");
+    check (passedFrom[passedFrom.size() - 1] == "10.0.0.9:5009", "what goes by late still says where it came from");
+
+    send (2100, "/wfs/input/positionX", 11);
+    check (passed.getLast() == 11 && gate.getNumHeld() == 0, "then it is open");
+
+    // Too old goes; that is not a loss
+    gate.close();
+    passed.clear();
+    send (10000, "/wfs/input/positionX", 20);
+    send (12000, "/wfs/input/positionX", 21);
+    send (13500, "/wfs/input/positionX", 22);
+    check (gate.getNumHeld() == 2 && gate.getForgottenTotal() == 0, "what is older than the time kept leaves the ring, and is not counted lost");
+    {
+        bool lost = true;
+        const int waiting = gate.open (11000, &lost);
+        check (waiting == 2 && ! lost, "opening from after the ones that went: nothing wanted is missing");
+        check (gate.pump (1 << 30) == 2 && passed == juce::Array<int> { 21, 22 }, "what is left goes by");
+    }
+
+    // The same, opened from before the one that went: that is said
+    gate.close();
+    passed.clear();
+    send (30000, "/wfs/input/positionX", 23);
+    send (34000, "/wfs/input/positionX", 24);
+    {
+        bool lost = false;
+        const int waiting = gate.open (29000, &lost);
+        check (waiting == 1 && lost, "opening from before one that was taken for too old says that something is missing");
+        gate.pump (1 << 30);
+    }
+
+    // In slices: what arrives meanwhile goes behind, nothing overtakes
+    gate.close();
+    passed.clear();
+    for (int i = 0; i < 5; ++i)
+        send (40000 + static_cast<juce::uint32> (i), "/wfs/input/positionX", 40 + i);
+    check (gate.open (40000) == 5 && gate.isClosed() && gate.isDraining() && passed.isEmpty(),
+           "opening lets nothing by itself: the gate is still closed while what waits goes by");
+    check (gate.pump (2) == 2 && passed == juce::Array<int> { 40, 41 } && gate.isDraining(), "two at a time: the two oldest");
+    send (40010, "/wfs/input/positionX", 45);
+    send (99000, "/wfs/input/positionX", 46);
+    check (passed == juce::Array<int> { 40, 41 } && gate.getNumHeld() == 5,
+           "what arrives while it opens waits behind, however late");
+    check (gate.pump (0) == 0 && gate.pump (4) == 4 && gate.isClosed(), "the next four, and one still waits");
+    check (gate.pump (10) == 1 && passed == juce::Array<int> { 40, 41, 42, 43, 44, 45, 46 }
+               && ! gate.isClosed() && ! gate.isDraining(),
+           "the last one gone, the gate is open, and everything went in the order it arrived");
+    check (gate.pump (10) == 0, "an open gate has nothing to let by");
+
+    // Closed again before the end: the rest stays held
+    gate.close();
+    passed.clear();
+    send (50000, "/wfs/input/positionX", 50);
+    send (50001, "/wfs/input/positionX", 51);
+    gate.open (50000);
+    gate.pump (1);
+    gate.close();
+    check (gate.pump (10) == 0 && passed == juce::Array<int> { 50 } && gate.getNumHeld() == 1 && ! gate.isDraining(),
+           "closed again before the end, what still waited stays held");
+    check (openAll (50000) == 1 && passed == juce::Array<int> { 50, 51 }, "and goes by at the next opening");
+
+    // The clock wraps
+    gate.close();
+    passed.clear();
+    send (0xffffff00u, "/wfs/input/positionX", 30);
+    send (0xfffffff0u, "/wfs/input/positionX", 31);
+    send (0x00000010u, "/wfs/input/positionX", 32);
+    check (gate.getNumHeld() == 3 && openAll (0xfffffff0u) == 2 && passed == juce::Array<int> { 31, 32 },
+           "the millisecond counter going round changes nothing");
+
+    // No room: the oldest go, and that is counted
+    gate.close();
+    passed.clear();
+    for (int i = 0; i < static_cast<int> (Gate::maxHeld) + 5; ++i)
+        send (20000, "/wfs/input/positionX", 100 + i);
+    check (gate.getNumHeld() == static_cast<int> (Gate::maxHeld) && gate.getForgottenTotal() == 5,
+           "the ring is bounded: the oldest go for want of room, and are counted");
+    {
+        bool lost = false;
+        gate.open (20000, &lost);
+        gate.pump (1 << 30);
+        check (lost, "and the opening says that something it wanted is missing");
+    }
+    check (passed.getFirst() == 105 && passed.size() == static_cast<int> (Gate::maxHeld), "and the newest are the ones kept");
+
+    runHold (check);
+
+    // What a machine that holds still says
+    check (sendsWhileHolding ("/remote/ping") && sendsWhileHolding ("/remote/heartbeat") && sendsWhileHolding ("/remote/disconnect")
+               && sendsWhileHolding ("/findDevice")
+               && ! sendsWhileHolding ("/remote/dumpBegin") && ! sendsWhileHolding ("/wfs/input/positionX")
+               && ! sendsWhileHolding ("/godot/cmd/mount/declare"),
+           "a machine that holds says the tablets' handshake and nothing else");
+}
 
 inline void run (const Check& check)
 {
@@ -127,6 +372,8 @@ inline void run (const Check& check)
     check (juce::String (toString (State::bothSending)) == "bothSending" && roleFromString (" Backup ") == Role::backup
                && roleFromString ("x") == Role::none,
            "the state words on the wire, and a role read from text");
+
+    runGate (check);
 }
 
 } // namespace PairSelfTest

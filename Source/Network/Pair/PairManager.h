@@ -3,6 +3,7 @@
 #include <JuceHeader.h>
 #include <atomic>
 #include <functional>
+#include <optional>
 
 #include "PairLink.h"
 #include "PairSeat.h"
@@ -16,9 +17,9 @@
     Holds the settings (the computer's, never the show's), the link to the other
     machine and the seat, and says what it is and what it does. Stage R1 of
     Documentation/redundancy-plan.md: the two find each other and agree on who
-    sends. What a machine that holds does about it (the gate, the hold, the
-    stream) comes with the stages after; until then the seat is shown and logged,
-    and nothing else depends on it.
+    sends. Stage R2: what the seat asks of the network side is said through
+    onSeat (the gate and the hold, Network/Pair/PairGate.h). The stream comes
+    with the stages after.
 
     On the message thread, except where said.
 
@@ -171,6 +172,8 @@ public:
             status.state = settings.role == Role::none ? State::alone
                          : wasSendingAtStop ? State::alone : atLaunch (settings.role);
 
+        saySeat (juce::Time::getMillisecondCounter());
+
         if (settings.role == Role::none)
             return;
 
@@ -251,6 +254,16 @@ public:
     /** Called after anything in the status changed. */
     std::function<void()> onChanged;
 
+    /** What the seat asks of the network side (OSCManager::setPairSeat), at
+        start and whenever one of the two changes.
+        holds: this machine does not send (it follows, or it waits).
+        follows: it acts on the other machine's stream only.
+        replaySinceMs: for a machine that stops following, the last moment the
+        other one is known to have been at work (the clock of
+        juce::Time::getMillisecondCounter): what the controllers sent here
+        since then is this machine's to act on. */
+    std::function<void (bool holds, bool follows, juce::uint32 replaySinceMs)> onSeat;
+
 private:
     static constexpr int beatIntervalMs = 20;
 
@@ -260,8 +273,18 @@ private:
     // The link's own thread: every frame counts as heard, the beats end here
     bool frameOnLinkThread (const juce::OSCMessage& message)
     {
-        lastHeardMs.store (juce::Time::getMillisecondCounter());
-        return message.getAddressPattern().toString() == "/pair/beat";
+        const auto now = juce::Time::getMillisecondCounter();
+        const auto address = message.getAddressPattern().toString();
+        lastHeardMs.store (now);
+
+        if (address == "/pair/beat")
+            return true;
+
+        // When the other machine said what changes the seat: the message
+        // thread acts on it a moment later, and the gate opens from here
+        if (address == "/pair/ask" || address == "/pair/hold" || address == "/pair/lead")
+            seatFrameMs.store (now);
+        return false;
     }
 
     void handleConnection (bool connected, const juce::String& peer, int connection)
@@ -361,13 +384,17 @@ private:
         if (address == "/pair/ask")
         {
             const auto what = text (0);
-            if (what == "hold")         setState (onAskedToHold(), "asked by the other computer");
-            else if (what == "lead")    setState (onAskedToLead(), "asked by the other computer");
+            if (what != "hold" && what != "lead")
+                return;     // nothing asked: no moment kept for a later change of seat
+
+            replaySinceMs = seatFrameMs.load();
+            setState (what == "hold" ? onAskedToHold() : onAskedToLead(), "asked by the other computer");
             return;
         }
 
         if (address == "/pair/lead" || address == "/pair/hold")
         {
+            replaySinceMs = seatFrameMs.load();
             status.peerSending = address == "/pair/lead";
             WFSLogger::getInstance().logInfo ("Pair: the other computer " + juce::String (status.peerSending ? "sends" : "holds")
                                               + " now (" + text (0) + ")");
@@ -433,6 +460,10 @@ private:
 
     void linkLost (const juce::String& why)
     {
+        // What the controllers sent here since the other machine was last
+        // heard is this one's to act on: nobody else did
+        replaySinceMs = lastHeardMs.load();
+
         status.linked = false;
         status.peerSending = false;
         WFSLogger::getInstance().logWarning ("Pair: link to " + status.peer + " lost (" + why + ")");
@@ -456,6 +487,11 @@ private:
         status.state = next;
         refreshAlarm();
 
+        // From where the gate opens: what the caller knows, else now
+        const auto since = replaySinceMs.value_or (juce::Time::getMillisecondCounter());
+        replaySinceMs.reset();
+        saySeat (since);
+
         if (! differs)
             return;
 
@@ -469,6 +505,23 @@ private:
         }
 
         changed();
+    }
+
+    void saySeat (juce::uint32 sinceMs)
+    {
+        const bool paired = status.role != Role::none;
+        const bool holds = paired && ! sends (status.state);
+        const bool follows = paired && status.state == State::following;
+
+        if (seatSaid && holds == saidHolds && follows == saidFollows)
+            return;
+
+        seatSaid = true;
+        saidHolds = holds;
+        saidFollows = follows;
+
+        if (onSeat)
+            onSeat (holds, follows, sinceMs);
     }
 
     void refreshAlarm()
@@ -515,6 +568,9 @@ private:
     juce::uint32 connectedAtMs = 0;
     juce::uint32 beatCounter = 0;
     std::atomic<juce::uint32> lastHeardMs { 0 };
+    std::atomic<juce::uint32> seatFrameMs { 0 };    // when the peer's last /pair/ask, hold or lead arrived
+    std::optional<juce::uint32> replaySinceMs;      // for the next change of seat: from where the gate opens
+    bool seatSaid = false, saidHolds = false, saidFollows = false;
 
     int ownUdpPort = 0, ownQueryPort = 0;
     int peerUdpPort = 0, peerQueryPort = 0;
