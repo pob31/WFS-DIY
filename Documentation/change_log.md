@@ -4,7 +4,15 @@ All notable changes to WFS DIY are documented in this file, organized by release
 
 ## Unreleased
 
+### Added
+- **Arrange the outputs** (System Config, next to the output count). Drag outputs to another place in the list, several at a time if you select them, remove any one, or add one. Mutes and the hardware patch stay with their speaker: front fills added for one venue can go first without shifting the muted subs of the voices by as many speakers.
+- AI assistants can move an output (`output_move`) and delete any one of them (`output_delete` with `output_id`).
+
 ### Changed
+- **An output keeps its number for good**, as an input does, once the session is in use. A new output gets the next free number and can go anywhere in the list; a deleted one leaves a gap. OSC, cues, snapshots and AI assistants name an output by its number, so they still reach the same speaker after a change. In a session nobody has saved, patched or addressed from outside yet, the numbers follow the order of the list.
+- **Mute lists have one entry per output number** (`/wfs/input/mutes`, cues, snapshots). For the shows you have, nothing changes: their outputs are numbered in order. **Do not open a show with rearranged outputs in an older version:** it reads those lists by place again.
+- Mute Odd and Mute Even go by the output's number.
+- The patch window colours each output row by its array. The rows were always grey.
 - **A reverb whose blocks keep arriving just too late plays one device block later.** A block that is late once still leaves one hole, and the reverb is on time again. After the third within a minute, the reverb plays one device block later from then on and has no more holes, until the device set-up changes. The log says so once, with the time in milliseconds.
 - **Each tablet follows its own input.** Which input's parameters are sent was one choice for all the tablets and the desktop. An edit on one tablet reaches the others, and not the one that made it. Names and rotations of every input go to every tablet, for its map.
 - A new IR Length or Trim is applied once the value has rested for a quarter of a second.

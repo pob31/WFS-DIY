@@ -527,7 +527,7 @@ public:
             addAndMakeVisible(meter);
 
             auto* label = outputLabels.add(new juce::Label());
-            label->setText(juce::String(i + 1), juce::dontSendNotification);
+            label->setText(juce::String(valueTreeState.getOutputChannelNumber(i)), juce::dontSendNotification);
             label->setJustificationType(juce::Justification::centred);
             label->setFont(juce::FontOptions().withHeight(10.0f));
             addAndMakeVisible(label);

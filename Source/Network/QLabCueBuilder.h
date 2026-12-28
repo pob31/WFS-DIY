@@ -53,8 +53,8 @@ public:
      * @param numberToSlot     Resolves a permanent input channel number to the slot it
      *                         currently occupies, negative when no live channel carries
      *                         it (WFSValueTreeState::getSlotForChannelNumber)
-     * @param numOutputs       Live output count: each input's mute list is fitted to it,
-     *                         so the cue carries exactly one entry per output (0 = as stored)
+     * @param highestOutput    Highest live output number: each mute list is fitted to it, one
+     *                         entry per output number (0 = as stored)
      * @param effectsData      The <Effects> ValueTree from the snapshot (plan revision 8:
      *                         one snapshot carries both families); invalid = none
      * @param numEffects       Live effect count: an <Effect> beyond it is a ghost and gets
@@ -68,7 +68,7 @@ public:
         int numChannels,
         int qlabPatchNumber,
         const std::function<int (int)>& numberToSlot = {},
-        int numOutputs = 0,
+        int highestOutput = 0,
         const juce::ValueTree& effectsData = {},
         int numEffects = 0)
     {
@@ -100,11 +100,11 @@ public:
                 continue;
 
             appendChannelCues (sequence.networkCues, inputData, channelIndex, channelId,
-                               scope, qlabPatchNumber, numOutputs, cueCounter);
+                               scope, qlabPatchNumber, highestOutput, cueCounter);
         }
 
         // 5. The effects half, after the inputs, in the same group.
-        for (const auto& effectCue : collectEffectCues (effectsData, scope.effects, numEffects, numOutputs))
+        for (const auto& effectCue : collectEffectCues (effectsData, scope.effects, numEffects, highestOutput))
         {
             QLabCueSequence::NetworkCue cue;
             cue.movePosition = ++cueCounter;  // 1-based
@@ -128,7 +128,7 @@ public:
         const std::function<int (int)>& numberToSlot = {},
         const juce::ValueTree& effectsData = {},
         int numEffects = 0,
-        int numOutputs = 0)
+        int highestOutput = 0)
     {
         int count = 0;
 
@@ -145,10 +145,10 @@ public:
             if (channelIndex < 0)
                 continue;
 
-            forEachInScopeInputParameter (inputData, channelIndex, scope, numOutputs,
+            forEachInScopeInputParameter (inputData, channelIndex, scope, highestOutput,
                 [&count] (const juce::Identifier&, const juce::String&, const juce::var&, bool) { ++count; });
         }
-        return count + static_cast<int> (collectEffectCues (effectsData, scope.effects, numEffects, numOutputs).size());
+        return count + static_cast<int> (collectEffectCues (effectsData, scope.effects, numEffects, highestOutput).size());
     }
 
     /** One effect cue: what QLab sends, and what the cue is called. */
@@ -176,7 +176,7 @@ public:
         per-output mute form. */
     static std::vector<EffectCue> collectEffectCues (const juce::ValueTree& effectsData,
                                                      const WFSFileManager::ScopeMatrix& grid,
-                                                     int numEffects, int numOutputs,
+                                                     int numEffects, int highestOutput,
                                                      int* oneTokenRowsSkipped = nullptr)
     {
         std::vector<EffectCue> cues;
@@ -186,7 +186,7 @@ public:
                                 int instance, int band, int tap, int effectId)
                            {
                                appendEffectNodeCues (cues, node, nodeType, instance, band, tap, effectId,
-                                                     grid, numOutputs, oneTokenRowsSkipped);
+                                                     grid, highestOutput, oneTokenRowsSkipped);
                            });
 
         return cues;
@@ -241,7 +241,7 @@ public:
     static void forEachInScopeInputParameter (const juce::ValueTree& inputData,
                                               int channelIndex,
                                               const WFSFileManager::ExtendedSnapshotScope& scope,
-                                              int numOutputs,
+                                              int highestOutput,
                                               Visit&& visit)
     {
         const auto& inputMappings = OSCMessageBuilder::getInputMappings();
@@ -266,7 +266,7 @@ public:
                 if (paramId == WFSParameterIDs::inputSamplerActiveSet)
                     value = juce::var (value.toString().getIntValue() + 1);
                 else if (paramId == WFSParameterIDs::inputMutes)
-                    value = juce::var (WFSValueTreeState::normaliseMuteList (value, numOutputs));
+                    value = juce::var (WFSValueTreeState::normaliseMuteList (value, highestOutput));
 
                 const bool isPosition = paramId == WFSParameterIDs::inputPositionX
                                      || paramId == WFSParameterIDs::inputPositionY
@@ -487,7 +487,7 @@ private:
     static void appendEffectNodeCues (std::vector<EffectCue>& cues, const juce::ValueTree& node,
                                       const juce::Identifier& nodeType, int instance, int band, int tap,
                                       int effectId, const WFSFileManager::ScopeMatrix& grid,
-                                      int numOutputs, int* oneTokenRowsSkipped)
+                                      int highestOutput, int* oneTokenRowsSkipped)
     {
         using Kind = OSCMessageRouter::ParsedEffectMessage::Kind;
         const auto& paths = OSCMessageBuilder::getEffectMappings();
@@ -537,7 +537,7 @@ private:
                 case Kind::Row:
                 {
                     const auto text = paramId == WFSParameterIDs::effectMutes
-                                          ? WFSValueTreeState::normaliseMuteList (value, numOutputs)
+                                          ? WFSValueTreeState::normaliseMuteList (value, highestOutput)
                                           : value.toString().trim();
 
                     // A row is ONE string. A lone number is not one: the receiver
@@ -762,10 +762,10 @@ private:
         int channelId,
         const WFSFileManager::ExtendedSnapshotScope& scope,
         int qlabPatchNumber,
-        int numOutputs,
+        int highestOutput,
         int& cueCounter)
     {
-        forEachInScopeInputParameter (inputData, channelIndex, scope, numOutputs,
+        forEachInScopeInputParameter (inputData, channelIndex, scope, highestOutput,
             [&] (const juce::Identifier& paramId, const juce::String& oscPath,
                  const juce::var& value, bool isMuteList)
             {

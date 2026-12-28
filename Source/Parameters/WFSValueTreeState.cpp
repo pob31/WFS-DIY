@@ -2,6 +2,7 @@
 #include "../Network/OSCParameterBounds.h"
 #include "../Shared/PluginAdmMapping.h"
 #include "../Helpers/CoordinateConverter.h"
+#include "../Helpers/OutputAutoPatch.h"
 #include "../WFSLogger.h"
 #include "../Sampler/SamplerData.h"
 #include "VarCoercion.h"
@@ -245,12 +246,14 @@ WFSValueTreeState::WFSValueTreeState()
         // <id> <out> <v> parses the SECOND argument as the value, reverbMutes has
         // no bounds entry so valueWithinBounds waves it through, and the row
         // became "2". All three share ONE rule because a column really is the
-        // same thing in all three - an output index - so the row follows the live
-        // output count. That is precisely what separates them from the four send
-        // rows below, whose columns are input numbers and effect indexes.
+        // same thing in all three - an output's permanent NUMBER - so the row
+        // reaches up to the highest live one. That is precisely what separates
+        // them from the four send rows below, whose columns are input numbers and
+        // effect numbers.
         if (property == inputMutes || property == reverbMutes || property == effectMutes)
         {
-            if (isPackedRowWrite (proposed, getNumOutputChannels()))
+            const int highest = getHighestOutputNumber();
+            if (isPackedRowWrite (proposed, highest))
             {
                 // MERGED onto the stored row, never padded over it, and fitted to
                 // a width that can only grow. A writer speaks for the columns it
@@ -260,13 +263,13 @@ WFSValueTreeState::WFSValueTreeState()
                 // top half, the second must not be cut. Same rule as the refit in
                 // setNumOutputChannels, and for the same reason.
                 const juce::String row = mergePackedRow (node.getProperty (property), proposed);
-                return juce::var (normaliseMuteList (row, perOutputRowWidth (row, getNumOutputChannels())));
+                return juce::var (normaliseMuteList (row, perOutputRowWidth (row, highest)));
             }
 
             logRefusedRowWrite (property, proposed);
             return node.hasProperty (property)
                        ? node.getProperty (property)
-                       : juce::var (normaliseMuteList ({}, getNumOutputChannels()));
+                       : juce::var (normaliseMuteList ({}, highest));
         }
 
         // THE FOUR SEND ROWS. Same protection, DIFFERENT SHAPE, and the
@@ -952,11 +955,33 @@ juce::String WFSValueTreeState::normaliseMuteList (const juce::var& list, int nu
     return tokens.joinIntoString (",");
 }
 
-int WFSValueTreeState::perOutputRowWidth (const juce::var& row, int numOutputs)
+int WFSValueTreeState::perOutputRowWidth (const juce::var& row, int highestOutputNumber)
 {
     juce::StringArray tokens;
     tokens.addTokens (row.toString(), ",", "");
-    return juce::jmax (numOutputs, tokens.size());
+    return juce::jmax (highestOutputNumber, tokens.size());
+}
+
+std::vector<uint8_t> WFSValueTreeState::perOutputRowBySlot (const juce::var& row) const
+{
+    juce::StringArray tokens;
+    tokens.addTokens (row.toString(), ",", "");
+
+    std::vector<uint8_t> bySlot (static_cast<size_t> (getNumOutputChannels()), 0);
+    for (size_t slot = 0; slot < bySlot.size(); ++slot)
+        // Out of range reads as an empty token, which is not muted
+        bySlot[slot] = tokens[getOutputChannelNumber (static_cast<int> (slot)) - 1].getIntValue() != 0 ? 1 : 0;
+    return bySlot;
+}
+
+juce::String WFSValueTreeState::perOutputRowWithSlots (const juce::var& row, const std::vector<uint8_t>& bySlot) const
+{
+    juce::StringArray tokens;
+    tokens.addTokens (normaliseMuteList (row, perOutputRowWidth (row, getHighestOutputNumber())), ",", "");
+    for (size_t slot = 0; slot < bySlot.size(); ++slot)
+        if (const int number = getOutputChannelNumber (static_cast<int> (slot)); number > 0)
+            tokens.set (number - 1, bySlot[slot] != 0 ? "1" : "0");
+    return tokens.joinIntoString (",");
 }
 
 bool WFSValueTreeState::isPackedRowWrite (const juce::var& proposed, int expectedColumns)
@@ -1005,16 +1030,15 @@ juce::String WFSValueTreeState::mergePackedRow (const juce::var& existing, const
     return row.joinIntoString (",");
 }
 
-bool WFSValueTreeState::setInputOutputMute (int channelIndex, int outputIndex, bool muted)
+bool WFSValueTreeState::setInputOutputMute (int channelIndex, int outputSlot, bool muted)
 {
-    const int numOutputs = getNumOutputChannels();
-    if (! getInputMutesSection (channelIndex).isValid() || outputIndex < 0 || outputIndex >= numOutputs)
+    if (! getInputMutesSection (channelIndex).isValid() || ! juce::isPositiveAndBelow (outputSlot, getNumOutputChannels()))
         return false;
 
-    juce::StringArray tokens;
-    tokens.addTokens (normaliseMuteList (getInputParameter (channelIndex, inputMutes), numOutputs), ",", "");
-    tokens.set (outputIndex, muted ? "1" : "0");
-    setInputParameter (channelIndex, inputMutes, tokens.joinIntoString (","));
+    const auto row = getInputParameter (channelIndex, inputMutes);
+    auto bySlot = perOutputRowBySlot (row);
+    bySlot[static_cast<size_t> (outputSlot)] = muted ? 1 : 0;
+    setInputParameter (channelIndex, inputMutes, perOutputRowWithSlots (row, bySlot));
     return true;
 }
 
@@ -1040,12 +1064,15 @@ void WFSValueTreeState::beginEditStep (const juce::String& name)
 
 namespace
 {
-    /** Where a node is: its place under each parent, up to the root. */
+    /** Where a node is: its place under each parent, up to the root. An output is
+        known by its number, which it keeps when the list is rearranged. */
     juce::String treePathOf (juce::ValueTree node)
     {
         juce::String path;
         for (auto parent = node.getParent(); parent.isValid(); node = parent, parent = node.getParent())
-            path = node.getType().toString() + juce::String (parent.indexOf (node)) + "/" + path;
+            path = node.getType().toString()
+                 + (node.hasType (Output) ? "#" + node.getProperty (id).toString() : juce::String (parent.indexOf (node)))
+                 + "/" + path;
         return path;
     }
 }
@@ -1097,27 +1124,28 @@ void WFSValueTreeState::applyMuteMacro (const juce::Identifier& macroId, int cha
     if (raw.isVoid() || macro < 1 || macro > 25)
         return;
 
-    const int numOutputs = getNumOutputChannels();
-    auto row = juce::StringArray::fromTokens (normaliseMuteList (raw, perOutputRowWidth (raw, numOutputs)), ",", "");
-    for (int i = 0; i < juce::jmin (numOutputs, row.size()); ++i)
+    auto row = perOutputRowBySlot (raw);
+    for (int i = 0; i < static_cast<int> (row.size()); ++i)
     {
-        bool muted = row[i] == "1";
+        auto& cell = row[static_cast<size_t> (i)];
+        const int number = getOutputChannelNumber (i);
+        bool muted = cell != 0;
         switch (macro)
         {
             case 1: muted = true;          break;
             case 2: muted = false;         break;
             case 3: muted = ! muted;       break;
-            case 4: muted = i % 2 == 0;    break;   // outputs 1, 3, 5...
-            case 5: muted = i % 2 == 1;    break;
+            case 4: muted = number % 2 == 1; break;   // outputs 1, 3, 5...
+            case 5: muted = number % 2 == 0; break;
             default:
                 if (WFSVar::toInt (getOutputParameter (i, outputArray)) == (macro - 6) / 2 + 1)
                     muted = macro % 2 == 0;
                 break;
         }
-        row.set (i, muted ? "1" : "0");
+        cell = muted ? 1 : 0;
     }
 
-    const auto text = row.joinIntoString (",");
+    const auto text = perOutputRowWithSlots (raw, row);
     if (input)       setInputParameter (channelIndex, rowId, text);
     else if (effect) setEffectParameter (channelIndex, rowId, text);
     else             setReverbParameter (channelIndex, rowId, text);
@@ -4635,119 +4663,375 @@ void WFSValueTreeState::setNumInputChannels (int numChannels)
     inputs.setProperty (count, inputs.getNumChildren(), nullptr);
 }
 
-void WFSValueTreeState::setNumOutputChannels (int numChannels, int previousCount)
+//==============================================================================
+// Output channels: permanent numbers, display order (see the header)
+//==============================================================================
+
+int WFSValueTreeState::getOutputChannelNumber (int slot) const
+{
+    const auto output = getOutputsState().getChild (slot);
+    return output.isValid() ? static_cast<int> (output.getProperty (id, 0)) : 0;
+}
+
+int WFSValueTreeState::getSlotForOutputNumber (int number) const
+{
+    const int total = getNumOutputChannels();
+    if (number <= 0)
+        return -1;
+    if (number <= total && getOutputChannelNumber (number - 1) == number)
+        return number - 1;   // the list was never rearranged
+    for (int slot = 0; slot < total; ++slot)
+        if (getOutputChannelNumber (slot) == number)
+            return slot;
+    return -1;
+}
+
+int WFSValueTreeState::getHighestOutputNumber() const
+{
+    int highest = 0;
+    for (int slot = getNumOutputChannels(); --slot >= 0;)
+        highest = juce::jmax (highest, getOutputChannelNumber (slot));
+    return highest;
+}
+
+int WFSValueTreeState::getNextOutputNumber() const
+{
+    if (const int next = getHighestOutputNumber() + 1; next <= maxOutputChannels)
+        return next;
+    for (int number = 1; number <= maxOutputChannels; ++number)
+        if (getSlotForOutputNumber (number) < 0)
+            return number;
+    return 0;
+}
+
+void WFSValueTreeState::forEachPerOutputRow (const std::function<void (juce::ValueTree, const juce::Identifier&)>& visit)
+{
+    for (int i = 0; i < getInputsState().getNumChildren(); ++i)
+        if (auto mutes = getInputMutesSection (i); mutes.isValid())
+            visit (mutes, inputMutes);
+    // Never INVENT a row on a node that has none
+    for (int i = 0; i < getNumReverbChannels(); ++i)
+        if (auto section = getReverbReturnSection (i); section.hasProperty (reverbMutes))
+            visit (section, reverbMutes);
+    for (int i = 0; i < getNumEffectChannels(); ++i)
+        if (auto section = getEffectReturnSection (i); section.hasProperty (effectMutes))
+            visit (section, effectMutes);
+}
+
+void WFSValueTreeState::clearPerOutputColumn (int outputNumber)
+{
+    forEachPerOutputRow ([outputNumber] (juce::ValueTree section, const juce::Identifier& rowId)
+    {
+        auto tokens = juce::StringArray::fromTokens (section.getProperty (rowId).toString(), ",", "");
+        if (outputNumber < 1 || outputNumber > tokens.size() || tokens[outputNumber - 1].getIntValue() == 0)
+            return;
+        tokens.set (outputNumber - 1, "0");
+        section.setProperty (rowId, tokens.joinIntoString (","), nullptr);
+    });
+}
+
+void WFSValueTreeState::remapPerOutputColumns (const std::map<int, int>& oldToNewNumbers)
+{
+    if (std::all_of (oldToNewNumbers.begin(), oldToNewNumbers.end(), [] (const auto& p) { return p.first == p.second; }))
+        return;
+
+    int widest = 0;
+    for (const auto& [from, to] : oldToNewNumbers)
+        widest = juce::jmax (widest, from, to);
+
+    // One pass, every read from `before`, for the reason
+    // remapEffectSendColumnsByInputNumber gives. A column no live output owns is
+    // left alone; one whose owner moved away and nothing moved into is cleared.
+    forEachPerOutputRow ([&] (juce::ValueTree section, const juce::Identifier& rowId)
+    {
+        const auto stored = section.getProperty (rowId);
+        const auto before = juce::StringArray::fromTokens (normaliseMuteList (stored, perOutputRowWidth (stored, widest)), ",", "");
+        auto after = before;
+        for (const auto& [from, to] : oldToNewNumbers)
+            after.set (from - 1, "0");
+        for (const auto& [from, to] : oldToNewNumbers)
+            after.set (to - 1, before[from - 1]);
+        section.setProperty (rowId, after.joinIntoString (","), nullptr);
+    });
+}
+
+void WFSValueTreeState::refitPerOutputRows (int previousHighest)
+{
+    const int highest = getHighestOutputNumber();
+    forEachPerOutputRow ([highest, previousHighest] (juce::ValueTree section, const juce::Identifier& rowId)
+    {
+        // Update input mute arrays. The old mute grid wrote every one of its
+        // buttons, hidden ones included: 128 entries, 64 before the output cap was
+        // raised. On a smaller rig, the entries of such a list past the outputs
+        // that existed were never a choice anyone made, so outputs this resize adds
+        // start unmuted. Any other length is kept whole: a list longer than the
+        // live outputs can carry real mutes, brought back by a standalone input
+        // reload or a snapshot recall before the count caught up. (A real 64- or
+        // 128-entry list reloaded that way onto fewer outputs is the one case this
+        // cannot tell apart; its added outputs start unmuted too, and it is the one
+        // case in which a row is still CUT BACK.) Only inputMutes: nothing has ever
+        // written a reverb or effect row at any width but the live one.
+        const auto row = section.getProperty (rowId);
+        const int stored = juce::StringArray::fromTokens (row.toString(), ",", "").size();
+        const bool oldGridList = rowId == inputMutes && stored > previousHighest
+                                 && (stored == maxOutputChannels || stored == 64);
+
+        // NEVER NARROWER THAN WHAT IS STORED, outside that legacy case. Fitting
+        // the row to the live outputs in BOTH directions means a rig that shrinks
+        // deletes the mutes of the outputs it dropped and pads "0" back in their
+        // place when the rig returns - an interface that disappears and comes
+        // back, a System Config edit undone - with no error and nothing in the
+        // log. The columns of outputs that are not there today are not stale:
+        // they are the operator's mutes for them.
+        section.setProperty (rowId,
+                             normaliseMuteList (row,
+                                                oldGridList ? highest : perOutputRowWidth (row, highest),
+                                                oldGridList ? previousHighest : std::numeric_limits<int>::max()),
+                             nullptr);
+    });
+}
+
+void WFSValueTreeState::publishOutputCount()
+{
+    // Written directly, NOT via setParameter, which routes it back to setNumOutputChannels
+    auto outputs = getOutputsState();
+    if (auto io = getIOState(); io.isValid())
+        io.setProperty (outputChannels, outputs.getNumChildren(), nullptr);
+    outputs.setProperty (count, outputs.getNumChildren(), nullptr);
+}
+
+void WFSValueTreeState::setNumOutputChannels (int numChannels, int previousHighest)
 {
     numChannels = juce::jlimit (1, maxOutputChannels, numChannels);
     auto outputs = getOutputsState();
-    int currentCount = outputs.getNumChildren();
-    if (previousCount < 0)
-        previousCount = currentCount;
+    const int currentCount = outputs.getNumChildren();
+    if (previousHighest < 0)
+        previousHighest = getHighestOutputNumber();
 
     // Not undoable, like the input and effect counts. The global undo replays
     // on the tree alone: it took outputs away under a running engine, which
     // kept its old shape until the next cue found the difference and stopped.
-    if (numChannels > currentCount)
+    while (outputs.getNumChildren() < numChannels)
     {
-        // Add new channels
-        for (int i = currentCount; i < numChannels; ++i)
-            outputs.appendChild (createDefaultOutputChannel (i), nullptr);
+        const int number = getNextOutputNumber();
+        if (number <= getHighestOutputNumber())
+            clearPerOutputColumn (number);   // the mutes of an output deleted long ago
+        outputs.appendChild (createDefaultOutputChannel (number), nullptr);
     }
-    else if (numChannels < currentCount)
-    {
-        // Remove excess channels
-        while (outputs.getNumChildren() > numChannels)
-            outputs.removeChild (outputs.getNumChildren() - 1, nullptr);
-    }
+    while (outputs.getNumChildren() > numChannels)
+        outputs.removeChild (outputs.getNumChildren() - 1, nullptr);
 
-    // Update the count property directly (NOT via setParameter) so the
-    // setParameter -> setNumOutputChannels routing in setParameter doesn't
-    // recurse into us.
-    {
-        auto io = getIOState();
-        if (io.isValid())
-            io.setProperty (outputChannels, numChannels, nullptr);
-    }
-    outputs.setProperty (count, numChannels, nullptr);
-
-    // Update input mute arrays. The old mute grid wrote every one of its
-    // buttons, hidden ones included: 128 entries, 64 before the output cap was
-    // raised. On a smaller rig, the entries of such a list past the outputs
-    // that existed were never a choice anyone made, so outputs this resize adds
-    // start unmuted. Any other length is kept whole: a list longer than the
-    // live count can carry real mutes, brought back by a standalone input
-    // reload or a snapshot recall before the count caught up. (A real 64- or
-    // 128-entry list reloaded that way onto fewer outputs is the one case this
-    // cannot tell apart; its added outputs start unmuted too, and it is the one
-    // case in which a row is still CUT BACK to the live count.)
-    auto inputs = getInputsState();
-    for (int i = 0; i < inputs.getNumChildren(); ++i)
-    {
-        auto mutesTree = getInputMutesSection (i);
-        if (! mutesTree.isValid())
-            continue;
-
-        const auto list = mutesTree.getProperty (inputMutes);
-        juce::StringArray tokens;
-        tokens.addTokens (list.toString(), ",", "");
-        const bool oldGridList = tokens.size() > previousCount
-                                 && (tokens.size() == maxOutputChannels || tokens.size() == 64);
-
-        // NEVER NARROWER THAN WHAT IS STORED, outside that legacy case. Fitting
-        // the row to the live count in BOTH directions means a rig that shrinks
-        // deletes the mutes of the outputs it dropped and pads "0" back in their
-        // place when the rig returns - an interface that disappears and comes
-        // back, a System Config edit undone - with no error and nothing in the
-        // log. The columns past the live count are not stale: they are the
-        // operator's mutes for outputs that are not there today.
-        mutesTree.setProperty (inputMutes,
-                               normaliseMuteList (list,
-                                                  oldGridList ? numChannels
-                                                              : perOutputRowWidth (list, numChannels),
-                                                  oldGridList ? previousCount : std::numeric_limits<int>::max()),
-                               nullptr);
-    }
-
-    // THE OTHER TWO FAMILIES THAT CARRY THE SAME ROW, and until now neither was
-    // refitted here. A reverb's row kept whatever width it was created at, and
-    // self-healed only because ReverbTab rewrites it whole whenever the operator
-    // opens that tab - with a hard-coded fallback of 16, which is what hid the
-    // gap for so long. An effect's row would have inherited exactly that. Both
-    // are per-OUTPUT rows, so the live output count is their width, which is the
-    // one thing that makes them unlike the four <Sends> rows: those are keyed by
-    // input number and by effect index, neither of which has anything to do with
-    // how many outputs the rig has, so nothing here touches them.
-    //
-    // No legacy keepTokens window, deliberately. That exists for inputMutes
-    // because an old grid wrote 64 or 128 entries whatever the rig was; nothing
-    // has ever written a reverb or effect row at any width but the live count.
-    //
-    // AND THE FIT ONLY EVER GROWS, which is the half a width-shaped reading of
-    // this misses. PADDING is what these two rows were missing. TRIMMING is what
-    // would make adding them here destructive: reverbMutes has shipped for years
-    // and a temporary drop to fewer outputs has always been survivable precisely
-    // because nothing refitted it. normaliseMuteList pads AND cuts, so the width
-    // it is handed has to be the one that cannot lose a column.
-    auto refitPerOutputRow = [this, numChannels] (juce::ValueTree returnSection,
-                                                  const juce::Identifier& rowId)
-    {
-        if (! returnSection.isValid() || ! returnSection.hasProperty (rowId))
-            return;   // never INVENT a row on a node that has none
-
-        const auto stored = returnSection.getProperty (rowId);
-        returnSection.setProperty (rowId,
-                                   normaliseMuteList (stored, perOutputRowWidth (stored, numChannels)),
-                                   nullptr);
-    };
-
-    for (int i = 0; i < getNumReverbChannels(); ++i)
-        refitPerOutputRow (getReverbReturnSection (i), reverbMutes);
-
-    for (int i = 0; i < getNumEffectChannels(); ++i)
-        refitPerOutputRow (getEffectReturnSection (i), effectMutes);
+    normalizeOutputPatchRows();   // both ends of the list are the end of the patch
+    publishOutputCount();
+    refitPerOutputRows (previousHighest);
 
     // Entries recorded before the change can name channels that are gone.
     if (numChannels != currentCount)
         clearAllUndoHistories();
+}
+
+juce::Result WFSValueTreeState::addOutputChannel()
+{
+    const int total = getNumOutputChannels();
+    if (total >= maxOutputChannels)
+        return juce::Result::fail ("output list is full (" + juce::String (maxOutputChannels) + " channels)");
+
+    setNumOutputChannels (total + 1);
+    return juce::Result::ok();
+}
+
+juce::Result WFSValueTreeState::removeOutputChannel (int outputNumber)
+{
+    const int slot = getSlotForOutputNumber (outputNumber);
+    if (slot < 0)
+        return juce::Result::fail ("output " + juce::String (outputNumber) + " is not live");
+    if (getNumOutputChannels() <= 1)
+        return juce::Result::fail ("at least one output is required");
+
+    forgetEqShapes (getOutputState (slot));
+    getOutputsState().removeChild (slot, nullptr);
+    removeOutputPatchRow (slot);
+
+    // This output is deleted, not away for a day: whoever gets its number later
+    // starts unmuted. (A smaller output COUNT keeps the columns.)
+    clearPerOutputColumn (outputNumber);
+
+    publishOutputCount();
+    if (! areChannelNumbersUserOwned())
+        compactOutputNumbersToDisplayOrder();
+    clearAllUndoHistories();
+    return juce::Result::ok();
+}
+
+juce::Result WFSValueTreeState::moveOutputChannel (int outputNumber, int targetSlot)
+{
+    const int from = getSlotForOutputNumber (outputNumber);
+    if (from < 0)
+        return juce::Result::fail ("output " + juce::String (outputNumber) + " is not live");
+
+    std::vector<int> order;
+    for (int slot = 0; slot < getNumOutputChannels(); ++slot)
+        if (slot != from)
+            order.push_back (getOutputChannelNumber (slot));
+    order.insert (order.begin() + juce::jlimit (0, static_cast<int> (order.size()), targetSlot), outputNumber);
+    return rearrangeOutputs (order);
+}
+
+juce::Result WFSValueTreeState::rearrangeOutputs (const std::vector<int>& numbersInDisplayOrder)
+{
+    arrangeOutputsByNumber (numbersInDisplayOrder);
+    if (! areChannelNumbersUserOwned())
+        compactOutputNumbersToDisplayOrder();
+    clearAllUndoHistories();
+    return juce::Result::ok();
+}
+
+void WFSValueTreeState::moveOutputChannelNodeAndRow (int fromSlot, int toSlot)
+{
+    getOutputsState().moveChild (fromSlot, toSlot, nullptr);
+
+    auto patch = getAudioPatchState().getChildWithName (OutputPatch);
+    auto rowsArr = juce::StringArray::fromTokens (patch.getProperty (patchData).toString(), ";", "");
+    if (! patch.isValid() || ! juce::isPositiveAndBelow (fromSlot, rowsArr.size()) || ! juce::isPositiveAndBelow (toSlot, rowsArr.size()))
+        return;
+    rowsArr.move (fromSlot, toSlot);   // same semantics as ValueTree::moveChild
+    patch.setProperty (patchData, rowsArr.joinIntoString (";"), nullptr);
+}
+
+void WFSValueTreeState::removeOutputPatchRow (int slot)
+{
+    auto patch = getAudioPatchState().getChildWithName (OutputPatch);
+    auto rowsArr = juce::StringArray::fromTokens (patch.getProperty (patchData).toString(), ";", "");
+    if (! patch.isValid() || ! juce::isPositiveAndBelow (slot, rowsArr.size()))
+        return;
+    rowsArr.remove (slot);
+    patch.setProperty (patchData, rowsArr.joinIntoString (";"), nullptr);
+    patch.setProperty (rows, rowsArr.size(), nullptr);
+    recomputePatchCols();
+}
+
+void WFSValueTreeState::normalizeOutputPatchRows()
+{
+    auto patch = getAudioPatchState().getChildWithName (OutputPatch);
+    if (! patch.isValid())
+        return;
+
+    const int total = getNumOutputChannels();
+    auto rowsArr = juce::StringArray::fromTokens (patch.getProperty (patchData).toString(), ";", "");
+    if (rowsArr.size() == total)
+        return;
+
+    if (rowsArr.size() > total)
+        rowsArr.removeRange (total, rowsArr.size() - total);
+    else
+        OutputAutoPatch::growRows (rowsArr, total, static_cast<int> (patch.getProperty (cols, maxOutputChannels)),
+                                   getBinauralOutputChannel());
+
+    patch.setProperty (patchData, rowsArr.joinIntoString (";"), nullptr);
+    patch.setProperty (rows, total, nullptr);
+    recomputePatchCols();
+}
+
+void WFSValueTreeState::compactOutputNumbersToDisplayOrder()
+{
+    auto outputs = getOutputsState();
+    std::map<int, int> oldToNew;
+    for (int slot = 0; slot < outputs.getNumChildren(); ++slot)
+        if (const int number = getOutputChannelNumber (slot); number > 0)
+            oldToNew[number] = slot + 1;
+
+    if (std::any_of (oldToNew.begin(), oldToNew.end(), [] (const auto& p) { return p.first != p.second; }))
+        forgetEqShapes (outputs);   // kept by number
+
+    for (int slot = 0; slot < outputs.getNumChildren(); ++slot)
+    {
+        auto output = outputs.getChild (slot);
+        const int before = getOutputChannelNumber (slot);
+        if (before == slot + 1)
+            continue;
+        output.setProperty (id, slot + 1, nullptr);
+
+        // A name nobody typed says the number, and follows it
+        if (auto channel = output.getChildWithName (Channel);
+            channel.getProperty (outputName).toString() == getDefaultOutputName (before - 1))
+            channel.setProperty (outputName, getDefaultOutputName (slot), nullptr);
+    }
+    remapPerOutputColumns (oldToNew);
+}
+
+bool WFSValueTreeState::migrateOutputChannelModel()
+{
+    // A hand-edited file with missing, doubled or impossible numbers gets one
+    // dense renumber. The mute rows are left: there is no telling whose they were.
+    auto outputs = getOutputsState();
+    juce::SortedSet<int> seen;
+    for (int slot = 0; slot < outputs.getNumChildren(); ++slot)
+        if (const int number = getOutputChannelNumber (slot); number > 0 && number <= maxOutputChannels)
+            seen.add (number);
+    if (seen.size() == outputs.getNumChildren())
+        return false;
+    for (int slot = 0; slot < outputs.getNumChildren(); ++slot)
+        outputs.getChild (slot).setProperty (id, slot + 1, nullptr);
+    return true;
+}
+
+juce::ValueTree WFSValueTreeState::buildOutputChannelInventory() const
+{
+    juce::ValueTree inventory (OutputChannelList);
+    for (int slot = 0; slot < getNumOutputChannels(); ++slot)
+        if (const int number = getOutputChannelNumber (slot); number > 0)
+            inventory.appendChild (juce::ValueTree (Ch, { { chNumber, number } }), nullptr);
+    return inventory;
+}
+
+void WFSValueTreeState::applyOutputChannelInventory (const juce::ValueTree& inventory, int countWithoutInventory)
+{
+    std::vector<int> wanted;
+    for (const auto& ch : inventory)
+        if (const int number = static_cast<int> (ch.getProperty (chNumber, 0));
+            ch.hasType (Ch) && number > 0 && number <= maxOutputChannels
+            && std::find (wanted.begin(), wanted.end(), number) == wanted.end())
+            wanted.push_back (number);
+
+    // Written before outputs could be rearranged: they are 1 to N, in order
+    if (wanted.empty())
+        for (int number = 1; number <= juce::jlimit (1, maxOutputChannels, countWithoutInventory); ++number)
+            wanted.push_back (number);
+
+    auto outputs = getOutputsState();
+    const int previousHighest = getHighestOutputNumber();
+    normalizeOutputPatchRows();   // a row per output, or the rows below would go with the wrong one
+
+    for (int slot = outputs.getNumChildren(); --slot >= 0;)
+        if (std::find (wanted.begin(), wanted.end(), getOutputChannelNumber (slot)) == wanted.end())
+        {
+            outputs.removeChild (slot, nullptr);
+            removeOutputPatchRow (slot);
+        }
+
+    for (const int number : wanted)
+        if (getSlotForOutputNumber (number) < 0)
+            outputs.appendChild (createDefaultOutputChannel (number), nullptr);
+    normalizeOutputPatchRows();
+
+    arrangeOutputsByNumber (wanted);
+    publishOutputCount();
+    refitPerOutputRows (previousHighest);
+    clearAllUndoHistories();
+}
+
+void WFSValueTreeState::arrangeOutputsByNumber (const std::vector<int>& numbersInDisplayOrder)
+{
+    int target = 0;
+    for (const int number : numbersInDisplayOrder)
+    {
+        const int from = getSlotForOutputNumber (number);   // earlier moves have shifted the slots
+        if (from < target)
+            continue;   // not live, or listed twice
+        if (from != target)
+            moveOutputChannelNodeAndRow (from, target);
+        ++target;
+    }
 }
 
 void WFSValueTreeState::setNumReverbChannels (int numChannels)
@@ -5169,7 +5453,7 @@ void WFSValueTreeState::resetOutputToDefaults (int channelIndex)
     if (output.isValid())
     {
         beginUndoTransaction ("Reset Output " + juce::String (channelIndex + 1));
-        auto newOutput = createDefaultOutputChannel (channelIndex);
+        auto newOutput = createDefaultOutputChannel (getOutputChannelNumber (channelIndex));
         output.copyPropertiesAndChildrenFrom (newOutput, getActiveUndoManager());
     }
 }
@@ -5372,6 +5656,7 @@ void WFSValueTreeState::replaceState (const juce::ValueTree& newState)
         // schema template stamps inputChannelType=mono, which would otherwise
         // preempt the legacy tail-split stamp for pre-rework files.
         migrateInputChannelModel();
+        migrateOutputChannelModel();
         // Strays that older files carry in <IO> because nothing stamped them
         // anywhere. Must precede ensureCompleteSchema, or the backfill stamps a
         // default in the proper section and the real value stays orphaned.
@@ -5536,7 +5821,7 @@ void WFSValueTreeState::backfillChannelsFromTemplate (const juce::Identifier& ch
             continue;
 
         const auto tmpl = channelType == Input  ? createDefaultInputChannel (index)
-                        : channelType == Output ? createDefaultOutputChannel (index)
+                        : channelType == Output ? createDefaultOutputChannel (index + 1)
                                                 : createDefaultReverbChannel (index, total);
         backfillFromTemplate (child, tmpl, nullptr);
         ++index;
@@ -5592,7 +5877,7 @@ void WFSValueTreeState::ensureCompleteSchema()
             auto child = outputs.getChild (i);
             if (! child.hasType (Output))
                 continue;
-            auto tmpl = createDefaultOutputChannel (i);
+            auto tmpl = createDefaultOutputChannel (i + 1);
             backfillFromTemplate (child, tmpl, um);
         }
     }
@@ -5833,7 +6118,8 @@ int WFSValueTreeState::resolveChannelIndex (const juce::ValueTree& changedNode) 
     // The notified index is the SLOT (dense child index): for inputs the id
     // is the permanent channel number and the list may have gaps, so it must
     // go through the number->slot lookup — id - 1 would point at the wrong
-    // channel. Outputs/reverbs/effects stay dense (id == index + 1).
+    // channel. Outputs have permanent numbers and gaps too. Reverbs and effects
+    // stay dense (id == index + 1).
     //
     // The walk is exactly two levels, which is what an <Effect> needs: a flat
     // section is the parent, and a <Band> or <Tap> under a module node makes
@@ -5843,6 +6129,8 @@ int WFSValueTreeState::resolveChannelIndex (const juce::ValueTree& changedNode) 
     {
         if (node.getType() == Input)
             return getSlotForChannelNumber (static_cast<int> (node.getProperty (id)));
+        if (node.getType() == Output)
+            return getOutputsState().indexOf (node);
         return static_cast<int> (node.getProperty (id)) - 1;
     };
 
@@ -6439,7 +6727,7 @@ void WFSValueTreeState::createOutputsSection()
     outputs.setProperty (count, outputChannelsDefault, nullptr);
 
     for (int i = 0; i < outputChannelsDefault; ++i)
-        outputs.appendChild (createDefaultOutputChannel (i), nullptr);
+        outputs.appendChild (createDefaultOutputChannel (i + 1), nullptr);
 
     state.appendChild (outputs, nullptr);
 }
@@ -6570,7 +6858,7 @@ juce::ValueTree WFSValueTreeState::createDefaultInputChannel (int index, int tot
     input.appendChild (createInputHackousticsSection(), nullptr);
     input.appendChild (createInputLFOSection(), nullptr);
     input.appendChild (createInputAutoMotionSection(), nullptr);
-    input.appendChild (createInputMutesSection (getNumOutputChannels()), nullptr);
+    input.appendChild (createInputMutesSection (getHighestOutputNumber()), nullptr);
     input.appendChild (createInputGradientMapsSection(), nullptr);
     input.appendChild (createInputSamplerSection(), nullptr);
 
@@ -6864,12 +7152,12 @@ juce::ValueTree WFSValueTreeState::createInputSamplerSection()
     return sampler;
 }
 
-juce::ValueTree WFSValueTreeState::createDefaultOutputChannel (int index)
+juce::ValueTree WFSValueTreeState::createDefaultOutputChannel (int number)
 {
     juce::ValueTree output (Output);
-    output.setProperty (id, index + 1, nullptr);
+    output.setProperty (id, number, nullptr);
 
-    output.appendChild (createOutputChannelSection (index), nullptr);
+    output.appendChild (createOutputChannelSection (number), nullptr);
     output.appendChild (createOutputPositionSection(), nullptr);
     output.appendChild (createOutputOptionsSection(), nullptr);
     output.appendChild (createOutputEQSection(), nullptr);
@@ -6877,10 +7165,10 @@ juce::ValueTree WFSValueTreeState::createDefaultOutputChannel (int index)
     return output;
 }
 
-juce::ValueTree WFSValueTreeState::createOutputChannelSection (int index)
+juce::ValueTree WFSValueTreeState::createOutputChannelSection (int number)
 {
     juce::ValueTree channel (Channel);
-    channel.setProperty (outputName, getDefaultOutputName (index), nullptr);
+    channel.setProperty (outputName, getDefaultOutputName (number - 1), nullptr);
     channel.setProperty (outputArray, outputArrayDefault, nullptr);
     channel.setProperty (outputApplyToArray, outputApplyToArrayDefault, nullptr);
     channel.setProperty (outputAttenuation, outputAttenuationDefault, nullptr);
@@ -6947,7 +7235,7 @@ juce::ValueTree WFSValueTreeState::createDefaultReverbChannel (int index, int to
     reverb.appendChild (createReverbFeedSection (
                             getDefaultReverbNode (index, totalCount).orientationDeg), nullptr);
     reverb.appendChild (createReverbEQSection(), nullptr);
-    reverb.appendChild (createReverbReturnSection (getNumOutputChannels()), nullptr);
+    reverb.appendChild (createReverbReturnSection (getHighestOutputNumber()), nullptr);
 
     return reverb;
 }
@@ -7218,7 +7506,7 @@ juce::ValueTree WFSValueTreeState::createDefaultEffectChannel (int index, int to
     effect.appendChild (createEffectChannelSection (index), nullptr);
     effect.appendChild (createEffectPositionSection (node), nullptr);
     effect.appendChild (createEffectFeedSection (node.orientationDeg), nullptr);
-    effect.appendChild (createEffectReturnSection (getNumOutputChannels()), nullptr);
+    effect.appendChild (createEffectReturnSection (getHighestOutputNumber()), nullptr);
     effect.appendChild (createEffectAutoMotionSection(), nullptr);
     effect.appendChild (createEffectLFOSection(), nullptr);
     effect.appendChild (createEffectChainSection(), nullptr);

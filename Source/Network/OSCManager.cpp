@@ -2910,6 +2910,12 @@ int OSCManager::resolveExternalInputSlot(int channelNumber)
     return state.getSlotForChannelNumber(channelNumber);
 }
 
+int OSCManager::resolveExternalOutputSlot(int outputNumber)
+{
+    state.markChannelNumbersUserOwned("inbound network message naming an output by number");
+    return state.getSlotForOutputNumber(outputNumber);
+}
+
 void OSCManager::handleStandardOSCMessage(const juce::OSCMessage& message,
                                           const juce::String& senderIP,
                                           int port,
@@ -3220,7 +3226,7 @@ void OSCManager::handleStandardOSCMessage(const juce::OSCMessage& message,
 
                         if (parsed.muteOutput > 0)
                         {
-                            if (! state.setInputOutputMute (channelIndex, parsed.muteOutput - 1,
+                            if (! state.setInputOutputMute (channelIndex, resolveExternalOutputSlot (parsed.muteOutput),
                                                             static_cast<int> (parsed.value) != 0))
                                 logger.logRejected (address, senderIP, port, transport,
                                                     "inputMutes: output " + juce::String (parsed.muteOutput)
@@ -3229,7 +3235,7 @@ void OSCManager::handleStandardOSCMessage(const juce::OSCMessage& message,
                         }
                         else
                         {
-                            // A whole list; the state fits it to the live outputs.
+                            // A whole list, one entry per output number
                             state.setInputParameter (channelIndex, WFSParameterIDs::inputMutes, parsed.value);
                         }
 
@@ -3324,7 +3330,7 @@ void OSCManager::handleStandardOSCMessage(const juce::OSCMessage& message,
         auto parsed = OSCMessageRouter::parseOutputMessage(message);
         if (parsed.valid)
         {
-            int channelIndex = parsed.channelId - 1;
+            const int channelIndex = resolveExternalOutputSlot(parsed.channelId);
             if (channelIndex >= 0 && (parsed.value.isDouble() || parsed.value.isString()))
             {
                 PendingParamUpdate upd { parsed.paramId, channelIndex, parsed.value, senderIP };

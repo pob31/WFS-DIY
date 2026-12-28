@@ -763,6 +763,11 @@ private:
         log. */
     void runChannelListSelfTest();
 
+    /** Hidden diagnostic (WFS_TEST_CHANNEL_ORDER=1): outputs put in another
+        order, added and taken out, on states of its own (ChannelOrderSelfTest)
+        and then on the live engine, which has to follow. */
+    void runChannelOrderSelfTest();
+
     /** Hidden diagnostic (WFS_TEST_STEREO_GEOMETRY=1): drives the pure
         WFSStereoImage mapping — no audio device, no GUI, no ValueTree — and
         asserts the invariants the stereo image is sold on: a width that means
@@ -1014,11 +1019,6 @@ private:
         itself. */
     void resolveLightpadZoneCollisions();
     void resendRemotePadConfig();
-    /** Output-patch grow/truncate (1:1 diagonal). Input rows are mirrored
-        per-op by the WFSValueTreeState structural channel ops (+ its
-        normalizeInputPatchRows for the config-load rewrite). */
-    void growPatchData(juce::ValueTree& patchTree, int newChannelCount, int numHardwareCols);
-
     /** Auto-diagonal companion for stereo pairs: rows with a patched L and no
         R get the next hardware column when it is free everywhere. Heuristic,
         never steals a claimed column, leaves fully unpatched rows alone. */

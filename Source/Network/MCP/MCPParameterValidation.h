@@ -213,24 +213,24 @@ inline ToolResult validateAgainstRegistry (const ParameterRegistryRecord* rec,
     return ToolResult::ok ({});
 }
 
-/** inputMutes is one list for the whole input: exactly one "0" or "1" per live
-    output, comma-separated. Anything else is refused, not fitted the way OSC
+/** inputMutes is one list for the whole input: exactly one "0" or "1" per output
+    number, from 1 to the highest live one, comma-separated. Anything else is refused, not fitted the way OSC
     input is: a label ("MUTE"), a number or a short list would unmute outputs
     the caller never named. ok() for every other variable. */
-inline ToolResult validateInputMuteList (const juce::String& variable, const juce::var& value, int numOutputs)
+inline ToolResult validateInputMuteList (const juce::String& variable, const juce::var& value, int highestOutput)
 {
     if (variable != "inputMutes")
         return ToolResult::ok ({});
 
-    const juce::String expected = " (expected " + juce::String (numOutputs)
-                                + " comma-separated entries, 0 = unmuted or 1 = muted, one per output;"
+    const juce::String expected = " (expected " + juce::String (highestOutput)
+                                + " comma-separated entries, 0 = unmuted or 1 = muted, one per output number;"
                                   " to change one output use input_set_output_mute)";
     if (! value.isString())
         return ToolResult::error ("invalid_args", "inputMutes takes the whole list as a string" + expected);
 
     juce::StringArray tokens;
     tokens.addTokens (value.toString(), ",", "");
-    if (tokens.size() != numOutputs)
+    if (tokens.size() != highestOutput)
         return ToolResult::error ("invalid_args",
                                   "inputMutes has " + juce::String (tokens.size()) + " entries" + expected);
 

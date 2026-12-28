@@ -38,7 +38,7 @@ constexpr int maskShapes       = 2;
 
 struct Speaker
 {
-    int number = 0;          // 1-based output number (slot + 1)
+    int number = 0;          // the output's permanent number
     int array = 0;           // 0 = single speaker, 1..10
     float x = 0.0f, y = 0.0f;
     float orientation = 0.0f;
@@ -83,7 +83,7 @@ inline std::vector<Speaker> collectSpeakers (const WFSValueTreeState& state)
             continue;
 
         Speaker s;
-        s.number = i + 1;
+        s.number = state.getOutputChannelNumber (i);
         s.array = array;
         s.x = WFSVar::toFloat (state.getOutputParameter (i, outputPositionX), 0.0f);
         s.y = WFSVar::toFloat (state.getOutputParameter (i, outputPositionY), 0.0f);

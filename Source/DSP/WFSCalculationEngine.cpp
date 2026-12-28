@@ -1098,24 +1098,6 @@ float WFSCalculationEngine::distance3D (const Position& a, const Position& b)
 // Muting Check
 //==============================================================================
 
-bool WFSCalculationEngine::isRoutingMuted (int inputIndex, int outputIndex) const
-{
-    auto mutesSection = valueTreeState.getInputMutesSection (inputIndex);
-    if (! mutesSection.isValid())
-        return false;
-
-    juce::String mutesStr = mutesSection.getProperty (inputMutes).toString();
-    juce::StringArray mutesArray;
-    mutesArray.addTokens (mutesStr, ",", "");
-
-    if (outputIndex >= 0 && outputIndex < mutesArray.size())
-    {
-        return mutesArray[outputIndex].getIntValue() != 0;
-    }
-
-    return false;
-}
-
 float WFSCalculationEngine::calculateSidelineAttenuation (int inputIndex, const Position& inputPos) const
 {
     // Get sidelines parameters from Mutes section
@@ -1210,25 +1192,6 @@ bool WFSCalculationEngine::isInputReverbMuted (int inputIndex) const
 
     int muteReverbSends = mutesSection.getProperty (inputMuteReverbSends, 0);
     return muteReverbSends != 0;
-}
-
-bool WFSCalculationEngine::isReverbOutputMuted (int reverbIndex, int outputIndex) const
-{
-    // Check reverbMutes array for this reverb->output pair
-    auto returnSection = valueTreeState.getReverbReturnSection (reverbIndex);
-    if (! returnSection.isValid())
-        return false;
-
-    juce::String mutesStr = returnSection.getProperty (reverbMutes).toString();
-    juce::StringArray mutesArray;
-    mutesArray.addTokens (mutesStr, ",", "");
-
-    if (outputIndex >= 0 && outputIndex < mutesArray.size())
-    {
-        return mutesArray[outputIndex].getIntValue() != 0;
-    }
-
-    return false;
 }
 
 //==============================================================================
@@ -1553,7 +1516,7 @@ void WFSCalculationEngine::recalculateMatrix (const float* lsGains)
         float commonAttenFactor = 1.0f;
         float hfShelfDb = 0.0f;             // effectHFshelf, uniform per return → speaker cell
         bool  muteReverbSends = false;
-        juce::StringArray mutesPerOutput;   // effectMutes, one token per output
+        std::vector<uint8_t> mutesPerOutput;   // effectMutes, by output slot
         std::array<float, 10> arrayAttenDb {};  // effectArrayAtten1..10, per output ARRAY
         std::array<float, maxInputChannels>   inLevelsDb {};
         std::array<uint8_t, maxInputChannels> inOns {};
@@ -1594,7 +1557,7 @@ void WFSCalculationEngine::recalculateMatrix (const float* lsGains)
         p.hfShelfDb         = returnSection.getProperty (effectHFshelf, effectHFshelfDefault);
         p.muteReverbSends   = static_cast<int> (returnSection.getProperty (effectMuteReverbSends, effectMuteReverbSendsDefault)) != 0;
         if (returnSection.isValid())
-            p.mutesPerOutput.addTokens (returnSection.getProperty (effectMutes).toString(), ",", "");
+            p.mutesPerOutput = valueTreeState.perOutputRowBySlot (returnSection.getProperty (effectMutes));
 
         // The per-array trim (R5-4), read here with everything else this
         // channel contributes rather than inside the output loop: it is ten
@@ -1714,11 +1677,10 @@ void WFSCalculationEngine::recalculateMatrix (const float* lsGains)
         // Get per-array attenuation values from the Mutes section (dB, 0 = no attenuation)
         auto inputMutesSection = valueTreeState.getInputMutesSection (inIdx);
 
-        // Parse the per-output routing-mute bitmask once per input (was tokenised
-        // per inIdx × outIdx call in isRoutingMuted() — O(N×M) → O(N)).
-        juce::StringArray inputMutesPerOutput;
+        // Parse the per-output routing-mute row once per input, not once per output
+        std::vector<uint8_t> inputMutesPerOutput;
         if (inputMutesSection.isValid())
-            inputMutesPerOutput.addTokens (inputMutesSection.getProperty (inputMutes).toString(), ",", "");
+            inputMutesPerOutput = valueTreeState.perOutputRowBySlot (inputMutesSection.getProperty (inputMutes));
 
         std::array<float, 10> arrayAttenDb = {0.0f};
         arrayAttenDb[0] = inputMutesSection.getProperty (inputArrayAtten1, inputArrayAttenDefault);
@@ -1783,8 +1745,8 @@ void WFSCalculationEngine::recalculateMatrix (const float* lsGains)
             // MUTING CHECK
             // ==========================================
             const bool routingMuted = outIdx >= 0
-                                   && outIdx < inputMutesPerOutput.size()
-                                   && inputMutesPerOutput[outIdx].getIntValue() != 0;
+                                   && outIdx < static_cast<int> (inputMutesPerOutput.size())
+                                   && inputMutesPerOutput[static_cast<size_t> (outIdx)] != 0;
 
             const Position& speakerPos = localSpeakerPositions[static_cast<size_t> (outIdx)];
             const Position& listenerPos = localListenerPositions[static_cast<size_t> (outIdx)];
@@ -2229,8 +2191,8 @@ void WFSCalculationEngine::recalculateMatrix (const float* lsGains)
                 const size_t matrixIdx = static_cast<size_t> (slot * numOutputs + outIdx);
 
                 const bool routingMuted = outIdx >= 0
-                                       && outIdx < inputMutesPerOutput.size()
-                                       && inputMutesPerOutput[outIdx].getIntValue() != 0;
+                                       && outIdx < static_cast<int> (inputMutesPerOutput.size())
+                                       && inputMutesPerOutput[static_cast<size_t> (outIdx)] != 0;
                 if (! sliceDesc.active)
                 {
                     newDelays[matrixIdx] = 0.0f;
@@ -2427,8 +2389,8 @@ void WFSCalculationEngine::recalculateMatrix (const float* lsGains)
                 newFRLevels[matrixIdx] = 0.0f;
                 newFRHF[matrixIdx] = 0.0f;
 
-                const bool routingMuted = outIdx < p.mutesPerOutput.size()
-                                       && p.mutesPerOutput[outIdx].getIntValue() != 0;
+                const bool routingMuted = outIdx < static_cast<int> (p.mutesPerOutput.size())
+                                       && p.mutesPerOutput[static_cast<size_t> (outIdx)] != 0;
 
                 const Position& speakerPos = localSpeakerPositions[static_cast<size_t> (outIdx)];
                 const Position& listenerPos = localListenerPositions[static_cast<size_t> (outIdx)];
@@ -3339,12 +3301,14 @@ void WFSCalculationEngine::recalculateMatrix (const float* lsGains)
         std::fill (tempReverbReturnAttenDb.begin(), tempReverbReturnAttenDb.end(), -92.0f);
         std::fill (tempReverbReturnAngularAtten.begin(), tempReverbReturnAngularAtten.end(), 0.0f);
 
+        const auto mutesPerOutput = valueTreeState.perOutputRowBySlot (valueTreeState.getReverbReturnSection (revIdx).getProperty (reverbMutes));
+
         for (int outIdx = 0; outIdx < liveOutputs; ++outIdx)
         {
             const size_t matrixIdx = static_cast<size_t> (revIdx * numOutputs + outIdx);
 
             // Check reverb→output mute
-            if (isReverbOutputMuted (revIdx, outIdx))
+            if (outIdx < static_cast<int> (mutesPerOutput.size()) && mutesPerOutput[static_cast<size_t> (outIdx)] != 0)
             {
                 newReverbOutputDelays[matrixIdx] = 0.0f;
                 newReverbOutputLevels[matrixIdx] = 0.0f;

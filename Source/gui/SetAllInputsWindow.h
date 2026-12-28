@@ -837,46 +837,34 @@ private:
 
     void applyMuteMacroToAllInputs(int macroId)
     {
-        constexpr int kMaxMutes = WFSParameterDefaults::maxOutputChannels;  // per-output mutes
+        auto& vts = parameters.getValueTreeState();
         int numInputs = parameters.getNumInputChannels();
-        int numOutputs = parameters.getNumOutputChannels();
-        if (numOutputs <= 0) numOutputs = kMaxMutes;
-        numOutputs = juce::jmin(numOutputs, kMaxMutes);  // guard the fixed muteStates array
         parameters.getValueTreeState().beginEditStep("Set All Inputs Mutes");
 
         for (int inputIdx = 0; inputIdx < numInputs; ++inputIdx)
         {
-            // Get current mute states for this input (comma-separated "0,1,0,1,..." format).
-            // Any non-zero entry is a mute: older files carry "1.0".
-            bool muteStates[kMaxMutes] = {false};
-            {
-                juce::StringArray muteValues;
-                muteValues.addTokens(parameters.getInputParam(inputIdx, WFSParameterIDs::inputMutes.toString()).toString(), ",", "");
-                for (int i = 0; i < juce::jmin(kMaxMutes, muteValues.size()); ++i)
-                    muteStates[i] = (muteValues[i].getIntValue() != 0);
-            }
+            // One per live output, in the order of the output list
+            const auto row = parameters.getInputParam(inputIdx, WFSParameterIDs::inputMutes.toString());
+            auto muteStates = vts.perOutputRowBySlot(row);
+            const auto isOdd = [&vts](size_t slot) { return vts.getOutputChannelNumber(static_cast<int>(slot)) % 2 == 1; };
 
             switch (macroId)
             {
                 case 2:  // MUTE ALL
-                    for (int o = 0; o < numOutputs; ++o)
-                        muteStates[o] = true;
+                    std::fill(muteStates.begin(), muteStates.end(), static_cast<uint8_t>(1));
                     break;
                 case 3:  // UNMUTE ALL
-                    for (int o = 0; o < numOutputs; ++o)
-                        muteStates[o] = false;
+                    std::fill(muteStates.begin(), muteStates.end(), static_cast<uint8_t>(0));
                     break;
                 case 4:  // INVERT MUTES
-                    for (int o = 0; o < numOutputs; ++o)
-                        muteStates[o] = !muteStates[o];
+                    for (auto& muted : muteStates)
+                        muted = muted != 0 ? 0 : 1;
                     break;
                 case 5:  // MUTE ODD
-                    for (int o = 0; o < numOutputs; o += 2)
-                        muteStates[o] = true;
-                    break;
                 case 6:  // MUTE EVEN
-                    for (int o = 1; o < numOutputs; o += 2)
-                        muteStates[o] = true;
+                    for (size_t o = 0; o < muteStates.size(); ++o)
+                        if (isOdd(o) == (macroId == 5))
+                            muteStates[o] = 1;
                     break;
                 default:
                     // Array-based mutes (7-26)
@@ -886,21 +874,17 @@ private:
                         int arrayNum = (arrayMacroIndex / 2) + 1;
                         bool isMute = (arrayMacroIndex % 2) == 0;
 
-                        for (int o = 0; o < numOutputs; ++o)
+                        for (size_t o = 0; o < muteStates.size(); ++o)
                         {
-                            int outputArray = static_cast<int>(parameters.getOutputParam(o, WFSParameterIDs::outputArray.toString()));
+                            int outputArray = static_cast<int>(parameters.getOutputParam(static_cast<int>(o), WFSParameterIDs::outputArray.toString()));
                             if (outputArray == arrayNum)
-                                muteStates[o] = isMute;
+                                muteStates[o] = isMute ? 1 : 0;
                         }
                     }
                     break;
             }
 
-            // Save as comma-separated string (same format as InputsTab), one per live output
-            juce::StringArray muteValues;
-            for (int i = 0; i < numOutputs; ++i)
-                muteValues.add(muteStates[i] ? "1" : "0");
-            parameters.setInputParam(inputIdx, WFSParameterIDs::inputMutes.toString(), muteValues.joinIntoString(","));
+            parameters.setInputParam(inputIdx, WFSParameterIDs::inputMutes.toString(), vts.perOutputRowWithSlots(row, muteStates));
         }
     }
 

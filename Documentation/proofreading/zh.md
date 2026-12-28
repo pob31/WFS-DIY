@@ -1,6 +1,6 @@
 # Proofreading checklist — Chinese (中文)
 
-Locale: `zh`  |  Total keys: 1181  |  Source: `Resources/lang/en.json` vs `Resources/lang/zh.json`
+Locale: `zh`  |  Total keys: 1191  |  Source: `Resources/lang/en.json` vs `Resources/lang/zh.json`
 
 ## How to use this file
 
@@ -455,6 +455,11 @@ Walk through each section. For every entry:
 - **`import`**
   - EN: Import
   - ZH: 导入
+  - [ ] OK    Fix: 
+
+- **`importFailed`**
+  - EN: {file} could not be copied into the project folder.
+  - ZH: 无法将 {file} 复制到项目文件夹。
   - [ ] OK    Fix: 
 
 - **`load`**
@@ -4101,6 +4106,11 @@ Walk through each section. For every entry:
   - ZH: 密码不能为空。
   - [ ] OK    Fix: 
 
+- **`portUnavailable`**
+  - EN: {what}: port {port} could not be opened. Another program may be using it.
+  - ZH: {what}：无法打开端口 {port}，可能正被其他程序占用。
+  - [ ] OK    Fix: 
+
 - **`selectFolderFirst`**
   - EN: Please select a project folder in System Config first.
   - ZH: 请先在System Config中选择项目文件夹。
@@ -5043,6 +5053,11 @@ Walk through each section. For every entry:
   - ZH: QLab 导出完成：已创建 {count} 个 Cue
   - [ ] OK    Fix: 
 
+- **`qlabExportFailed`**
+  - EN: QLab export failed for {targets}: no reply. The cues may be there without their group.
+  - ZH: QLab 导出到 {targets} 失败：没有回复。Cue 可能已创建，但不在编组中。
+  - [ ] OK    Fix: 
+
 - **`qlabExportStarted`**
   - EN: Writing {count} cues to QLab...
   - ZH: 正在向 QLab 写入 {count} 个 Cue...
@@ -5448,8 +5463,8 @@ Walk through each section. For every entry:
   - [ ] OK    Fix: 
 
 - **`reduceOutputChannels.message`**
-  - EN: Reducing from {current} to {new} output channels will remove settings for channels {start} to {end}.\n\nThis cannot be undone.
-  - ZH: 从 {current} 减少到 {new} 个输出通道将删除通道 {start} 到 {end} 的设置。\n\n此操作无法撤销。
+  - EN: Reducing from {current} to {new} output channels will remove settings for channels {channels}.\n\nThis cannot be undone.
+  - ZH: 从 {current} 减少到 {new} 个输出通道将删除通道 {channels} 的设置。\n\n此操作无法撤销。
   - [ ] OK    Fix: 
 
 - **`reduceOutputChannels.title`**
@@ -5607,6 +5622,11 @@ Walk through each section. For every entry:
 - **`editChannels`**
   - EN: Arrange the input channels: drag to interleave mono and stereo channels in any order, or remove a specific channel. On a fresh session the numbers follow the display order; they become permanent once the session is in use — a project loaded, the Inputs or Map tab opened, the patch window opened, a snapshot stored, or external control connected. From then on a channel keeps its number wherever you drag it and a removed number is retired as a gap, so the patch, snapshots, QLab cues and DAW plug-in mappings never break. Locked when DSP is running.
   - ZH: 排列输入通道：拖动可以任意顺序交错单声道与立体声通道，或移除某个通道。在全新会话中，编号跟随显示顺序；会话一旦开始使用，编号即固定为永久 — 载入工程、打开 Inputs 或 Map 标签页、打开跳线窗口、保存快照，或连接外部控制。此后通道无论拖到哪里都保留其编号，被移除的编号作为空缺保留，因此跳线、快照、QLab提示和DAW插件映射永不失效。DSP运行时锁定。
+  - [ ] OK    Fix: 
+
+- **`editOutputs`**
+  - EN: Arrange the outputs: drag to change their order, add one anywhere in the list, or remove a specific one. Mutes and the hardware patch stay with each speaker. Locked when DSP is running.
+  - ZH: 排列输出: 拖动更改顺序，在列表任意位置添加，或移除指定输出。静音和硬件跳线跟随各自的扬声器。DSP 运行时锁定。
   - [ ] OK    Fix: 
 
 - **`exportLogs`**
@@ -6004,6 +6024,38 @@ Walk through each section. For every entry:
 - **`translationTierChanged`**
   - EN: Translation set to: {tier} (requires restart for full effect)
   - ZH: 翻译已设置为：{tier}（需要重启才能完全生效）
+  - [ ] OK    Fix: 
+
+## `systemConfig.outputList`
+
+- **`deleteMessage`**
+  - EN: Remove output {number} ({name})? Its settings and its mutes are discarded. The other outputs keep their mutes and their hardware outputs, and once the session is in use also their numbers.
+  - ZH: 移除输出 {number}（{name}）？其设置和静音将被丢弃。其他输出保留各自的静音和硬件输出，会话一旦开始使用，也保留各自的编号。
+  - [ ] OK    Fix: 
+
+- **`deleteTitle`**
+  - EN: Remove Output
+  - ZH: 移除输出
+  - [ ] OK    Fix: 
+
+- **`hintFresh`**
+  - EN: Drag outputs to change their order; select several to move them together. Fresh session: the numbers follow this order. Mutes and hardware outputs always stay with their speaker.
+  - ZH: 拖动输出以更改顺序；可多选后一起移动。全新会话: 编号跟随此顺序。静音和硬件输出始终跟随各自的扬声器。
+  - [ ] OK    Fix: 
+
+- **`hintInUse`**
+  - EN: Drag outputs to change their order; select several to move them together. Session in use: numbers are permanent, and a new output gets the next free one wherever you put it. Each speaker keeps its mutes and its hardware output, and snapshots, cues and remotes keep pointing at it.
+  - ZH: 拖动输出以更改顺序；可多选后一起移动。会话使用中: 编号已固定，新输出无论放在哪里都使用下一个空闲编号。每只扬声器保留其静音和硬件输出，快照、提示和遥控仍指向同一只扬声器。
+  - [ ] OK    Fix: 
+
+- **`status`**
+  - EN: {count} outputs
+  - ZH: {count} 个输出
+  - [ ] OK    Fix: 
+
+- **`title`**
+  - EN: Arrange Outputs
+  - ZH: 排列输出
   - [ ] OK    Fix: 
 
 ## `updateBanner`

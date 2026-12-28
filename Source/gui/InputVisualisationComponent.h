@@ -197,7 +197,8 @@ public:
         {
             if (i < numOutputs)
             {
-                slider->setOutputName("Output " + juce::String(i + 1));
+                slider->setOutputName("Output " + juce::String(parameters != nullptr
+                                                                   ? parameters->getValueTreeState().getOutputChannelNumber(i) : i + 1));
                 if (parameters != nullptr)
                     slider->setArrayNumber(static_cast<int>(parameters->getOutputParam(i, "outputArray")));
             }

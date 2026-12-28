@@ -1,6 +1,7 @@
 #pragma once
 
 #include <JuceHeader.h>
+#include "../MCPChannelIds.h"
 #include "../MCPCompat.h"
 #include "../../../Parameters/WFSValueTreeState.h"
 #include "../../../Parameters/WFSParameterIDs.h"
@@ -10,7 +11,7 @@
     The Audio Interface window's patch over MCP: which hardware inputs feed
     each input channel, which hardware outputs each output channel drives.
 
-    patchData rows: one per channel SLOT (an input's display position, not its
+    patchData rows: one per channel SLOT (its display position, not its
     number), one 0/1 column per hardware channel, 0-based. Writing is
     STOPPED-ONLY, as the window is (patching a running rig can damage speakers),
     and an input patch write latches the channel numbers first: while they are
@@ -52,7 +53,7 @@ inline ToolDescriptor describeGet (WFSValueTreeState& state)
     ToolDescriptor d;
     d.name        = "patch_get";
     d.description = "Read the audio patch, as the Audio Interface window shows it: for each input channel "
-                    "(by permanent number, in display order) or each output channel, the hardware channels "
+                    "or each output channel (by permanent number, in display order), the hardware channels "
                     "(1-based) it is patched to, plus how many hardware channels the opened device has. "
                     "Read-only.";
     auto props = std::make_unique<juce::DynamicObject>();
@@ -76,7 +77,7 @@ inline ToolDescriptor describeGet (WFSValueTreeState& state)
         {
             auto c = std::make_unique<juce::DynamicObject>();
             if (outputs)
-                c->setProperty ("output_id", slot + 1);
+                c->setProperty ("output_id", state.getOutputChannelNumber (slot));
             else
             {
                 c->setProperty ("input_id", state.getInputChannelNumber (slot));
@@ -142,14 +143,7 @@ inline ToolDescriptor describeSet (WFSValueTreeState& state, const std::function
         hw->erase (std::unique (hw->begin(), hw->end()), hw->end());
 
         const int id = static_cast<int> (obj->getProperty ("channel_id"));
-        int slot = -1;
-        if (outputs)
-            slot = (id >= 1 && id <= state.getNumOutputChannels()) ? id - 1 : -1;
-        else
-        {
-            state.markChannelNumbersUserOwned ("MCP patch_set");   // before the write: a fresh re-flow would eat it
-            slot = state.getSlotForChannelNumber (id);
-        }
+        const int slot = MCPChannel::slotOf (state, kind, id);   // latches first: a fresh re-flow would eat an input's patch
         if (slot < 0)
             return ToolResult::error ("invalid_args", "channel_id " + juce::String (id) + " is not a live " + kind.dropLastCharacters (1));
 
@@ -178,7 +172,7 @@ inline ToolDescriptor describeSet (WFSValueTreeState& state, const std::function
                 if (std::find (hw->begin(), hw->end(), h) != hw->end())
                     return ToolResult::error ("conflict", "Hardware channel " + juce::String (h) + " is patched to "
                                                             + kind.dropLastCharacters (1) + " "
-                                                            + juce::String (outputs ? other + 1 : state.getInputChannelNumber (other))
+                                                            + juce::String (outputs ? state.getOutputChannelNumber (other) : state.getInputChannelNumber (other))
                                                             + "; unpatch it there first");
         }
 

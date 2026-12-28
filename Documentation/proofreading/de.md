@@ -1,6 +1,6 @@
 # Proofreading checklist — German (Deutsch)
 
-Locale: `de`  |  Total keys: 1181  |  Source: `Resources/lang/en.json` vs `Resources/lang/de.json`
+Locale: `de`  |  Total keys: 1191  |  Source: `Resources/lang/en.json` vs `Resources/lang/de.json`
 
 ## How to use this file
 
@@ -455,6 +455,11 @@ Walk through each section. For every entry:
 - **`import`**
   - EN: Import
   - DE: Importieren
+  - [ ] OK    Fix: 
+
+- **`importFailed`**
+  - EN: {file} could not be copied into the project folder.
+  - DE: {file} konnte nicht in den Projektordner kopiert werden.
   - [ ] OK    Fix: 
 
 - **`load`**
@@ -4101,6 +4106,11 @@ Walk through each section. For every entry:
   - DE: Passwort darf nicht leer sein.
   - [ ] OK    Fix: 
 
+- **`portUnavailable`**
+  - EN: {what}: port {port} could not be opened. Another program may be using it.
+  - DE: {what}: Port {port} konnte nicht geöffnet werden. Möglicherweise verwendet ihn ein anderes Programm.
+  - [ ] OK    Fix: 
+
 - **`selectFolderFirst`**
   - EN: Please select a project folder in System Config first.
   - DE: Bitte wählen Sie zuerst einen Projektordner in der System Config.
@@ -5043,6 +5053,11 @@ Walk through each section. For every entry:
   - DE: QLab-Export abgeschlossen: {count} Cues erstellt
   - [ ] OK    Fix: 
 
+- **`qlabExportFailed`**
+  - EN: QLab export failed for {targets}: no reply. The cues may be there without their group.
+  - DE: QLab-Export für {targets} fehlgeschlagen: keine Antwort. Die Cues sind eventuell ohne ihre Gruppe angelegt.
+  - [ ] OK    Fix: 
+
 - **`qlabExportStarted`**
   - EN: Writing {count} cues to QLab...
   - DE: {count} Cues werden an QLab gesendet...
@@ -5448,8 +5463,8 @@ Walk through each section. For every entry:
   - [ ] OK    Fix: 
 
 - **`reduceOutputChannels.message`**
-  - EN: Reducing from {current} to {new} output channels will remove settings for channels {start} to {end}.\n\nThis cannot be undone.
-  - DE: Reduzierung von {current} auf {new} Ausgangskanäle entfernt die Einstellungen für Kanäle {start} bis {end}.\n\nDies kann nicht rückgängig gemacht werden.
+  - EN: Reducing from {current} to {new} output channels will remove settings for channels {channels}.\n\nThis cannot be undone.
+  - DE: Reduzierung von {current} auf {new} Ausgangskanäle entfernt die Einstellungen für Kanäle {channels}.\n\nDies kann nicht rückgängig gemacht werden.
   - [ ] OK    Fix: 
 
 - **`reduceOutputChannels.title`**
@@ -5607,6 +5622,11 @@ Walk through each section. For every entry:
 - **`editChannels`**
   - EN: Arrange the input channels: drag to interleave mono and stereo channels in any order, or remove a specific channel. On a fresh session the numbers follow the display order; they become permanent once the session is in use — a project loaded, the Inputs or Map tab opened, the patch window opened, a snapshot stored, or external control connected. From then on a channel keeps its number wherever you drag it and a removed number is retired as a gap, so the patch, snapshots, QLab cues and DAW plug-in mappings never break. Locked when DSP is running.
   - DE: Eingangskanäle anordnen: Mono- und Stereo-Kanäle per Ziehen beliebig mischen oder einen bestimmten Kanal entfernen. In einer frischen Sitzung folgen die Nummern der Anzeigereihenfolge; sie werden dauerhaft, sobald die Sitzung in Gebrauch ist — ein Projekt geladen, der Inputs- oder Map-Tab geöffnet, das Patch-Fenster geöffnet, ein Snapshot gespeichert oder eine externe Steuerung verbunden. Ab dann behält ein Kanal seine Nummer, wohin er auch gezogen wird, und eine entfernte Nummer bleibt als Lücke reserviert — Patch, Snapshots, QLab-Cues und DAW-Zuordnungen bleiben gültig. Gesperrt, solange der DSP läuft.
+  - [ ] OK    Fix: 
+
+- **`editOutputs`**
+  - EN: Arrange the outputs: drag to change their order, add one anywhere in the list, or remove a specific one. Mutes and the hardware patch stay with each speaker. Locked when DSP is running.
+  - DE: Ausgänge anordnen: ziehen, um die Reihenfolge zu ändern, an beliebiger Stelle einen hinzufügen oder einen bestimmten entfernen. Mutes und Hardware-Patch bleiben bei jedem Lautsprecher. Gesperrt, solange die DSP läuft.
   - [ ] OK    Fix: 
 
 - **`exportLogs`**
@@ -6004,6 +6024,38 @@ Walk through each section. For every entry:
 - **`translationTierChanged`**
   - EN: Translation set to: {tier} (requires restart for full effect)
   - DE: Übersetzung auf {tier} gesetzt (Neustart für vollständige Wirkung erforderlich)
+  - [ ] OK    Fix: 
+
+## `systemConfig.outputList`
+
+- **`deleteMessage`**
+  - EN: Remove output {number} ({name})? Its settings and its mutes are discarded. The other outputs keep their mutes and their hardware outputs, and once the session is in use also their numbers.
+  - DE: Ausgang {number} ({name}) entfernen? Seine Einstellungen und seine Mutes werden verworfen. Die anderen Ausgänge behalten ihre Mutes und ihre Hardware-Ausgänge und, sobald die Session in Benutzung ist, auch ihre Nummern.
+  - [ ] OK    Fix: 
+
+- **`deleteTitle`**
+  - EN: Remove Output
+  - DE: Ausgang entfernen
+  - [ ] OK    Fix: 
+
+- **`hintFresh`**
+  - EN: Drag outputs to change their order; select several to move them together. Fresh session: the numbers follow this order. Mutes and hardware outputs always stay with their speaker.
+  - DE: Ausgänge ziehen, um ihre Reihenfolge zu ändern; mehrere auswählen, um sie zusammen zu verschieben. Frische Session: Die Nummern folgen dieser Reihenfolge. Mutes und Hardware-Ausgänge bleiben immer bei ihrem Lautsprecher.
+  - [ ] OK    Fix: 
+
+- **`hintInUse`**
+  - EN: Drag outputs to change their order; select several to move them together. Session in use: numbers are permanent, and a new output gets the next free one wherever you put it. Each speaker keeps its mutes and its hardware output, and snapshots, cues and remotes keep pointing at it.
+  - DE: Ausgänge ziehen, um ihre Reihenfolge zu ändern; mehrere auswählen, um sie zusammen zu verschieben. Session in Benutzung: Nummern sind dauerhaft, und ein neuer Ausgang bekommt die nächste freie, egal wohin er kommt. Jeder Lautsprecher behält seine Mutes und seinen Hardware-Ausgang, und Snapshots, Cues und Fernbedienungen zeigen weiter auf ihn.
+  - [ ] OK    Fix: 
+
+- **`status`**
+  - EN: {count} outputs
+  - DE: {count} Ausgänge
+  - [ ] OK    Fix: 
+
+- **`title`**
+  - EN: Arrange Outputs
+  - DE: Ausgänge anordnen
   - [ ] OK    Fix: 
 
 ## `updateBanner`

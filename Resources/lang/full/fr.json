@@ -78,6 +78,15 @@
       "deleteMessage": "Supprimer le canal d'entrée {number} ? Ses réglages sont perdus. Sur une session neuve, les canaux restants sont renumérotés selon l'ordre d'affichage ; dès que la session est utilisée, son numéro reste retiré en laissant un trou et les autres gardent les leurs, donc le patch, les snapshots, les cues QLab et les affectations DAW restent valides.",
       "deleteConfirm": "Supprimer"
     },
+    "outputList": {
+      "title": "Organiser les sorties",
+      "add": "Ajouter une sortie",
+      "status": "{count} sorties",
+      "hintFresh": "Glissez les sorties pour changer leur ordre ; sélectionnez-en plusieurs pour les déplacer ensemble. Session neuve : les numéros suivent cet ordre. Les mutes et les sorties matérielles restent toujours avec leur enceinte.",
+      "hintInUse": "Glissez les sorties pour changer leur ordre ; sélectionnez-en plusieurs pour les déplacer ensemble. Session en cours : les numéros sont permanents, et une nouvelle sortie prend le prochain numéro libre où que vous la placiez. Chaque enceinte garde ses mutes et sa sortie matérielle, et les snapshots, cues et télécommandes continuent de la viser.",
+      "deleteTitle": "Supprimer la sortie",
+      "deleteMessage": "Supprimer la sortie {number} ({name}) ? Ses réglages et ses mutes sont perdus. Les autres sorties gardent leurs mutes et leurs sorties matérielles, et, dès que la session est utilisée, aussi leurs numéros."
+    },
     "sections": {
       "show": "Spectacle",
       "io": "E/S",
@@ -224,6 +233,7 @@
       "showLocation": "Lieu du spectacle actuel.",
       "inputChannels": "Nombre d’entrées mono. Augmenter ajoute des canaux après le dernier ; réduire supprime les canaux mono aux numéros les plus élevés. Verrouillé quand le DSP tourne.",
       "editChannels": "Organiser les canaux d'entrée : glissez pour entrelacer mono et stéréo dans n'importe quel ordre, ou supprimez un canal précis. Sur une session neuve, les numéros suivent l'ordre d'affichage ; ils deviennent permanents dès que la session est utilisée — projet chargé, onglet Entrées ou Carte ouvert, fenêtre de patch ouverte, snapshot enregistré ou contrôle externe connecté. À partir de là, un canal garde son numéro où que vous le glissiez et un numéro supprimé reste retiré en laissant un trou — patch, snapshots, cues QLab et affectations du plug-in DAW ne cassent jamais. Verrouillé quand le DSP tourne.",
+      "editOutputs": "Organiser les sorties : glissez pour changer leur ordre, ajoutez-en une n’importe où dans la liste ou supprimez-en une précise. Les mutes et le patch matériel restent avec chaque enceinte. Verrouillé quand le DSP tourne.",
       "stereoInputChannels": "Nombre d'entrées stéréo (paires). Chaque paire garde un seul numéro de canal et occupe deux entrées matérielles (L et R) dans le patch. Augmenter ajoute après le dernier canal ; réduire supprime les stéréo aux numéros les plus élevés. Verrouillé quand le DSP tourne.",
       "outputChannels": "Nombre de canaux de sortie.",
       "reverbChannels": "Nombre de canaux de réverbération.",
@@ -374,7 +384,7 @@
       },
       "reduceOutputChannels": {
         "title": "Réduire les canaux de sortie ?",
-        "message": "Réduire de {current} à {new} canaux de sortie supprimera les paramètres des canaux {start} à {end}.\n\nCette action est irréversible."
+        "message": "Réduire de {current} à {new} canaux de sortie supprimera les paramètres des canaux {channels}.\n\nCette action est irréversible."
       },
       "reduceReverbChannels": {
         "title": "Réduire les canaux de réverb ?",

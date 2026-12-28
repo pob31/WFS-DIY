@@ -1,6 +1,6 @@
 # Proofreading checklist — Japanese (日本語)
 
-Locale: `ja`  |  Total keys: 1181  |  Source: `Resources/lang/en.json` vs `Resources/lang/ja.json`
+Locale: `ja`  |  Total keys: 1191  |  Source: `Resources/lang/en.json` vs `Resources/lang/ja.json`
 
 ## How to use this file
 
@@ -455,6 +455,11 @@ Walk through each section. For every entry:
 - **`import`**
   - EN: Import
   - JA: インポート
+  - [ ] OK    Fix: 
+
+- **`importFailed`**
+  - EN: {file} could not be copied into the project folder.
+  - JA: {file} をプロジェクトフォルダーにコピーできませんでした。
   - [ ] OK    Fix: 
 
 - **`load`**
@@ -4101,6 +4106,11 @@ Walk through each section. For every entry:
   - JA: パスワードを空にすることはできません。
   - [ ] OK    Fix: 
 
+- **`portUnavailable`**
+  - EN: {what}: port {port} could not be opened. Another program may be using it.
+  - JA: {what}: ポート {port} を開けませんでした。別のプログラムが使用している可能性があります。
+  - [ ] OK    Fix: 
+
 - **`selectFolderFirst`**
   - EN: Please select a project folder in System Config first.
   - JA: まずSystem Configでプロジェクトフォルダを選択してください。
@@ -5043,6 +5053,11 @@ Walk through each section. For every entry:
   - JA: (missing — falls back to English)
   - [ ] OK    Fix: 
 
+- **`qlabExportFailed`**
+  - EN: QLab export failed for {targets}: no reply. The cues may be there without their group.
+  - JA: (missing — falls back to English)
+  - [ ] OK    Fix: 
+
 - **`qlabExportStarted`**
   - EN: Writing {count} cues to QLab...
   - JA: (missing — falls back to English)
@@ -5448,8 +5463,8 @@ Walk through each section. For every entry:
   - [ ] OK    Fix: 
 
 - **`reduceOutputChannels.message`**
-  - EN: Reducing from {current} to {new} output channels will remove settings for channels {start} to {end}.\n\nThis cannot be undone.
-  - JA: {current}から{new}出力チャンネルに減らすと、チャンネル{start}から{end}の設定が削除されます。\n\nこの操作は元に戻せません。
+  - EN: Reducing from {current} to {new} output channels will remove settings for channels {channels}.\n\nThis cannot be undone.
+  - JA: {current}から{new}出力チャンネルに減らすと、チャンネル{channels}の設定が削除されます。\n\nこの操作は元に戻せません。
   - [ ] OK    Fix: 
 
 - **`reduceOutputChannels.title`**
@@ -5607,6 +5622,11 @@ Walk through each section. For every entry:
 - **`editChannels`**
   - EN: Arrange the input channels: drag to interleave mono and stereo channels in any order, or remove a specific channel. On a fresh session the numbers follow the display order; they become permanent once the session is in use — a project loaded, the Inputs or Map tab opened, the patch window opened, a snapshot stored, or external control connected. From then on a channel keeps its number wherever you drag it and a removed number is retired as a gap, so the patch, snapshots, QLab cues and DAW plug-in mappings never break. Locked when DSP is running.
   - JA: 入力チャンネルの並べ替え：ドラッグでモノラルとステレオを自由な順に並べたり、特定のチャンネルを削除できます。新規セッションでは番号は表示順に従います。セッションが使用状態になると番号は固定されます — プロジェクトの読み込み、Inputs または Map タブを開く、パッチウィンドウを開く、スナップショットの保存、外部コントロールの接続。以後、チャンネルはどこに移動しても番号を保ち、削除された番号は欠番として保持されるため、パッチ、スナップショット、QLabキュー、DAWプラグインの割り当ては壊れません。DSP実行中はロックされます。
+  - [ ] OK    Fix: 
+
+- **`editOutputs`**
+  - EN: Arrange the outputs: drag to change their order, add one anywhere in the list, or remove a specific one. Mutes and the hardware patch stay with each speaker. Locked when DSP is running.
+  - JA: 出力を並べ替えます: ドラッグで順番を変更、リストの任意の位置に追加、特定の出力を削除できます。ミュートとハードウェアパッチは各スピーカーに付いたままです。DSP動作中はロックされます。
   - [ ] OK    Fix: 
 
 - **`exportLogs`**
@@ -6004,6 +6024,38 @@ Walk through each section. For every entry:
 - **`translationTierChanged`**
   - EN: Translation set to: {tier} (requires restart for full effect)
   - JA: (missing — falls back to English)
+  - [ ] OK    Fix: 
+
+## `systemConfig.outputList`
+
+- **`deleteMessage`**
+  - EN: Remove output {number} ({name})? Its settings and its mutes are discarded. The other outputs keep their mutes and their hardware outputs, and once the session is in use also their numbers.
+  - JA: 出力 {number}（{name}）を削除しますか？設定とミュートは破棄されます。他の出力はミュートとハードウェア出力を保持し、セッションが使用状態になると番号も保持します。
+  - [ ] OK    Fix: 
+
+- **`deleteTitle`**
+  - EN: Remove Output
+  - JA: 出力を削除
+  - [ ] OK    Fix: 
+
+- **`hintFresh`**
+  - EN: Drag outputs to change their order; select several to move them together. Fresh session: the numbers follow this order. Mutes and hardware outputs always stay with their speaker.
+  - JA: 出力をドラッグして順番を変更します。複数選択すると一緒に移動できます。新規セッション: 番号はこの順番に従います。ミュートとハードウェア出力は常にそのスピーカーに付いたままです。
+  - [ ] OK    Fix: 
+
+- **`hintInUse`**
+  - EN: Drag outputs to change their order; select several to move them together. Session in use: numbers are permanent, and a new output gets the next free one wherever you put it. Each speaker keeps its mutes and its hardware output, and snapshots, cues and remotes keep pointing at it.
+  - JA: 出力をドラッグして順番を変更します。複数選択すると一緒に移動できます。使用中のセッション: 番号は固定で、新しい出力はどこに置いても次の空き番号になります。各スピーカーはミュートとハードウェア出力を保持し、スナップショット、キュー、リモートは同じスピーカーを指し続けます。
+  - [ ] OK    Fix: 
+
+- **`status`**
+  - EN: {count} outputs
+  - JA: 出力 {count}
+  - [ ] OK    Fix: 
+
+- **`title`**
+  - EN: Arrange Outputs
+  - JA: 出力を並べ替え
   - [ ] OK    Fix: 
 
 ## `updateBanner`

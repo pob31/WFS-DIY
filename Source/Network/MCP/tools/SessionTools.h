@@ -31,7 +31,7 @@ inline juce::var summarizeInputChannel (WFSValueTreeState& state, int channelInd
 inline juce::var summarizeOutputChannel (WFSValueTreeState& state, int channelIndex)
 {
     auto obj = std::make_unique<juce::DynamicObject>();
-    obj->setProperty ("id",            channelIndex + 1);
+    obj->setProperty ("id",            state.getOutputChannelNumber (channelIndex));
     obj->setProperty ("name",          state.getOutputParameter (channelIndex, WFSParameterIDs::outputName).toString());
     obj->setProperty ("x",             state.getOutputParameter (channelIndex, WFSParameterIDs::outputPositionX));
     obj->setProperty ("y",             state.getOutputParameter (channelIndex, WFSParameterIDs::outputPositionY));
@@ -67,11 +67,10 @@ inline juce::var summarizeEffectChannel (WFSValueTreeState& state, int channelIn
     channel counts. Read-only; does not produce a change record. */
 inline ToolResult getState (WFSValueTreeState& state)
 {
-    // Handing out input numbers commits to them: this is the tool the client
-    // orients with, and it quotes the ids back as input_id on every later call.
+    // Handing out input and output numbers commits to them: this is the tool the
+    // client orients with, and it quotes the ids back on every later call.
     // Without the latch an operator reordering or deleting a channel in between
-    // renumbers the very channels the client is holding. Output and reverb ids
-    // are dense slot positions and are unaffected either way.
+    // renumbers the very channels the client is holding.
     state.markChannelNumbersUserOwned ("MCP session.get_state");
 
     juce::Array<juce::var> inputs;

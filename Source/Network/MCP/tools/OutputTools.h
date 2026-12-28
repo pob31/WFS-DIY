@@ -1,6 +1,7 @@
 #pragma once
 
 #include <JuceHeader.h>
+#include "../MCPChannelIds.h"
 #include "../MCPCompat.h"
 #include "../MCPParameterValidation.h"
 #include "../../../Parameters/WFSValueTreeState.h"
@@ -13,9 +14,7 @@ namespace detail
 {
     inline int resolveChannelIndex (WFSValueTreeState& state, int outputId)
     {
-        if (outputId < 1 || outputId > state.getNumOutputChannels())
-            return -1;
-        return outputId - 1;
+        return MCPChannel::slotOf (state, "output", outputId);
     }
 
     inline juce::var positionRangeSchema()
@@ -38,7 +37,7 @@ inline juce::var buildSetCartesianSchema()
     outputId->setProperty ("type", "integer");
     outputId->setProperty ("minimum", 1);
     outputId->setProperty ("maximum", WFSParameterDefaults::maxOutputChannels);
-    outputId->setProperty ("description", "Output channel number (1-based).");
+    outputId->setProperty ("description", "Output channel number (1-based, permanent).");
 
     // Phase 8: tier-2 tools require a two-step confirmation handshake.
     // additionalProperties: false forces us to declare `confirm` explicitly
@@ -81,7 +80,7 @@ inline ToolResult setCartesian (WFSValueTreeState& state, const juce::var& args,
     int outputId = static_cast<int> (obj->getProperty ("output_id"));
     int channelIndex = detail::resolveChannelIndex (state, outputId);
     if (channelIndex < 0)
-        return ToolResult::error ("invalid_args", "output_id out of range: " + juce::String (outputId));
+        return ToolResult::error ("invalid_args", "output_id is not a live output channel: " + juce::String (outputId));
 
     double rawX = 0.0, rawY = 0.0, rawZ = 0.0;
     ToolResult notANumber;

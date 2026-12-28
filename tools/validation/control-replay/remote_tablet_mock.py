@@ -405,8 +405,8 @@ _INPUT_NODE_RE = re.compile(r'[ \t]*<Input id="(\d+)"[^>]*>.*?</Input>\r?\n',
 # number, type and display order. A project load cross-checks the two files
 # and stops on a confirmation dialog, which nothing here can answer, as soon
 # as they disagree beyond order, so every patch to the nodes is mirrored in
-# the inventory.
-_INVENTORY_CH_RE = re.compile(r'<Ch n="(\d+)"[^>]*/>')
+# the inventory. Only an input's entry has a type: the outputs' list is beside it.
+_INVENTORY_CH_RE = re.compile(r'<Ch n="(\d+)" type=[^>]*/>')
 
 
 def _swap_spans(text: str, m1: re.Match, m2: re.Match) -> str:
@@ -491,7 +491,7 @@ def make_stereo_input_channel(project_dir: Path, number: int) -> None:
 
     system = project_dir / "system.xml"
     text = system.read_text(encoding="utf-8")
-    entry = re.search(rf'<Ch n="{number}"[^>]*/>', text)
+    entry = re.search(rf'<Ch n="{number}" type=[^>]*/>', text)
     if entry is None:
         print(f'[remote-mock] fixture system.xml has no <Ch n="{number}"/> '
               "inventory entry; cannot type it stereo", file=sys.stderr)

@@ -684,12 +684,17 @@ void OutputArrayHelperContent::refreshOutputChannels()
     int previousSelection = startOutputSelector.getSelectedId();
 
     startOutputSelector.clear(juce::dontSendNotification);
-    for (int i = 1; i <= numOutputs; ++i)
-        startOutputSelector.addItem(juce::String(i), i);
+    // By number, in the order of the output list: an array goes to the outputs
+    // that follow each other there.
+    const auto& vts = parameters.getValueTreeState();
+    for (int slot = 0; slot < numOutputs; ++slot)
+        if (const int number = vts.getOutputChannelNumber(slot); number > 0)
+            startOutputSelector.addItem(juce::String(number), number);
 
-    int selection = (previousSelection >= 1 && previousSelection <= numOutputs)
-                        ? previousSelection : 1;
-    startOutputSelector.setSelectedId(selection, juce::dontSendNotification);
+    if (startOutputSelector.indexOfItemId(previousSelection) >= 0)
+        startOutputSelector.setSelectedId(previousSelection, juce::dontSendNotification);
+    else
+        startOutputSelector.setSelectedItemIndex(0, juce::dontSendNotification);
 }
 
 void OutputArrayHelperContent::setupButtons()
@@ -1548,7 +1553,7 @@ void OutputArrayHelperContent::applyToOutputs()
 
     auto& vts = parameters.getValueTreeState();
     int arrayId = arraySelector.getSelectedId();
-    int startOutput = startOutputSelector.getSelectedId() - 1;  // 0-based
+    int startOutput = startOutputSelector.getSelectedItemIndex();  // the slot
     int N = static_cast<int>(calculatedPositions.size());
     int numOutputs = parameters.getNumOutputChannels();
     if (numOutputs <= 0) numOutputs = WFSParameterDefaults::maxOutputChannels;
@@ -1558,7 +1563,7 @@ void OutputArrayHelperContent::applyToOutputs()
     {
         showError(LOC("arrayHelper.errors.notEnoughOutputs")
                   .replace("{count}", juce::String(N))
-                  .replace("{start}", juce::String(startOutput + 1)));
+                  .replace("{start}", startOutputSelector.getText()));
         return;
     }
 
@@ -1659,11 +1664,10 @@ void OutputArrayHelperContent::applyToOutputs()
     }
 
     // Advance for next array
-    int nextStartOutput = startOutput + N + 1;  // 1-based for selector
     int nextArray = (arrayId % 10) + 1;  // Wrap 10 -> 1
 
-    if (nextStartOutput <= numOutputs)
-        startOutputSelector.setSelectedId(nextStartOutput, juce::dontSendNotification);
+    if (startOutput + N < numOutputs)
+        startOutputSelector.setSelectedItemIndex(startOutput + N, juce::dontSendNotification);
 
     arraySelector.setSelectedId(nextArray, juce::dontSendNotification);
 

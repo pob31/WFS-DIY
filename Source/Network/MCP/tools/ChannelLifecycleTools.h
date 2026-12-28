@@ -108,20 +108,21 @@ inline juce::var createSchema (int hardMax, bool withInputType)
     return juce::var (schema.release());
 }
 
-/** Schema for input_delete: optional input_id (default: highest number). */
-inline juce::var inputDeleteSchema()
+/** Schema for input_delete and output_delete: optional id (default: highest number). */
+inline juce::var numberedDeleteSchema (const ChannelKindConfig& cfg)
 {
     auto props = std::make_unique<juce::DynamicObject>();
 
-    auto inputId = std::make_unique<juce::DynamicObject>();
-    inputId->setProperty ("type",    "integer");
-    inputId->setProperty ("minimum", 1);
-    inputId->setProperty ("maximum", WFSParameterDefaults::maxInputChannels);
-    inputId->setProperty ("description",
+    auto channelId = std::make_unique<juce::DynamicObject>();
+    channelId->setProperty ("type",    "integer");
+    channelId->setProperty ("minimum", 1);
+    channelId->setProperty ("maximum", cfg.hardMax);
+    channelId->setProperty ("description",
         "Permanent number of the LIVE channel to remove. Omitted: the "
         "highest-numbered channel. The number stays a gap, unless it was the "
-        "highest: input_create then gives it again. Every other channel keeps its number, slot and patch columns.");
-    props->setProperty ("input_id", juce::var (inputId.release()));
+        "highest: " + cfg.kindLabel + "_create then gives it again. Every other channel keeps its number, "
+        + (cfg.kindLabel == "input" ? "slot and patch columns." : "mutes and hardware output."));
+    props->setProperty (cfg.kindLabel + "_id", juce::var (channelId.release()));
 
     auto confirm = std::make_unique<juce::DynamicObject>();
     confirm->setProperty ("type", "string");
@@ -191,9 +192,18 @@ inline ToolResult create (WFSValueTreeState& state,
         // reordering the list afterwards renumbers the very channels the
         // client is holding. This is the non-obvious trigger — creating a
         // channel does not itself read a number, but publishing one commits
-        // to it. Output and reverb ids are dense slot positions and stay
-        // outside this branch on purpose.
+        // to it.
         state.markChannelNumbersUserOwned ("MCP channel create");
+    }
+    else if (cfg.kindLabel == "output")
+    {
+        state.markChannelNumbersUserOwned ("MCP channel create");   // the numbers are published below
+        for (int i = 0; i < count; ++i)
+        {
+            if (const auto res = state.addOutputChannel(); res.failed())
+                return ToolResult::error ("at_capacity", res.getErrorMessage());
+            createdNumbers.add (state.getOutputChannelNumber (state.getNumOutputChannels() - 1));
+        }
     }
     else
     {
@@ -263,7 +273,7 @@ inline ToolResult create (WFSValueTreeState& state,
 
 inline ToolResult del (WFSValueTreeState& state,
                          const ChannelKindConfig& cfg,
-                         int requestedNumber,   // inputs only; <= 0 = highest
+                         int requestedNumber,   // inputs and outputs only; <= 0 = highest
                          ChangeRecord* record)
 {
     const int currentCount = static_cast<int> (state.getParameter (cfg.countParamId, -1));
@@ -281,8 +291,6 @@ inline ToolResult del (WFSValueTreeState& state,
         // renumber the channels the client still holds and break this tool's
         // own promise that the deleted number is retired as a permanent gap
         // while everything else keeps its number, slot and patch columns.
-        // Output and reverb deletes are dense-count decrements and must not
-        // freeze input numbering.
         state.markChannelNumbersUserOwned ("MCP channel delete");
 
         // Delete by permanent number; the number is retired (gap), everything
@@ -291,6 +299,13 @@ inline ToolResult del (WFSValueTreeState& state,
                                         : state.getHighestChannelNumber();
         auto res = state.removeInputChannel (deletedId);
         if (res.failed())
+            return ToolResult::error ("invalid_args", res.getErrorMessage());
+    }
+    else if (cfg.kindLabel == "output")
+    {
+        state.markChannelNumbersUserOwned ("MCP channel delete");
+        deletedId = requestedNumber > 0 ? requestedNumber : state.getHighestOutputNumber();
+        if (const auto res = state.removeOutputChannel (deletedId); res.failed())
             return ToolResult::error ("invalid_args", res.getErrorMessage());
     }
     else
@@ -607,7 +622,7 @@ inline ToolDescriptor describeDelete (WFSValueTreeState& state,
                                         const std::function<void()>* topologyChanged)
 {
     const auto& cfg = configFor (kindLabel);
-    const bool isInput = kindLabel == "input";
+    const bool isInput = kindLabel == "input", isOutput = kindLabel == "output";
     ToolDescriptor d;
     d.name        = kindLabel + "_delete";
     d.description = isInput
@@ -620,6 +635,14 @@ inline ToolDescriptor describeDelete (WFSValueTreeState& state,
                     "DSP restart. Not undoable: create a channel instead (its "
                     "parameters are not restored).")
                   + juce::String (kTier2DescriptionSuffix)
+                  : isOutput
+                  ? juce::String ("Remove a LIVE output by its permanent number (output_id; omitted = "
+                    "highest number). The number stays a gap, unless it was the highest one: output_create "
+                    "then gives it to a new output, which starts unmuted. Every other output keeps its "
+                    "number, mutes and hardware output, so snapshots and cues stay valid. The deleted "
+                    "output's parameters are dropped. Triggers a DSP restart. Not undoable: create an "
+                    "output instead (its parameters are not restored).")
+                  + juce::String (kTier2DescriptionSuffix)
                   : "Remove the highest-numbered " + kindLabel + " channel by "
                     "decrementing " + cfg.countParamId.toString() + " by 1. "
                     "The deleted channel's parameters are dropped. Refused "
@@ -627,7 +650,7 @@ inline ToolDescriptor describeDelete (WFSValueTreeState& state,
                     "restart. Not undoable: create a channel instead (its "
                     "parameters are not restored)."
                   + juce::String (kTier2DescriptionSuffix);
-    d.inputSchema   = isInput ? inputDeleteSchema() : emptyObjectSchema();
+    d.inputSchema   = isInput || isOutput ? numberedDeleteSchema (cfg) : emptyObjectSchema();
     d.modifiesState = true;
     d.tier        = 2;
     d.handler = [&state, &cfg, topologyChanged] (const juce::var& args, ChangeRecord* record) -> ToolResult
@@ -635,8 +658,8 @@ inline ToolDescriptor describeDelete (WFSValueTreeState& state,
         int requestedNumber = 0;
         if (args.isObject())
             if (auto* obj = args.getDynamicObject())
-                if (obj->hasProperty ("input_id"))
-                    requestedNumber = static_cast<int> (obj->getProperty ("input_id"));
+                if (const juce::Identifier idArg (cfg.kindLabel + "_id"); obj->hasProperty (idArg))
+                    requestedNumber = static_cast<int> (obj->getProperty (idArg));
         ToolResult refusal;
         if (refuseWhileProcessing (state, "delete a " + cfg.kindLabel + " channel", refusal))
             return refusal;
@@ -1301,6 +1324,83 @@ inline ToolDescriptor describeInputRenumber (WFSValueTreeState& state, const std
         if (result.success)
             notifyTopology (topologyChanged);
         return result;
+    };
+    return d;
+}
+
+/** output_move - the Rearrange list's drag, for an output. */
+inline ToolDescriptor describeOutputMove (WFSValueTreeState& state, const std::function<void()>* topologyChanged)
+{
+    ToolDescriptor d;
+    d.name        = "output_move";
+    d.description = juce::String (
+        "Move one output to another place in the output list, as dragging it in the Rearrange "
+        "window does - for example to put front fills added for one venue first. The output keeps its "
+        "permanent number, settings, mutes and hardware output, and so does every other one. "
+        "position is 1-based (1 = top). Returns the new order. Refused while the audio engine is "
+        "running. Clears every tab undo history. Not undoable: move it back instead.")
+        + juce::String (kTier2DescriptionSuffix);
+
+    auto props = std::make_unique<juce::DynamicObject>();
+    props->setProperty ("output_id", Args::integerArg ("Permanent number of the output to move.", 1,
+                                                       WFSParameterDefaults::maxOutputChannels));
+    props->setProperty ("position", Args::integerArg ("Target place in the list, 1 = top.", 1,
+                                                      WFSParameterDefaults::maxOutputChannels));
+    props->setProperty ("confirm", Args::confirmArg());
+    d.inputSchema   = Args::schemaOf (std::move (props), { "output_id", "position" });
+    d.modifiesState = true;
+    d.tier          = 2;
+    d.handler = [&state, topologyChanged] (const juce::var& args, ChangeRecord* record) -> ToolResult
+    {
+        auto* obj = args.getDynamicObject();
+        if (obj == nullptr)
+            return ToolResult::error ("invalid_args", "Arguments must be a JSON object");
+        for (const char* arg : { "output_id", "position" })
+            if (Args::missing (*obj, arg))
+                return ToolResult::error ("invalid_args", juce::String ("Missing required arg: ") + arg);
+
+        ToolResult refusal;
+        if (refuseWhileProcessing (state, "move an output", refusal))
+            return refusal;
+
+        juce::String code, message;
+        const auto number = Args::wholeNumber (obj->getProperty ("output_id"), "output_id", 1,
+                                               WFSParameterDefaults::maxOutputChannels, code, message);
+        if (! number) return ToolResult::error (code, message);
+        const auto position = Args::wholeNumber (obj->getProperty ("position"), "position", 1,
+                                                 state.getNumOutputChannels(), code, message);
+        if (! position) return ToolResult::error (code, message);
+
+        state.markChannelNumbersUserOwned ("MCP output move");   // or the move would change the number just quoted
+        const int from = state.getSlotForOutputNumber (*number);
+        if (const auto res = state.moveOutputChannel (*number, *position - 1); res.failed())
+            return ToolResult::error ("invalid_args", res.getErrorMessage());
+
+        if (record != nullptr)
+        {
+            record->affectedParameters.add (WFSParameterIDs::outputChannels.toString());
+            record->affectedGroups.push_back ({ *number, juce::String ("Channel") });
+            record->operatorDescription = "Moved output " + juce::String (*number) + " from position "
+                                        + juce::String (from + 1) + " to " + juce::String (*position);
+            markStructural (*record);
+        }
+        notifyTopology (topologyChanged);
+
+        juce::Array<juce::var> order;
+        for (int slot = 0; slot < state.getNumOutputChannels(); ++slot)
+        {
+            auto o = std::make_unique<juce::DynamicObject>();
+            o->setProperty ("position", slot + 1);
+            o->setProperty ("id",       state.getOutputChannelNumber (slot));
+            o->setProperty ("name",     state.getOutputParameter (slot, WFSParameterIDs::outputName).toString());
+            order.add (juce::var (o.release()));
+        }
+        auto result = std::make_unique<juce::DynamicObject>();
+        result->setProperty ("output_id",     *number);
+        result->setProperty ("from_position", from + 1);
+        result->setProperty ("position",      *position);
+        result->setProperty ("order",         juce::var (order));
+        return ToolResult::ok (juce::var (result.release()));
     };
     return d;
 }

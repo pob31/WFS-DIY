@@ -1238,6 +1238,8 @@ bool WFSFileManager::saveOutputConfig()
     if (!createBackup (file))
         return false;
 
+    valueTreeState.markChannelNumbersUserOwned ("output config save");
+
     juce::ValueTree outputState ("OutputConfig");
     outputState.setProperty (WFSParameterIDs::version, "1.0", nullptr);
     outputState.appendChild (extractOutputsSection().createCopy(), nullptr);
@@ -3558,6 +3560,11 @@ juce::ValueTree WFSFileManager::extractConfigSection() const
     {
         io.removeChild (io.getChildWithName (InputChannelList), nullptr);   // never two
         io.appendChild (valueTreeState.buildInputChannelInventory(), nullptr);
+
+        // The outputs' numbers and order, for the same reason: they are in
+        // outputs.xml, and the output patch in this file goes by place.
+        io.removeChild (io.getChildWithName (OutputChannelList), nullptr);
+        io.appendChild (valueTreeState.buildOutputChannelInventory(), nullptr);
     }
 
     // clusterInputOrder is slot-keyed in memory and must not be written that way:
@@ -3897,7 +3904,7 @@ bool WFSFileManager::applyConfigSection (const juce::ValueTree& configTree)
     // live second description of them could only drift. Copied because
     // `configTree` is const and the merge below is free to outlive it; the
     // node the merge drags into the live tree is evicted after it.
-    juce::ValueTree inventory;
+    juce::ValueTree inventory, outputInventory;
     {
         auto loadedIO = configTree.getChildWithName (IO);
         if (loadedIO.isValid())
@@ -3905,6 +3912,12 @@ bool WFSFileManager::applyConfigSection (const juce::ValueTree& configTree)
             auto stored = loadedIO.getChildWithName (InputChannelList);
             if (stored.isValid())
                 inventory = stored.createCopy();
+
+            // Not one that contradicts the count: a version from before this list
+            // carries it along without knowing it, and changes only the count.
+            const auto storedOutputs = loadedIO.getChildWithName (OutputChannelList);
+            if (storedOutputs.getNumChildren() == static_cast<int> (loadedIO.getProperty (outputChannels, -1)))
+                outputInventory = storedOutputs.createCopy();
         }
     }
 
@@ -3976,6 +3989,7 @@ bool WFSFileManager::applyConfigSection (const juce::ValueTree& configTree)
         // evict it again. Runtime state is the <Input> nodes; keeping a second
         // description of them around invites the two to disagree.
         ioSection.removeChild (ioSection.getChildWithName (InputChannelList), nullptr);
+        ioSection.removeChild (ioSection.getChildWithName (OutputChannelList), nullptr);
 
         // The marker rode in with the merge too. It describes a file, not a
         // runtime tree — leaving it would claim the in-memory CSVs are numbers,
@@ -4001,7 +4015,9 @@ bool WFSFileManager::applyConfigSection (const juce::ValueTree& configTree)
             valueTreeState.setNumInputChannels (inputCount);
         }
 
-        valueTreeState.setNumOutputChannels (outputCount);
+        // A file that says nothing of its outputs leaves them as they are
+        if (fileIO.hasProperty (outputChannels))
+            valueTreeState.applyOutputChannelInventory (outputInventory, outputCount);
         valueTreeState.setNumReverbChannels (reverbCount);
 
         // Effects, on the SAME rule as the three above and for the same reason:
@@ -4261,17 +4277,32 @@ bool WFSFileManager::applyOutputsSection (const juce::ValueTree& outputsTree)
     auto existingOutputs = valueTreeState.getOutputsState();
     if (existingOutputs.isValid())
     {
+        // The numbers in the file are in use, as an input file's are
+        valueTreeState.markChannelNumbersUserOwned ("outputs config load");
+
         // The merge appends any output the file has beyond the session's, so
-        // count before it: the resize decides from this which mute-list
+        // look before it: the resize decides from this which mute-list
         // entries belong to outputs that are new.
-        const int countBeforeMerge = existingOutputs.getNumChildren();
+        const int highestBeforeMerge = valueTreeState.getHighestOutputNumber();
         valueTreeState.forgetEqShapes (existingOutputs);
         mergeTreeRecursive (existingOutputs, outputsTree, valueTreeState.getUndoManager());
+        const bool renumbered = valueTreeState.migrateOutputChannelModel();
         valueTreeState.backfillChannelsFromTemplate (Output);
+        valueTreeState.normalizeOutputPatchRows();   // the added ones too, before any of them moves
+
+        // The merge matches by number and leaves the session's order. A patch row
+        // moves with its output: a complete load has already put the rows and the
+        // outputs in the order of system.xml, and on its own this file has no patch.
+        // (Not by numbers that were just replaced.)
+        std::vector<int> fileOrder;
+        for (const auto& output : outputsTree)
+            if (output.hasType (Output))
+                fileOrder.push_back (static_cast<int> (output.getProperty (WFSParameterIDs::id, 0)));
+        if (! renumbered)
+            valueTreeState.arrangeOutputsByNumber (fileOrder);
 
         // Sync outputChannels count with actual number of output children
-        int actualCount = existingOutputs.getNumChildren();
-        valueTreeState.setNumOutputChannels (actualCount, countBeforeMerge);
+        valueTreeState.setNumOutputChannels (existingOutputs.getNumChildren(), highestBeforeMerge);
 
         return true;
     }
@@ -4348,6 +4379,7 @@ bool WFSFileManager::applyAudioPatchSection (const juce::ValueTree& audioPatchTr
     if (existingPatch.isValid())
     {
         mergeTreeRecursive (existingPatch, audioPatchTree, valueTreeState.getUndoManager());
+        valueTreeState.normalizeOutputPatchRows();   // rows and outputs move together from here on
         return true;
     }
     return false;

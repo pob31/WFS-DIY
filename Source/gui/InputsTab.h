@@ -3240,6 +3240,7 @@ private:
     void applyMuteMacro(int macroId)
     {
         const int numOutputs = juce::jlimit(1, maxMuteButtons, parameters.getNumOutputChannels());
+        const auto isOdd = [this](int slot) { return parameters.getValueTreeState().getOutputChannelNumber(slot) % 2 == 1; };
 
         switch (macroId)
         {
@@ -3257,11 +3258,11 @@ private:
                 break;
             case 5: // MUTE ODD
                 for (int i = 0; i < numOutputs; ++i)
-                    muteButtons[i].setToggleState((i % 2) == 0, juce::dontSendNotification);
+                    muteButtons[i].setToggleState(isOdd(i), juce::dontSendNotification);
                 break;
             case 6: // MUTE EVEN
                 for (int i = 0; i < numOutputs; ++i)
-                    muteButtons[i].setToggleState((i % 2) == 1, juce::dontSendNotification);
+                    muteButtons[i].setToggleState(! isOdd(i), juce::dontSendNotification);
                 break;
             default:
                 // Array mute/unmute macros (macroId >= 7)
@@ -6052,11 +6053,11 @@ private:
         // list does not reach is unmuted, and a button left as it was would show
         // the previous channel's mute and write it back on the next click.
         {
-            juce::StringArray muteValues;
-            muteValues.addTokens(getStringParam(WFSParameterIDs::inputMutes, ""), ",", "");
+            const auto muted = parameters.getValueTreeState().perOutputRowBySlot(getStringParam(WFSParameterIDs::inputMutes, ""));
             for (int i = 0; i < maxMuteButtons; ++i)
-                muteButtons[i].setToggleState(i < muteValues.size() && muteValues[i].getIntValue() != 0,
+                muteButtons[i].setToggleState(i < static_cast<int>(muted.size()) && muted[static_cast<size_t>(i)] != 0,
                                               juce::dontSendNotification);
+            numberMuteButtons();
         }
 
         // Array attenuation dials
@@ -8215,6 +8216,20 @@ private:
             });
     }
 
+    /** The buttons are in the order of the output list, and named by number. */
+    void numberMuteButtons()
+    {
+        for (int i = 0; i < juce::jmin(maxMuteButtons, parameters.getNumOutputChannels()); ++i)
+        {
+            const juce::String number(parameters.getValueTreeState().getOutputChannelNumber(i));
+            if (muteButtons[i].getButtonText() == number)
+                continue;
+            muteButtons[i].setButtonText(number);
+            helpTextMap[&muteButtons[i]] = LOC("inputs.help.muteButton").replace("{num}", number);
+            oscMethodMap[&muteButtons[i]] = "/wfs/input/mutes <ID> " + number + " <0|1>";
+        }
+    }
+
     void saveMuteStates()
     {
         if (isLoadingParameters) return;
@@ -8222,13 +8237,14 @@ private:
         // are not a choice anyone made; writing them made a mute appear on an
         // output added later.
         const int numOutputs = juce::jlimit(1, maxMuteButtons, parameters.getNumOutputChannels());
-        juce::StringArray muteValues;
+        std::vector<uint8_t> muted;
         for (int i = 0; i < numOutputs; ++i)
-            muteValues.add(muteButtons[i].getToggleState() ? "1" : "0");
+            muted.push_back(muteButtons[i].getToggleState() ? 1 : 0);
         // Through the cluster-edit engine so Shift-clicking a mute copies the
         // whole mute state to the other inputs of the cluster.
         const juce::ScopedValueSetter<bool> selfWriteScope(isSelfWriting, true);
-        parameters.getClusterEdit().write(channelSlot(), WFSParameterIDs::inputMutes, muteValues.joinIntoString(","));
+        parameters.getClusterEdit().write(channelSlot(), WFSParameterIDs::inputMutes,
+                                          parameters.getValueTreeState().perOutputRowWithSlots({}, muted));
     }
 
     // ==================== MEMBER VARIABLES ====================

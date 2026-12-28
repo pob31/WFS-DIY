@@ -17,6 +17,24 @@
         <Ch n="7" type="mono"/>
         <Ch n="8" type="mono"/>
       </InputChannelList>
+      <OutputChannelList>
+        <Ch n="1"/>
+        <Ch n="2"/>
+        <Ch n="3"/>
+        <Ch n="4"/>
+        <Ch n="5"/>
+        <Ch n="6"/>
+        <Ch n="7"/>
+        <Ch n="8"/>
+        <Ch n="9"/>
+        <Ch n="10"/>
+        <Ch n="11"/>
+        <Ch n="12"/>
+        <Ch n="13"/>
+        <Ch n="14"/>
+        <Ch n="15"/>
+        <Ch n="16"/>
+      </OutputChannelList>
     </IO>
     <Stage stageShape="0" stageWidth="12.0" stageDepth="10.0" stageHeight="8.0"
            stageDiameter="20.0" domeElevation="180.0" originWidth="0.0"

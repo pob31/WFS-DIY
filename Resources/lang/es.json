@@ -50,6 +50,14 @@
       "deleteMessage": "¿Eliminar el canal de entrada {number}? Sus ajustes se descartan. En una sesión nueva los canales restantes se renumeran siguiendo el orden de visualización; en cuanto la sesión está en uso, su número queda retirado como hueco y los demás conservan los suyos, así que el patch, los snapshots, los cues de QLab y las asignaciones DAW siguen siendo válidos.",
       "deleteConfirm": "Eliminar"
     },
+    "outputList": {
+      "title": "Organizar salidas",
+      "status": "{count} salidas",
+      "hintFresh": "Arrastra las salidas para cambiar su orden; selecciona varias para moverlas juntas. Sesión nueva: los números siguen este orden. Los mutes y las salidas de hardware se quedan siempre con su altavoz.",
+      "hintInUse": "Arrastra las salidas para cambiar su orden; selecciona varias para moverlas juntas. Sesión en uso: los números son permanentes, y una salida nueva recibe el siguiente libre la pongas donde la pongas. Cada altavoz conserva sus mutes y su salida de hardware, y los snapshots, cues y remotos siguen apuntando a él.",
+      "deleteTitle": "Eliminar salida",
+      "deleteMessage": "¿Eliminar la salida {number} ({name})? Sus ajustes y sus mutes se descartan. Las demás salidas conservan sus mutes y sus salidas de hardware y, en cuanto la sesión está en uso, también sus números."
+    },
     "help": {
       "gpuPipelineDepth": "Profundidad del pipeline GPU en bloques de audio. Añade depth x búfer/frecuencia de muestreo de latencia constante (pre-restada de los retardos WFS) y absorbe pausas de la GPU de la misma duración: más profundo = inmune a tirones del escritorio/IU, menos profundo = menor latencia. Se aplica en directo. Predeterminado 4.",
       "showName": "Nombre del show actual.",
@@ -57,6 +65,7 @@
       "inputChannels": "Número de canales de entrada mono. Aumentar añade canales después del último; reducir elimina los canales mono con los números más altos. Bloqueado mientras el DSP está en marcha.",
       "stereoInputChannels": "Número de entradas estéreo (pares). Cada par conserva un número de canal y ocupa dos entradas de hardware (L y R) en el patch. Aumentar añade después del último canal; reducir elimina los estéreo con los números más altos. Bloqueado mientras el DSP está en marcha.",
       "editChannels": "Organizar los canales de entrada: arrastra para intercalar mono y estéreo en cualquier orden, o elimina un canal concreto. En una sesión nueva los números siguen el orden de visualización; se vuelven permanentes en cuanto la sesión está en uso — un proyecto cargado, la pestaña Inputs o Map abierta, la ventana de patch abierta, un snapshot guardado o un control externo conectado. A partir de ahí un canal conserva su número allá donde lo arrastres y un número eliminado queda retirado como hueco — el patch, los snapshots, los cues de QLab y las asignaciones del plug-in DAW nunca se rompen. Bloqueado mientras el DSP está en marcha.",
+      "editOutputs": "Organizar las salidas: arrastra para cambiar su orden, añade una en cualquier lugar de la lista o elimina una concreta. Los mutes y el patch de hardware se quedan con cada altavoz. Bloqueado cuando el DSP está en marcha.",
       "outputChannels": "Número de Output Channels.",
       "reverbChannels": "Número de Reverb Channels.",
       "audioPatch": "Abre la ventana de interfaz de audio y enrutamiento.",
@@ -204,7 +213,7 @@
       },
       "reduceOutputChannels": {
         "title": "¿Reducir Output Channels?",
-        "message": "Reducir de {current} a {new} canales de salida eliminará la configuración de los canales {start} a {end}.\n\nEsta acción no se puede deshacer."
+        "message": "Reducir de {current} a {new} canales de salida eliminará la configuración de los canales {channels}.\n\nEsta acción no se puede deshacer."
       },
       "reduceReverbChannels": {
         "title": "¿Reducir Reverb Channels?",

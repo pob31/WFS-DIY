@@ -254,12 +254,22 @@
       "deleteMessage": "Remove input channel {number}? Its settings are discarded. On a fresh session the remaining channels renumber to follow the display order; once the session is in use its number is retired as a gap and the others keep theirs, so the patch, snapshots, QLab cues and DAW plug-in mappings stay valid.",
       "deleteConfirm": "Remove"
     },
+    "outputList": {
+      "title": "Arrange Outputs",
+      "add": "Add an output",
+      "status": "{count} outputs",
+      "hintFresh": "Drag outputs to change their order; select several to move them together. Fresh session: the numbers follow this order. Mutes and hardware outputs always stay with their speaker.",
+      "hintInUse": "Drag outputs to change their order; select several to move them together. Session in use: numbers are permanent, and a new output gets the next free one wherever you put it. Each speaker keeps its mutes and its hardware output, and snapshots, cues and remotes keep pointing at it.",
+      "deleteTitle": "Remove Output",
+      "deleteMessage": "Remove output {number} ({name})? Its settings and its mutes are discarded. The other outputs keep their mutes and their hardware outputs, and once the session is in use also their numbers."
+    },
     "help": {
       "gpuPipelineDepth": "GPU pipeline depth in audio blocks. Adds depth x buffer/sample-rate of constant latency (pre-subtracted from WFS delays) and absorbs GPU stalls of the same length: deeper = immune to desktop/UI hiccups, shallower = lower latency. Applies live. Default 4.",
       "showName": "Name of the current show.",
       "showLocation": "Location of the current show.",
       "inputChannels": "Number of mono input channels. Raising the count appends channels after the last one; lowering it removes the highest-numbered mono channels. Locked when DSP is running.",
       "editChannels": "Arrange the input channels: drag to interleave mono and stereo channels in any order, or remove a specific channel. On a fresh session the numbers follow the display order; they become permanent once the session is in use — a project loaded, the Inputs or Map tab opened, the patch window opened, a snapshot stored, or external control connected. From then on a channel keeps its number wherever you drag it and a removed number is retired as a gap, so the patch, snapshots, QLab cues and DAW plug-in mappings never break. Locked when DSP is running.",
+      "editOutputs": "Arrange the outputs: drag to change their order, add one anywhere in the list, or remove a specific one. Mutes and the hardware patch stay with each speaker. Locked when DSP is running.",
       "stereoInputChannels": "Number of stereo pair inputs. Each keeps one channel number and claims two hardware inputs (L and R) in the patch. Raising the count appends after the last channel; lowering it removes the highest-numbered stereo channels. Locked when DSP is running.",
       "outputChannels": "Number of Output Channels.",
       "reverbChannels": "Number of Reverb Channels.",
@@ -411,7 +421,7 @@
       },
       "reduceOutputChannels": {
         "title": "Reduce Output Channels?",
-        "message": "Reducing from {current} to {new} output channels will remove settings for channels {start} to {end}.\n\nThis cannot be undone."
+        "message": "Reducing from {current} to {new} output channels will remove settings for channels {channels}.\n\nThis cannot be undone."
       },
       "reduceReverbChannels": {
         "title": "Reduce Reverb Channels?",

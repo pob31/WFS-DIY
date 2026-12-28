@@ -271,8 +271,10 @@ public:
     juce::ValueTree getInputAutoMotionSection (int channelIndex);
     juce::ValueTree getInputMutesSection (int channelIndex);
 
-    /** The canonical form of an input's per-output mute list (inputMutes): one
-        "0" or "1" token per output, comma-separated, "1" = muted. Any token that
+    /** The canonical form of a per-output mute list (inputMutes, reverbMutes,
+        effectMutes): "0" or "1", comma-separated, "1" = muted. A COLUMN IS AN
+        OUTPUT'S PERMANENT NUMBER less one, not its place in the list - in the
+        tree, in files and snapshots and on the wire alike. Any token that
         parses to a non-zero number counts as muted (older files carry "1.0").
         Tokens at or past keepTokens are forced to "0"; the list is then padded
         with "0" or cut to numOutputs. numOutputs <= 0 canonicalises the tokens
@@ -309,20 +311,28 @@ public:
         writes 16 tokens, and the other 16 are not its to clear. */
     static juce::String mergePackedRow (const juce::var& existing, const juce::var& proposed);
 
-    /** The width a per-output row is fitted to: the live output count, or the
-        row's own width when that is wider. A PER-OUTPUT ROW IS NEVER CUT BACK.
-        The columns past the live count are not stale - they are the mutes of
+    /** The width a per-output row is fitted to: the highest live output number,
+        or the row's own width when that is wider. A PER-OUTPUT ROW IS NEVER CUT
+        BACK. The columns past the live outputs are not stale - they are the mutes of
         outputs that are not there today (an interface that dropped, a System
         Config edit about to be undone, a snapshot recalled ahead of the count) -
         and cutting them replaces them with "0" the moment the rig comes back,
         silently and then saved that way. normaliseMuteList pads AND cuts, so
         every per-output caller passes it this width rather than a live count. */
-    static int perOutputRowWidth (const juce::var& row, int numOutputs);
+    static int perOutputRowWidth (const juce::var& row, int highestOutputNumber);
+
+    /** THE ONLY TWO WAYS BETWEEN A PER-OUTPUT ROW AND THE SLOTS that the engine,
+        the grids and the macros work in. The first gives one flag per live output,
+        in display order (1 = muted; a column the row does not have is not). The
+        second puts such flags back into `row`, and leaves the columns of outputs
+        that are not live as they are. */
+    std::vector<uint8_t> perOutputRowBySlot (const juce::var& row) const;
+    juce::String perOutputRowWithSlots (const juce::var& row, const std::vector<uint8_t>& bySlot) const;
 
     /** Mute or unmute ONE output of an input, leaving the others as they are.
-        outputIndex is 0-based. Writes through setInputParameter, so it is undoable
-        and listeners see it. False when the slot or the output does not exist. */
-    bool setInputOutputMute (int channelIndex, int outputIndex, bool muted);
+        outputSlot is a place in the list, from 0. Writes through setInputParameter,
+        so it is undoable and listeners see it. False when either does not exist. */
+    bool setInputOutputMute (int channelIndex, int outputSlot, bool muted);
 
     /** Apply a mute macro to a channel's per-output mutes, as the tabs' selector
         does: 1 mute all, 2 unmute all, 3 invert, 4 mute odd, 5 mute even, then
@@ -1262,26 +1272,66 @@ public:
         numbers; latching is not implied by it. Idempotent. */
     void resequenceDefaultInputNames();
 
-    /** previousCount: how many outputs existed before this change, when the
-        caller has already added output nodes itself (an output-config merge);
-        -1 = the current node count. Decides which mute-list entries are new.
+    //==========================================================================
+    // Output channels: permanent numbers + display order
+    //==========================================================================
+    // The input model, for outputs: an <Output>'s `id` is its permanent number,
+    // which OSC, cues, MCP and every per-output row (inputMutes, reverbMutes,
+    // effectMutes, stored snapshots included) name it by. Its place in the list,
+    // the slot, is the display order and the index the engine, the meters and the
+    // patch rows use. So a speaker can be put first, or taken out of the middle,
+    // and nothing that names another one has to be rewritten. Same latch as the
+    // inputs (channelNumbersUserOwned): until then the numbers follow the order.
+    //
+    // The hardware patch follows the speaker, latched or not - unlike an input's,
+    // which is laid out again in display order while the session is fresh. No
+    // speaker may change amplifier because another one was added above it.
+    //
+    // All of it is for the message thread, and not undoable.
 
-        Refits the per-output mute row of all THREE families that carry one:
-        inputMutes, reverbMutes and effectMutes. Only inputMutes was refitted
-        before, so a reverb's row stayed at whatever width it was created at and
-        self-healed only because ReverbTab rewrites it whole whenever the user
-        opens that tab - with a hard-coded fallback of 16, which is what hid the
-        gap. The send rows of <Sends> are deliberately NOT touched here: they are
-        keyed by input number and by effect index, neither of which has anything
-        to do with how many outputs the rig has.
+    /** The permanent number of the output in a slot; 0 if there is none. */
+    int getOutputChannelNumber (int slot) const;
+    /** The slot of an output, by number; -1 if it is not live. */
+    int getSlotForOutputNumber (int number) const;
+    int getHighestOutputNumber() const;
+    /** The number the next output gets: highest + 1, or past maxOutputChannels
+        the lowest free one; 0 when the list is full. */
+    int getNextOutputNumber() const;
 
-        THE REFIT ONLY GROWS (perOutputRowWidth). A row is padded up to the live
-        count and never cut down to it, because an output count that goes DOWN is
-        usually temporary - an interface that dropped, an edit about to be undone
-        - and a row cut to fit comes back padded with "0" where the operator's
-        mutes were. The single exception is the legacy 64/128 grid list, whose
-        tail the keepTokens window has just declared meaningless anyway. */
-    void setNumOutputChannels (int numChannels, int previousCount = -1);
+    /** Add at the end of the list / drop from the end of it. An output that goes
+        this way keeps its mute columns: it is usually back soon - an interface
+        that dropped, an edit about to be undone. Refits the per-output rows of
+        the three families, which only ever grow (refitPerOutputRows).
+        previousHighest: the highest number before this change, when the caller has
+        already added output nodes itself (an output-config merge). */
+    void setNumOutputChannels (int numChannels, int previousHighest = -1);
+
+    juce::Result addOutputChannel();
+    /** Take one output out, with its patch row. Its number is free again and its
+        mute columns are cleared. */
+    juce::Result removeOutputChannel (int outputNumber);
+    /** Put an output in another place of the list, its patch row with it. */
+    juce::Result moveOutputChannel (int outputNumber, int targetSlot);
+    /** Put the listed outputs at the top of the list, in that order. */
+    juce::Result rearrangeOutputs (const std::vector<int>& numbersInDisplayOrder);
+    /** The moves of rearrangeOutputs alone, patch rows included, for a load: the
+        numbers stay as they are in the file, whatever the session was before.
+        Numbers that are not live are skipped. */
+    void arrangeOutputsByNumber (const std::vector<int>& numbersInDisplayOrder);
+
+    /** One <Ch n=.../> per output, in display order, for system.xml: it holds the
+        patch, whose rows are by place, while the outputs are in outputs.xml. */
+    juce::ValueTree buildOutputChannelInventory() const;
+    /** Make the live list what a file says. Without an inventory (a file from
+        before outputs could be rearranged) that is 1 to countWithoutInventory. */
+    void applyOutputChannelInventory (const juce::ValueTree& inventory, int countWithoutInventory);
+    /** Give a loaded list whose numbers are missing, doubled or out of range new
+        ones, 1 to N. True if it had to. */
+    bool migrateOutputChannelModel();
+    /** One patch row per output: drop the surplus, patch the missing ones by the
+        rule of OutputAutoPatch. */
+    void normalizeOutputPatchRows();
+
     void setNumReverbChannels (int numChannels);
 
     /** Resize the effect channel list to [0, maxEffectChannels]. Zero is a
@@ -1627,10 +1677,10 @@ private:
     juce::ValueTree createInputSamplerSection();
 
     /** Create a single default output channel */
-    juce::ValueTree createDefaultOutputChannel (int index);
+    juce::ValueTree createDefaultOutputChannel (int number);
 
     /** Create output channel subsections */
-    juce::ValueTree createOutputChannelSection (int index);
+    juce::ValueTree createOutputChannelSection (int number);
     juce::ValueTree createOutputPositionSection();
     juce::ValueTree createOutputOptionsSection();
     juce::ValueTree createOutputEQSection();
@@ -1821,6 +1871,17 @@ private:
     void insertInputPatchRow (int slot, bool stereo);
     void removeInputPatchRow (int slot);
     void moveInputPatchRow (int fromSlot, int toSlot);
+
+    /** The parts of the structural output ops. Every write goes straight to the
+        tree, with no undo entry: this is bookkeeping, not an edit. */
+    void moveOutputChannelNodeAndRow (int fromSlot, int toSlot);
+    void removeOutputPatchRow (int slot);
+    void publishOutputCount();
+    void compactOutputNumbersToDisplayOrder();
+    void forEachPerOutputRow (const std::function<void (juce::ValueTree, const juce::Identifier&)>& visit);
+    void clearPerOutputColumn (int outputNumber);
+    void remapPerOutputColumns (const std::map<int, int>& oldToNewNumbers);
+    void refitPerOutputRows (int previousHighest);
 
     /** clusterInputOrder csvs hold 0-based slot indices; remap them whenever
         a structural edit shifts slots (delete/reorder). Returning -1 from the
