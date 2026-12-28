@@ -115,7 +115,10 @@ class App:
     """One live WFS-DIY instance driven over MCP / OSC / OSCQuery."""
 
     def __init__(self, exe: Path, wfs_path: Path | None,
-                 ai_enabled: bool = True):
+                 ai_enabled: bool = True,
+                 extra_args: list[str] | None = None):
+        """extra_args: launch options (--open-last, --unattended), put before
+        the show."""
         self.exe = exe
         self.wfs_path = wfs_path
         env = os.environ.copy()
@@ -123,7 +126,7 @@ class App:
             env["WFS_MCP_AI_ENABLED"] = "1"
         else:
             env.pop("WFS_MCP_AI_ENABLED", None)
-        argv = [str(exe)]
+        argv = [str(exe)] + list(extra_args or [])
         if wfs_path is not None:
             argv.append(str(wfs_path))
         self.proc = subprocess.Popen(

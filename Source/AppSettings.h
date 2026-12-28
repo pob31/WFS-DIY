@@ -193,6 +193,25 @@ struct AppSettings
         props.saveIfNeeded();
     }
 
+    /** Open, at launch, the show that was open last. Machine-local: a computer
+        that starts by itself (a backup behind a KVM switch, a rig that powers
+        up with the venue) is a property of that computer, not of the show.
+        Off by default: a plain launch opens nothing, as before. The launch
+        option --open-last does the same for one launch. No UI yet: edit
+        WFS-DIY.settings directly. */
+    static bool getOpenLastShowAtLaunch()
+    {
+        juce::PropertiesFile props (getOptions());
+        return props.getBoolValue ("openLastShowAtLaunch", false);
+    }
+
+    static void setOpenLastShowAtLaunch (bool open)
+    {
+        juce::PropertiesFile props (getOptions());
+        props.setValue ("openLastShowAtLaunch", open);
+        props.saveIfNeeded();
+    }
+
     static bool getCleanShutdown()
     {
         juce::PropertiesFile props (getOptions());

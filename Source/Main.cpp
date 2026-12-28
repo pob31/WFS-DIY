@@ -8,6 +8,7 @@
 
 #include <JuceHeader.h>
 #include "MainComponent.h"
+#include "Helpers/LaunchOptions.h"
 #include "Helpers/ShowHandover.h"
 #include "Parameters/WFSFileManager.h"
 #include "gui/WindowUtils.h"
@@ -88,9 +89,14 @@ public:
         // empty on Linux), so that one leaves it in a file for the first.
         if (! handover.isFirst())
         {
-            // As a full path: the first instance has a current folder of its own
-            const auto path = getCommandLineParameters().trim().unquoted().trim();
-            handover.leave (path.isEmpty() ? path : juce::File::getCurrentWorkingDirectory().getChildFile (path).getFullPathName());
+            // As a full path: the first instance has a current folder of its own.
+            // In quotes, since that one reads the line again and the path may
+            // hold a space. Of the options, only that nobody is there to answer.
+            const auto options = LaunchOptions::parse (getCommandLineParameters());
+            const auto path = options.showPath;
+            handover.leave (path.isEmpty() ? path
+                                           : juce::String (options.unattended ? "--unattended " : "")
+                                                 + juce::File::getCurrentWorkingDirectory().getChildFile (path).getFullPathName().quoted());
         }
        #endif
         return false;
@@ -120,8 +126,43 @@ public:
             WFSLogger::getInstance().logWarning ("Could not take the current folder out of the DLL and program search");
        #endif
 
-        // Parse command-line for .wfs project file
-        auto pendingProjectFolder = parseWfsCommandLine (commandLine);
+        // The show to open and what else the launch asks for. MainComponent
+        // reads the options while it is built, so they are set before the window.
+        auto& launch = LaunchOptions::ofThisLaunch();
+        launch = LaunchOptions::parse (commandLine);
+
+        for (const auto& option : launch.unknown)
+            WFSLogger::getInstance().logWarning ("Launch option " + option + " is not known to this version, ignored");
+
+        auto pendingProjectFolder = projectFolderOf (launch.showPath);
+
+        if (launch.showPath.isNotEmpty() && ! pendingProjectFolder.isDirectory())
+            WFSLogger::getInstance().logWarning ("Launch: no show file at " + launch.showPath);
+
+        // With no show named, the one that was open last: asked for on the
+        // command line, or by this computer's setting. Nobody chose it just
+        // now, so the launch is unattended from here on.
+        const bool unattendedAsked = launch.unattended;
+        bool openingLastShow = false;
+
+        if (launch.showPath.isEmpty() && (launch.openLast || AppSettings::getOpenLastShowAtLaunch()))
+        {
+            const auto lastFolder = AppSettings::getLastFolder ("lastProjectFolder", juce::File());
+
+            if (lastFolder.isDirectory() && WFSFileManager::hasSectionFiles (lastFolder))
+            {
+                pendingProjectFolder = lastFolder;
+                launch.unattended = true;
+                openingLastShow = true;
+            }
+            else
+            {
+                WFSLogger::getInstance().logWarning ("Open last show at launch: there is no last show to open");
+            }
+        }
+
+        if (launch.unattended)
+            WFSLogger::getInstance().logInfo ("Unattended launch: no question will wait for an answer");
 
         // Idle until System Config's Screen Rendering is set to Compatible
         screenShareWatcher = std::make_unique<ScreenShareRendering::Watcher>();
@@ -174,10 +215,21 @@ public:
         if (pendingProjectFolder.isDirectory())
         {
             auto folder = pendingProjectFolder;
-            juce::MessageManager::callAsync ([this, folder]()
+            const bool unattended = launch.unattended;
+            juce::MessageManager::callAsync ([this, folder, unattended, openingLastShow, unattendedAsked]()
             {
+                // macOS hands a show opened from the Finder to anotherInstanceStarted,
+                // not to the command line: with the app closed it arrives around
+                // now, and the show somebody chose must not be replaced by the last one.
+                if (openingLastShow && showNamedSinceLaunch)
+                {
+                    WFSLogger::getInstance().logInfo ("Open last show at launch: left out, a show was named meanwhile");
+                    LaunchOptions::ofThisLaunch().unattended = unattendedAsked;
+                    return;
+                }
+
                 if (auto* mainComp = dynamic_cast<MainComponent*> (mainWindow->getContentComponent()))
-                    mainComp->openProjectFromFile (folder);
+                    mainComp->openProjectFromFile (folder, unattended);
             });
         }
 
@@ -249,16 +301,22 @@ public:
         // A second launch brings the app forward, with or without a show to open
         mainWindow->toFront (true);
 
-        auto folder = parseWfsCommandLine (commandLine);
+        // The show, and whether somebody is there to answer for it. The other
+        // options of a launch are for the instance it starts.
+        const auto options = LaunchOptions::parse (commandLine);
+        auto folder = projectFolderOf (options.showPath);
         if (! folder.isDirectory())
             return;
 
-        auto open = [folder]
+        showNamedSinceLaunch = true;
+        const bool unattended = options.unattended;
+
+        auto open = [folder, unattended]
         {
             auto* app = dynamic_cast<WFSDIYApplication*> (JUCEApplication::getInstance());
             if (app != nullptr && app->mainWindow != nullptr)
                 if (auto* mainComp = dynamic_cast<MainComponent*> (app->mainWindow->getContentComponent()))
-                    mainComp->openProjectFromFile (folder);
+                    mainComp->openProjectFromFile (folder, unattended);
         };
 
         // A double-click in a file browser must not take a running show down
@@ -266,6 +324,14 @@ public:
         if (mainComp == nullptr || ! mainComp->isProcessingActive())
         {
             open();
+            return;
+        }
+
+        // Nobody to ask whether the show that is playing may go: it stays
+        if (unattended)
+        {
+            WFSLogger::getInstance().logWarning ("Launch: \"" + folder.getFileName()
+                                                 + "\" not opened, audio processing is running and nobody is there to confirm (unattended)");
             return;
         }
 
@@ -335,14 +401,16 @@ private:
     std::unique_ptr<UpdateChecker> updateChecker;
     std::unique_ptr<ScreenShareRendering::Watcher> screenShareWatcher;
 
-    /** Parse a .wfs file path from command-line arguments and resolve to project folder */
-    static juce::File parseWfsCommandLine (const juce::String& commandLine)
+    // A later launch, or the Finder, named a show: see initialise
+    bool showNamedSinceLaunch = false;
+
+    /** The project folder of a .wfs file named on a command line; none for no path */
+    static juce::File projectFolderOf (const juce::String& showPath)
     {
-        auto path = commandLine.trim().unquoted().trim();
-        if (path.isEmpty())
+        if (showPath.isEmpty())
             return {};
 
-        juce::File wfsFile (path);
+        juce::File wfsFile (showPath);
         return WFSFileManager::getProjectFolderFromManifest (wfsFile);
     }
 };

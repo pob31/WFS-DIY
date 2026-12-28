@@ -150,8 +150,11 @@ public:
     // Processing state query (for quit confirmation)
     bool isProcessingActive() const { return processingEnabled && audioEngineStarted; }
 
-    // Open a project from a .wfs manifest file (auto-loads config)
-    void openProjectFromFile (const juce::File& projectFolder);
+    /** Open a project from its folder (auto-loads config). `unattended`: nobody
+        asked for this just now (a launch that opens the last show, or one
+        started with --unattended), so a question is not put: a project whose
+        system.xml and inputs.xml disagree is left closed and the log says why. */
+    void openProjectFromFile (const juce::File& projectFolder, bool unattended = false);
 
     /** The single recall-by-name seam: the Inputs tab long-press, the OSC
         address /wfs/input/snapshot/load and a MIDI note all land here.
@@ -752,6 +755,18 @@ private:
     int lastXRunCount = 0;
     bool deviceRestoreComplete = false;  // Prevents saving fallback device during startup
 
+    // The audio device as the settings held it when the app was launched, and
+    // how many times opening it was tried (the try at launch included).
+    juce::String launchDeviceStateXml, launchDeviceType, launchDeviceName;
+    int launchDeviceTries = 0;
+
+    /** Opens the device saved at the last exit, at launch. On an unattended
+        launch a device that is not there yet is tried again a few times,
+        further apart each time: an app started at login can be up before the
+        driver or the interface is. An attended launch tries once, as before. */
+    void openSavedAudioDevice();
+    bool tryOpenSavedAudioDevice (juce::String& whyNot);
+
     void attachAudioCallbacksIfNeeded();
     void resizeRoutingMatrices();
 
@@ -790,6 +805,11 @@ private:
         freehand simplification, re-centring, and the /remote/map/* chunking
         staying under one datagram. Logs PASS/FAIL lines to the session log. */
     void runMapShapesSelfTest();
+
+    /** WFS_TEST_LAUNCH_OPTIONS=1 - how a command line is read (LaunchOptions):
+        the show with and without quotes, options before and after it, an
+        option this version does not know. Pure: touches no state. */
+    void runLaunchOptionsSelfTest();
 
     /** WFS_TEST_MCP_SURFACE=1 — walk the generated MCP manifest and report every
         advertised parameter the state cannot actually write. Exists because the

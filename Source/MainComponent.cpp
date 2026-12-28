@@ -18,6 +18,7 @@
 #include "Network/GoDotCueBuilder.h"
 #include "Network/OSCMessageRouter.h"
 #include "Helpers/OutputAutoPatch.h"
+#include "Helpers/LaunchOptions.h"
 #include "SelfTests/ChannelOrderSelfTest.h"
 #include <numeric>
 #include "Helpers/CoordinateConverter.h"
@@ -213,6 +214,9 @@ MainComponent::MainComponent()
     juce::String savedDeviceStateXml = props.getValue("audioDeviceState");
     juce::String savedDeviceType = props.getValue("audioDeviceType");
     juce::String savedDeviceName = props.getValue("audioDeviceName");
+    launchDeviceStateXml = savedDeviceStateXml;
+    launchDeviceType = savedDeviceType;
+    launchDeviceName = savedDeviceName;
 
     // Audio device selector moved to AudioInterfaceWindow
     // Accessible via "Audio Interface and Patching Window" button in System Config tab
@@ -3228,7 +3232,12 @@ MainComponent::MainComponent()
     // Only displays wider than 16:9 are affected — on 16:9 and 16:10 the min() never
     // binds, so their default size is unchanged. The window stays freely resizable, so
     // anyone who does want the full width can still drag to it.
-    auto displayArea = juce::Desktop::getInstance().getDisplays().getPrimaryDisplay()->userBounds.toNearestInt();
+    // A computer started with no screen attached (a backup behind a KVM switch
+    // that is on the other machine, a headless rig) can report no display at
+    // all: size the window as for a 1080p one.
+    const auto* primaryDisplay = juce::Desktop::getInstance().getDisplays().getPrimaryDisplay();
+    const auto displayArea = primaryDisplay != nullptr ? primaryDisplay->userBounds.toNearestInt()
+                                                       : juce::Rectangle<int> (0, 0, 1920, 1080);
     constexpr float maxAspectRatio = 16.0f / 9.0f;
     int windowHeight = juce::jmax(720, (int)(displayArea.getHeight() * 0.9f));
     int windowWidth  = juce::jmax(1280, juce::jmin((int)(displayArea.getWidth() * 0.9f),
@@ -3250,66 +3259,10 @@ MainComponent::MainComponent()
 
     // Restore saved device asynchronously (like DAWs do)
     // This happens after the window is shown for faster perceived startup
-    juce::MessageManager::callAsync([this, savedDeviceStateXml, savedDeviceType, savedDeviceName]()
+    juce::MessageManager::callAsync ([safe = juce::Component::SafePointer<MainComponent> (this)]
     {
-        bool deviceRestored = false;
-
-        // FAST PATH: Try to restore from saved XML state (skips device enumeration)
-        if (savedDeviceStateXml.isNotEmpty())
-        {
-            // Parse saved XML state
-            auto savedStateXml = juce::XmlDocument::parse(savedDeviceStateXml);
-            if (savedStateXml != nullptr)
-            {
-                // Restore from the saved state (faster than manual setup), then
-                // open every channel the device actually has.
-                // selectDefaultDeviceOnFailure=false avoids a full rescan when
-                // the saved device is unavailable.
-                auto error = deviceHost.restoreFromXml(savedStateXml.get(), false);
-
-                if (error.isEmpty() && deviceManager.getCurrentAudioDevice() != nullptr)
-                {
-                    deviceRestored = true;
-                    auto* device = deviceManager.getCurrentAudioDevice();
-                    lastSavedDeviceType = deviceManager.getCurrentAudioDeviceType();
-                    lastSavedDeviceName = device->getName();
-                }
-                else
-                {
-                    DBG("Fast restore failed: " + (error.isEmpty() ? "No device available" : error));
-                }
-            }
-        }
-
-        // FALLBACK: If no XML state or XML restore failed, try manual setup
-        if (!deviceRestored && savedDeviceType.isNotEmpty() && savedDeviceName.isNotEmpty())
-        {
-            // This path is slower as it triggers device enumeration
-            auto error = deviceHost.openNamedDevice(savedDeviceType, savedDeviceName);
-            deviceRestored = error.isEmpty();
-
-            if (deviceRestored)
-            {
-                lastSavedDeviceType = savedDeviceType;
-                lastSavedDeviceName = savedDeviceName;
-            }
-            else
-            {
-                DBG("Fallback restore failed: " + error);
-            }
-        }
-
-        if (deviceRestored)
-        {
-            deviceRestoreComplete = true;
-        }
-        else
-        {
-            DBG("No audio device restored - please configure in Audio Interface window");
-            // Keep deviceRestoreComplete = false to prevent saving until user selects device
-        }
-
-        attachAudioCallbacksIfNeeded();
+        if (safe != nullptr)
+            safe->openSavedAudioDevice();
     });
 
     // Log startup configuration
@@ -3356,6 +3309,10 @@ MainComponent::MainComponent()
     // Hidden diagnostic: WFS_TEST_MAP_SHAPES=1 - the Map's drawn shapes, pure.
     if (std::getenv("WFS_TEST_MAP_SHAPES") != nullptr)
         runMapShapesSelfTest();
+
+    // Hidden diagnostic: WFS_TEST_LAUNCH_OPTIONS=1 - how a command line is read, pure.
+    if (std::getenv("WFS_TEST_LAUNCH_OPTIONS") != nullptr)
+        runLaunchOptionsSelfTest();
 
     // Hidden diagnostic: WFS_TEST_MCP_SURFACE=1 checks the generated MCP tool
     // manifest against what this state can actually write. Independent of the two
@@ -14854,6 +14811,78 @@ void MainComponent::runStereoGeometrySelfTest()
                           : "SELF-TEST RESULT: " + juce::String(failures) + " FAILURES");
 }
 
+void MainComponent::runLaunchOptionsSelfTest()
+{
+    int failures = 0;
+    auto logLine = [](const juce::String& s) { WFSLogger::getInstance().logInfo(s); };
+    auto check = [&](bool ok, const juce::String& what)
+    {
+        if (! ok) ++failures;
+        logLine(juce::String("SELF-TEST ") + (ok ? "PASS " : "FAIL ") + what);
+    };
+
+    logLine("SELF-TEST begin (launch options)");
+
+    struct Case
+    {
+        const char* line;
+        const char* show;
+        bool openLast, unattended;
+        const char* unknown;    // joined with a space
+    };
+
+    const Case cases[] = {
+        // What a launch looked like before there were options: the line is the path
+        { "",                                             "",                       false, false, "" },
+        { "   ",                                          "",                       false, false, "" },
+        { "C:\\Shows\\Hall\\Hall.wfs",                    "C:\\Shows\\Hall\\Hall.wfs", false, false, "" },
+        { "\"C:\\My Shows\\Hall\\Hall.wfs\"",             "C:\\My Shows\\Hall\\Hall.wfs", false, false, "" },
+        { "C:\\My Shows\\Big  Hall\\Hall.wfs",            "C:\\My Shows\\Big  Hall\\Hall.wfs", false, false, "" },
+        { "  /Users/me/My Shows/Hall/Hall.wfs  ",         "/Users/me/My Shows/Hall/Hall.wfs", false, false, "" },
+        { "-NSDocumentRevisionsDebugMode YES",            "-NSDocumentRevisionsDebugMode YES", false, false, "" },
+        // Options, before the show, after it and alone
+        { "--open-last",                                  "",                       true,  false, "" },
+        { "--unattended",                                 "",                       false, true,  "" },
+        { "--unattended --open-last",                     "",                       true,  true,  "" },
+        { "--unattended \"C:\\My Shows\\Hall\\Hall.wfs\"", "C:\\My Shows\\Hall\\Hall.wfs", false, true, "" },
+        { "\"C:\\My Shows\\Hall\\Hall.wfs\" --unattended", "C:\\My Shows\\Hall\\Hall.wfs", false, true, "" },
+        { "--unattended C:\\My Shows\\Hall\\Hall.wfs",    "C:\\My Shows\\Hall\\Hall.wfs", false, true, "" },
+        { "C:\\My Shows\\Hall\\Hall.wfs --UNATTENDED",    "C:\\My Shows\\Hall\\Hall.wfs", false, true, "" },
+        // One this version does not know never becomes part of the path
+        { "--role=backup --peer=\"10.0.0.2 10.0.1.2\" Hall.wfs", "Hall.wfs",        false, false, "--role --peer" },
+        { "--hold Hall.wfs",                              "Hall.wfs",               false, false, "--hold" },
+        { "--open-last=yes",                              "",                       false, false, "--open-last" },
+        // An option quoted whole, as JUCE (macOS, Linux), Python and PowerShell
+        // rebuild an argument that holds a space
+        { "\"--unattended\" Hall.wfs",                    "Hall.wfs",               false, true,  "" },
+        { "\"--peer=10.0.0.2 10.0.1.2\" \"My Shows/Hall.wfs\"", "My Shows/Hall.wfs", false, false, "--peer" },
+        // Two dashes that are not an option stay in the path
+        { "C:\\Shows\\a -- b\\x.wfs",                     "C:\\Shows\\a -- b\\x.wfs", false, false, "" },
+        { "C:\\Shows\\--1\\x.wfs",                        "C:\\Shows\\--1\\x.wfs",   false, false, "" },
+        { "/home/me/Shows/Hall --tour/Hall.wfs",          "/home/me/Shows/Hall --tour/Hall.wfs", false, false, "" },
+        { "\"/home/me/Shows/Hall --tour/Hall.wfs\"",      "/home/me/Shows/Hall --tour/Hall.wfs", false, false, "" },
+        { "--tour/Hall.wfs",                              "--tour/Hall.wfs",        false, false, "" },
+        { "--unattended \"/home/me/Shows/Hall --tour/Hall.wfs\"", "/home/me/Shows/Hall --tour/Hall.wfs", false, true, "" },
+    };
+
+    for (const auto& c : cases)
+    {
+        const auto o = LaunchOptions::parse (c.line);
+        const bool ok = o.showPath == juce::String (c.show)
+                        && o.openLast == c.openLast
+                        && o.unattended == c.unattended
+                        && o.unknown.joinIntoString (" ") == juce::String (c.unknown);
+
+        check (ok, "launch line [" + juce::String (c.line) + "] -> show [" + o.showPath + "]"
+                       + (o.openLast ? " open-last" : "") + (o.unattended ? " unattended" : "")
+                       + (o.unknown.isEmpty() ? juce::String() : " unknown [" + o.unknown.joinIntoString (" ") + "]"));
+    }
+
+    logLine("SELF-TEST end");
+    logLine(failures == 0 ? "SELF-TEST RESULT: ALL PASS"
+                          : "SELF-TEST RESULT: FAIL (" + juce::String(failures) + ")");
+}
+
 void MainComponent::runMapShapesSelfTest()
 {
     using namespace MapDrawing;
@@ -15452,6 +15481,152 @@ MainComponent::~MainComponent()
 }
 
 //==============================================================================
+bool MainComponent::tryOpenSavedAudioDevice (juce::String& whyNot)
+{
+    ++launchDeviceTries;
+    whyNot = "the saved settings name no device that can be opened";
+
+    // Hidden diagnostic: WFS_TEST_AUDIO_DEVICE_LATE=<n> makes the first n tries
+    // find nothing, as when the app is up before the driver is. The driver is
+    // not touched on those tries.
+    if (const char* late = std::getenv ("WFS_TEST_AUDIO_DEVICE_LATE"))
+    {
+        if (launchDeviceTries <= juce::String (late).getIntValue())
+        {
+            whyNot = "not ready yet (WFS_TEST_AUDIO_DEVICE_LATE)";
+            return false;
+        }
+    }
+
+    std::unique_ptr<juce::XmlElement> savedState;
+    if (launchDeviceStateXml.isNotEmpty())
+        savedState = juce::XmlDocument::parse (launchDeviceStateXml);
+
+    // A second try looks at the device list again: a device type scans once,
+    // and the interface may have arrived since.
+    if (launchDeviceTries > 1)
+    {
+        const auto typeName = launchDeviceType.isNotEmpty() || savedState == nullptr
+                                  ? launchDeviceType
+                                  : savedState->getStringAttribute ("deviceType");
+
+        for (auto* type : deviceManager.getAvailableDeviceTypes())
+            if (type != nullptr && type->getTypeName() == typeName)
+                type->scanForDevices();
+    }
+
+    // FAST PATH: restore from the saved XML state (skips device enumeration),
+    // then open every channel the device actually has.
+    // selectDefaultDeviceOnFailure=false avoids a full rescan when the saved
+    // device is unavailable.
+    if (savedState != nullptr)
+    {
+        const auto error = deviceHost.restoreFromXml (savedState.get(), false);
+
+        if (error.isEmpty() && deviceManager.getCurrentAudioDevice() != nullptr)
+        {
+            lastSavedDeviceType = deviceManager.getCurrentAudioDeviceType();
+            lastSavedDeviceName = deviceManager.getCurrentAudioDevice()->getName();
+            return true;
+        }
+
+        whyNot = error.isEmpty() ? juce::String ("no device available") : error;
+    }
+
+    // FALLBACK: no XML state, or it did not open. By type and name: slower,
+    // as it triggers device enumeration.
+    if (launchDeviceType.isNotEmpty() && launchDeviceName.isNotEmpty())
+    {
+        const auto error = deviceHost.openNamedDevice (launchDeviceType, launchDeviceName);
+
+        if (error.isEmpty())
+        {
+            lastSavedDeviceType = launchDeviceType;
+            lastSavedDeviceName = launchDeviceName;
+            return true;
+        }
+
+        whyNot = error;
+    }
+
+    return false;
+}
+
+void MainComponent::openSavedAudioDevice()
+{
+    // Seconds before each further try: 3 min 9 s in all, enough for a driver or
+    // an interface that comes up after the login that started the app.
+    static constexpr int retryDelaysSeconds[] = { 3, 6, 12, 24, 48, 96 };
+    const int numRetries = (int) std::size (retryDelaysSeconds);
+
+    const bool nothingSaved = launchDeviceStateXml.isEmpty()
+                              && (launchDeviceType.isEmpty() || launchDeviceName.isEmpty());
+
+    juce::String whyNot;
+    const bool opened = ! nothingSaved && tryOpenSavedAudioDevice (whyNot);
+
+    const auto saved = (launchDeviceType.isNotEmpty() ? launchDeviceType : juce::String ("?"))
+                       + " / " + (launchDeviceName.isNotEmpty() ? launchDeviceName : juce::String ("?"));
+
+    if (opened)
+    {
+        deviceRestoreComplete = true;
+
+        if (launchDeviceTries > 1)
+        {
+            WFSLogger::getInstance().logInfo ("Audio device: the saved device (" + saved + ") opened at try "
+                                              + juce::String (launchDeviceTries));
+
+            // Processing switched on while there was no device left the engine
+            // unstarted (startAudioEngine gives up with none), and nothing
+            // starts it when a device opens: it would read ON and stay silent.
+            // After the device manager's own change message, which is posted
+            // already and sets up the callback and the hardware channel count.
+            juce::MessageManager::callAsync ([safe = juce::Component::SafePointer<MainComponent> (this)]
+            {
+                if (safe != nullptr && safe->processingEnabled && ! safe->audioEngineStarted)
+                {
+                    WFSLogger::getInstance().logInfo ("Audio device: processing was already on, starting the engine");
+                    safe->startAudioEngine();
+                }
+            });
+        }
+    }
+    else if (! nothingSaved)
+    {
+        // deviceRestoreComplete stays false: nothing is saved over the device
+        // the settings hold until one opens or the operator selects another.
+        const int retry = launchDeviceTries - 1;      // 0 after the try at launch
+        const bool again = LaunchOptions::ofThisLaunch().unattended && retry < numRetries;
+
+        WFSLogger::getInstance().logWarning ("Audio device: the saved device (" + saved + ") did not open: " + whyNot
+                                             + (again ? ", next try in " + juce::String (retryDelaysSeconds[retry]) + " s"
+                                                      : juce::String (", select one in the Audio Interface window")));
+
+        if (again)
+        {
+            juce::Timer::callAfterDelay (retryDelaysSeconds[retry] * 1000,
+                                         [safe = juce::Component::SafePointer<MainComponent> (this)]
+            {
+                if (safe == nullptr)
+                    return;
+
+                // A device opened meanwhile, or somebody is choosing one: theirs to decide
+                if (safe->deviceManager.getCurrentAudioDevice() != nullptr
+                    || (safe->audioInterfaceWindow != nullptr && safe->audioInterfaceWindow->isVisible()))
+                {
+                    WFSLogger::getInstance().logInfo ("Audio device: no further try for the saved device");
+                    return;
+                }
+
+                safe->openSavedAudioDevice();
+            });
+        }
+    }
+
+    attachAudioCallbacksIfNeeded();
+}
+
 void MainComponent::attachAudioCallbacksIfNeeded()
 {
     if (audioCallbacksAttached)
@@ -17521,7 +17696,7 @@ void MainComponent::handleGpuDepthChange(int depthBlocks)
 #endif
 }
 
-void MainComponent::openProjectFromFile (const juce::File& folder)
+void MainComponent::openProjectFromFile (const juce::File& folder, bool unattended)
 {
     if (!folder.isDirectory())
     {
@@ -17556,10 +17731,12 @@ void MainComponent::openProjectFromFile (const juce::File& folder)
 
     // The pair (system.xml vs inputs.xml) is checked before anything is
     // applied. This runs after the message loop is up (Main.cpp defers it
-    // through callAsync), so a dialog here is fine.
+    // through callAsync), so a dialog here is fine - unless nobody is there
+    // to answer it, and then the gate declines instead of asking.
     ChannelIdentityGate::Context ctx;
     ctx.parent     = this;
     ctx.parameters = &parameters;
+    ctx.unattended = unattended;
     ctx.afterStructuralChange = [this]
     {
         handleChannelCountChange();
