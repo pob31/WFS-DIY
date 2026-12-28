@@ -9,6 +9,7 @@ Approved 2026-12-28. This file is the shared reference for the four repositories
 | T1 one sender (tablet) | built on the tablet's `feature/two-processors` (2026-12-28); to try on a real tablet |
 | R2 gate and hold | built on `feature/redundancy-gate-hold`, on top of R1 (2026-12-28) |
 | R3 stream of network commands | built on `feature/redundancy-stream`, on top of R2 (2026-12-28) |
+| R0 to R3 on macOS | checked on the Mac mini at `ce0e79c1` (2026-12-28): launch checks, pair self-test, `pair_check.py` |
 | R4 to R9, T2 to T4, PL1 | not started |
 | G1 to G5 | not started; no edit in Go.dot before its 0.2.15 release |
 
