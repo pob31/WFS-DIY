@@ -1,7 +1,11 @@
 #pragma once
 
 #include <JuceHeader.h>
+#include <atomic>
 #include <map>
+#include <set>
+#include <unordered_map>
+#include <vector>
 #include "MCPCompat.h"
 #include "../OSCProtocolTypes.h"
 
@@ -53,7 +57,8 @@ struct UndoResult
     top of this primitive; Phase 5c adds the toast overlay that calls
     `undoByIndex` (Block 2) for per-row clicks. */
 class MCPUndoEngine : public MCPUndoHooks,
-                      private juce::ValueTree::Listener
+                      private juce::ValueTree::Listener,
+                      private juce::AsyncUpdater
 {
 public:
     MCPUndoEngine (WFSValueTreeState& state, MCPChangeRecordBuffer& undoRing);
@@ -79,7 +84,7 @@ public:
         the target plus any later dependents whose groups intersect.
         Phase 5c's toast overlay calls this on hover over a × button to
         highlight the rows that would go away. */
-    juce::Array<int> previewUndo (int recordIndex) const;
+    juce::Array<int> previewUndo (int recordIndex);
 
     /** Re-apply the newest record on the redo ring. Writes its `after_state`
         and moves the record back onto the undo ring. If the popped record
@@ -142,7 +147,8 @@ private:
                                       std::map<juce::String, juce::var>* chain = nullptr) const;
 
     /** ValueTree::Listener override — fires for any property change on
-        the root state tree or any child. Updates the lastWriter map. */
+        the root state tree or any child. Updates the lastWriter map, and
+        notes for the assistant what an operator changed of its own. */
     void valueTreePropertyChanged (juce::ValueTree& treeWhosePropertyChanged,
                                    const juce::Identifier& property) override;
 
@@ -150,6 +156,7 @@ private:
         id for another one, and a renumbering hands them round: what a record
         wrote to is then no longer what its id finds, so it leaves undo. */
     void valueTreeChildRemoved (juce::ValueTree& parent, juce::ValueTree& child, int index) override;
+    void valueTreeChildAdded (juce::ValueTree& parent, juce::ValueTree& child) override;
     void valueTreeChildOrderChanged (juce::ValueTree& parent, int oldIndex, int newIndex) override;
     void forgetRecordsOf (const juce::Identifier& container);
 
@@ -158,10 +165,74 @@ private:
     std::unique_ptr<MCPChangeRecordBuffer> redoRing;
     int nextBatchId = 1;  // 0 = solo; we hand out positive ids for batches
 
-    std::map<juce::String, OriginTag> lastWriterByPlace;    // of the places below, by placeKey in the .cpp
+    std::map<juce::String, OriginTag> lastWriterByPlace;    // of what the assistant or a record wrote, by placeKey in the .cpp
     std::set<juce::String> recordedParameters;             // of every record so far: the ones worth following
-    std::set<juce::String> recordedPlaces;                 // placeKey of every value a record wrote
     mutable juce::CriticalSection lastWriterLock;
+
+public:
+    /** A node a record wrote to that was taken out of the show. A recall, the shape
+        editor or the Sampler tab puts another in its place in the same go: that
+        one is what the record means from then on. Anything that is there later is
+        not: a neighbour that moved up, or a new one. One for each such node,
+        however often it is replaced. */
+    struct RemovedNode
+    {
+        juce::ValueTree node, now;                  // now: what took its place, invalid when nothing did
+
+        // Until the go is over
+        bool settled = false, refilled = false;     // refilled: something was put there since
+        juce::ValueTree removed, parent;            // what was taken out - the node, or something it is in - and from where
+        int removedIndex = 0;
+        std::vector<juce::Identifier> pathTypes;    // from `removed` down to the list the node is in
+        std::vector<int> pathPlaces;
+        juce::ValueTree list;                       // that list itself, when it stayed
+        juce::ValueTree last;                       // what stood for the node when it went: itself, or its `now`
+        int place = 0, count = 0;                   // its place in the list, among those of its type
+        std::vector<juce::ValueTree> stayed;        // the others that were in it then
+    };
+
+private:
+    std::vector<RemovedNode> removedNodes;
+
+    struct Followed { juce::ValueTree node; bool recorded = false; };   // by a record itself, or as a `now`
+    std::vector<Followed> followedNodes;
+    std::vector<juce::Identifier> followedTypes;    // theirs, and of all they are in
+    std::atomic<bool> followedChanged { false };
+    std::atomic<bool> anythingToFollow { false };   // no assistant, no work
+
+    /** The nodes being taken out of one list, one after the other: where the ones
+        that are left were when it began. */
+    struct Removal { juce::ValueTree list; juce::Identifier type; std::vector<int> places; int count = 0; };
+    Removal removal;
+
+    /** Ends of the keys that mean something else once nodes came or went. */
+    std::set<juce::String> changedPlaces;
+
+    void updateFollowedNodes();
+    /** `leaving`: a node that has just left the list, from that index, and was in
+        it until now: the first to go when a list is emptied once more. */
+    void settle (RemovedNode&, const juce::ValueTree& leaving = {}, int leavingFrom = 0);
+    /** The go is over: what took the place of what is looked for, once, and not at
+        each of the thousands of nodes a recall can replace. */
+    void handleAsyncUpdate() override;
+
+    /** What each record wrote, newest record first, to know at once whether a write
+        is of something the assistant set: the inputs that move write thousands of
+        times a second. Worked out for the records that are new when it is next
+        needed, on the message thread, where the tree may be read; for all of them
+        after nodes came or went. */
+    struct RecordPlaces
+    {
+        struct Place { juce::String key; juce::var after; };
+        juce::int64 serial = 0;
+        bool undone = false;                                // on the redo ring
+        std::unordered_map<juce::int64, Place> places;      // by the hash of the key
+    };
+    std::vector<RecordPlaces> recordPlaces;
+    std::atomic<bool> recordsChanged { false };             // filed on the server's thread
+    juce::CriticalSection recordPlacesLock;
+    void updateRecordPlaces();
+    void nodesCameOrWent (const juce::ValueTree& parent, const juce::ValueTree& child);
 
     /** Pending cross-actor notifications (Phase 5b Block 3). Built by
         valueTreePropertyChanged when a non-MCP write lands on a parameter

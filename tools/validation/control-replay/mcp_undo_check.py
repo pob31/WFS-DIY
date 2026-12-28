@@ -17,6 +17,8 @@
   Shared Position  undoing it, or an assignment to it, brings the inputs back
   what is gone     a shape a recall replaced is undone where it is now; one that
                    was deleted is refused once, and does not block undo or redo
+  shifted          a shape is undone as itself after an earlier one was deleted
+  overrides        what the assistant is told an operator changed of its own
   silence          a macro that leaves a channel on no output asks first
   tracking IDs     those above 32 survive a recall
 
@@ -235,6 +237,143 @@ def check_what_is_gone(c: Checker) -> None:
     c.expect("undo gets past a target that is gone", float(c.get("inputAttenuation", 4)) != -7.0, said)
 
 
+def check_shifted(c: Checker) -> None:
+    """A record of a sampler set or a shape is of that one, wherever it is in
+    its list by now: going by its number, the undo changed the next one."""
+    def shapes() -> dict[float, float]:
+        found = c.ok("input_gradient_shapes_list", {"input_id": 6, "layer": 0})["shapes"]
+        return {s["x"]: round(float(s["fill_value"]), 3) for s in found}
+
+    def fill(shape: int, value: float) -> None:
+        c.ok("input_gradient_map_set_gm_shape_fill_value", {"input_id": 6, "layer": 0, "shape": shape, "value": value}, confirm=True)
+
+    def undo_all(times: int) -> str:
+        said = ""
+        for _ in range(times):
+            payload, refused = c.call("mcp_undo_last_ai_change")
+            said += f" | {payload}" if refused or "is_stale" in str(payload) else ""
+        return said
+
+    for x, value in ((0, 0.9), (1, 0.8), (2, 0.7), (3, 0.6)):
+        c.ok("input_gradient_shape_add", {"input_id": 6, "layer": 0, "type": "ellipse", "x": x, "y": 0,
+                                          "width": 1, "height": 1, "fill_value": value})
+    write(c, variable="inputAttenuation", channel_id=6, value=-3.0)
+    write(c, variable="inputAttenuation", channel_id=6, value=-9.0)
+    for shape in range(4):      # the same value for all, so that a neighbour looks right
+        fill(shape, 0.5)
+    c.expect("(set-up) four shapes, one value", shapes() == {0: 0.5, 1: 0.5, 2: 0.5, 3: 0.5}, shapes())
+    c.ok("input_gradient_shape_arrange", {"input_id": 6, "layer": 0, "shape": 0, "action": "delete"}, confirm=True)
+    said = undo_all(3)
+    c.expect("after a shape was deleted, the others get their own values back", shapes() == {1: 0.8, 2: 0.7, 3: 0.6}, f"{shapes()}{said}")
+    said = undo_all(2)          # the deleted shape's, which is refused once, and what came before it
+    c.expect("...and what came before is undone too", float(c.get("inputAttenuation", 6)) == -3.0, f"{c.get('inputAttenuation', 6)}{said}")
+    c.expect("...the neighbour left alone", shapes() == {1: 0.8, 2: 0.7, 3: 0.6}, shapes())
+
+    # A recall replaces the whole list, as the shape editor does at every edit
+    def recall(name: str) -> None:
+        operator(("/wfs/input/snapshot/load", [("s", name)]), wait=1.0)
+
+    def store(name: str) -> None:
+        operator(("/wfs/input/snapshot/store", [("s", name)]), wait=1.0)
+
+    fill(0, 0.55)
+    c.ok("input_gradient_shape_add", {"input_id": 6, "layer": 0, "type": "ellipse", "x": 4, "y": 0, "width": 1, "height": 1, "fill_value": 0.3})
+    fill(3, 0.35)
+    store("four")
+    recall("four")
+    said = undo_all(2)
+    c.expect("replaced since, each is undone in its place, with one more in the list than when it was written",
+             shapes() == {1: 0.8, 2: 0.7, 3: 0.6, 4: 0.3}, f"{shapes()}{said}")
+
+    fill(1, 0.45)
+    store("four")
+    c.ok("input_gradient_shape_arrange", {"input_id": 6, "layer": 0, "shape": 0, "action": "delete"}, confirm=True)
+    store("three")
+    recall("three")
+    said = undo_all(1)
+    c.expect("replaced by a shorter list, it is found by what it is", shapes() == {2: 0.7, 3: 0.6, 4: 0.3}, f"{shapes()}{said}")
+
+    fill(0, 0.25)
+    recall("three")     # another value there: not the assistant's doing
+    said = undo_all(1)
+    c.expect("a value a recall brought is not blamed on the AI", "non-MCP" in said and shapes()[2] == 0.45, f"{shapes()}{said}")
+
+    # A longer list comes back, and the neighbour holds the very value
+    for shape in range(3):
+        fill(shape, 0.5)
+    store("whole")
+    fill(2, 0.65)
+    c.ok("input_gradient_shape_arrange", {"input_id": 6, "layer": 0, "shape": 0, "action": "delete"}, confirm=True)
+    fill(1, 0.5)
+    recall("whole")
+    said = undo_all(1)
+    c.expect("replaced by a longer list, it is not taken for the one now in its place",
+             shapes() == {2: 0.5, 3: 0.5, 4: 0.65}, f"{shapes()}{said}")
+
+    # Two recalls before anything else runs
+    fill(0, 0.15)
+    fill(2, 0.25)
+    store("twice")
+    operator(*[("/wfs/input/snapshot/load", [("s", "twice")])] * 3, wait=1.5)
+    said = undo_all(2)
+    c.expect("recalled several times over, each is still found", shapes() == {2: 0.5, 3: 0.5, 4: 0.65}, f"{shapes()}{said}")
+
+    # Sampler sets move up too, and go by their numbers
+    def level(set_id: int, value: float) -> float:
+        reply = c.ok("input_sampler_set_set_level", {"input_id": 6, "set_id": set_id, "value": value}, confirm=True)
+        return round(float(reply["before"]), 2)     # what it was
+
+    for number in (1, 2, 3):
+        c.ok("input_sampler_create_set", {"input_id": 6}, confirm=True)
+    for number in (1, 2, 3):
+        level(number, -float(number))
+    for number in (1, 2, 3):
+        level(number, -12.0)
+    c.ok("input_sampler_delete_set", {"input_id": 6, "set_id": 1}, confirm=True)
+    said = undo_all(2)
+    was = (level(1, 0.0), level(2, 0.0))
+    c.expect("sampler sets after an earlier one was deleted get their own levels back", was == (-2.0, -3.0), f"{was}{said}")
+
+    target = c.ok("network_target_create", {}, confirm=True)["target_id"]
+    c.ok("network_set_t_sname", {"target_id": target, "value": "First"}, confirm=True)
+    c.ok("network_target_delete", {"target_id": target}, confirm=True)
+    c.expect("(set-up) the same slot again", c.ok("network_target_create", {}, confirm=True)["target_id"] == target)
+    c.ok("network_set_t_sname", {"target_id": target, "value": "First"}, confirm=True)
+    undo_all(1)
+    payload, refused = c.call("mcp_undo_last_ai_change")
+    c.expect("a target made in the slot of one that was deleted is not that one", refused or "no longer exists" in str(payload), payload)
+
+
+def check_overrides(c: Checker) -> None:
+    """What the assistant is told an operator changed."""
+    def notes() -> list:
+        return c.app.tool("session_get_state", {}).get("result", {}).get("notifications", [])
+
+    def told(parameter: str) -> list:
+        return [n for n in notes() if n["parameter"] == parameter]
+
+    was = float(c.get("inputAttenuation", 7))
+    write(c, variable="inputAttenuation", channel_id=7, value=was)      # what it is already
+    notes()
+    operator(("/wfs/input/attenuation", [("i", 8), ("f", -15.0)]))
+    c.expect("another channel's change is not reported", told("inputAttenuation") == [])
+    operator(("/wfs/input/attenuation", [("i", 7), ("f", -16.0)]))
+    heard = told("inputAttenuation")
+    c.expect("a value set to what it was is followed too", [n.get("channel_id") for n in heard] == [7], heard)
+    write(c, variable="inputAttenuation", channel_id=7, value=-17.0)
+    c.undo()
+    notes()
+    operator(("/wfs/input/attenuation", [("i", 7), ("f", -18.0)]))
+    heard = [float(n["ai_value"]) for n in told("inputAttenuation")]
+    c.expect("once a change is undone, the one before it counts", len(heard) == 1 and abs(heard[0] - was) < 0.01, heard)
+
+    write(c, variable="inputPositionX", channel_id=7, value=1.5)
+    c.ok("channels_shift", {"kinds": ["inputs"], "dx": 1.0}, confirm=True)
+    said = str(c.ok("mcp_undo_last_ai_change"))
+    c.expect("a value a later call of its own moved is not blamed on the operator",
+             "non-MCP" not in said and "later AI call" in said, said[:300])
+
+
 def check_silence(c: Checker) -> None:
     def asks(tool: str, args: dict) -> bool:
         return "confirmation_token" in str(c.app.tool(tool, args))
@@ -283,7 +422,7 @@ def main() -> int:
         app.wait_for_mcp()
         c = Checker(app)
         for part in (check_eq, check_effects, check_records, check_operator, check_shared,
-                     check_what_is_gone, check_silence, check_tracking_ids):
+                     check_what_is_gone, check_shifted, check_overrides, check_silence, check_tracking_ids):
             try:
                 part(c)
             except Exception as error:  # noqa: BLE001 - the other parts still run

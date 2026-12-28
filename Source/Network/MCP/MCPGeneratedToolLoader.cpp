@@ -656,6 +656,8 @@ namespace Detail
             state.setParameter (paramId, value, channelIndex);
         }
         changes.addTo (record);
+        if (writesSubTree)
+            MCPNodeChanges::addNode (record, subTreeNode, subTreeProperty, beforeValue);
 
         // Capture after-state
         juce::var afterValue;
@@ -943,6 +945,8 @@ namespace Detail
         else
             state.setParameter (paramId, writeValue, channelIndex);
         changes.addTo (record);
+        if (nudgeNode.isValid())
+            MCPNodeChanges::addNode (record, nudgeNode, paramId, beforeVar);
 
         const auto afterVar = nudgeNode.isValid() ? nudgeNode.getProperty (paramId)
                                                   : state.getParameter (paramId, channelIndex);
@@ -1414,7 +1418,8 @@ LoadStats loadGeneratedTools (MCPToolRegistry& registry,
 }
 
 bool replaySubTreeWrite (WFSValueTreeState& state, const juce::String& toolName,
-                         const juce::var& arguments, const juce::var& payload, juce::String& error)
+                         const juce::var& arguments, const juce::var& payload, juce::String& error,
+                         juce::ValueTree node)
 {
     const auto it = subTreeTools().find (toolName);
     if (it == subTreeTools().end())
@@ -1446,10 +1451,12 @@ bool replaySubTreeWrite (WFSValueTreeState& state, const juce::String& toolName,
     const int subA = binding.subIndexArgA.isNotEmpty() ? static_cast<int> (argsObj->getProperty (binding.subIndexArgA)) : -1;
     const int subB = binding.subIndexArgB.isNotEmpty() ? static_cast<int> (argsObj->getProperty (binding.subIndexArgB)) : -1;
 
-    juce::ValueTree node;
-    juce::Identifier property;
-    const auto resolved = resolveSubTreeNode (state, binding, channelIndex, subA, subB, node, property);
-    if (! resolved.success || ! node.isValid())
+    juce::ValueTree found;
+    juce::Identifier property;      // set whether the node is found or not
+    const auto resolved = resolveSubTreeNode (state, binding, channelIndex, subA, subB, found, property);
+    if (! node.isValid())
+        node = found;
+    if (! node.isValid())
     {
         error = resolved.success ? juce::String ("the node this change wrote no longer exists")
                                  : resolved.errorMessage;
@@ -1465,6 +1472,8 @@ bool replaySubTreeWrite (WFSValueTreeState& state, const juce::String& toolName,
         const auto& target = key.toString() == binding.internalVariable ? property : key;
         if (binding.channelArgName == "effect_id")
             MCPEffect::writeSectionValue (state, node, target, props.getValueAt (i));
+        else if (props.getValueAt (i).isVoid())
+            node.removeProperty (target, state.getActiveUndoManager());     // it was not there
         else
             state.writeSubTreeProperty (node, target, props.getValueAt (i), state.getActiveUndoManager());
     }

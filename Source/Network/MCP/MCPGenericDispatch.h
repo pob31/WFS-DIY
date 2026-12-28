@@ -119,9 +119,9 @@ namespace WFSNetwork::Tools::Generated
 {
 /** Undo or redo of a generated sub-tree tool's write - a sampler cell or set,
     a gradient layer or shape, an ADM mapping, a network target - from its
-    change record: the node is found again from the record's tool name and
-    arguments, `payload` ({variable: value}) is written there through the
-    store's gate, and the app hook the write ran (sampler reload, gradient
+    change record: `payload` ({variable: value}) is written through the store's
+    gate, to `node` when that is valid, else to the one the record's tool name
+    and arguments find; a value of void takes the property away; and the app hook the write ran (sampler reload, gradient
     rebuild) runs again. The generic reversal wrote these with setParameter,
     which cannot find those nodes, so the undo did nothing and reported
     success (re-audit 2026-09-29, A4).
@@ -129,5 +129,6 @@ namespace WFSNetwork::Tools::Generated
     Returns false when `toolName` is not a sub-tree tool, and the caller's
     generic path applies; true otherwise, with `error` empty on success. */
 bool replaySubTreeWrite (WFSValueTreeState& state, const juce::String& toolName,
-                         const juce::var& arguments, const juce::var& payload, juce::String& error);
+                         const juce::var& arguments, const juce::var& payload, juce::String& error,
+                         juce::ValueTree node = {});
 }
