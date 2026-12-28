@@ -1,6 +1,6 @@
 # Proofreading checklist — French (Français)
 
-Locale: `fr`  |  Total keys: 1216  |  Source: `Resources/lang/en.json` vs `Resources/lang/fr.json`
+Locale: `fr`  |  Total keys: 1217  |  Source: `Resources/lang/en.json` vs `Resources/lang/fr.json`
 
 ## How to use this file
 
@@ -4490,6 +4490,11 @@ Walk through each section. For every entry:
 - **`peers`**
   - EN: IP address of the main computer, as this one reaches it. Two addresses separated by a space for two network paths.
   - FR: Adresse IP de l'ordinateur Main, telle que celui-ci la joint. Deux adresses séparées par une espace pour deux chemins réseau.
+  - [ ] OK    Fix: 
+
+- **`peersOfBackup`**
+  - EN: IP address of the backup computer. With an address here, only that computer may link to this one; with none, whichever computer asks.
+  - FR: Adresse IP de l'ordinateur Backup. Avec une adresse ici, seul cet ordinateur peut se relier à celui-ci ; sans adresse, tout ordinateur qui le demande.
   - [ ] OK    Fix: 
 
 - **`port`**

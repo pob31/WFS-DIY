@@ -1476,6 +1476,7 @@
     "help": {
       "role": "Die Rolle dieses Rechners in einem Prozessorpaar. Der Main-Rechner sendet; der Backup-Rechner folgt ihm und übernimmt, wenn er verstummt. Auf diesem Rechner gespeichert, nie in der Show.",
       "peers": "IP-Adresse des Main-Rechners, wie dieser Rechner ihn erreicht. Zwei Adressen, durch ein Leerzeichen getrennt, für zwei Netzwerkwege.",
+      "peersOfBackup": "IP-Adresse des Backup-Rechners. Mit einer Adresse hier darf sich nur dieser Rechner mit diesem verbinden; ohne Adresse jeder Rechner, der anfragt.",
       "port": "TCP-Port des Links zwischen den beiden Rechnern. Auf beiden derselbe.",
       "timeout": "Stille des anderen Rechners in Sekunden, nach der der Link als verloren gilt. Der Backup-Rechner übernimmt dann.",
       "takePatch": "Ob der Backup-Rechner den Audio-Patch des Main-Rechners übernimmt (zwei identische Audio-Interfaces) oder seinen eigenen behält (verschiedene Interfaces).",

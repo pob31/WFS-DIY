@@ -16,6 +16,10 @@ message): /pair/hello, /pair/beat, /pair/lead, /pair/hold, /pair/ask.
   main-cmd    Hand over on the main: the backup is asked to lead, the main follows
   refused     a peer set to the same role, and one that speaks another version
               of the link: neither is taken
+  stranger    a main that names its backup's address takes no connection from
+              another one
+  typo        a role that does not read at launch is said in the log, and
+              nothing of the pair starts
 
 The audio device is never the saved one: --device "type|name", or a device
 that does not exist. The settings file is backed up and put back.
@@ -407,6 +411,29 @@ def main() -> int:
             check(peer.wait_closed(), "refused: and its connection is ended too")
             run.end()
             peer.close()
+
+        if wanted("stranger"):
+            ran += 1
+            peer = Peer(as_main=False)
+            run = Run(exe, as_main + ["--peer=10.99.99.99"])
+            check(run.wait(f"listening on TCP port {PORT}"), "stranger: listens")
+            check(peer.connect(), "stranger: somebody else dials")
+            check(run.wait("a connection from 127.0.0.1 is refused, it is not the backup's address"),
+                  "stranger: refused, and the log says who")
+            check(peer.wait_closed(), "stranger: its connection is ended")
+            check(peer.wait_frame("/pair/hello", 2.0) is None, "stranger: it is told nothing")
+            check("[leading]" not in run.text(), "stranger: the seat does not move")
+            run.end()
+            peer.close()
+
+        if wanted("typo"):
+            ran += 1
+            run = Run(exe, ["--role=bakcup", "--peer=127.0.0.1", "--link-timeout=1s5"])
+            check(run.wait("Pair: --role=bakcup does not read, left out", 30.0), "typo: a role that does not read is said in the log")
+            check(run.wait("Pair: --link-timeout=1s5 does not read, left out", 5.0), "typo: so is a timeout that does not read")
+            time.sleep(1.5)
+            check("this computer is the" not in run.text(), "typo: nothing of the pair starts on a guess")
+            run.end()
 
     finally:
         shutil.copy2(backup, SETTINGS)

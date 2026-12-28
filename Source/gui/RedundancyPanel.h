@@ -157,7 +157,7 @@ public:
             e.onEscapeKey = [this, &e] { showSettings(); e.giveAwayKeyboardFocus(); };
         };
 
-        editor (peersEditor, "0123456789.: abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ-_", 120);
+        editor (peersEditor, "0123456789.: ", 80);
         editor (portEditor, "0123456789", 5);
         editor (timeoutEditor, "0123456789.,", 5);
 
@@ -270,7 +270,8 @@ public:
         juce::String help;
 
         if (c == &roleLabel || c == &roleSelector)              help = LOC ("redundancy.help.role");
-        else if (c == &peersLabel || c == &peersEditor)         help = LOC ("redundancy.help.peers");
+        else if (c == &peersLabel || c == &peersEditor)         help = LOC (settings.role == Pair::Role::main ? "redundancy.help.peersOfBackup"
+                                                                                                             : "redundancy.help.peers");
         else if (c == &portLabel || c == &portEditor)           help = LOC ("redundancy.help.port");
         else if (c == &timeoutLabel || c == &timeoutEditor || c == &secondsLabel)
                                                                 help = LOC ("redundancy.help.timeout");
@@ -302,16 +303,18 @@ private:
                                     juce::dontSendNotification);
         peersEditor.setText (settings.peers.joinIntoString (" "), false);
         portEditor.setText (juce::String (settings.port), false);
-        timeoutEditor.setText (juce::String (settings.timeoutMs / 1000.0, 1), false);
+        timeoutEditor.setText (secondsText (settings.timeoutMs), false);
+        peersLabel.setText (LOC (settings.role == Pair::Role::main ? "redundancy.labels.peersOfBackup" : "redundancy.labels.peers"),
+                            juce::dontSendNotification);
         takePatchButton.setToggleState (settings.takePatch, juce::dontSendNotification);
         takePatchButton.setButtonText (LOC (settings.takePatch ? "redundancy.labels.patchTaken" : "redundancy.labels.patchOwn"));
 
         const bool paired = settings.role != Pair::Role::none;
         const bool backup = settings.role == Pair::Role::backup;
 
-        for (auto* c : std::initializer_list<juce::Component*> { &peersLabel, &peersEditor, &takePatchButton })
-            c->setEnabled (backup);
-        for (auto* c : std::initializer_list<juce::Component*> { &portLabel, &portEditor, &timeoutLabel, &timeoutEditor, &secondsLabel })
+        takePatchButton.setEnabled (backup);
+        for (auto* c : std::initializer_list<juce::Component*> { &peersLabel, &peersEditor, &portLabel, &portEditor,
+                                                                 &timeoutLabel, &timeoutEditor, &secondsLabel })
             c->setEnabled (paired);
     }
 
@@ -333,11 +336,30 @@ private:
         seatLabel.setColour (juce::Label::textColourId, status.paired() ? PairText::colour (status)
                                                                          : ColorScheme::get().textSecondary);
 
-        Pair::Command command;
+        Pair::Command command = Pair::Command::takeOver;
         const bool has = PairText::commandFor (status, command);
+
+        // A press in progress was for the command the button showed when it
+        // began: if the seat has moved under the finger, its release does nothing
+        if (has != commandShown || (has && command != shownCommand))
+            commandButton.cancelPress();
+
+        commandShown = has;
+        shownCommand = command;
         commandButton.setVisible (has);
         if (has)
             commandButton.setButtonText (PairText::commandName (command));
+    }
+
+    /** Seconds as they were typed: "1", "1.25", never rounded on the way back. */
+    static juce::String secondsText (int milliseconds)
+    {
+        auto text = juce::String (milliseconds / 1000.0, 3);
+        while (text.endsWithChar ('0'))
+            text = text.dropLastCharacters (1);
+        if (text.endsWithChar ('.'))
+            text = text.dropLastCharacters (1);
+        return text;
     }
 
     /** What the controls say, into this computer's settings; then the pair
@@ -350,6 +372,9 @@ private:
         next.role = roleId == 2 ? Pair::Role::main : roleId == 3 ? Pair::Role::backup : Pair::Role::none;
         next.peers = juce::StringArray::fromTokens (peersEditor.getText(), " ,;", "");
         next.peers.removeEmptyStrings();
+        for (int i = next.peers.size(); --i >= 0;)
+            if (! Pair::Link::isNumericAddress (next.peers[i]))
+                next.peers.remove (i);
 
         const int port = portEditor.getText().getIntValue();
         next.port = port > 0 && port <= 65535 ? port : settings.port;
@@ -384,6 +409,8 @@ private:
 
     Pair::Settings settings;
     Pair::Status status;
+    bool commandShown = false;
+    Pair::Command shownCommand = Pair::Command::takeOver;
 
     int rowHeight = 30, spacing = 5;
     float fontScale = 1.0f;
@@ -434,8 +461,14 @@ public:
 
         messageLabel.setText (PairText::seat (status) + "  -  " + alarm, juce::dontSendNotification);
 
-        Pair::Command command;
+        Pair::Command command = Pair::Command::takeOver;
         const bool has = PairText::commandFor (status, command);
+
+        if (has != commandShown || (has && command != shownCommand))
+            commandButton.cancelPress();    // the seat moved under the finger
+
+        commandShown = has;
+        shownCommand = command;
         commandButton.setVisible (has);
         if (has)
         {
@@ -478,6 +511,8 @@ public:
 
 private:
     Pair::Status status;
+    bool commandShown = false;
+    Pair::Command shownCommand = Pair::Command::takeOver;
     juce::Label messageLabel;
     LongPressButton commandButton;
 

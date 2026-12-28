@@ -1,6 +1,6 @@
 # Proofreading checklist — Chinese (中文)
 
-Locale: `zh`  |  Total keys: 1216  |  Source: `Resources/lang/en.json` vs `Resources/lang/zh.json`
+Locale: `zh`  |  Total keys: 1217  |  Source: `Resources/lang/en.json` vs `Resources/lang/zh.json`
 
 ## How to use this file
 
@@ -4490,6 +4490,11 @@ Walk through each section. For every entry:
 - **`peers`**
   - EN: IP address of the main computer, as this one reaches it. Two addresses separated by a space for two network paths.
   - ZH: Main 计算机的 IP 地址(本机访问它时使用的地址)。有两条网络路径时,用空格分隔两个地址。
+  - [ ] OK    Fix: 
+
+- **`peersOfBackup`**
+  - EN: IP address of the backup computer. With an address here, only that computer may link to this one; with none, whichever computer asks.
+  - ZH: Backup 计算机的 IP 地址。填写后,只有该计算机可以与本机建立链路;留空则任何发起请求的计算机都可以。
   - [ ] OK    Fix: 
 
 - **`port`**

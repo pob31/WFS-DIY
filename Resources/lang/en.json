@@ -3695,6 +3695,7 @@
       "roleMain": "Main",
       "roleBackup": "Backup",
       "peers": "Main's address:",
+      "peersOfBackup": "Backup's address:",
       "port": "Link port:",
       "timeout": "Link lost after:",
       "seconds": "s",
@@ -3729,6 +3730,7 @@
     "help": {
       "role": "This computer's part in a pair of processors. The main computer sends; the backup computer follows it and takes over when it falls silent. Kept on this computer, never in the show.",
       "peers": "IP address of the main computer, as this one reaches it. Two addresses separated by a space for two network paths.",
+      "peersOfBackup": "IP address of the backup computer. With an address here, only that computer may link to this one; with none, whichever computer asks.",
       "port": "TCP port of the link between the two computers. The same on both.",
       "timeout": "Silence from the other computer, in seconds, after which the link counts as lost. The backup computer then takes over.",
       "takePatch": "Whether the backup computer takes the audio patch of the main computer (two identical audio interfaces) or keeps its own (different interfaces).",

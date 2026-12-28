@@ -3374,6 +3374,7 @@
       "roleMain": "Principal",
       "roleBackup": "Secours",
       "peers": "Adresse du principal :",
+      "peersOfBackup": "Adresse du secours :",
       "port": "Port du lien :",
       "timeout": "Lien perdu après :",
       "seconds": "s",
@@ -3408,6 +3409,7 @@
     "help": {
       "role": "Le rôle de cet ordinateur dans une paire de processeurs. L'ordinateur principal envoie ; l'ordinateur de secours le suit et prend le relais quand il se tait. Conservé sur cet ordinateur, jamais dans le spectacle.",
       "peers": "Adresse IP de l'ordinateur principal, telle que celui-ci la joint. Deux adresses séparées par une espace pour deux chemins réseau.",
+      "peersOfBackup": "Adresse IP de l'ordinateur de secours. Avec une adresse ici, seul cet ordinateur peut se relier à celui-ci ; sans adresse, tout ordinateur qui le demande.",
       "port": "Port TCP du lien entre les deux ordinateurs. Le même sur les deux.",
       "timeout": "Silence de l'autre ordinateur, en secondes, après lequel le lien est considéré comme perdu. L'ordinateur de secours prend alors le relais.",
       "takePatch": "L'ordinateur de secours reprend le patch audio de l'ordinateur principal (deux interfaces audio identiques) ou garde le sien (interfaces différentes).",

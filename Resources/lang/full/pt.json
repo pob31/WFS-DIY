@@ -3375,6 +3375,7 @@
       "roleMain": "Principal",
       "roleBackup": "Reserva",
       "peers": "Endereço do principal:",
+      "peersOfBackup": "Endereço da reserva:",
       "port": "Porta da ligação:",
       "timeout": "Ligação perdida após:",
       "seconds": "s",
@@ -3409,6 +3410,7 @@
     "help": {
       "role": "A função deste computador num par de processadores. O computador principal envia; o computador de reserva segue-o e assume quando ele se cala. Guardada neste computador, nunca no espetáculo.",
       "peers": "Endereço IP do computador principal, tal como este o alcança. Dois endereços separados por um espaço para dois caminhos de rede.",
+      "peersOfBackup": "Endereço IP do computador de reserva. Com um endereço aqui, só esse computador se pode ligar a este; sem nenhum, qualquer computador que o peça.",
       "port": "Porta TCP da ligação entre os dois computadores. A mesma nos dois.",
       "timeout": "Silêncio do outro computador, em segundos, após o qual a ligação é dada como perdida. O computador de reserva assume então.",
       "takePatch": "Se o computador de reserva fica com o patch de áudio do computador principal (duas interfaces de áudio idênticas) ou mantém o seu (interfaces diferentes).",

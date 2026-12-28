@@ -1484,6 +1484,7 @@
     "help": {
       "role": "A função deste computador num par de processadores. O computador Main envia; o computador Backup segue-o e assume quando ele se cala. Guardada neste computador, nunca no espetáculo.",
       "peers": "Endereço IP do computador Main, tal como este o alcança. Dois endereços separados por um espaço para dois caminhos de rede.",
+      "peersOfBackup": "Endereço IP do computador Backup. Com um endereço aqui, só esse computador se pode ligar a este; sem nenhum, qualquer computador que o peça.",
       "port": "Porta TCP da ligação entre os dois computadores. A mesma nos dois.",
       "timeout": "Silêncio do outro computador, em segundos, após o qual a ligação é dada como perdida. O computador Backup assume então.",
       "takePatch": "Se o computador Backup fica com o patch de áudio do computador Main (duas interfaces de áudio idênticas) ou mantém o seu (interfaces diferentes).",

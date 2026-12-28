@@ -3360,6 +3360,7 @@
       "roleMain": "Principal",
       "roleBackup": "Respaldo",
       "peers": "Dirección del principal:",
+      "peersOfBackup": "Dirección del respaldo:",
       "port": "Puerto del enlace:",
       "timeout": "Enlace perdido tras:",
       "seconds": "s",
@@ -3394,6 +3395,7 @@
     "help": {
       "role": "La función de este ordenador en una pareja de procesadores. El ordenador principal envía; el ordenador de respaldo lo sigue y toma el control cuando calla. Se guarda en este ordenador, nunca en el espectáculo.",
       "peers": "Dirección IP del ordenador principal, tal como este la alcanza. Dos direcciones separadas por un espacio para dos caminos de red.",
+      "peersOfBackup": "Dirección IP del ordenador de respaldo. Con una dirección aquí, solo ese ordenador puede enlazarse con este; sin ninguna, cualquier ordenador que lo pida.",
       "port": "Puerto TCP del enlace entre los dos ordenadores. El mismo en ambos.",
       "timeout": "Silencio del otro ordenador, en segundos, tras el cual el enlace se da por perdido. El ordenador de respaldo toma entonces el control.",
       "takePatch": "Si el ordenador de respaldo toma el patch de audio del ordenador principal (dos interfaces de audio idénticas) o conserva el suyo (interfaces distintas).",

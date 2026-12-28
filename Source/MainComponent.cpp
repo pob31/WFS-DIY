@@ -3335,7 +3335,7 @@ MainComponent::MainComponent()
         panel.onCommand = [this] (Pair::Command command) { pairManager.command (command); };
         panel.onSettingsChanged = [this]
         {
-            pairManager.start (Pair::Settings::load());
+            pairManager.applySettings (Pair::Settings::load());
             networkTab->getRedundancyPanel().setPair (pairManager.getSettings(), pairManager.getStatus());
             showPairStatus();
         };

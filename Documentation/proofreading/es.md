@@ -1,6 +1,6 @@
 # Proofreading checklist — Spanish (Español)
 
-Locale: `es`  |  Total keys: 1216  |  Source: `Resources/lang/en.json` vs `Resources/lang/es.json`
+Locale: `es`  |  Total keys: 1217  |  Source: `Resources/lang/en.json` vs `Resources/lang/es.json`
 
 ## How to use this file
 
@@ -4490,6 +4490,11 @@ Walk through each section. For every entry:
 - **`peers`**
   - EN: IP address of the main computer, as this one reaches it. Two addresses separated by a space for two network paths.
   - ES: Dirección IP del ordenador Main, tal como este la alcanza. Dos direcciones separadas por un espacio para dos caminos de red.
+  - [ ] OK    Fix: 
+
+- **`peersOfBackup`**
+  - EN: IP address of the backup computer. With an address here, only that computer may link to this one; with none, whichever computer asks.
+  - ES: Dirección IP del ordenador Backup. Con una dirección aquí, solo ese ordenador puede enlazarse con este; sin ninguna, cualquier ordenador que lo pida.
   - [ ] OK    Fix: 
 
 - **`port`**

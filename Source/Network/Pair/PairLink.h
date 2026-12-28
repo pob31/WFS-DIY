@@ -45,8 +45,35 @@ public:
         masterReference.clear();
     }
 
-    /** A main listens on `port`. A backup dials each of `peers` in turn, "host"
-        or "host:port", until one answers: two network paths to one main. */
+    /** A numeric IPv4 address, with or without ":port". Names are not taken: a
+        name that does not resolve holds the link's thread up for seconds at a
+        time, beyond what stop() will wait for. */
+    static bool isNumericAddress (const juce::String& peer)
+    {
+        const auto host = peer.upToLastOccurrenceOf (":", false, false).trim();
+        const auto parts = juce::StringArray::fromTokens (host, ".", "");
+
+        if (parts.size() != 4)
+            return false;
+
+        for (const auto& part : parts)
+            if (part.isEmpty() || ! part.containsOnly ("0123456789") || part.getIntValue() > 255)
+                return false;
+
+        if (peer.containsChar (':'))
+        {
+            const auto portText = peer.fromLastOccurrenceOf (":", false, false).trim();
+            return portText.isNotEmpty() && portText.containsOnly ("0123456789")
+                   && portText.getIntValue() > 0 && portText.getIntValue() <= 65535;
+        }
+
+        return true;
+    }
+
+    /** A main listens on `port`; with addresses in `peers` it takes a connection
+        from those only (its backup's), with none from whoever asks. A backup
+        dials each of `peers` in turn, "address" or "address:port", until one
+        answers: two network paths to one main. */
     void start (Role roleToPlay, const juce::StringArray& peerAddresses, int portToUse)
     {
         stop();
@@ -133,16 +160,21 @@ public:
         return true;
     }
 
+    /** Each connection has a number of its own. What reaches the message thread
+        says which connection it is from, since by then that one may be gone
+        and another in its place. */
+    int currentConnection() const noexcept { return connectionSerial.load(); }
+
     /** On the link's own thread, for every frame, before anything else: return
         true for one that is dealt with there (the beats, which must be counted
         even while the message thread is held up). */
     std::function<bool (const juce::OSCMessage&)> onFrameOnLinkThread;
 
     /** On the message thread, in the order the frames came. */
-    std::function<void (const juce::OSCMessage&)> onMessage;
+    std::function<void (const juce::OSCMessage&, int connection)> onMessage;
 
     /** On the message thread: a connection was made, or the one there was ended. */
-    std::function<void (bool connected, const juce::String& peer)> onConnection;
+    std::function<void (bool connected, const juce::String& peer, int connection)> onConnection;
 
 private:
     void run() override
@@ -158,16 +190,19 @@ private:
             }
 
             juce::String peer;
+            int serial = 0;
             {
                 const juce::ScopedLock lock (socketLock);
                 socket = std::move (next);
                 peerAddress = socket->getHostName();
                 peer = peerAddress;
+                serial = ++connectionSerial;
                 connected = true;
             }
 
-            notifyConnection (true, peer);
-            readFrames();
+            const auto began = juce::Time::getMillisecondCounter();
+            notifyConnection (true, peer, serial);
+            readFrames (serial);
 
             {
                 const juce::ScopedLock lock (socketLock);
@@ -177,7 +212,12 @@ private:
                 socket.reset();
             }
 
-            notifyConnection (false, peer);
+            notifyConnection (false, peer, serial);
+
+            // A connection that ended at once (a peer that was refused, something
+            // else on that port) is not tried again in a tight loop
+            if (juce::Time::getMillisecondCounter() - began < 2000)
+                wait (1000);
         }
     }
 
@@ -214,6 +254,28 @@ private:
             listener.reset();
         }
 
+        // A main that names its backup takes nobody else: the link's port is
+        // open to the whole network, and whoever holds the one connection
+        // can ask this machine to hold
+        if (accepted != nullptr && ! peers.isEmpty())
+        {
+            const auto from = accepted->getHostName();
+            bool known = false;
+
+            for (const auto& peer : peers)
+                known = known || peer.upToLastOccurrenceOf (":", false, false).trim() == from;
+
+            if (! known)
+            {
+                if (from != lastStrangerLogged)
+                    WFSLogger::getInstance().logWarning ("Pair: a connection from " + from
+                                                         + " is refused, it is not the backup's address");
+                lastStrangerLogged = from;
+                accepted->close();
+                return nullptr;
+            }
+        }
+
         return accepted;
     }
 
@@ -228,7 +290,7 @@ private:
             const bool hasPort = peer.containsChar (':');
             const int peerPort = hasPort ? peer.fromLastOccurrenceOf (":", false, false).getIntValue() : port;
 
-            if (host.isEmpty() || peerPort <= 0 || peerPort > 65535)
+            if (! isNumericAddress (peer) || peerPort <= 0 || peerPort > 65535)
                 continue;
 
             auto dialled = std::make_unique<juce::StreamingSocket>();
@@ -239,7 +301,7 @@ private:
         return nullptr;
     }
 
-    void readFrames()
+    void readFrames (int serial)
     {
         juce::HeapBlock<char> buffer (maxFrameBytes);
 
@@ -286,10 +348,10 @@ private:
                 if (onFrameOnLinkThread && onFrameOnLinkThread (message))
                     continue;
 
-                juce::MessageManager::callAsync ([weak = juce::WeakReference<Link> (this), message]
+                juce::MessageManager::callAsync ([weak = juce::WeakReference<Link> (this), message, serial]
                 {
                     if (weak != nullptr && weak->onMessage)
-                        weak->onMessage (message);
+                        weak->onMessage (message, serial);
                 });
             }
             catch (const juce::OSCFormatError&)
@@ -336,12 +398,12 @@ private:
         return remaining == 0;
     }
 
-    void notifyConnection (bool isConnected, const juce::String& peer)
+    void notifyConnection (bool isConnected, const juce::String& peer, int serial)
     {
-        juce::MessageManager::callAsync ([weak = juce::WeakReference<Link> (this), isConnected, peer]
+        juce::MessageManager::callAsync ([weak = juce::WeakReference<Link> (this), isConnected, peer, serial]
         {
             if (weak != nullptr && weak->onConnection)
-                weak->onConnection (isConnected, peer);
+                weak->onConnection (isConnected, peer, serial);
         });
     }
 
@@ -354,7 +416,9 @@ private:
     std::unique_ptr<juce::StreamingSocket> socket;
     juce::String peerAddress;
     std::atomic<bool> connected { false };
+    std::atomic<int> connectionSerial { 0 };
     bool listenFailureLogged = false;
+    juce::String lastStrangerLogged;
 
     JUCE_DECLARE_WEAK_REFERENCEABLE (Link)
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (Link)

@@ -1962,9 +1962,6 @@ void OSCManager::dispatchIngestedItem(const juce::MemoryBlock& data,
     // straight into handleIncomingMessage/Bundle so we keep IP filter,
     // NaN gate, range gate, OriginTagScope, and the existing
     // queueParamUpdate coalesce behaviour intact.
-    if (onControlMessageDispatched)
-        onControlMessageDispatched();
-
     try
     {
         const char* dataPtr = static_cast<const char*>(data.getData());
@@ -2025,6 +2022,11 @@ void OSCManager::handleIncomingMessage(const juce::OSCMessage& message,
     ++messagesReceived;
 
     juce::String address = message.getAddressPattern().toString();
+
+    // Past the filters, and something that controls the show: not the tablets'
+    // handshake and requests, nor Go.dot's answers
+    if (onControlMessageDispatched && isControlAddress (address))
+        onControlMessageDispatched();
 
     // Go.dot's answers to a declare or a capture. Taken here, before the
     // address decides the protocol: they are not parameters, and the router
@@ -2291,6 +2293,9 @@ void OSCManager::handleIncomingBundle(const juce::OSCBundle& bundle,
                     continue;
                 }
             }
+
+            if (onControlMessageDispatched && isControlAddress (address))
+                onControlMessageDispatched();
 
             // For messages within a bundle, IP already validated
             ++messagesReceived;

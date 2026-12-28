@@ -85,10 +85,20 @@ public:
         Message thread. */
     std::function<void(const juce::String& what, int port)> onPortUnavailable;
 
-    /** A control message from the network was dispatched (message thread).
-        A main or a backup processor that applied something of its own is no
-        longer fresh: Network/Pair/PairManager.h. */
+    /** A message that controls the show passed the filters and is about to be
+        applied (message thread). A main or a backup processor that applied
+        something of its own is no longer fresh: Network/Pair/PairManager.h. */
     std::function<void()> onControlMessageDispatched;
+
+    /** Whether an address controls the show. The tablets' handshake, their
+        requests for data and Go.dot's answers do not; a pad touch does. */
+    static bool isControlAddress (const juce::String& address)
+    {
+        if (address.startsWith ("/godot/") || address == "/findDevice")
+            return false;
+
+        return ! address.startsWith ("/remote/") || address.startsWith ("/remote/pad/");
+    }
 
     /**
      * Start listening on configured ports.

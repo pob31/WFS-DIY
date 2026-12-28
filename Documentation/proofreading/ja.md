@@ -1,6 +1,6 @@
 # Proofreading checklist — Japanese (日本語)
 
-Locale: `ja`  |  Total keys: 1216  |  Source: `Resources/lang/en.json` vs `Resources/lang/ja.json`
+Locale: `ja`  |  Total keys: 1217  |  Source: `Resources/lang/en.json` vs `Resources/lang/ja.json`
 
 ## How to use this file
 
@@ -4490,6 +4490,11 @@ Walk through each section. For every entry:
 - **`peers`**
   - EN: IP address of the main computer, as this one reaches it. Two addresses separated by a space for two network paths.
   - JA: Main コンピューターの IP アドレス(このコンピューターから届くもの)。ネットワーク経路が2つある場合は、アドレスを2つスペースで区切ります。
+  - [ ] OK    Fix: 
+
+- **`peersOfBackup`**
+  - EN: IP address of the backup computer. With an address here, only that computer may link to this one; with none, whichever computer asks.
+  - JA: Backup コンピューターの IP アドレス。ここにアドレスを入れると、そのコンピューターだけがこのコンピューターにリンクできます。空欄の場合は、要求してきたどのコンピューターでもリンクできます。
   - [ ] OK    Fix: 
 
 - **`port`**

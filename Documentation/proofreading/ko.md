@@ -1,6 +1,6 @@
 # Proofreading checklist — Korean (한국어)
 
-Locale: `ko`  |  Total keys: 1216  |  Source: `Resources/lang/en.json` vs `Resources/lang/ko.json`
+Locale: `ko`  |  Total keys: 1217  |  Source: `Resources/lang/en.json` vs `Resources/lang/ko.json`
 
 ## How to use this file
 
@@ -4490,6 +4490,11 @@ Walk through each section. For every entry:
 - **`peers`**
   - EN: IP address of the main computer, as this one reaches it. Two addresses separated by a space for two network paths.
   - KO: 이 컴퓨터에서 접속하는 Main 컴퓨터의 IP 주소입니다. 네트워크 경로가 둘이면 주소 두 개를 공백으로 구분합니다.
+  - [ ] OK    Fix: 
+
+- **`peersOfBackup`**
+  - EN: IP address of the backup computer. With an address here, only that computer may link to this one; with none, whichever computer asks.
+  - KO: Backup 컴퓨터의 IP 주소입니다. 여기에 주소를 넣으면 그 컴퓨터만 이 컴퓨터에 링크할 수 있고, 비워 두면 요청하는 어떤 컴퓨터든 링크할 수 있습니다.
   - [ ] OK    Fix: 
 
 - **`port`**

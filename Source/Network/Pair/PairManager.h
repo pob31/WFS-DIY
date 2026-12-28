@@ -43,8 +43,9 @@ struct Settings
     bool takePatch = true;          // a backup takes the main's audio patch (stage R5)
 
     /** This computer's settings file, then what the launch says over it:
-        --role=main|backup|none, --peer="host[:port] host2", --link-port=N,
-        --link-timeout=seconds. */
+        --role=main|backup|none, --peer="address[:port] address2", --link-port=N,
+        --link-timeout=seconds. A value that does not read is said in the log
+        and left out: a mistyped role must not quietly mean no pair at all. */
     static Settings load()
     {
         Settings s;
@@ -55,17 +56,52 @@ struct Settings
         s.takePatch = AppSettings::getPairTakePatch();
 
         const auto& launch = LaunchOptions::ofThisLaunch();
+        auto notRead = [] (const char* option, const juce::String& value)
+        {
+            WFSLogger::getInstance().logWarning ("Pair: --" + juce::String (option) + "=" + value
+                                                 + " does not read, left out");
+        };
 
         if (launch.values.containsKey ("role"))
-            s.role = roleFromString (launch.values["role"]);
+        {
+            const auto text = launch.values["role"].trim().toLowerCase();
+            if (text == "main" || text == "backup" || text == "none")   s.role = roleFromString (text);
+            else                                                        notRead ("role", launch.values["role"]);
+        }
+
         if (launch.values.containsKey ("peer"))
             s.peers = juce::StringArray::fromTokens (launch.values["peer"], " ,;", "");
-        if (launch.values.containsKey ("link-port"))
-            s.port = launch.values["link-port"].getIntValue();
-        if (launch.values.containsKey ("link-timeout"))
-            s.timeoutMs = juce::roundToInt (launch.values["link-timeout"].getDoubleValue() * 1000.0);
 
+        if (launch.values.containsKey ("link-port"))
+        {
+            const auto text = launch.values["link-port"].trim();
+            const int port = text.getIntValue();
+            if (text.containsOnly ("0123456789") && port > 0 && port <= 65535)  s.port = port;
+            else                                                                notRead ("link-port", text);
+        }
+
+        if (launch.values.containsKey ("link-timeout"))
+        {
+            const auto text = launch.values["link-timeout"].trim().replaceCharacter (',', '.');
+            const double seconds = text.getDoubleValue();
+            if (text.isNotEmpty() && text.containsOnly ("0123456789.") && seconds > 0.0)
+                s.timeoutMs = juce::roundToInt (seconds * 1000.0);
+            else
+                notRead ("link-timeout", launch.values["link-timeout"]);
+        }
+
+        // Addresses as numbers only: see Link::isNumericAddress
         s.peers.removeEmptyStrings();
+        for (int i = s.peers.size(); --i >= 0;)
+        {
+            if (! Link::isNumericAddress (s.peers[i]))
+            {
+                WFSLogger::getInstance().logWarning ("Pair: the address " + s.peers[i]
+                                                     + " is left out, an IPv4 address in numbers is needed");
+                s.peers.remove (i);
+            }
+        }
+
         if (s.port <= 0 || s.port > 65535)
             s.port = Link::defaultPort;
         s.timeoutMs = juce::jlimit (100, 30000, s.timeoutMs);
@@ -98,8 +134,11 @@ public:
     Manager()
     {
         link.onFrameOnLinkThread = [this] (const juce::OSCMessage& m) { return frameOnLinkThread (m); };
-        link.onMessage = [this] (const juce::OSCMessage& m) { handleMessage (m); };
-        link.onConnection = [this] (bool connected, const juce::String& peer) { handleConnection (connected, peer); };
+        link.onMessage = [this] (const juce::OSCMessage& m, int connection) { handleMessage (m, connection); };
+        link.onConnection = [this] (bool connected, const juce::String& peer, int connection)
+        {
+            handleConnection (connected, peer, connection);
+        };
     }
 
     ~Manager() override { stop(); }
@@ -120,10 +159,17 @@ public:
         status = Status();
         status.role = settings.role;
         status.state = atLaunch (settings.role);
-        everLinked = false;
-        acted = false;
         refusal = Alarm::none;
         refusalText.clear();
+        connectionAnnounced = false;
+        announcedConnection = 0;
+
+        // everLinked and acted are kept: they are the machine's since it was
+        // launched, not this start's. A main that changes one of its settings
+        // while it carries the show must not come back fresh and step down.
+        if (acted || everLinked)
+            status.state = settings.role == Role::none ? State::alone
+                         : wasSendingAtStop ? State::alone : atLaunch (settings.role);
 
         if (settings.role == Role::none)
             return;
@@ -147,8 +193,25 @@ public:
         changed();
     }
 
+    /** New settings. The link is only made again when what it stands on has
+        changed (the role, the addresses, the port): a change of timeout or of
+        the patch switch is taken as it is, with the show where it was. */
+    void applySettings (const Settings& next)
+    {
+        if (next.role == settings.role && next.peers == settings.peers && next.port == settings.port)
+        {
+            settings = next;
+            refreshAlarm();
+            changed();
+            return;
+        }
+
+        start (next);
+    }
+
     void stop()
     {
+        wasSendingAtStop = sends (status.state);
         stopTimer();
         link.stop();
         status.linked = false;
@@ -201,9 +264,16 @@ private:
         return message.getAddressPattern().toString() == "/pair/beat";
     }
 
-    void handleConnection (bool connected, const juce::String& peer)
+    void handleConnection (bool connected, const juce::String& peer, int connection)
     {
+        // What the link's thread queued for a connection that is gone by now
+        // is not about the one there is: a held-up message thread can find
+        // several waiting, the hello of one would go out on the next
+        if (connected ? connection != link.currentConnection() : connection != announcedConnection)
+            return;
+
         connectionAnnounced = connected;
+        announcedConnection = connected ? connection : 0;
 
         if (connected)
         {
@@ -235,8 +305,11 @@ private:
         changed();
     }
 
-    void handleMessage (const juce::OSCMessage& message)
+    void handleMessage (const juce::OSCMessage& message, int connection)
     {
+        if (connection != announcedConnection)
+            return;     // from a connection that is gone
+
         const auto address = message.getAddressPattern().toString();
 
         auto text = [&message] (int i) { return i < message.size() && message[i].isString() ? message[i].getString() : juce::String(); };
@@ -263,6 +336,7 @@ private:
             }
 
             refusal = Alarm::none;
+            lastRefusalLogged.clear();
 
             helloHeard = true;
             status.linked = true;
@@ -310,23 +384,31 @@ private:
         if (! link.isConnected() || ! connectionAnnounced)
             return;
 
-        const auto now = juce::Time::getMillisecondCounter();
-
         if (status.linked)
         {
             juce::OSCMessage beat ("/pair/beat");
             beat.addInt32 (static_cast<int> (++beatCounter));
             beat.addInt32 (sends (status.state) ? 1 : 0);
             link.send (beat);
+        }
 
-            if (now - lastHeardMs.load() > static_cast<juce::uint32> (settings.timeoutMs))
+        // The last frame first, then the clock: the link's thread can store a
+        // later time while this runs, and "now - later" as an unsigned number
+        // is four billion milliseconds of silence. Signed, it is none.
+        const auto heard = lastHeardMs.load();
+        const auto now = juce::Time::getMillisecondCounter();
+        const auto silentMs = static_cast<juce::int32> (now - heard);
+
+        if (status.linked)
+        {
+            if (silentMs > settings.timeoutMs)
             {
                 linkLost ("silent for " + juce::String (settings.timeoutMs) + " ms");
                 link.dropConnection();
                 changed();
             }
         }
-        else if (! helloHeard && now - connectedAtMs > static_cast<juce::uint32> (juce::jmax (2000, settings.timeoutMs)))
+        else if (! helloHeard && static_cast<juce::int32> (now - connectedAtMs) > juce::jmax (2000, settings.timeoutMs))
         {
             // Something connected and never said hello: not the other machine
             connectedAtMs = now;
@@ -336,7 +418,11 @@ private:
 
     void refuseLink (Alarm kind, const juce::String& why)
     {
-        WFSLogger::getInstance().logWarning ("Pair: " + status.peer + " is not taken as the other computer: " + why);
+        // Said once for the same peer and reason: it dials again every second
+        const auto said = status.peer + "|" + why;
+        if (said != lastRefusalLogged)
+            WFSLogger::getInstance().logWarning ("Pair: " + status.peer + " is not taken as the other computer: " + why);
+        lastRefusalLogged = said;
         refusal = kind;
         refusalText = "The other computer is not taken: " + why;
         helloHeard = true;      // heard, and refused: no retry storm on the timer
@@ -422,6 +508,9 @@ private:
     Alarm refusal = Alarm::none;        // why the peer that last dialled was not taken
     juce::String refusalText;
     bool connectionAnnounced = false;   // handleConnection (true) ran for the connection there is
+    int announcedConnection = 0;        // its number (Link::currentConnection)
+    bool wasSendingAtStop = false;      // what this machine did when its settings were last changed
+    juce::String lastRefusalLogged;
     Side helloSaid;
     juce::uint32 connectedAtMs = 0;
     juce::uint32 beatCounter = 0;

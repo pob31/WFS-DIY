@@ -1403,6 +1403,7 @@
     "help": {
       "role": "La función de este ordenador en una pareja de procesadores. El ordenador Main envía; el ordenador Backup lo sigue y toma el control cuando calla. Se guarda en este ordenador, nunca en el espectáculo.",
       "peers": "Dirección IP del ordenador Main, tal como este la alcanza. Dos direcciones separadas por un espacio para dos caminos de red.",
+      "peersOfBackup": "Dirección IP del ordenador Backup. Con una dirección aquí, solo ese ordenador puede enlazarse con este; sin ninguna, cualquier ordenador que lo pida.",
       "port": "Puerto TCP del enlace entre los dos ordenadores. El mismo en ambos.",
       "timeout": "Silencio del otro ordenador, en segundos, tras el cual el enlace se da por perdido. El ordenador Backup toma entonces el control.",
       "takePatch": "Si el ordenador Backup toma el patch de audio del ordenador Main (dos interfaces de audio idénticas) o conserva el suyo (interfaces distintas).",

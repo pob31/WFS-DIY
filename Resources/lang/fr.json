@@ -1345,6 +1345,7 @@
     "help": {
       "role": "Le rôle de cet ordinateur dans une paire de processeurs. L'ordinateur Main envoie ; l'ordinateur Backup le suit et prend le relais quand il se tait. Conservé sur cet ordinateur, jamais dans le spectacle.",
       "peers": "Adresse IP de l'ordinateur Main, telle que celui-ci la joint. Deux adresses séparées par une espace pour deux chemins réseau.",
+      "peersOfBackup": "Adresse IP de l'ordinateur Backup. Avec une adresse ici, seul cet ordinateur peut se relier à celui-ci ; sans adresse, tout ordinateur qui le demande.",
       "port": "Port TCP du lien entre les deux ordinateurs. Le même sur les deux.",
       "timeout": "Silence de l'autre ordinateur, en secondes, après lequel le lien est considéré comme perdu. L'ordinateur Backup prend alors le relais.",
       "takePatch": "L'ordinateur Backup reprend le patch audio de l'ordinateur Main (deux interfaces audio identiques) ou garde le sien (interfaces différentes).",

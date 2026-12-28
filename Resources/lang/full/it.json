@@ -3393,6 +3393,7 @@
       "roleMain": "Principale",
       "roleBackup": "Riserva",
       "peers": "Indirizzo del principale:",
+      "peersOfBackup": "Indirizzo della riserva:",
       "port": "Porta del collegamento:",
       "timeout": "Collegamento perso dopo:",
       "seconds": "s",
@@ -3427,6 +3428,7 @@
     "help": {
       "role": "Il ruolo di questo computer in una coppia di processori. Il computer principale invia; il computer di riserva lo segue e prende il controllo quando tace. Conservato su questo computer, mai nello spettacolo.",
       "peers": "Indirizzo IP del computer principale, come questo lo raggiunge. Due indirizzi separati da uno spazio per due percorsi di rete.",
+      "peersOfBackup": "Indirizzo IP del computer di riserva. Con un indirizzo qui, solo quel computer può collegarsi a questo; senza, qualunque computer lo chieda.",
       "port": "Porta TCP del collegamento tra i due computer. La stessa su entrambi.",
       "timeout": "Silenzio dell'altro computer, in secondi, dopo il quale il collegamento è considerato perso. Il computer di riserva prende allora il controllo.",
       "takePatch": "Se il computer di riserva prende il patch audio del computer principale (due interfacce audio identiche) o tiene il proprio (interfacce diverse).",

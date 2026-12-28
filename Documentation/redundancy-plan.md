@@ -129,8 +129,10 @@ Each stage is one PR against `main`. New code in `Source/Network/Pair/`; queue-l
 - "Fresh" is a machine that has not been linked and has applied nothing since launch: it follows one that is at work. A main that restarts follows its backup; two that were both at work stay two mains until an operator chooses.
 - Settings in `WFS-DIY.settings`: `pairRole`, `pairPeers`, `pairPort`, `pairTimeoutMs`, `pairTakePatch`. Launch options over them: `--role=`, `--peer=`, `--link-port=`, `--link-timeout=` (seconds).
 - Screen: `Source/gui/RedundancyPanel.h` (the section on the Network tab and the banner), the seat in the status bar. The command button is a long press and shows the one command that fits the seat. Texts in `redundancy.*` of the 17 language files.
+- A main may name its backup's address (the same `pairPeers`): it then takes a connection from that address only. Addresses are IPv4 in numbers, never names.
+- A change of timeout or of the patch switch does not break the link; a change of role, address or port does, and the machine keeps what it has done since launch (it does not come back fresh).
 - **Nothing depends on the seat yet.** The section is hidden unless a role is set on that computer (or `pairShowPanel=1`), so that a release before R6 cannot look like a protection.
-- Checks: self-test `WFS_TEST_PAIR=1` (32 seat rules); `tools/validation/control-replay/pair_check.py` (the app as backup and as main against a stand-in peer); `WFS_TEST_PAIR_COMMAND=<takeOver|handOver|keep>@<ms>` gives a command without the screen.
+- Checks: self-test `WFS_TEST_PAIR=1` (32 seat rules); `tools/validation/control-replay/pair_check.py` (the app as backup and as main against a stand-in peer, 8 cases); `WFS_TEST_PAIR_COMMAND=<takeOver|handOver|keep>@<ms>` gives a command without the screen.
 
 **R2. Gate and hold**
 - Gate: while following, receive threads put datagrams in a bounded hold-back ring instead of `OSCIngestQueue::push`. Let through: `/remote/pong`, `/remote/heartbeatAck`, `/remote/disconnect`, `/wfs/pair/*`.
