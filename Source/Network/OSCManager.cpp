@@ -220,6 +220,7 @@ OSCManager::OSCManager(WFSValueTreeState& valueTreeState)
     };
     // /remoteInput/<param> <ch> inc|dec <step>, the tablet's nudges
     ingestClassifier.stepWords = { "inc", "dec" };
+    pairIngestQueue = std::make_unique<OSCIngestQueue>(ingestClassifier);      // the same rules, for the stream
     ingestQueue = std::make_unique<OSCIngestQueue>(std::move(ingestClassifier));
 
     // A WHOLE SNAPSHOT AT ONCE (Go.dot namespace draft 88): a cue Go.dot fires
@@ -238,6 +239,27 @@ OSCManager::OSCManager(WFSValueTreeState& valueTreeState)
     {
         dispatchIngestedItem(data, senderIP, port, transport);
     });
+    // What the leader's stream brings to a machine that follows. Twice the
+    // room: a leader under a flood sends what it dispatched, already merged,
+    // and a record lost here is this machine out of step.
+    pairIngestQueue->setFifoCap(8192);
+    pairIngestQueue->setMaxItemsPerTick(512);
+    pairIngestQueue->setDrainBudgetMs(6.0);
+    pairIngestQueue->setDispatch([this] (const juce::MemoryBlock& data,
+                                         const juce::String& senderIP,
+                                         int port,
+                                         ConnectionMode transport)
+    {
+        dispatchIngestedItem(data, senderIP, port, transport, true);
+    });
+    pairIngestQueue->setDropReport([this] (uint64_t totalDropped, ConnectionMode)
+    {
+        const juce::String text = "Pair: the other computer's stream overran this one, "
+                                + juce::String(totalDropped) + " message(s) dropped in total";
+        WFSLogger::getInstance().logWarning (text);
+        logger.logText (text);
+    });
+
     // In front of the queue, the gate of a processor that follows the other
     // one: open, it is this one call.
     pairGate.setPass([queuePtr = ingestQueue.get()] (juce::MemoryBlock data, juce::String senderIP, int port,
@@ -687,6 +709,13 @@ void OSCManager::setPairSeat (bool holds, bool follows, juce::uint32 replaySince
 
     if (follows && (! pairGate.isClosed() || pairGate.isDraining()))
     {
+        // A controller on this computer is one sender, whichever of its
+        // addresses it is seen under here and on the other machine
+        juce::StringArray own;
+        for (const auto& address : juce::IPAddress::getAllAddresses (false))
+            own.add (address.toString());
+        pairGate.setLocalAddresses (own);
+
         pairReplayTimer.stopTimer();
         pairGate.close();       // what still waited to go by stays held
         WFSLogger::getInstance().logInfo ("Pair: gate closed, what the controllers send here is held back");
@@ -695,7 +724,11 @@ void OSCManager::setPairSeat (bool holds, bool follows, juce::uint32 replaySince
     {
         const int inTheRing = pairGate.getNumHeld();
         bool lostSome = false;
-        const int waiting = pairGate.open (replaySinceMs, &lostSome);
+        // Closed until the stream's records still in their queue have been
+        // acted on, even with nothing held back: they are older than whatever
+        // arrives from now on
+        const int waiting = pairGate.open (replaySinceMs - pairReplayAllowanceMs, &lostSome,
+                                           pairStreamWaitingInQueue() > 0);
         const juce::String text = "Pair: gate open, " + juce::String (waiting) + " held message(s) acted on, "
                                 + juce::String (juce::jmax (0, inTheRing - waiting)) + " older left out";
         logger.logText (text);
@@ -731,9 +764,32 @@ int OSCManager::pairReplayWaitingInQueue() const
     return pairReplayPumped > dealtWith ? static_cast<int> (pairReplayPumped - dealtWith) : 0;
 }
 
+int OSCManager::pairStreamWaitingInQueue() const
+{
+    const auto dealtWith = pairIngestQueue->getDispatchedTotal() + pairIngestQueue->getCoalescedTotal()
+                         + pairIngestQueue->getDroppedTotal();
+    const auto pushed = pairStreamPushed.load();
+    return pushed > dealtWith ? static_cast<int> (pushed - dealtWith) : 0;
+}
+
+bool OSCManager::pushPairStreamItem (const juce::MemoryBlock& bytes, const juce::String& senderIP, int senderPort,
+                                     int port, ConnectionMode transport)
+{
+    // Under the gate's lock: the record is taken and queued, or the gate has
+    // begun to open and it is not. Never half of each.
+    return pairGate.stream (bytes.getData(), bytes.getSize(), senderIP, juce::Time::getMillisecondCounter(),
+                            [&]
+                            {
+                                ++pairStreamPushed;
+                                pairIngestQueue->push (bytes, senderIP, port, transport, senderPort);
+                            });
+}
+
 void OSCManager::pumpPairReplay()
 {
-    const int room = pairReplayMostWaiting - pairReplayWaitingInQueue();
+    // What the stream brought goes first: it is older than anything the gate
+    // held back, and the two queues drain side by side
+    const int room = pairStreamWaitingInQueue() > 0 ? 0 : pairReplayMostWaiting - pairReplayWaitingInQueue();
     if (room > 0)
         pairReplayPumped += static_cast<juce::uint64> (pairGate.pump (room));
 
@@ -1708,7 +1764,7 @@ void OSCManager::TCPListener::oscBundleReceived(const juce::OSCBundle& bundle,
 
 juce::String OSCManager::originOf(const juce::String& senderIP) const
 {
-    return OSCQueryServer::originOf(senderIP, ingestQueue != nullptr ? ingestQueue->getDispatchingSenderPort() : 0);
+    return OSCQueryServer::originOf(senderIP, dispatchingSenderPort);
 }
 
 bool OSCManager::isAllowedIP(const juce::String& senderIP) const
@@ -1757,7 +1813,8 @@ void OSCManager::timerCallback()
     // flood that never lets the queue empty)
     if (const auto waitedMs = juce::Time::getMillisecondCounter() - pairTargetsStartMs;
         ! holding && pairTargetsStartMs != 0 && ! pairGate.isDraining()
-        && waitedMs >= 200 && (pairReplayWaitingInQueue() == 0 || waitedMs >= 3000))
+        && waitedMs >= 200
+        && ((pairReplayWaitingInQueue() == 0 && pairStreamWaitingInQueue() == 0) || waitedMs >= 3000))
     {
         pairTargetsStartMs = 0;
         for (int i = 0; i < MAX_TARGETS; ++i)
@@ -2114,11 +2171,54 @@ void OSCManager::sendRemoteArrayMutes (bool quietRepeat)
 // Internal Methods
 //==============================================================================
 
+void OSCManager::streamDispatchingItem (const juce::String& senderIP, int port, ConnectionMode transport)
+{
+    // Once for the item, however many messages a bundle holds; never what the
+    // stream itself brought
+    if (dispatchingStreamed || dispatchingFromPair || dispatchingBytes == nullptr || ! onPairStream)
+        return;
+
+    dispatchingStreamed = true;
+    onPairStream (*dispatchingBytes, senderIP, dispatchingSenderPort, port, transport);
+}
+
+bool OSCManager::holdsAStreamedMessage (const juce::OSCBundle& bundle)
+{
+    for (const auto& element : bundle)
+    {
+        if (element.isMessage() ? isStreamedAddress (element.getMessage().getAddressPattern().toString())
+                                : holdsAStreamedMessage (element.getBundle()))
+            return true;
+    }
+    return false;
+}
+
 void OSCManager::dispatchIngestedItem(const juce::MemoryBlock& data,
                                       const juce::String& senderIP,
                                       int port,
-                                      ConnectionMode transport)
+                                      ConnectionMode transport,
+                                      bool fromPair)
 {
+    // What the handlers below ask about the item in hand. A handler never
+    // comes back here, so the previous values are the idle ones.
+    // This machine began to follow while the item waited in its queue: it is
+    // the leader's to act on now, and comes back in its stream (Gate::takeBack)
+    if (! fromPair && pairGate.isClosed()
+        && pairGate.takeBack (data, senderIP, port, transport, ingestQueue->getDispatchingSenderPort()))
+        return;
+
+    dispatchingBytes = &data;
+    dispatchingFromPair = fromPair;
+    dispatchingStreamed = false;
+    dispatchingSenderPort = fromPair ? pairIngestQueue->getDispatchingSenderPort()
+                                     : ingestQueue->getDispatchingSenderPort();
+    const juce::ScopeGuard idle { [this]
+    {
+        dispatchingBytes = nullptr;
+        dispatchingFromPair = false;
+        dispatchingSenderPort = 0;
+    } };
+
     // Mirrors the legacy parseOSCData -> notifyMessage flow but routes
     // straight into handleIncomingMessage/Bundle so we keep IP filter,
     // NaN gate, range gate, OriginTagScope, and the existing
@@ -2158,8 +2258,10 @@ void OSCManager::handleIncomingMessage(const juce::OSCMessage& message,
     // share this tag per the design (no separate Remote tag in the value set).
     OriginTagScope originScope { OriginTag::OSC };
 
-    // Check IP filtering before processing
-    if (ipFilteringEnabled && !isAllowedIP(senderIP))
+    // Check IP filtering before processing. Not for what the leader's stream
+    // brings: it passed the leader's, and this machine acts on what the
+    // leader acted on.
+    if (! dispatchingFromPair && ipFilteringEnabled && !isAllowedIP(senderIP))
     {
         DBG("OSCManager: Blocked message from " << senderIP << " (not in allowed list)");
         logger.logRejected(message.getAddressPattern().toString(),
@@ -2186,8 +2288,12 @@ void OSCManager::handleIncomingMessage(const juce::OSCMessage& message,
 
     // Past the filters, and something that controls the show: not the tablets'
     // handshake and requests, nor Go.dot's answers
-    if (onControlMessageDispatched && isControlAddress (address))
+    if (onControlMessageDispatched && ! dispatchingFromPair && isControlAddress (address))
         onControlMessageDispatched();
+
+    // And for the machine that follows this one, before it is acted on here
+    if (isStreamedAddress (address))
+        streamDispatchingItem (senderIP, port, transport);
 
     // Go.dot's answers to a declare or a capture. Taken here, before the
     // address decides the protocol: they are not parameters, and the router
@@ -2430,13 +2536,19 @@ void OSCManager::handleIncomingBundle(const juce::OSCBundle& bundle,
                                       int port,
                                       ConnectionMode transport)
 {
-    // Check IP filtering before processing
-    if (ipFilteringEnabled && !isAllowedIP(senderIP))
+    // Check IP filtering before processing (not for the leader's stream: see
+    // handleIncomingMessage)
+    if (! dispatchingFromPair && ipFilteringEnabled && !isAllowedIP(senderIP))
     {
         DBG("OSCManager: Blocked bundle from " << senderIP << " (not in allowed list)");
         logger.logRejected("[bundle]", senderIP, port, transport, "IP not in allowed list");
         return;
     }
+
+    // The bundle whole for the machine that follows, when anything in it
+    // controls the show
+    if (holdsAStreamedMessage (bundle))
+        streamDispatchingItem (senderIP, port, transport);
 
     for (const auto& element : bundle)
     {
@@ -2455,7 +2567,7 @@ void OSCManager::handleIncomingBundle(const juce::OSCBundle& bundle,
                 }
             }
 
-            if (onControlMessageDispatched && isControlAddress (address))
+            if (onControlMessageDispatched && ! dispatchingFromPair && isControlAddress (address))
                 onControlMessageDispatched();
 
             // For messages within a bundle, IP already validated

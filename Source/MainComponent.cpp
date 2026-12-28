@@ -3341,11 +3341,29 @@ MainComponent::MainComponent()
     };
 
     if (oscManager != nullptr)
+    {
         oscManager->onExportHeld = [this]
         {
             if (statusBar != nullptr)
                 statusBar->showTemporaryMessage (LOC ("redundancy.messages.exportHeld"), 5000);
         };
+
+        // The stream: what this machine acts on while it leads goes to the one
+        // that follows; what the leader sends while this one follows is acted
+        // on here. The second runs on the link's thread, and the manager is
+        // stopped before the OSC side goes (the destructor).
+        oscManager->onPairStream = [this] (const juce::MemoryBlock& bytes, const juce::String& senderIP, int senderPort,
+                                           int port, WFSNetwork::ConnectionMode transport)
+        {
+            pairManager.stream (bytes, senderIP, senderPort, port, transport == WFSNetwork::ConnectionMode::TCP);
+        };
+
+        pairManager.onStreamRecord = [osc = oscManager.get()] (const Pair::StreamRecord& record)
+        {
+            return osc->pushPairStreamItem (record.bytes, record.senderIP, record.senderPort, record.port,
+                                            record.tcp ? WFSNetwork::ConnectionMode::TCP : WFSNetwork::ConnectionMode::UDP);
+        };
+    }
 
     pairManager.start (Pair::Settings::load());
 
@@ -14979,8 +14997,22 @@ void MainComponent::showPairStatus()
 {
     const auto& status = pairManager.getStatus();
 
-    if (pairBanner != nullptr)
-        pairBanner->setStatus (status);
+    // The banner a moment later. Showing or hiding it lays the whole window
+    // out again, which holds the message thread (a second in a Debug build),
+    // and the seat changes exactly when this machine has better to do: a
+    // backup that takes over acts on what it held back first.
+    if (pairBanner != nullptr && ! pairBannerPending)
+    {
+        pairBannerPending = true;
+        juce::Timer::callAfterDelay (300, [safe = juce::Component::SafePointer<MainComponent> (this)]
+        {
+            if (safe == nullptr)
+                return;
+            safe->pairBannerPending = false;
+            if (safe->pairBanner != nullptr)
+                safe->pairBanner->setStatus (safe->pairManager.getStatus());    // as it is by then
+        });
+    }
 
     if (statusBar != nullptr)
         statusBar->setPairSeat (status.paired() ? PairText::seat (status) : juce::String(), PairText::colour (status));
@@ -15476,6 +15508,10 @@ MainComponent::~MainComponent()
 {
     WFSLogger::getInstance().logInfo ("Session ending - saving settings");
     coreAudioDiagnostics.detach();
+
+    // The pair's link first: its thread hands the leader's stream to the OSC
+    // side, which goes further down
+    pairManager.stop();
 
    #if JUCE_MAC
     // First: lifts any finger still down while the windows it was sent to

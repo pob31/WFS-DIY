@@ -8,7 +8,8 @@ Approved 2026-12-28. This file is the shared reference for the four repositories
 | R1 pair settings, link, seat | built on `feature/redundancy-pair-link`, on top of R0 (2026-12-28) |
 | T1 one sender (tablet) | built on the tablet's `feature/two-processors` (2026-12-28); to try on a real tablet |
 | R2 gate and hold | built on `feature/redundancy-gate-hold`, on top of R1 (2026-12-28) |
-| R3 to R9, T2 to T4, PL1 | not started |
+| R3 stream of network commands | built on `feature/redundancy-stream`, on top of R2 (2026-12-28) |
+| R4 to R9, T2 to T4, PL1 | not started |
 | G1 to G5 | not started; no edit in Go.dot before its 0.2.15 release |
 
 ## Context
@@ -143,12 +144,25 @@ Each stage is one PR against `main`. New code in `Source/Network/Pair/`; queue-l
 - When the machine stops following, the gate opens on what was held since: the last frame heard from the other machine when the link was lost; otherwise the moment the other machine's `/pair/ask`, `/pair/hold` or `/pair/lead` arrived, or the moment of the operator's command. Older datagrams are left out: they were the other machine's to act on.
 - When the hold ends: Go.dot is declared to at once, and every connected tablet gets the whole state 200 to 700 ms later, after what the gate let by was applied.
 - An export to QLab or Go.dot asked on a machine that holds is not sent, and the status bar says so (`redundancy.messages.exportHeld`).
-- Known limit until R3: the boundary of a change of seat is a moment in time, not a place in the stream. A message that arrives in the few milliseconds a hand-over takes can be acted on by both machines or by the one that hands over only. R3 settles it by taking out of the ring what the stream has brought.
+- The boundary of a change of seat was a moment in time in this stage; R3 makes it a place in the stream.
 - Checks: self-test `WFS_TEST_PAIR=1` (45 checks, the gate's included); `pair_check.py` cases `gate` (app as backup, with a show, a tablet and a controller) and `hold` (app as main).
 
-**R3. Stream of network commands** (W1 osc)
-- Leader: `dispatchIngestedItem` also sends the item down. Not sent: handshake messages, data requests, W2 commands.
-- Follower: feeds each record to the same function.
+**R3. Stream of network commands** (W1 osc) - built
+- As built on the wire: `/pair/osc ,isiiib` (counter, sender's address, sender's port, the port it arrived on, transport 0 UDP / 1 TCP, the bytes of the message or bundle). `Source/Network/Pair/PairStream.h`.
+- Leader: each item that controls the show, as it leaves the ingest queue (merged already) and once it has passed the source filter, goes down the link before it is acted on. Only while linked and `leading`. Not sent: the tablets' handshake and requests (`/remote/*` except `/remote/pad/`), Go.dot's answers, `/findDevice`, `/wfs/pair/*`. A bundle goes whole when anything in it controls the show.
+- Follower: records are read on the link's thread and go through an ingest queue of their own, with the same merging rules, into the same dispatch as a message from the network, without this machine's source filter (the leader's passed it).
+- The counter goes up by one for each record. A record seen already is dropped; a jump is counted and said in the log. Records that never came are mended by the show check (R5), not here.
+- **What the stream brings leaves the gate's ring.** When a record comes, the follower takes its own copy of that message out of the ring (the first with the same bytes from the same address), with what the same address sent before it. A record that comes before its copy is remembered for 300 ms, and the copy is dropped when it arrives.
+- A controller that runs on one of the two computers is seen under a loopback address there and under a network address by the other machine: for matching a record to its copy, every address of this computer is one sender, and a record from a loopback address is taken as the leader's.
+- **Takeover, as a place in the stream.** The gate opens from 500 ms before the moment the machine stops following: by then what the stream brought is out of the ring, so what is left in that window is what the leader was never seen to act on. Records still waiting to be acted on go first (the gate stays closed until they have), then the ring, then what arrives.
+- **A machine that begins to follow does not act on what still waited in its own queue.** Those items go to its ring, and the new leader's stream brings them: acted on in both places, steps and commands would be applied twice.
+- **The link never makes the caller wait, and never loses a frame for want of room.** Frames are left for a writer thread of the link's own. The socket does not block (JUCE makes it so for the reading side), so the writer offers what is left again until all of it is taken. A link whose other end takes nothing for 3 s, or with 8 MB waiting, is closed and made again.
+- The banner is shown 300 ms after the seat changes: showing it lays the whole window out again, and a backup that takes over acts on what it held back first.
+- Known limits:
+  - Two controllers that write the same value within the half second before a takeover can leave the older of the two in place until the next message.
+  - A message the leader's queue dropped under a flood is acted on by the follower at a takeover and not by the leader.
+  - The link trusts its other end: records skip this machine's source filter. A main that uses the source filter should name its backup's address (`pairPeers`), or anyone who reaches the link's port and says the right hello can send it control messages.
+- Checks: self-test `WFS_TEST_PAIR=1` (87 checks); `pair_check.py` cases `follow` (app as backup under a stand-in that streams), `lead` (app as main, the records it sends, 1500 large ones whole and in order) and `stall` (a backup that stops reading does not hold the main up).
 
 **R4. Stream of local edits, both ways** (W1 tree, cmd)
 - `PairTreeMirror`: a root-tree listener using JUCE's `ValueTreeSynchroniser` encoding and `applyChange`. It skips changes made inside a network dispatch, changes from the peer, derived writes and machine rows.

@@ -449,6 +449,7 @@ private:
 
     // This computer's part in a main + backup pair; idle with no role set
     Pair::Manager pairManager;
+    bool pairBannerPending = false;     // showPairStatus: the banner follows a moment later
 
     // MCP server (AI control surface — Phase 1 Block 3 skeleton).
     // Started after the audio engine + parameter system are ready; the

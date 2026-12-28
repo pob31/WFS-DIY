@@ -133,6 +133,34 @@ public:
         "started" text. */
     std::function<void()> onExportHeld;
 
+    /** The leader's half of the stream (stage R3). A message, or a bundle,
+        that controls the show has passed this machine's filters and is about
+        to be acted on: its bytes as they came, for the machine that follows.
+        Message thread. Never the tablets' handshake and requests, Go.dot's
+        answers, nor the commands of wire W2: those are each machine's own. */
+    std::function<void (const juce::MemoryBlock& bytes, const juce::String& senderIP, int senderPort,
+                        int port, ConnectionMode transport)> onPairStream;
+
+    /** The follower's half: a record of the leader's stream, from the link's
+        thread. Taken only while this machine follows (its gate closed); acted
+        on in the order given, through a queue of its own, without this
+        machine's source filter: the leader's passed it. Returns whether it
+        was taken. */
+    bool pushPairStreamItem (const juce::MemoryBlock& bytes, const juce::String& senderIP, int senderPort,
+                             int port, ConnectionMode transport);
+
+    /** Whether an address goes down the stream. */
+    static bool isStreamedAddress (const juce::String& address)
+    {
+        return isControlAddress (address) && ! address.startsWith ("/wfs/pair/");
+    }
+
+    /** How far before the moment a machine stops following its gate opens:
+        the leader acts on a message up to a few drain ticks after it arrived,
+        so one that came just before the leader was last heard may never have
+        been acted on. What the stream brought is out of the ring by then. */
+    static constexpr juce::uint32 pairReplayAllowanceMs = 500;
+
     /**
      * Start listening on configured ports.
      */
@@ -880,7 +908,17 @@ private:
     void dispatchIngestedItem(const juce::MemoryBlock& data,
                               const juce::String& senderIP,
                               int port,
-                              ConnectionMode transport);
+                              ConnectionMode transport,
+                              bool fromPair = false);
+
+    // The item being dispatched (message thread): its bytes for the stream,
+    // the port it was sent from, and whether the leader's stream brought it
+    const juce::MemoryBlock* dispatchingBytes = nullptr;
+    int dispatchingSenderPort = 0;
+    bool dispatchingFromPair = false;
+    bool dispatchingStreamed = false;
+    void streamDispatchingItem (const juce::String& senderIP, int port, ConnectionMode transport);
+    static bool holdsAStreamedMessage (const juce::OSCBundle& bundle);
     void handleStandardOSCMessage(const juce::OSCMessage& message,
                                   const juce::String& senderIP = juce::String(),
                                   int port = 0,
@@ -1075,6 +1113,12 @@ private:
     // Inbound coalesce + bounded FIFO. UDP and TCP receivers push raw
     // bytes here; the queue posts a single drain callAsync per tick.
     std::unique_ptr<OSCIngestQueue> ingestQueue;
+
+    // What the leader's stream brings while this machine follows: a queue of
+    // its own, with the same rules, drained on the message thread as the other
+    std::unique_ptr<OSCIngestQueue> pairIngestQueue;
+    std::atomic<juce::uint64> pairStreamPushed { 0 };
+    int pairStreamWaitingInQueue() const;
 
     // A main and a backup processor: the gate in front of that queue, and the
     // hold on the way out (setPairSeat)

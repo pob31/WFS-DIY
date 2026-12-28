@@ -6,6 +6,7 @@
 #include "../Network/OSCConnection.h"
 #include "../Network/Pair/PairGate.h"
 #include "../Network/Pair/PairSeat.h"
+#include "../Network/Pair/PairStream.h"
 
 /** The seat rules of a main and a backup processor (Network/Pair/PairSeat.h),
     pure: what each machine concludes, and that the two always conclude things
@@ -88,6 +89,178 @@ inline void runHold (const Check& check)
     connection.setHeld (false);
     check (connection.send (message ("/wfs/input/positionX")) && heard() == "/wfs/input/positionX",
            "released, it sends again");
+}
+
+/** The stream: a record's bytes there and back, and what a record does to
+    the ring of the machine that follows. */
+inline void runStream (const Check& check)
+{
+    using namespace Pair;
+    using Mode = Gate::ConnectionMode;
+
+    // The record on the wire
+    const auto inner = datagram ("/wfs/input/positionX", 7);
+    const auto frame = StreamCodec::encode (42, "192.168.1.20", 53001, 8000, true, inner.getData(), inner.getSize());
+    const auto* bytes = static_cast<const char*> (frame.getData());
+    const int size = static_cast<int> (frame.getSize());
+
+    StreamRecord back;
+    check (StreamCodec::isRecord (bytes, size) && StreamCodec::decode (bytes, size, back)
+               && back.counter == 42 && back.senderIP == "192.168.1.20" && back.senderPort == 53001
+               && back.port == 8000 && back.tcp && back.bytes == inner,
+           "a record reads back as it was written");
+    check ((size & 3) == 0 && juce::String (juce::CharPointer_UTF8 (bytes)) == "/pair/osc",
+           "and is an OSC message on the wire, /pair/osc");
+
+    {
+        // The same bytes through the app's own OSC reader: the wire is OSC, not only this codec's
+        int pos = 0;
+        bool reads = false;
+        try
+        {
+            const auto message = spatcore::control::osc::OSCParser::parseMessage (bytes, size, pos);
+            reads = message.size() == 6 && message[0].isInt32() && message[0].getInt32() == 42
+                    && message[1].isString() && message[1].getString() == "192.168.1.20"
+                    && message[5].isBlob() && message[5].getBlob() == inner;
+        }
+        catch (const juce::OSCFormatError&) {}
+        check (reads, "the app's OSC reader reads it the same");
+    }
+
+    {
+        StreamRecord none;
+        const auto beat = datagram ("/pair/beat", 1);
+        const auto odd = StreamCodec::encode (1, "10.0.0.1", 1, 2, false, inner.getData(), 3);     // a blob that is not padded to four
+        StreamRecord oddBack;
+        check (! StreamCodec::isRecord (static_cast<const char*> (beat.getData()), static_cast<int> (beat.getSize()))
+                   && ! StreamCodec::decode (bytes, size - 4, none)
+                   && ! StreamCodec::decode (bytes, 12, none)
+                   && StreamCodec::decode (static_cast<const char*> (odd.getData()), static_cast<int> (odd.getSize()), oddBack)
+                   && oddBack.bytes.getSize() == 3,
+               "another frame is not a record, a record cut short does not read, an odd length does");
+    }
+
+    // What a record does to the ring
+    juce::Array<int> passed;
+    auto numberOf = [] (const juce::MemoryBlock& data)
+    {
+        return static_cast<int> (juce::ByteOrder::bigEndianInt (static_cast<const char*> (data.getData()) + data.getSize() - 4));
+    };
+
+    Gate gate;
+    gate.setPass ([&] (juce::MemoryBlock data, juce::String, int, Mode, int) { passed.add (numberOf (data)); });
+    gate.setKeepMs (3000);
+
+    auto from = [&gate] (const char* ip, juce::uint32 at, const char* address, int number)
+    {
+        gate.receiveAt (at, datagram (address, number), ip, 8000, Mode::UDP, 5000);
+    };
+    int taken = 0;
+    auto record = [&gate, &taken] (const char* ip, juce::uint32 at, const char* address, int number)
+    {
+        const auto data = datagram (address, number);
+        return gate.stream (data.getData(), data.getSize(), ip, at, [&taken] { ++taken; });
+    };
+    auto openAll = [&gate] (juce::uint32 since) { gate.open (since); return gate.pump (1 << 30); };
+
+    check (! record ("10.0.0.1", 1000, "/wfs/input/positionX", 1) && taken == 0,
+           "an open gate takes no record: this machine does not follow");
+
+    gate.close();
+    from ("10.0.0.1", 2000, "/wfs/input/positionX", 1);
+    from ("10.0.0.2", 2001, "/wfs/input/positionX", 2);
+    from ("10.0.0.1", 2002, "/wfs/input/positionX", 3);
+    from ("10.0.0.1", 2003, "/wfs/input/positionX", 4);
+    from ("10.0.0.2", 2004, "/wfs/input/positionX", 5);
+    check (record ("10.0.0.1", 2010, "/wfs/input/positionX", 3) && taken == 1 && gate.getNumHeld() == 3 && gate.getConfirmedTotal() == 2,
+           "a record takes its copy out of the ring, and what the same address sent before it");
+    check (openAll (0) == 3 && passed == juce::Array<int> { 2, 4, 5 },
+           "what another address sent, and what came after, stay, in their order");
+
+    // Two equal steps are two records: each takes one copy
+    gate.close();
+    passed.clear();
+    from ("10.0.0.1", 3000, "/remoteInput/positionX", 9);
+    from ("10.0.0.1", 3001, "/remoteInput/positionX", 9);
+    record ("10.0.0.1", 3010, "/remoteInput/positionX", 9);
+    check (gate.getNumHeld() == 1, "of two equal messages, one record takes the first only");
+    record ("10.0.0.1", 3011, "/remoteInput/positionX", 9);
+    check (gate.getNumHeld() == 0, "and the second record the second");
+
+    // The record first, its copy after: the copy is not held
+    record ("10.0.0.1", 4000, "/wfs/input/positionY", 11);
+    from ("10.0.0.1", 4005, "/wfs/input/positionY", 11);
+    check (gate.getNumHeld() == 0, "a copy that arrives after its record is not held");
+    from ("10.0.0.1", 4006, "/wfs/input/positionY", 11);
+    check (gate.getNumHeld() == 1, "but the next equal one is: one record, one copy");
+    record ("10.0.0.1", 5000, "/wfs/input/positionY", 12);
+    from ("10.0.0.1", 5400, "/wfs/input/positionY", 12);
+    check (gate.getNumHeld() == 2, "nor is a copy let off by a record that came long before it");
+
+    // The same bytes from another address are another message
+    record ("10.0.0.7", 5401, "/wfs/input/positionY", 12);
+    check (gate.getNumHeld() == 2, "the same bytes from another address are not this record's copy");
+
+    // Not while the gate opens
+    gate.open (0);
+    const int before = taken;
+    check (! record ("10.0.0.1", 5500, "/wfs/input/positionY", 12) && taken == before && gate.getNumHeld() == 2,
+           "a gate that is opening takes no record: what waits goes by as this machine's own");
+    gate.pump (1 << 30);
+
+    // The record first, then its copy: what that sender sent before goes with it
+    gate.close();
+    passed.clear();
+    from ("10.0.0.1", 6000, "/wfs/input/positionX", 20);      // merged away on the leader
+    from ("10.0.0.2", 6001, "/wfs/input/positionX", 21);
+    record ("10.0.0.1", 6002, "/wfs/input/positionX", 22);
+    from ("10.0.0.1", 6003, "/wfs/input/positionX", 22);
+    check (openAll (0) == 1 && passed == juce::Array<int> { 21 },
+           "a copy that arrives after its record takes that sender's older ones with it");
+
+    // A controller on one of the two computers: a loopback address on the
+    // machine it runs on, a network address on the other
+    gate.setLocalAddresses ({ "192.168.1.11" });
+    gate.close();
+    passed.clear();
+    from ("127.0.0.1", 7000, "/wfs/input/positionX", 30);
+    from ("192.168.1.11", 7001, "/wfs/input/positionX", 31);
+    from ("192.168.1.99", 7002, "/wfs/input/positionX", 32);
+    check (record ("192.168.1.11", 7003, "/wfs/input/positionX", 30) && gate.getNumHeld() == 2,
+           "a copy from a loopback address is the record's from this computer's network address");
+    check (record ("127.0.0.1", 7004, "/wfs/input/positionX", 31) && gate.getNumHeld() == 1,
+           "and the other way round");
+    check (openAll (0) == 1 && passed == juce::Array<int> { 32 }, "another computer's stays another sender");
+
+    // Closed for something of the caller's own to go first, with nothing held
+    gate.close();
+    passed.clear();
+    check (gate.open (0, nullptr, true) == 0 && gate.isClosed() && gate.isDraining(),
+           "asked to, a gate with nothing held stays closed after opening");
+    from ("10.0.0.1", 8000, "/wfs/input/positionX", 40);
+    check (gate.pump (0) == 0 && gate.isClosed() && passed.isEmpty(), "and through a pump that is given no room");
+    check (gate.pump (16) == 1 && ! gate.isClosed() && passed == juce::Array<int> { 40 },
+           "until one that is: what arrived meanwhile goes by, and it is open");
+
+    // What waited in the queue when the gate closed is taken back
+    {
+        const auto inQueue = datagram ("/wfs/input/positionX", 50);
+        const auto pong = datagram ("/remote/pong", 51);
+        check (! gate.takeBack (inQueue, "10.0.0.1", 8000, Mode::UDP, 5000), "an open gate takes nothing back");
+        gate.close();
+        passed.clear();
+        check (gate.takeBack (inQueue, "10.0.0.1", 8000, Mode::UDP, 5000) && gate.getNumHeld() == 1,
+               "a closed one takes back what was about to be acted on");
+        check (! gate.takeBack (pong, "10.0.0.1", 8000, Mode::UDP, 5000) && gate.getNumHeld() == 1,
+               "but not a tablet's answer, which is this machine's own");
+        check (record ("10.0.0.1", juce::Time::getMillisecondCounter(), "/wfs/input/positionX", 50) && gate.getNumHeld() == 0,
+               "and the leader's record of it takes it out again");
+        from ("10.0.0.1", 9000, "/wfs/input/positionX", 52);
+        gate.open (0);
+        check (gate.isDraining() && ! gate.takeBack (inQueue, "10.0.0.1", 8000, Mode::UDP, 5000),
+               "a gate that is opening takes nothing back: what it let by is on its way to be acted on");
+        gate.pump (1 << 30);
+    }
 }
 
 inline void runGate (const Check& check)
@@ -249,6 +422,7 @@ inline void runGate (const Check& check)
     check (passed.getFirst() == 105 && passed.size() == static_cast<int> (Gate::maxHeld), "and the newest are the ones kept");
 
     runHold (check);
+    runStream (check);
 
     // What a machine that holds still says
     check (sendsWhileHolding ("/remote/ping") && sendsWhileHolding ("/remote/heartbeat") && sendsWhileHolding ("/remote/disconnect")

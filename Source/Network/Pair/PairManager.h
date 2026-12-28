@@ -7,6 +7,7 @@
 
 #include "PairLink.h"
 #include "PairSeat.h"
+#include "PairStream.h"
 #include "../../AppSettings.h"
 #include "../../Helpers/LaunchOptions.h"
 #include "../../WFSLogger.h"
@@ -31,6 +32,8 @@
       /pair/hold  ,s        "I hold now", and why
       /pair/ask   ,s        "hold" or "lead": an operator's command on the other
                             machine, for this one
+      /pair/osc   ,isiiib   the stream (stage R3, PairStream.h): one control
+                            message the leader acted on, for the one that follows
 */
 namespace Pair
 {
@@ -134,6 +137,7 @@ class Manager : private juce::Timer
 public:
     Manager()
     {
+        link.onRawFrameOnLinkThread = [this] (const char* data, int size) { return rawFrameOnLinkThread (data, size); };
         link.onFrameOnLinkThread = [this] (const juce::OSCMessage& m) { return frameOnLinkThread (m); };
         link.onMessage = [this] (const juce::OSCMessage& m, int connection) { handleMessage (m, connection); };
         link.onConnection = [this] (bool connected, const juce::String& peer, int connection)
@@ -251,6 +255,29 @@ public:
             acted = true;
     }
 
+    /** The leader's half of the stream: one control message this machine is
+        about to act on goes to the one that follows it. Message thread; does
+        nothing unless this machine leads a linked pair. Never waits. */
+    void stream (const juce::MemoryBlock& bytes, const juce::String& senderIP, int senderPort, int port, bool tcp)
+    {
+        if (! status.linked || status.state != State::leading)
+            return;
+
+        const auto frame = StreamCodec::encode (static_cast<juce::int32> (++streamCounter), senderIP, senderPort, port, tcp,
+                                                bytes.getData(), bytes.getSize());
+        if (link.sendFrame (frame.getData(), frame.getSize(), announcedConnection))
+            ++streamedTotal;
+    }
+
+    /** The follower's half: a record of the leader's stream, ON THE LINK'S
+        THREAD. Set once, before start(). Returns whether it was taken (it is
+        not when this machine does not follow). */
+    std::function<bool (const StreamRecord&)> onStreamRecord;
+
+    juce::uint64 getStreamedTotal() const noexcept          { return streamedTotal; }
+    juce::uint64 getStreamTakenTotal() const noexcept       { return streamTaken.load(); }
+    juce::uint64 getStreamGapsTotal() const noexcept        { return streamGaps.load(); }
+
     /** Called after anything in the status changed. */
     std::function<void()> onChanged;
 
@@ -270,12 +297,56 @@ private:
     bool isFresh() const noexcept { return ! everLinked && ! acted; }
 
     //==========================================================================
+    // The link's own thread: the stream's records end here, read from their bytes
+    bool rawFrameOnLinkThread (const char* data, int size)
+    {
+        if (! StreamCodec::isRecord (data, size))
+            return false;
+
+        lastHeardMs.store (juce::Time::getMillisecondCounter());
+
+        StreamRecord record;
+        if (! StreamCodec::decode (data, size, record))
+        {
+            ++streamGaps;
+            return true;    // a record that does not read: dropped, and counted as one missing
+        }
+
+        // The counter goes up by one. One seen already is dropped; a jump is
+        // records that never came, which only the show check can mend (R5).
+        if (streamCounterKnown)
+        {
+            const auto step = static_cast<juce::int32> (static_cast<juce::uint32> (record.counter)
+                                                        - static_cast<juce::uint32> (lastStreamCounter));
+            if (step <= 0)
+                return true;
+            if (step > 1)
+                streamGaps += static_cast<juce::uint64> (step - 1);
+        }
+
+        streamCounterKnown = true;
+        lastStreamCounter = record.counter;
+
+        // A controller on the leader's own computer: the leader saw it under
+        // a loopback address, this machine sees it under the leader's
+        if (record.senderIP.startsWith ("127."))
+            record.senderIP = link.getPeerAddress();
+
+        if (onStreamRecord && onStreamRecord (record))
+            ++streamTaken;
+        return true;
+    }
+
     // The link's own thread: every frame counts as heard, the beats end here
     bool frameOnLinkThread (const juce::OSCMessage& message)
     {
         const auto now = juce::Time::getMillisecondCounter();
         const auto address = message.getAddressPattern().toString();
         lastHeardMs.store (now);
+
+        // Each connection's stream counts from where its leader is
+        if (address == "/pair/hello")
+            streamCounterKnown = false;
 
         if (address == "/pair/beat")
             return true;
@@ -313,7 +384,7 @@ private:
             hello.addInt32 (isFresh() ? 1 : 0);
             hello.addInt32 (ownUdpPort);
             hello.addInt32 (ownQueryPort);
-            link.send (hello);
+            link.send (hello, announcedConnection);
 
             // What this side declared: the seat is worked out from the two declarations
             helloSaid = { sends (status.state), isFresh() };
@@ -416,7 +487,18 @@ private:
             juce::OSCMessage beat ("/pair/beat");
             beat.addInt32 (static_cast<int> (++beatCounter));
             beat.addInt32 (sends (status.state) ? 1 : 0);
-            link.send (beat);
+            link.send (beat, announcedConnection);
+
+            // Records that never came: said once a second at most, while it lasts
+            const auto gaps = streamGaps.load();
+            if (gaps != streamGapsLogged
+                && static_cast<juce::int32> (juce::Time::getMillisecondCounter() - streamGapsLoggedMs) > 1000)
+            {
+                WFSLogger::getInstance().logWarning ("Pair: " + juce::String (static_cast<juce::int64> (gaps - streamGapsLogged))
+                                                     + " record(s) of the other computer's stream are missing");
+                streamGapsLogged = gaps;
+                streamGapsLoggedMs = juce::Time::getMillisecondCounter();
+            }
         }
 
         // The last frame first, then the clock: the link's thread can store a
@@ -475,7 +557,7 @@ private:
     {
         juce::OSCMessage ask ("/pair/ask");
         ask.addString (what);
-        link.send (ask);
+        link.send (ask, announcedConnection);
     }
 
     /** The other machine is told whenever this one starts or stops sending,
@@ -501,7 +583,7 @@ private:
         {
             juce::OSCMessage said (sends (next) ? "/pair/lead" : "/pair/hold");
             said.addString (why);
-            link.send (said);
+            link.send (said, announcedConnection);
         }
 
         changed();
@@ -571,6 +653,16 @@ private:
     std::atomic<juce::uint32> seatFrameMs { 0 };    // when the peer's last /pair/ask, hold or lead arrived
     std::optional<juce::uint32> replaySinceMs;      // for the next change of seat: from where the gate opens
     bool seatSaid = false, saidHolds = false, saidFollows = false;
+
+    // The stream. The leader's counter is the message thread's; what the
+    // follower keeps of it is the link's thread's alone.
+    juce::uint32 streamCounter = 0;
+    juce::uint64 streamedTotal = 0;
+    bool streamCounterKnown = false;                // link's thread
+    juce::int32 lastStreamCounter = 0;              // link's thread
+    std::atomic<juce::uint64> streamTaken { 0 }, streamGaps { 0 };
+    juce::uint64 streamGapsLogged = 0;
+    juce::uint32 streamGapsLoggedMs = 0;
 
     int ownUdpPort = 0, ownQueryPort = 0;
     int peerUdpPort = 0, peerQueryPort = 0;

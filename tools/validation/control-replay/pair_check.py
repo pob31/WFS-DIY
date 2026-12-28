@@ -2,7 +2,8 @@
 
 One real WFS-DIY and a mock of the other computer, which speaks wire W1 of
 Documentation/redundancy-plan.md over TCP (four bytes of length, one OSC
-message): /pair/hello, /pair/beat, /pair/lead, /pair/hold, /pair/ask.
+message): /pair/hello, /pair/beat, /pair/lead, /pair/hold, /pair/ask, and
+the stream's records, /pair/osc.
 
   none        no role set: nothing of the pair starts (a launch as before)
   backup      the app as BACKUP under a mock main: waits, links, follows; the
@@ -27,6 +28,17 @@ message): /pair/hello, /pair/beat, /pair/lead, /pair/hold, /pair/ask.
               on what arrived since, not on what arrived before, then gives
               the tablet the whole state; then a silence's worth larger
               than the queue behind the gate goes by whole
+  follow      the app as BACKUP under a mock main that streams: a record is
+              acted on, with or without the copy the controller sent here; a
+              record seen twice is acted on once and a missing one is said;
+              at takeover, what the stream brought is not acted on again, what
+              it did not bring is, and what is too old is left out
+  lead        the app as MAIN over a mock backup: each control message it
+              acts on goes down once, as it came; a bundle whole; a burst on
+              one value, merged; never the tablet's handshake; nothing once it
+              has handed over
+  stall       the app as MAIN over a mock backup that stops reading: the main
+              goes on with the show and gives the link up by itself
   hold        the app as MAIN with a show and a tablet: sending, an edit
               reaches the tablet; it hands over and an edit reaches nobody,
               or a plain OSC target, what a controller sends is held back;
@@ -77,6 +89,9 @@ def encode(address: str, *args) -> bytes:
         if isinstance(a, int):
             tags += "i"
             body += struct.pack(">i", a)
+        elif isinstance(a, (bytes, bytearray)):
+            tags += "b"
+            body += struct.pack(">i", len(a)) + bytes(a) + b"\0" * (-len(a) % 4)
         else:
             tags += "s"
             body += _pad(str(a).encode("utf-8"))
@@ -97,6 +112,10 @@ def decode(data: bytes) -> tuple[str, list]:
         elif t == "s":
             s, pos = string(pos)
             args.append(s)
+        elif t == "b":
+            size = struct.unpack(">i", data[pos:pos + 4])[0]
+            args.append(data[pos + 4:pos + 4 + size])
+            pos += 4 + ((size + 3) & ~3)
     return address, args
 
 
@@ -112,6 +131,7 @@ class Peer:
         self.frames: list[tuple[str, list]] = []
         self.lock = threading.Lock()
         self.beating = False
+        self.reading = True         # False: the socket stays open and nothing more is read
         self.sending = 1
         self.open = False
         self._stop = False
@@ -148,6 +168,16 @@ class Peer:
         except OSError:
             self.open = False
 
+    def record(self, counter: int, inner: bytes, sender: str = "127.0.0.1", sender_port: int = 0,
+               port: int = common.OSC_UDP_PORT, tcp: int = 0) -> None:
+        """One record of the stream, as a leader sends it."""
+        self.send("/pair/osc", counter, sender, sender_port, port, tcp, inner)
+
+    def records(self) -> list[list]:
+        """The records received so far: [counter, sender, sender port, port, tcp, bytes]."""
+        with self.lock:
+            return [args for a, args in self.frames if a == "/pair/osc"]
+
     def hello(self, role: str, sending: int, fresh: int, version: int = LINK_VERSION) -> None:
         self.sending = sending
         self.send("/pair/hello", version, "mock", role, sending, fresh, 8000, 5005)
@@ -163,6 +193,9 @@ class Peer:
     def _read(self, s: socket.socket) -> None:
         buf = b""
         while not self._stop:
+            if not self.reading:
+                time.sleep(0.05)
+                continue
             try:
                 chunk = s.recv(65536)
             except socket.timeout:
@@ -524,11 +557,13 @@ def main() -> int:
                 kept = {a for a, _t, _a in tablet.since(mark)}
                 check(kept == {"/remote/heartbeat"}, f"gate: the tablet's answers pass the gate, the handshake holds ({sorted(kept)})")
 
-                # The main falls silent. Sent before its last frame: the main's
-                # to act on. Sent after: nobody's but this machine's.
-                y_before = value_of(y)
-                osc.send("/wfs/input/positionY", [("i", 1), ("f", 3.0)])
-                time.sleep(0.4)
+                # The main falls silent. Sent well before its last frame and
+                # never in its stream (z): the main's to act on, left out.
+                # Sent after (x): nobody's but this machine's.
+                z = "/wfs/input/1/positionZ"
+                z_before = value_of(z)
+                osc.send("/wfs/input/positionZ", [("i", 1), ("f", z_before + 1.0)])
+                time.sleep(1.4)
                 peer.beating = False
                 time.sleep(0.25)
                 osc.send("/wfs/input/positionX", [("i", 1), ("f", 4.5)])
@@ -537,7 +572,7 @@ def main() -> int:
                 check(run.wait("Pair: gate open, 1 held message(s) acted on, 1 older left out"),
                       "gate: the gate opens on what arrived since the main was last heard")
                 check(wait_value(x, 4.5), f"gate: and that is acted on ({value_of(x)})")
-                check(abs(value_of(y) - y_before) < 1e-3, f"gate: what arrived before is left to the main ({value_of(y)})")
+                check(abs(value_of(z) - z_before) < 1e-3, f"gate: what arrived well before is left to the main ({value_of(z)})")
                 check(run.wait("Pair: this computer sends to its targets"), "gate: the hold ends")
                 check(tablet.wait_for(find_dump, 10.0, mark) is not None, "gate: the tablet gets the whole state")
 
@@ -587,6 +622,278 @@ def main() -> int:
                 if peer is not None:
                     peer.close()
                 tablet.close()
+                osc.close()
+
+        if wanted("follow"):
+            ran += 1
+            peer = None
+            osc = common.OSCSender()
+            run = Run(exe, as_backup, wfs=show_with_tablet())
+            x, y, z = (f"/wfs/input/1/position{a}" for a in "XYZ")
+            msg = common.encode_message
+            try:
+                run.app.wait_for_oscquery()
+                peer = Peer(as_main=True)
+                check(peer.connect(), "follow: it dials its main")
+                peer.wait_frame("/pair/hello")
+                peer.hello("main", sending=1, fresh=0)
+                peer.beating = True
+                check(run.wait("Pair: gate closed"), "follow: follows, its gate closed")
+
+                # A record with the copy the controller sent here, and one without
+                a = msg("/wfs/input/positionX", [("i", 1), ("f", 1.5)])
+                osc.send_raw(a)
+                time.sleep(0.3)
+                check(abs(value_of(x) - 1.5) > 1e-3, "follow: the controller's own copy is not acted on")
+                peer.record(1, a)
+                check(wait_value(x, 1.5), f"follow: the record of it is ({value_of(x)})")
+                peer.record(2, msg("/wfs/input/positionY", [("i", 1), ("f", 2.5)]))
+                check(wait_value(y, 2.5), "follow: a record is acted on without a copy of this machine's own")
+
+                # A bundle whole
+                bundle = b"#bundle\0" + struct.pack(">q", 1)
+                for inner in (msg("/wfs/input/positionX", [("i", 1), ("f", 1.75)]),
+                              msg("/wfs/input/positionY", [("i", 1), ("f", 2.75)])):
+                    bundle += struct.pack(">i", len(inner)) + inner
+                peer.record(3, bundle)
+                check(wait_value(x, 1.75) and wait_value(y, 2.75), "follow: a bundle in a record is acted on whole")
+
+                # Seen twice: once. One missing: said.
+                peer.record(3, msg("/wfs/input/positionX", [("i", 1), ("f", 5.0)]))
+                time.sleep(0.5)
+                check(abs(value_of(x) - 1.75) < 1e-3, "follow: a record seen already is not acted on again")
+                peer.record(5, msg("/wfs/input/positionX", [("i", 1), ("f", 2.0)]))
+                check(wait_value(x, 2.0), "follow: the stream goes on after a missing record")
+                check(run.wait("Pair: 1 record(s) of the other computer's stream are missing", 5.0),
+                      "follow: and the log says one is missing")
+
+                # Not this machine's seat to act on a record once it leads: at
+                # takeover, three messages the controller sent both machines.
+                #   old    before the one below, never in the stream: the main
+                #          acts in the order of arrival, so it was dealt with
+                #          there, and goes with the record that follows it
+                #   done   in the stream: acted on once, by the record
+                #   late   just before the main fell silent, not in the stream:
+                #          the main never got to it, this machine does
+                z_before = value_of(z)
+                osc.send("/wfs/input/positionZ", [("i", 1), ("f", z_before + 1.0)])        # old
+                time.sleep(1.2)
+                done = msg("/wfs/input/positionX", [("i", 1), ("f", 3.0)])
+                osc.send_raw(done)
+                time.sleep(0.05)
+                peer.record(6, done)
+                check(wait_value(x, 3.0), "follow: the record is acted on")
+                osc.send("/wfs/input/positionY", [("i", 1), ("f", 3.25)])                  # late
+                time.sleep(0.1)
+                peer.beating = False
+                check(run.wait("Pair: Backup - sending [alone] (link lost)", 6.0), "follow: the main silent, the backup takes over")
+                check(run.wait("Pair: gate open, 1 held message(s) acted on, 0 older left out"),
+                      "follow: one message goes by: the one the stream did not bring, not the one it did, not the old one")
+                check(wait_value(y, 3.25), f"follow: the late one is acted on ({value_of(y)})")
+                check(abs(value_of(z) - z_before) < 1e-3, f"follow: the old one is not ({value_of(z)})")
+                check(abs(value_of(x) - 3.0) < 1e-3, "follow: the one the stream brought stands as it was")
+
+                # The main is back, both send: a record is not this machine's to take
+                peer.drop()
+                check(peer.connect(), "follow: the main is back")
+                peer.wait_frame("/pair/hello")
+                peer.hello("main", sending=1, fresh=0)
+                peer.beating = True
+                check(run.wait("Pair: Two mains! [bothSending] (link up)"), "follow: two mains")
+                peer.record(7, msg("/wfs/input/positionX", [("i", 1), ("f", 0.5)]))
+                time.sleep(0.6)
+                check(abs(value_of(x) - 3.0) < 1e-3, "follow: while it sends, it takes no record")
+
+                # Asked to hold, it follows again and takes the stream where it is
+                peer.send("/pair/ask", "hold")
+                check(run.wait("Pair: Backup - following [following] (asked by the other computer)"), "follow: asked to hold, it follows")
+                peer.record(8, msg("/wfs/input/positionX", [("i", 1), ("f", 0.25)]))
+                check(wait_value(x, 0.25), "follow: and takes the stream again")
+
+                # Another connection (the main restarted): its stream counts
+                # from its own start, lower than the last one seen
+                peer.beating = False
+                peer.drop()
+                check(run.wait("lost (the connection ended)", 6.0), "follow: the main gone")
+                check(peer.connect(), "follow: and back once more")
+                peer.wait_frame("/pair/hello")
+                peer.hello("main", sending=1, fresh=0)
+                peer.beating = True
+                peer.send("/pair/ask", "hold")
+                deadline = time.monotonic() + 8.0
+                while run.text().count("[following] (asked by the other computer)") < 2 and time.monotonic() < deadline:
+                    time.sleep(0.1)
+                check(run.text().count("[following] (asked by the other computer)") == 2, "follow: it follows the new one")
+                peer.record(1, msg("/wfs/input/positionX", [("i", 1), ("f", 0.75)]))
+                check(wait_value(x, 0.75), "follow: a new connection's records are taken from its first, whatever its counter")
+            finally:
+                run.end()
+                if peer is not None:
+                    peer.close()
+                osc.close()
+
+        if wanted("lead"):
+            ran += 1
+            tablet = MockTablet()
+            peer = Peer(as_main=False)
+            osc = common.OSCSender()
+            run = Run(exe, as_main, {"WFS_TEST_PAIR_COMMAND": "handOver@40000"}, wfs=show_with_tablet())
+            x = "/wfs/input/1/positionX"
+            msg = common.encode_message
+            try:
+                run.app.wait_for_oscquery()
+                check(tablet.wait_for(find_dump, 30.0) is not None, "lead: the tablet is connected")
+
+                # Alone: nothing to stream to
+                osc.send("/wfs/input/positionX", [("i", 1), ("f", 1.0)])
+                check(wait_value(x, 1.0), "lead: alone, it acts on what it is sent")
+
+                check(peer.connect(), "lead: a backup dials it")
+                peer.wait_frame("/pair/hello")
+                peer.hello("backup", sending=0, fresh=1)
+                peer.beating = True
+                check(run.wait("Pair: Main - sending [leading] (link up)"), "lead: leads")
+                time.sleep(0.5)
+                check(peer.records() == [], "lead: nothing of before the link goes down it")
+
+                # One message, one record, as it came
+                a = msg("/wfs/input/positionX", [("i", 1), ("f", 2.5)])
+                osc.send_raw(a)
+                check(wait_value(x, 2.5), "lead: it acts on a message")
+                time.sleep(0.3)
+                got = peer.records()
+                check(len(got) == 1 and got[0][0] == 1 and got[0][1] == "127.0.0.1" and got[0][3] == common.OSC_UDP_PORT
+                      and got[0][4] == 0 and got[0][5] == a,
+                      f"lead: and sends one record of it: counter 1, the sender, the port, UDP, the bytes ({[r[:5] for r in got]})")
+                check(got and got[0][2] == osc.sock.getsockname()[1],
+                      f"lead: with the port it was sent from ({got[0][2] if got else None})")
+
+                # A bundle whole
+                bundle = b"#bundle\0" + struct.pack(">q", 1)
+                for inner in (msg("/wfs/input/positionX", [("i", 1), ("f", 1.75)]),
+                              msg("/wfs/input/positionY", [("i", 1), ("f", 2.75)])):
+                    bundle += struct.pack(">i", len(inner)) + inner
+                osc.send_raw(bundle)
+                check(wait_value(x, 1.75), "lead: it acts on a bundle")
+                time.sleep(0.3)
+                got = peer.records()
+                check(len(got) == 2 and got[1][0] == 2 and got[1][5] == bundle, "lead: and sends it whole, as one record")
+
+                # A burst on one value: merged before it is acted on, so fewer
+                # records than messages, and the last value last
+                fast = common.OSCSender(delay=0.0)
+                for i in range(300):
+                    fast.send("/wfs/input/positionX", [("i", 1), ("f", round(-3.0 + i * 0.01, 2))])
+                last = msg("/wfs/input/positionX", [("i", 1), ("f", -0.01)])
+                fast.close()
+                check(wait_value(x, -0.01), "lead: it acts on a burst")
+                time.sleep(0.4)
+                got = peer.records()
+                check(2 < len(got) < 302 and got[-1][5] == last,
+                      f"lead: a burst on one value goes down merged, its last value last ({len(got) - 2} records for 300 messages)")
+                counters = [r[0] for r in got]
+                check(counters == list(range(1, len(got) + 1)), "lead: the counter goes up by one")
+
+                # Records larger than the link's send buffer takes at once: none
+                # lost, none out of order, each one whole
+                before = len(peer.records())
+                big = [msg("/x/pad", [("i", i), ("b", bytes([i % 251]) * 1200)]) for i in range(1500)]
+                fast = common.OSCSender(delay=0.0)
+                for i, datagram in enumerate(big):
+                    fast.send_raw(datagram)
+                    if i % 40 == 39:
+                        time.sleep(0.004)
+                fast.close()
+                deadline = time.monotonic() + 15.0
+                while len(peer.records()) < before + len(big) and time.monotonic() < deadline:
+                    time.sleep(0.1)
+                got = peer.records()
+                check([r[5] for r in got[before:]] == big,
+                      f"lead: 1500 records of 1.2 kB arrive whole and in order ({len(got) - before} of {len(big)})")
+                check("link closed" not in run.text() and "lost" not in run.text().split("(link up)")[-1],
+                      "lead: and the link holds through them")
+
+                # The tablet's handshake has gone on all along: never in the stream
+                inner_addresses = {r[5].split(b"\0", 1)[0].decode() for r in got}
+                check(not any(adr.startswith("/remote/") for adr in inner_addresses),
+                      f"lead: the tablet's handshake is not in the stream ({sorted(inner_addresses)})")
+
+                # Handed over: it follows, and streams nothing
+                ask = peer.wait_frame("/pair/ask", 60.0)
+                check(ask == ["lead"], "lead: Hand over")
+                peer.sending = 1
+                peer.send("/pair/lead", "asked by the other computer")
+                check(run.wait("Pair: gate closed"), "lead: it follows")
+                count = len(peer.records())
+                osc.send("/wfs/input/positionX", [("i", 1), ("f", 0.75)])
+                time.sleep(0.8)
+                check(len(peer.records()) == count, "lead: following, it streams nothing")
+            finally:
+                run.end()
+                peer.close()
+                tablet.close()
+                osc.close()
+
+        if wanted("stall"):
+            ran += 1
+            peer = Peer(as_main=False)
+            osc = common.OSCSender()
+            run = Run(exe, as_main, wfs=show_with_tablet())
+            x = "/wfs/input/1/positionX"
+            msg = common.encode_message
+            try:
+                run.app.wait_for_oscquery()
+                check(peer.connect(), "stall: a backup dials it")
+                peer.wait_frame("/pair/hello")
+                peer.hello("backup", sending=0, fresh=1)
+                peer.beating = True
+                check(run.wait("Pair: Main - sending [leading] (link up)"), "stall: leads")
+
+                def flood(count: int) -> float:
+                    """Large messages at some 4000 a second, with one that
+                    moves input 1 now and then: the longest the app took to
+                    act on one of those."""
+                    fast = common.OSCSender(delay=0.0)
+                    slowest = 0.0
+                    took = []
+                    for i in range(count):
+                        fast.send_raw(msg("/x/pad", [("i", i), ("b", b"\x55" * 1200)]))
+                        if i % 40 == 39:
+                            time.sleep(0.01)
+                        if i % 1500 == 1499:
+                            value = round(-2.0 + (i % 9000) / 6000.0 + count / 100000.0, 2)
+                            t0 = time.monotonic()
+                            osc.send("/wfs/input/positionX", [("i", 1), ("f", value)])
+                            ok = wait_value(x, value, 5.0)
+                            slowest = max(slowest, time.monotonic() - t0)
+                            took.append(f"{time.strftime('%H:%M:%S')} {time.monotonic() - t0:.2f}")
+                            if not ok:
+                                slowest = 99.0
+                                break
+                    fast.close()
+                    print("[pair] probes: " + ", ".join(took), flush=True)
+                    return slowest
+
+                # With a backup that reads, for comparison
+                usual = flood(3000)
+                check(usual < 2.0 and "link closed" not in run.text(),
+                      f"stall: under a flood the main acts on what it is sent, the backup reading (slowest {usual:.2f} s)")
+
+                # The backup goes on beating and reads nothing more. The main
+                # must go on with the show, and give the link up by itself.
+                peer.reading = False
+                slowest = flood(12000)
+                check(slowest < max(2.0, 3.0 * usual),
+                      f"stall: and as well when the backup takes nothing (slowest {slowest:.2f} s)")
+                check(run.wait("Pair: the other computer does not take what it is sent", 20.0)
+                      or "has taken nothing for" in run.text(),
+                      "stall: and gives up a link whose other end takes nothing")
+                check(run.wait("[alone] (link lost)", 10.0), "stall: it goes on alone")
+                osc.send("/wfs/input/positionX", [("i", 1), ("f", 1.25)])
+                check(wait_value(x, 1.25), "stall: and still acts on what it is sent")
+            finally:
+                run.end()
+                peer.close()
                 osc.close()
 
         if wanted("hold"):

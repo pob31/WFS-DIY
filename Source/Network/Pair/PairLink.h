@@ -1,9 +1,11 @@
 #pragma once
 
 #include <JuceHeader.h>
+#include <algorithm>
 #include <atomic>
 #include <functional>
 #include <memory>
+#include <vector>
 
 #include "PairSeat.h"
 #include "../../../spatcore/control/osc/OSCParser.h"
@@ -20,6 +22,13 @@
     so that nothing meant for the show is ever read here.
 
     The thread only moves frames. What they mean is PairManager's.
+
+    NOTHING IS WRITTEN FROM THE CALLER'S THREAD. send() leaves the frame for a
+    writer thread of the link's own, which offers it to the socket until all
+    of it is taken. A machine that reads slowly, or has stopped reading
+    (frozen, suspended, its cable half out) lets the system's send buffer
+    fill: the caller must neither wait for it nor lose the frame, and a backup
+    that froze must never hold the main's message thread up.
 */
 namespace Pair
 {
@@ -31,7 +40,7 @@ public:
     static constexpr int defaultPort = 8002;
     static constexpr int maxFrameBytes = 1 << 20;
 
-    Link() : juce::Thread ("Pair link")
+    Link() : juce::Thread ("Pair link"), writer (*this)
     {
         // Made here, on the thread that builds the link: the first weak
         // reference sets up what the others share, and the link's own thread
@@ -86,24 +95,33 @@ public:
             return;
 
         startThread();
+        writer.startThread();
     }
 
     void stop()
     {
         signalThreadShouldExit();
+        writer.signalThreadShouldExit();
 
         {
             const juce::ScopedLock lock (socketLock);
             if (listener != nullptr)   listener->close();     // lets waitForNextConnection return
-            if (socket != nullptr)     socket->close();
+            if (socket != nullptr)     socket->close();       // and a write that waits
         }
 
+        writer.notify();
+        writer.stopThread (4000);
         stopThread (4000);
 
-        const juce::ScopedLock lock (socketLock);
-        socket.reset();
-        listener.reset();
-        connected = false;
+        {
+            const juce::ScopedLock lock (socketLock);
+            socket.reset();
+            listener.reset();
+            connected = false;
+        }
+
+        const juce::ScopedLock lock (outboxLock);
+        outbox.clear();
     }
 
     bool isConnected() const noexcept { return connected.load(); }
@@ -123,40 +141,61 @@ public:
             socket->close();
     }
 
-    /** From any thread. False with no connection, or when the write failed; the
-        connection is closed then, and the thread takes the next one. */
-    bool send (const juce::OSCMessage& message)
+    /** From any thread, and never waits: the frame is left for the writer.
+        `connection` is the one it is meant for (currentConnection, or the number
+        the caller was told); a frame for a connection that is gone is not sent
+        on the next. False when there is no such connection, or no room. */
+    bool send (const juce::OSCMessage& message, int connection)
     {
         const auto body = spatcore::control::osc::OSCSerializer::serializeMessage (message);
-        const auto size = static_cast<juce::uint32> (body.getSize());
+        return sendFrame (body.getData(), body.getSize(), connection);
+    }
 
-        if (size == 0 || size > static_cast<juce::uint32> (maxFrameBytes))
+    /** The same for a frame built by hand: one OSC message's bytes. */
+    bool sendFrame (const void* body, size_t bodySize, int connection)
+    {
+        if (bodySize == 0 || bodySize > static_cast<size_t> (maxFrameBytes) || connection != connectionSerial.load())
             return false;
 
-        juce::MemoryBlock frame (body.getSize() + 4);
-        auto* bytes = static_cast<juce::uint8*> (frame.getData());
-        bytes[0] = static_cast<juce::uint8> (size >> 24);
-        bytes[1] = static_cast<juce::uint8> (size >> 16);
-        bytes[2] = static_cast<juce::uint8> (size >> 8);
-        bytes[3] = static_cast<juce::uint8> (size);
-        std::memcpy (bytes + 4, body.getData(), body.getSize());
-
-        const juce::ScopedLock lock (socketLock);
-
-        if (socket == nullptr || ! socket->isConnected())
-            return false;
-
-        // Written straight away. Not behind waitUntilReady: JUCE takes the
-        // socket's read lock for that, which the link's own thread holds while
-        // it waits for a frame, so the wait fails at once. A peer that stopped
-        // reading is dropped by PairManager after its timeout, long before the
-        // system's send buffer could fill and hold this write up.
-        if (socket->write (frame.getData(), static_cast<int> (frame.getSize())) != static_cast<int> (frame.getSize()))
+        bool full = false;
         {
-            socket->close();
+            const juce::ScopedLock lock (outboxLock);
+
+            if (outboxFor != connection)
+            {
+                outbox.clear();         // what waited was for a connection that is gone
+                outboxFor = connection;
+            }
+
+            if (outbox.size() + bodySize + 4 > maxOutboxBytes)
+            {
+                // The other machine does not take what it is sent: it is out of
+                // step by now whatever happens, and the link is made again
+                outbox.clear();
+                full = true;
+            }
+            else
+            {
+                // A vector: it grows by doubling, so a record costs its own
+                // bytes and not a copy of everything that waits
+                const auto size = static_cast<juce::uint32> (bodySize);
+                const char length[4] = { static_cast<char> (size >> 24), static_cast<char> (size >> 16),
+                                         static_cast<char> (size >> 8), static_cast<char> (size) };
+                const auto* bytes = static_cast<const char*> (body);
+                outbox.insert (outbox.end(), length, length + 4);
+                outbox.insert (outbox.end(), bytes, bytes + bodySize);
+            }
+        }
+
+        if (full)
+        {
+            WFSLogger::getInstance().logWarning ("Pair: the other computer does not take what it is sent ("
+                                                 + juce::String (static_cast<int> (maxOutboxBytes >> 20)) + " MB waiting), link closed");
+            dropConnection();
             return false;
         }
 
+        writer.notify();
         return true;
     }
 
@@ -165,9 +204,14 @@ public:
         and another in its place. */
     int currentConnection() const noexcept { return connectionSerial.load(); }
 
-    /** On the link's own thread, for every frame, before anything else: return
-        true for one that is dealt with there (the beats, which must be counted
-        even while the message thread is held up). */
+    /** On the link's own thread, for every frame, before it is read as OSC:
+        return true for one that is dealt with there from its bytes (the
+        stream's records, of which there is one for every message of the show). */
+    std::function<bool (const char* data, int size)> onRawFrameOnLinkThread;
+
+    /** On the link's own thread, for every other frame, before anything else:
+        return true for one that is dealt with there (the beats, which must be
+        counted even while the message thread is held up). */
     std::function<bool (const juce::OSCMessage&)> onFrameOnLinkThread;
 
     /** On the message thread, in the order the frames came. */
@@ -193,7 +237,7 @@ private:
             int serial = 0;
             {
                 const juce::ScopedLock lock (socketLock);
-                socket = std::move (next);
+                socket = std::shared_ptr<juce::StreamingSocket> (std::move (next));
                 peerAddress = socket->getHostName();
                 peer = peerAddress;
                 serial = ++connectionSerial;
@@ -340,6 +384,9 @@ private:
             if (! readExactly (*s, buffer.getData(), static_cast<int> (size)))
                 return;
 
+            if (onRawFrameOnLinkThread && onRawFrameOnLinkThread (buffer.getData(), static_cast<int> (size)))
+                continue;
+
             try
             {
                 int pos = 0;
@@ -398,6 +445,108 @@ private:
         return remaining == 0;
     }
 
+    /** The writer's turn: everything that waits, in one write. */
+    void writeWhatWaits()
+    {
+        std::vector<char> frames;
+        int meantFor = 0;
+        {
+            const juce::ScopedLock lock (outboxLock);
+            if (outbox.empty())
+                return;
+            frames.swap (outbox);
+            outbox.reserve (std::min (frames.capacity(), size_t (1) << 16));
+            meantFor = outboxFor;
+        }
+
+        // Its own hold on the socket: the link's thread lets go of it the
+        // moment the connection ends, while this write may still be waiting
+        std::shared_ptr<juce::StreamingSocket> s;
+        {
+            const juce::ScopedLock lock (socketLock);
+            if (meantFor == connectionSerial.load())
+                s = socket;
+        }
+
+        if (s == nullptr || ! s->isConnected())
+            return;
+
+        // THE SOCKET DOES NOT WAIT. The link's thread reads it without
+        // blocking, and JUCE makes the whole socket non-blocking for that: a
+        // write takes what the system's send buffer has room for (64 to 128 KB)
+        // and returns, with less than it was given or with -1. So what is
+        // left is offered again, a moment later, for as long as the
+        // connection is this one. Not behind waitUntilReady: JUCE takes the
+        // socket's read lock for that, which the link's thread holds while it
+        // waits for a frame, so the wait fails at once.
+        const auto* bytes = frames.data();
+        const int size = static_cast<int> (frames.size());
+        int written = 0;
+        auto lastProgress = juce::Time::getMillisecondCounter();
+
+        while (written < size && ! writer.threadShouldExit())
+        {
+            if (meantFor != connectionSerial.load() || ! s->isConnected())
+                return;     // that connection is gone, and what was for it with it
+
+            const int taken = s->write (bytes + written, size - written);
+
+            if (taken > 0)
+            {
+                written += taken;
+                lastProgress = juce::Time::getMillisecondCounter();
+                continue;
+            }
+
+            // No room, or an error the reading side will find too. A machine
+            // that takes nothing for this long is not following anything.
+            if (juce::Time::getMillisecondCounter() - lastProgress > stalledWriteMs)
+            {
+                WFSLogger::getInstance().logWarning ("Pair: the other computer has taken nothing for "
+                                                     + juce::String (static_cast<int> (stalledWriteMs)) + " ms, link closed");
+                closeIfCurrent (s);
+                return;
+            }
+
+            writer.wait (2);
+        }
+    }
+
+    /** Closes a socket only while it is still the link's: under the lock, as
+        every other close, so that no handle is closed twice. */
+    void closeIfCurrent (const std::shared_ptr<juce::StreamingSocket>& s)
+    {
+        const juce::ScopedLock lock (socketLock);
+        if (socket == s && socket != nullptr)
+            socket->close();
+    }
+
+    class Writer : public juce::Thread
+    {
+    public:
+        explicit Writer (Link& l) : juce::Thread ("Pair link writer"), link (l) {}
+
+        void run() override
+        {
+            while (! threadShouldExit())
+            {
+                link.writeWhatWaits();
+
+                bool more = false;
+                {
+                    const juce::ScopedLock lock (link.outboxLock);
+                    more = ! link.outbox.empty();
+                }
+
+                if (! more)
+                    wait (200);     // or until send() says there is something
+            }
+        }
+
+    private:
+        Link& link;
+    };
+
     void notifyConnection (bool isConnected, const juce::String& peer, int serial)
     {
         juce::MessageManager::callAsync ([weak = juce::WeakReference<Link> (this), isConnected, peer, serial]
@@ -411,9 +560,17 @@ private:
     juce::StringArray peers;
     int port = defaultPort;
 
+    static constexpr size_t maxOutboxBytes = 8u << 20;
+    static constexpr juce::uint32 stalledWriteMs = 3000;
+
     juce::CriticalSection socketLock;
     std::unique_ptr<juce::StreamingSocket> listener;
-    std::unique_ptr<juce::StreamingSocket> socket;
+    std::shared_ptr<juce::StreamingSocket> socket;
+
+    juce::CriticalSection outboxLock;       // never held while socketLock is asked for, nor the other way
+    std::vector<char> outbox;               // frames that wait for the writer, each with its length
+    int outboxFor = 0;                      // the connection they are for
+    Writer writer;
     juce::String peerAddress;
     std::atomic<bool> connected { false };
     std::atomic<int> connectionSerial { 0 };

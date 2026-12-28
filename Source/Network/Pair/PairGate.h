@@ -26,6 +26,14 @@
     The gate is closed while the machine FOLLOWS, the hold is on whenever it
     does not SEND: a backup that waits for a main it has never seen acts on
     what it is sent, as a processor alone would, and says nothing.
+
+    WHAT THE STREAM BRINGS LEAVES THE RING (stage R3). The controllers send
+    each message to both machines; the leader acts on its copy and sends a
+    record of it down the link. The follower takes its own copy out of the
+    ring when the record comes (stream), with what the same sender sent before
+    it: the leader acts in the order of arrival, so those were acted on, or
+    replaced by a newer value. What is left in the ring is what the leader has
+    not been seen to act on, and that is what goes by when the gate opens.
 */
 namespace Pair
 {
@@ -52,6 +60,16 @@ public:
 
     /** Set once, before any thread receives. */
     void setPass (Pass toUse)               { pass = std::move (toUse); }
+
+    /** This computer's own addresses. A controller on one of the two
+        computers is seen under a loopback address by the machine it runs on
+        and under a network address by the other: for telling whose copy a
+        record stands for, everything local is one sender. */
+    void setLocalAddresses (const juce::StringArray& addresses)
+    {
+        const juce::ScopedLock sl (lock);
+        localAddresses = addresses;
+    }
 
     /** How long a held datagram is kept: the silence that loses the link,
         and some more. */
@@ -93,6 +111,50 @@ public:
             pass (std::move (data), std::move (senderIP), port, transport, senderPort);
     }
 
+    /** A record of the leader's stream, on the link's thread: its bytes are
+        what one of the controllers sent both machines. Taken only while the
+        gate is closed and not opening, which is exactly while this machine
+        follows; `take` is then called, under the gate's lock, to hand the
+        record on: nothing can open the gate between the two. The copy this
+        machine holds leaves the ring, with what the same address sent before
+        it. Returns whether the record was taken. */
+    template <typename Take>
+    bool stream (const void* bytes, size_t numBytes, const juce::String& senderIP, juce::uint32 nowMs, Take&& take)
+    {
+        const juce::ScopedLock sl (lock);
+
+        if (! closed.load() || draining.load())
+            return false;
+
+        confirm (bytes, numBytes, senderIP, nowMs);
+        take();
+        return true;
+    }
+
+    juce::uint64 getConfirmedTotal() const noexcept     { return confirmedTotal.load(); }
+
+    /** A machine that begins to follow still has in its queue what arrived
+        just before its gate closed. That is not acted on: it goes to the ring
+        as if it had just arrived, and the new leader's stream brings it. (The
+        new leader acts on its own copy and streams it; acted on here too, it
+        would be acted on twice.) Message thread, for an item about to be
+        dispatched. Returns whether it was held back. */
+    bool takeBack (const juce::MemoryBlock& data, const juce::String& senderIP, int port,
+                   ConnectionMode transport, int senderPort)
+    {
+        if (! closed.load())
+            return false;
+
+        const juce::ScopedLock sl (lock);
+
+        if (! closed.load() || draining.load()
+            || passesWhileClosed (static_cast<const char*> (data.getData()), static_cast<int> (data.getSize())))
+            return false;
+
+        hold (juce::Time::getMillisecondCounter(), data, senderIP, port, transport, senderPort);
+        return true;
+    }
+
     /** From now on, what arrives is held. What still waited to go by after
         an open() stays held with it. */
     void close()
@@ -100,6 +162,7 @@ public:
         const juce::ScopedLock sl (lock);
         draining.store (false);
         closed.store (true);
+        early.clear();
     }
 
     /** Begins to open the gate. What was held before `sinceMs` (the clock of
@@ -110,7 +173,7 @@ public:
 
         lostSome: whether something that should have waited is gone already,
         for want of room or because it was taken for too old. */
-    int open (juce::uint32 sinceMs, bool* lostSome = nullptr)
+    int open (juce::uint32 sinceMs, bool* lostSome = nullptr, bool evenWithNoneWaiting = false)
     {
         const juce::ScopedLock sl (lock);
 
@@ -125,10 +188,15 @@ public:
         if (lostSome != nullptr)
             *lostSome = hasForgotten && static_cast<juce::int32> (newestForgottenMs - sinceMs) >= 0;
         hasForgotten = false;
+        early.clear();
 
+        // evenWithNoneWaiting: the caller has something of its own to let by
+        // first (the stream's records still in their queue), and the gate
+        // stays closed until its first pump() that is given room
         const int waiting = static_cast<int> (ring.size());
-        draining.store (waiting > 0);
-        closed.store (waiting > 0);
+        const bool stays = waiting > 0 || evenWithNoneWaiting;
+        draining.store (stays);
+        closed.store (stays);
         return waiting;
     }
 
@@ -139,7 +207,7 @@ public:
     int pump (int most)
     {
         const juce::ScopedLock sl (lock);
-        if (! draining.load())
+        if (! draining.load() || most <= 0)
             return 0;
 
         int gone = 0;
@@ -202,16 +270,131 @@ private:
     {
         juce::MemoryBlock data;
         juce::String senderIP;
+        juce::String sender;        // senderOf (senderIP): for telling whose copy a record stands for
         int port = 0;
         int senderPort = 0;
         ConnectionMode transport = ConnectionMode::UDP;
         juce::uint32 arrivedMs = 0;
     };
 
+    static juce::uint64 hashOf (const void* bytes, size_t numBytes, const juce::String& senderIP) noexcept
+    {
+        // FNV-1a over the sender and the bytes
+        juce::uint64 h = 1469598103934665603ull;
+        auto mix = [&h] (const unsigned char* p, size_t n)
+        {
+            for (size_t i = 0; i < n; ++i)
+            {
+                h ^= p[i];
+                h *= 1099511628211ull;
+            }
+        };
+        const auto ip = senderIP.toRawUTF8();
+        mix (reinterpret_cast<const unsigned char*> (ip), std::strlen (ip));
+        mix (static_cast<const unsigned char*> (bytes), numBytes);
+        return h;
+    }
+
+    // Under the lock. Who sent it, for telling copies from records: see setLocalAddresses
+    juce::String senderOf (const juce::String& senderIP) const
+    {
+        return senderIP.startsWith ("127.") || localAddresses.contains (senderIP) ? juce::String ("127.0.0.1") : senderIP;
+    }
+
+    // Under the lock: everything in the ring from that sender
+    void forgetAllFrom (const juce::String& sender)
+    {
+        for (auto it = ring.begin(); it != ring.end();)
+        {
+            if (it->sender == sender)
+            {
+                ringBytes -= it->data.getSize();
+                ++confirmedTotal;
+                it = ring.erase (it);
+            }
+            else
+                ++it;
+        }
+    }
+
+    // Under the lock
+    void confirm (const void* bytes, size_t numBytes, const juce::String& fromIP, juce::uint32 nowMs)
+    {
+        const auto senderIP = senderOf (fromIP);
+
+        // The FIRST copy with these bytes from that address: two equal steps
+        // are two records, and each takes one copy out
+        size_t found = ring.size();
+        for (size_t i = 0; i < ring.size(); ++i)
+        {
+            const auto& item = ring[i];
+            if (item.data.getSize() == numBytes && item.sender == senderIP
+                && std::memcmp (item.data.getData(), bytes, numBytes) == 0)
+            {
+                found = i;
+                break;
+            }
+        }
+
+        if (found == ring.size())
+        {
+            // The record got here before this machine's own copy did: that
+            // copy is taken out when it arrives (hold), for a short while
+            while (! early.empty() && (early.size() >= maxEarly
+                                       || static_cast<juce::int32> (nowMs - early.front().ms) > earlyKeepMs))
+                early.pop_front();
+            early.push_back ({ hashOf (bytes, numBytes, senderIP), nowMs });
+            return;
+        }
+
+        // That copy, and what the same address sent before it
+        size_t kept = 0;
+        for (size_t i = 0; i <= found; ++i)
+        {
+            if (ring[i].sender == senderIP)
+            {
+                ringBytes -= ring[i].data.getSize();
+                ++confirmedTotal;
+            }
+            else
+            {
+                if (kept != i)
+                    ring[kept] = std::move (ring[i]);
+                ++kept;
+            }
+        }
+
+        // The ones kept are at the head; close the gap behind them
+        if (kept <= found)
+            ring.erase (ring.begin() + static_cast<std::ptrdiff_t> (kept), ring.begin() + static_cast<std::ptrdiff_t> (found + 1));
+    }
+
     // Under the lock
     void hold (juce::uint32 nowMs, juce::MemoryBlock data, juce::String senderIP, int port,
                ConnectionMode transport, int senderPort)
     {
+        const auto sender = senderOf (senderIP);
+
+        // Already brought by the stream, a moment ago? Then what that sender
+        // sent before it goes too, as when the record finds its copy here.
+        if (! early.empty())
+        {
+            while (! early.empty() && static_cast<juce::int32> (nowMs - early.front().ms) > earlyKeepMs)
+                early.pop_front();
+
+            const auto h = hashOf (data.getData(), data.getSize(), sender);
+            for (auto it = early.begin(); it != early.end(); ++it)
+            {
+                if (it->hash == h)
+                {
+                    early.erase (it);
+                    ++confirmedTotal;
+                    forgetAllFrom (sender);
+                    return;
+                }
+            }
+        }
+
         // The oldest go: too old to be asked for, or more than the ring takes.
         // Not by age once the gate is opening: what is left waits to go by.
         const auto keep = static_cast<juce::int32> (keepMs.load());
@@ -232,6 +415,7 @@ private:
 
         Held item;
         item.data = std::move (data);
+        item.sender = sender;
         item.senderIP = std::move (senderIP);
         item.port = port;
         item.senderPort = senderPort;
@@ -258,14 +442,21 @@ private:
     std::atomic<bool> closed { false };
     std::atomic<bool> draining { false };
     std::atomic<int> keepMs { 3000 };
-    bool hasForgotten = false;              // under the lock, as the ring
+    juce::StringArray localAddresses;       // under the lock, as the ring
+    bool hasForgotten = false;
     juce::uint32 newestForgottenMs = 0;     // when the newest one that went had arrived
 
     juce::CriticalSection lock;
     std::deque<Held> ring;
     size_t ringBytes = 0;
 
-    std::atomic<juce::uint64> heldTotal { 0 }, replayedTotal { 0 }, forgottenTotal { 0 };
+    // Records that came before the copy they stand for
+    struct Early { juce::uint64 hash; juce::uint32 ms; };
+    static constexpr size_t maxEarly = 512;
+    static constexpr juce::int32 earlyKeepMs = 300;
+    std::deque<Early> early;
+
+    std::atomic<juce::uint64> heldTotal { 0 }, replayedTotal { 0 }, forgottenTotal { 0 }, confirmedTotal { 0 };
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (Gate)
 };
