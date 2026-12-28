@@ -3406,6 +3406,22 @@ MainComponent::MainComponent()
         });
     }
 
+    // Hidden diagnostic: WFS_TEST_PAIR_STALL=<ms>@<ms> holds the message thread
+    // for so long, so long after launch: a show being opened, a window laid
+    // out. The pair's link must hold through it.
+    if (const char* spec = std::getenv ("WFS_TEST_PAIR_STALL"))
+    {
+        const auto text = juce::String (spec);
+        const int holdMs = juce::jlimit (0, 60000, text.upToFirstOccurrenceOf ("@", false, false).getIntValue());
+        const int delayMs = juce::jmax (0, text.fromFirstOccurrenceOf ("@", false, false).getIntValue());
+        juce::Timer::callAfterDelay (delayMs, [holdMs]
+        {
+            WFSLogger::getInstance().logInfo ("TEST: the message thread is held for " + juce::String (holdMs) + " ms");
+            juce::Thread::sleep (holdMs);
+            WFSLogger::getInstance().logInfo ("TEST: the message thread runs again");
+        });
+    }
+
     // Hidden diagnostic: WFS_TEST_MCP_SURFACE=1 checks the generated MCP tool
     // manifest against what this state can actually write. Independent of the two
     // above — it mutates nothing at all, it only asks questions.

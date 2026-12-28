@@ -204,6 +204,20 @@ public:
         and another in its place. */
     int currentConnection() const noexcept { return connectionSerial.load(); }
 
+    /** On the link's own thread, the moment a connection is made: the hello
+        to send on it, as one OSC message's bytes. The hello does not wait for
+        the message thread: a machine busy opening its show says who it is
+        all the same, and the other one does not give up on it. */
+    std::function<juce::MemoryBlock (int connection)> onHelloOnLinkThread;
+
+    /** On the writer's thread, every beatIntervalMs while a connection is up:
+        the beat to send. The beats do not wait for the message thread either:
+        the link is lost when the computer or the network is, not when a
+        window takes a second to lay itself out. */
+    std::function<juce::MemoryBlock()> onBeatOnWriterThread;
+
+    static constexpr int beatIntervalMs = 20;
+
     /** On the link's own thread, for every frame, before it is read as OSC:
         return true for one that is dealt with there from its bytes (the
         stream's records, of which there is one for every message of the show). */
@@ -223,9 +237,14 @@ public:
 private:
     void run() override
     {
+        std::unique_ptr<juce::StreamingSocket> next;
+        int endedSerial = 0;            // a connection whose end is told once the next is in place
+        juce::String endedPeer;
+
         while (! threadShouldExit())
         {
-            auto next = role == Role::main ? acceptOne() : dialOne();
+            if (next == nullptr)
+                next = role == Role::main ? acceptOne() : dialOne (1000);
 
             if (next == nullptr)
             {
@@ -245,8 +264,24 @@ private:
             }
 
             const auto began = juce::Time::getMillisecondCounter();
+
+            // The hello first, from here; the beats follow it from the writer
+            if (onHelloOnLinkThread)
+            {
+                const auto hello = onHelloOnLinkThread (serial);
+                sendFrame (hello.getData(), hello.getSize(), serial);
+            }
+            beatsFor.store (serial);
+
+            if (endedSerial != 0)
+            {
+                notifyConnection (false, endedPeer, endedSerial);
+                endedSerial = 0;
+            }
+
             notifyConnection (true, peer, serial);
             readFrames (serial);
+            beatsFor.store (0);
 
             {
                 const juce::ScopedLock lock (socketLock);
@@ -256,11 +291,30 @@ private:
                 socket.reset();
             }
 
+            const bool lasted = juce::Time::getMillisecondCounter() - began >= 2000;
+
+            // A BREAK IS NOT A MACHINE LOST. The one that dials tries once
+            // more, at once, before it tells of the end: when the other
+            // machine is there, the end of the old connection is told with
+            // the new one in place, and whoever hears of it can tell a mended
+            // break from a lost machine without racing this thread. (A
+            // machine that is gone refuses at once; one that is off is found
+            // by its silence, long before its connection ends.)
+            if (lasted && role == Role::backup && ! threadShouldExit())
+                next = dialOne (150);
+
+            if (next != nullptr)
+            {
+                endedSerial = serial;
+                endedPeer = peer;
+                continue;
+            }
+
             notifyConnection (false, peer, serial);
 
             // A connection that ended at once (a peer that was refused, something
             // else on that port) is not tried again in a tight loop
-            if (juce::Time::getMillisecondCounter() - began < 2000)
+            if (! lasted)
                 wait (1000);
         }
     }
@@ -323,7 +377,7 @@ private:
         return accepted;
     }
 
-    std::unique_ptr<juce::StreamingSocket> dialOne()
+    std::unique_ptr<juce::StreamingSocket> dialOne (int timeoutMs)
     {
         for (const auto& peer : peers)
         {
@@ -338,7 +392,7 @@ private:
                 continue;
 
             auto dialled = std::make_unique<juce::StreamingSocket>();
-            if (dialled->connect (host, peerPort, 1000))
+            if (dialled->connect (host, peerPort, timeoutMs))
                 return dialled;
         }
 
@@ -528,8 +582,24 @@ private:
 
         void run() override
         {
+            auto nextBeat = juce::Time::getMillisecondCounter();
+
             while (! threadShouldExit())
             {
+                // The beat of a connection that has said its hello
+                const int beatsFor = link.beatsFor.load();
+                const auto now = juce::Time::getMillisecondCounter();
+
+                if (beatsFor != 0 && static_cast<juce::int32> (now - nextBeat) >= 0)
+                {
+                    nextBeat = now + static_cast<juce::uint32> (beatIntervalMs);
+                    if (link.onBeatOnWriterThread)
+                    {
+                        const auto beat = link.onBeatOnWriterThread();
+                        link.sendFrame (beat.getData(), beat.getSize(), beatsFor);
+                    }
+                }
+
                 link.writeWhatWaits();
 
                 bool more = false;
@@ -539,7 +609,11 @@ private:
                 }
 
                 if (! more)
-                    wait (200);     // or until send() says there is something
+                {
+                    // Until the next beat, or until send() says there is something
+                    const auto untilBeat = static_cast<juce::int32> (nextBeat - juce::Time::getMillisecondCounter());
+                    wait (link.beatsFor.load() != 0 ? juce::jlimit (1, beatIntervalMs, static_cast<int> (untilBeat)) : 200);
+                }
             }
         }
 
@@ -574,6 +648,7 @@ private:
     juce::String peerAddress;
     std::atomic<bool> connected { false };
     std::atomic<int> connectionSerial { 0 };
+    std::atomic<int> beatsFor { 0 };        // the connection the writer beats on, 0 for none
     bool listenFailureLogged = false;
     juce::String lastStrangerLogged;
 

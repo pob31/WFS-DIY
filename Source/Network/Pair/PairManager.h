@@ -24,10 +24,20 @@
 
     On the message thread, except where said.
 
+    THE LINK DOES NOT DEPEND ON THE MESSAGE THREAD. The hello is said by the
+    link's thread the moment a connection is made, and the beats by its
+    writer, from what this class keeps in atomics. A machine that is opening a
+    show, or laying a window out, for longer than the timeout is still there:
+    it was found with two real computers that a link beaten from the message
+    thread fell at every such moment, and left two mains behind. Each beat
+    says how long ago the message thread last ran, which is the last moment
+    that machine can have acted on anything.
+
     The frames of this stage (wire W1):
       /pair/hello ,issiiii  link version, app version, role, sending, fresh,
                             UDP receive port, OSCQuery port
-      /pair/beat  ,ii       counter, sending: every 20 ms, both ways
+      /pair/beat  ,iii      counter, sending, milliseconds since this machine's
+                            message thread last ran: every 20 ms, both ways
       /pair/lead  ,s        "I send now", and why
       /pair/hold  ,s        "I hold now", and why
       /pair/ask   ,s        "hold" or "lead": an operator's command on the other
@@ -137,6 +147,8 @@ class Manager : private juce::Timer
 public:
     Manager()
     {
+        link.onHelloOnLinkThread = [this] (int connection) { return helloOnLinkThread (connection); };
+        link.onBeatOnWriterThread = [this] { return beatOnWriterThread(); };
         link.onRawFrameOnLinkThread = [this] (const char* data, int size) { return rawFrameOnLinkThread (data, size); };
         link.onFrameOnLinkThread = [this] (const juce::OSCMessage& m) { return frameOnLinkThread (m); };
         link.onMessage = [this] (const juce::OSCMessage& m, int connection) { handleMessage (m, connection); };
@@ -152,8 +164,8 @@ public:
         tells Go.dot and the plugins where both processors are (stage R7). */
     void setOwnPorts (int udpReceivePort, int oscQueryPort)
     {
-        ownUdpPort = udpReceivePort;
-        ownQueryPort = oscQueryPort;
+        ownUdpPort.store (udpReceivePort);
+        ownQueryPort.store (oscQueryPort);
     }
 
     void start (const Settings& toUse)
@@ -177,6 +189,9 @@ public:
                          : wasSendingAtStop ? State::alone : atLaunch (settings.role);
 
         saySeat (juce::Time::getMillisecondCounter());
+        roleSaid.store (settings.role);
+        publishSaid();
+        messageThreadRanMs.store (juce::Time::getMillisecondCounter());
 
         if (settings.role == Role::none)
             return;
@@ -251,8 +266,11 @@ public:
         steps down for a machine that is already at work. */
     void noteActed() noexcept
     {
-        if (sends (status.state))
+        if (sends (status.state) && ! acted)
+        {
             acted = true;
+            publishSaid();
+        }
     }
 
     /** The leader's half of the stream: one control message this machine is
@@ -295,6 +313,50 @@ private:
     static constexpr int beatIntervalMs = 20;
 
     bool isFresh() const noexcept { return ! everLinked && ! acted; }
+
+    /** What the hello and the beats say of this machine, for the threads that
+        say it. After anything it is made of has changed. */
+    void publishSaid() noexcept
+    {
+        sendingNow.store (sends (status.state));
+        freshNow.store (isFresh());
+    }
+
+    //==========================================================================
+    // The link's own thread: the hello of a connection just made
+    juce::MemoryBlock helloOnLinkThread (int connection)
+    {
+        const bool sending = sendingNow.load();
+        const bool fresh = freshNow.load();
+
+        juce::OSCMessage hello ("/pair/hello");
+        hello.addInt32 (Link::protocolVersion);
+        hello.addString (ProjectInfo::versionString);
+        hello.addString (toString (roleSaid.load()));
+        hello.addInt32 (sending ? 1 : 0);
+        hello.addInt32 (fresh ? 1 : 0);
+        hello.addInt32 (ownUdpPort.load());
+        hello.addInt32 (ownQueryPort.load());
+
+        // What this side declared on that connection: the seat is worked out
+        // from the two declarations, by the message thread when it gets there
+        saidOnConnection.store ((static_cast<juce::uint64> (static_cast<juce::uint32> (connection)) << 2)
+                                | (sending ? 2u : 0u) | (fresh ? 1u : 0u));
+
+        return spatcore::control::osc::OSCSerializer::serializeMessage (hello);
+    }
+
+    // The writer's thread: the beat
+    juce::MemoryBlock beatOnWriterThread()
+    {
+        const auto age = static_cast<juce::int32> (juce::Time::getMillisecondCounter() - messageThreadRanMs.load());
+
+        juce::OSCMessage beat ("/pair/beat");
+        beat.addInt32 (static_cast<juce::int32> (++beatCounter));
+        beat.addInt32 (sendingNow.load() ? 1 : 0);
+        beat.addInt32 (juce::jmax (0, age));
+        return spatcore::control::osc::OSCSerializer::serializeMessage (beat);
+    }
 
     //==========================================================================
     // The link's own thread: the stream's records end here, read from their bytes
@@ -346,10 +408,21 @@ private:
 
         // Each connection's stream counts from where its leader is
         if (address == "/pair/hello")
+        {
             streamCounterKnown = false;
+            peerActedAtMs.store (now);
+            peerAgeMs.store (0);
+        }
 
         if (address == "/pair/beat")
+        {
+            // How long ago the other machine's message thread last ran: the
+            // last moment it can have acted on anything, on this clock
+            const int age = message.size() >= 3 && message[2].isInt32() ? juce::jmax (0, message[2].getInt32()) : 0;
+            peerAgeMs.store (age);
+            peerActedAtMs.store (now - static_cast<juce::uint32> (age));
             return true;
+        }
 
         // When the other machine said what changes the seat: the message
         // thread acts on it a moment later, and the gate opens from here
@@ -372,27 +445,46 @@ private:
         if (connected)
         {
             connectedAtMs = juce::Time::getMillisecondCounter();
-            lastHeardMs.store (connectedAtMs);
             status.peer = peer;
             helloHeard = false;
 
-            juce::OSCMessage hello ("/pair/hello");
-            hello.addInt32 (Link::protocolVersion);
-            hello.addString (ProjectInfo::versionString);
-            hello.addString (toString (status.role));
-            hello.addInt32 (sends (status.state) ? 1 : 0);
-            hello.addInt32 (isFresh() ? 1 : 0);
-            hello.addInt32 (ownUdpPort);
-            hello.addInt32 (ownQueryPort);
-            link.send (hello, announcedConnection);
-
-            // What this side declared: the seat is worked out from the two declarations
-            helloSaid = { sends (status.state), isFresh() };
+            // The hello went out from the link's thread when the connection was
+            // made, perhaps a while ago if this thread was busy. What it
+            // declared is what the seat is worked out from, not what this
+            // machine is by now: the other side worked its seat out from it.
+            const auto said = saidOnConnection.load();
+            helloSaid = static_cast<int> (said >> 2) == connection ? Side { (said & 2u) != 0, (said & 1u) != 0 }
+                                                                    : Side { sends (status.state), isFresh() };
             return;
         }
 
-        if (status.linked)
-            linkLost ("the connection ended");
+        if (status.linked || relinking)
+        {
+            // A break that the link has mended already (its thread dials, or
+            // is dialled, at once) is not a machine lost: the seats stay as
+            // they are and the new connection's hello is waited for. What
+            // this machine declared on it was said before this thread heard
+            // of the break, so it is still what the seat stands on. With no
+            // hello in two seconds that connection is dropped (the timer), and
+            // this comes back: then the link is lost, whatever was made since.
+            // Once only: something that takes connections and never says
+            // hello must not keep this machine waiting for ever.
+            if (! relinking && link.isConnected() && link.currentConnection() != connection)
+            {
+                if (status.linked)
+                    WFSLogger::getInstance().logWarning ("Pair: link to " + status.peer
+                                                         + " lost (the connection ended); another is made already, its hello is waited for");
+                status.linked = false;
+                relinking = true;
+            }
+            else
+            {
+                const bool wasLinked = status.linked;
+                relinking = false;
+                status.linked = true;       // for linkLost, which ends it
+                linkLost (wasLinked ? "the connection ended" : "the connection ended, and the one after it");
+            }
+        }
         else
             status.peer.clear();
 
@@ -433,6 +525,8 @@ private:
             lastRefusalLogged.clear();
 
             helloHeard = true;
+            relinking = false;
+            lastHeardMs.store (juce::Time::getMillisecondCounter());
             status.linked = true;
             status.peerSending = number (3) != 0;
             peerUdpPort = number (5);
@@ -477,17 +571,30 @@ private:
     //==========================================================================
     void timerCallback() override
     {
-        // Only a connection this thread has been told of: the link's thread
-        // makes it first, and its hello is not out until handleConnection ran
+        // This thread ran: the beats say so
+        messageThreadRanMs.store (juce::Time::getMillisecondCounter());
+
+        // Only a connection this thread has been told of
         if (! link.isConnected() || ! connectionAnnounced)
             return;
 
         if (status.linked)
         {
-            juce::OSCMessage beat ("/pair/beat");
-            beat.addInt32 (static_cast<int> (++beatCounter));
-            beat.addInt32 (sends (status.state) ? 1 : 0);
-            link.send (beat, announcedConnection);
+            // The other machine is there and its message thread is not
+            // running: it acts on nothing meanwhile. Said, and left to the
+            // operator: it may be opening a show.
+            const int peerAge = peerAgeMs.load();
+            if (! peerStalledSaid && peerAge > stalledAfterMs)
+            {
+                peerStalledSaid = true;
+                WFSLogger::getInstance().logWarning ("Pair: the other computer is there but has acted on nothing for "
+                                                     + juce::String (peerAge / 1000.0, 1) + " s");
+            }
+            else if (peerStalledSaid && peerAge < 500)
+            {
+                peerStalledSaid = false;
+                WFSLogger::getInstance().logInfo ("Pair: the other computer acts again");
+            }
 
             // Records that never came: said once a second at most, while it lasts
             const auto gaps = streamGaps.load();
@@ -542,9 +649,11 @@ private:
 
     void linkLost (const juce::String& why)
     {
-        // What the controllers sent here since the other machine was last
-        // heard is this one's to act on: nobody else did
-        replaySinceMs = lastHeardMs.load();
+        // What the controllers sent here since the other machine last acted
+        // (its message thread last ran, by its own beats) is this one's to
+        // act on: nobody else did
+        replaySinceMs = peerActedAtMs.load();
+        peerStalledSaid = false;
 
         status.linked = false;
         status.peerSending = false;
@@ -567,6 +676,7 @@ private:
         const bool wasSending = sends (status.state);
         const bool differs = next != status.state;
         status.state = next;
+        publishSaid();
         refreshAlarm();
 
         // From where the gate opens: what the caller knows, else now
@@ -648,8 +758,19 @@ private:
     juce::String lastRefusalLogged;
     Side helloSaid;
     juce::uint32 connectedAtMs = 0;
-    juce::uint32 beatCounter = 0;
+    std::atomic<juce::uint32> beatCounter { 0 };
     std::atomic<juce::uint32> lastHeardMs { 0 };
+
+    // What the link's threads say of this machine, and hear of the other
+    static constexpr int stalledAfterMs = 3000;
+    std::atomic<bool> sendingNow { true }, freshNow { true };
+    std::atomic<Role> roleSaid { Role::none };
+    std::atomic<juce::uint32> messageThreadRanMs { 0 };
+    std::atomic<juce::uint64> saidOnConnection { 0 };       // connection << 2 | sending << 1 | fresh
+    std::atomic<juce::uint32> peerActedAtMs { 0 };          // when the other machine's message thread last ran, on this clock
+    std::atomic<int> peerAgeMs { 0 };
+    bool peerStalledSaid = false;
+    bool relinking = false;         // the connection ended with the next one made already: its hello is waited for
     std::atomic<juce::uint32> seatFrameMs { 0 };    // when the peer's last /pair/ask, hold or lead arrived
     std::optional<juce::uint32> replaySinceMs;      // for the next change of seat: from where the gate opens
     bool seatSaid = false, saidHolds = false, saidFollows = false;
@@ -664,7 +785,7 @@ private:
     juce::uint64 streamGapsLogged = 0;
     juce::uint32 streamGapsLoggedMs = 0;
 
-    int ownUdpPort = 0, ownQueryPort = 0;
+    std::atomic<int> ownUdpPort { 0 }, ownQueryPort { 0 };
     int peerUdpPort = 0, peerQueryPort = 0;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (Manager)
