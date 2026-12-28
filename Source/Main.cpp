@@ -216,15 +216,22 @@ public:
         {
             auto folder = pendingProjectFolder;
             const bool unattended = launch.unattended;
+            launchShowFolder = folder;
+            launchShowPending = true;
+
             juce::MessageManager::callAsync ([this, folder, unattended, openingLastShow, unattendedAsked]()
             {
+                launchShowPending = false;
+
                 // macOS hands a show opened from the Finder to anotherInstanceStarted,
-                // not to the command line: with the app closed it arrives around
-                // now, and the show somebody chose must not be replaced by the last one.
-                if (openingLastShow && showNamedSinceLaunch)
+                // not to the command line: with the app closed it arrives before
+                // this does. The show somebody chose must not be replaced by the
+                // one this launch was going to open by itself.
+                if (showNamedSinceLaunch)
                 {
-                    WFSLogger::getInstance().logInfo ("Open last show at launch: left out, a show was named meanwhile");
-                    LaunchOptions::ofThisLaunch().unattended = unattendedAsked;
+                    WFSLogger::getInstance().logInfo ("Launch: its own show is left out, a show was named meanwhile");
+                    if (openingLastShow)
+                        LaunchOptions::ofThisLaunch().unattended = unattendedAsked;
                     return;
                 }
 
@@ -306,6 +313,13 @@ public:
         const auto options = LaunchOptions::parse (commandLine);
         auto folder = projectFolderOf (options.showPath);
         if (! folder.isDirectory())
+            return;
+
+        // macOS also hands the show of the command line here (AppKit takes an
+        // argument that is a file for a document to open), ahead of the open
+        // initialise has queued: that one opens it, once, with what the launch
+        // asked for.
+        if (launchShowPending && isSameFolder (folder, launchShowFolder))
             return;
 
         showNamedSinceLaunch = true;
@@ -403,6 +417,22 @@ private:
 
     // A later launch, or the Finder, named a show: see initialise
     bool showNamedSinceLaunch = false;
+
+    // The show this launch opens by itself, until its queued open has run
+    juce::File launchShowFolder;
+    bool launchShowPending = false;
+
+    /** The same folder, also when one path goes through a link (/tmp and
+        /private/tmp on macOS, where the Finder names the second). */
+    static bool isSameFolder (const juce::File& a, const juce::File& b)
+    {
+        if (a == b)
+            return true;
+
+        const auto idA = a.getFileIdentifier();
+        return idA != 0 && idA == b.getFileIdentifier()
+               && a.getVolumeSerialNumber() == b.getVolumeSerialNumber();
+    }
 
     /** The project folder of a .wfs file named on a command line; none for no path */
     static juce::File projectFolderOf (const juce::String& showPath)
