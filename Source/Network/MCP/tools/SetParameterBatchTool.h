@@ -244,6 +244,13 @@ inline ToolResult batch (WFSValueTreeState& state, const juce::var& args, Change
                 const juce::String kind = MCPEqBand::familyOf (juce::Identifier (w.variable)) == MCPEqBand::Family::Output
                                               ? juce::String ("output") : rec->scope;
                 w.inputScope = kind == "input";
+                if (kind == "effect")
+                {
+                    const auto why = MCPEffect::refuseRegistryTarget (state, juce::Identifier (w.variable),
+                                                                      w.displayId, rec->toolName);
+                    if (why.isNotEmpty())
+                        return fail ("invalid_args", i, why);
+                }
                 if (MCPChannel::hasPermanentNumbers (kind))
                 {
                     w.channelIndex = MCPChannel::slotOf (state, kind, w.displayId);
@@ -251,13 +258,6 @@ inline ToolResult batch (WFSValueTreeState& state, const juce::var& args, Change
                         return fail ("invalid_args", i,
                             "channel_id is not a live " + kind + " channel: "
                             + juce::String (w.displayId));
-                }
-                else if (rec->scope == "effect")
-                {
-                    const auto why = MCPEffect::refuseRegistryTarget (state, juce::Identifier (w.variable),
-                                                                      w.displayId, rec->toolName);
-                    if (why.isNotEmpty())
-                        return fail ("invalid_args", i, why);
                 }
             }
         }

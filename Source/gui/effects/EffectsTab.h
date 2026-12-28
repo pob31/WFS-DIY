@@ -124,11 +124,9 @@ public:
         noChannelsLabel.setColour (juce::Label::textColourId, ColorScheme::get().textSecondary);
         addChildComponent (noChannelsLabel);
 
-        const int numEffects = params.getNumEffectChannels();
-        channelSelector.setNumChannels (numEffects > 0 ? numEffects : 1);
-
-        if (numEffects > 0)
-            loadChannelParameters (1);
+        listChannels();
+        if (ctx.hasChannels())
+            loadChannelParameters (channelSelector.getSelectedChannel());
 
         updateVisibility();
     }
@@ -207,13 +205,11 @@ public:
 
     void selectChannel (int channel)
     {
-        const int numEffects = ctx.parameters.getNumEffectChannels();
-        if (numEffects <= 0)
+        if (! ctx.hasChannels())
             return;
 
-        const int clamped = juce::jlimit (1, numEffects, channel);
-        channelSelector.setSelectedChannelProgrammatically (clamped);
-        loadChannelParameters (clamped);
+        channelSelector.setSelectedChannelProgrammatically (channel);   // or the nearest number there is
+        loadChannelParameters (channelSelector.getSelectedChannel());
     }
 
     /** Space / Shift+Space from the main window. Wraps at both ends. */
@@ -315,11 +311,8 @@ public:
         if (ioTree.isValid())
             ioTree.addListener (this);
 
-        const int numEffects = ctx.parameters.getNumEffectChannels();
-        channelSelector.setNumChannels (numEffects > 0 ? numEffects : 1);
-        ctx.currentChannel = juce::jlimit (1, juce::jmax (1, numEffects), ctx.currentChannel);
-
-        if (numEffects > 0)
+        listChannels();
+        if (ctx.hasChannels())
             loadChannelParameters (ctx.currentChannel);
         else
             sendsPanel.refresh();
@@ -843,13 +836,28 @@ private:
     // Loading and visibility
     //==========================================================================
 
+    /** The live effects by number, in the order of the list. The selection moves
+        off one that is gone. */
+    void listChannels()
+    {
+        auto& vts = ctx.parameters.getValueTreeState();
+        std::vector<int> numbers;
+        for (int slot = 0; slot < vts.getNumEffectChannels(); ++slot)
+            numbers.push_back (vts.getEffectChannelNumber (slot));
+
+        if (numbers.empty())
+            channelSelector.setNumChannels (1);
+        else
+            channelSelector.setChannelIds (std::move (numbers));
+        ctx.currentChannel = channelSelector.getSelectedChannel();
+    }
+
     void loadChannelParameters (int channel)
     {
-        const int numEffects = ctx.parameters.getNumEffectChannels();
-        if (numEffects <= 0)
+        if (ctx.parameters.getValueTreeState().getSlotForEffectNumber (channel) < 0)
             return;
 
-        ctx.currentChannel = juce::jlimit (1, numEffects, channel);
+        ctx.currentChannel = channel;
 
         const juce::ScopedValueSetter<bool> loadingScope (ctx.isLoadingParameters, true);
 
@@ -1053,11 +1061,8 @@ private:
         // 1. The channel count, from <IO>
         if (property == WFSParameterIDs::effectChannels)
         {
-            const int numEffects = ctx.parameters.getNumEffectChannels();
-            channelSelector.setNumChannels (numEffects > 0 ? numEffects : 1);
-            ctx.currentChannel = juce::jlimit (1, juce::jmax (1, numEffects), ctx.currentChannel);
-
-            if (numEffects > 0)
+            listChannels();
+            if (ctx.hasChannels())
                 loadChannelParameters (ctx.currentChannel);
 
             updateVisibility();

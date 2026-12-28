@@ -60,7 +60,7 @@
       },
       "tier_counts": {
         "1": 43,
-        "2": 37,
+        "2": 38,
         "3": 14
       },
       "tier_ordering_ok": true
@@ -929,7 +929,7 @@
       "result": {
         "content": [
           {
-            "text": "Tool error [out_of_range]: effect_id 3 not in [1, 2] (effects are 1-2)",
+            "text": "Tool error [invalid_args]: effect_id 3 is not a live effect channel (this session has 2; session_get_state lists their numbers)",
             "type": "text"
           }
         ],
@@ -945,7 +945,7 @@
       "result": {
         "content": [
           {
-            "text": "Tool error [out_of_range]: effect_id 0 not in [1, 2] (effects are 1-2)",
+            "text": "Tool error [out_of_range]: effect_id 0 not in [1, 32]",
             "type": "text"
           }
         ],
@@ -961,7 +961,7 @@
       "result": {
         "content": [
           {
-            "text": "Tool error [invalid_args]: effect_id must be an integer, got \"1.5\" (effects are 1-2)",
+            "text": "Tool error [invalid_args]: effect_id must be an integer, got \"1.5\"",
             "type": "text"
           }
         ],

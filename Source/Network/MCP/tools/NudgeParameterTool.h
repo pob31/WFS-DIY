@@ -206,7 +206,7 @@ inline ToolResult nudge (WFSValueTreeState& state,
         binding.channelArgName = "output_id";
     }
 
-    // Effects: dense ids, but the dispatcher routes and refuses by the arg
+    // Effects: the dispatcher looks the number up, routes and refuses by the arg
     // name effect_id (MCPEffectWrites.h), and a per-module value needs the
     // instance / band / tap only its own tool takes.
     if (rec->scope == "effect")

@@ -6,11 +6,12 @@ All notable changes to WFS DIY are documented in this file, organized by release
 
 ### Added
 - **Arrange the outputs** (System Config, next to the output count). Drag outputs to another place in the list, several at a time if you select them, remove any one, or add one. Mutes and the hardware patch stay with their speaker: front fills added for one venue can go first without shifting the muted subs of the voices by as many speakers.
-- AI assistants can move an output (`output_move`) and delete any one of them (`output_delete` with `output_id`).
+- **Arrange the effects channels,** next to their count, in the same way. The sends of every input and effect, the mutes and the chain stay with their channel.
+- AI assistants can move an output or an effects channel (`output_move`, `effect_move`) and delete any one of them (`output_delete`, `effect_delete` with its number).
 
 ### Changed
-- **An output keeps its number for good**, as an input does, once the session is in use. A new output gets the next free number and can go anywhere in the list; a deleted one leaves a gap. OSC, cues, snapshots and AI assistants name an output by its number, so they still reach the same speaker after a change. In a session nobody has saved, patched or addressed from outside yet, the numbers follow the order of the list.
-- **Mute lists have one entry per output number** (`/wfs/input/mutes`, cues, snapshots). For the shows you have, nothing changes: their outputs are numbered in order. **Do not open a show with rearranged outputs in an older version:** it reads those lists by place again.
+- **Outputs and effects channels keep their number for good**, as inputs do, once the session is in use. A new one gets the next free number and can go anywhere in the list; a deleted one leaves a gap. OSC, cues, snapshots and AI assistants name them by number, so they still reach the same speaker or effect after a change. In a session nobody has saved, patched or addressed from outside yet, the numbers follow the order of the list.
+- **Mute lists have one entry per output number** (`/wfs/input/mutes`, cues, snapshots). For the shows you have, nothing changes: their outputs are numbered in order. **Do not open a show with rearranged outputs or effects in an older version:** it reads those lists by place again.
 - Mute Odd and Mute Even go by the output's number.
 - The patch window colours each output row by its array. The rows were always grey.
 

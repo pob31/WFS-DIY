@@ -106,12 +106,6 @@ namespace
                             const juce::String& channelArgName,
                             int displayId)
     {
-        // Effect ids are dense like reverbs, but the ceiling in the schema (32)
-        // is not the live count: an id past it names nothing, and the effect
-        // setters return void on an invalid tree, so the write would vanish.
-        if (channelArgName == "effect_id")
-            return MCPEffect::isLive (state, displayId - 1) ? displayId - 1 : -1;
-
         return MCPChannel::slotOf (state, channelArgName, displayId);
     }
 

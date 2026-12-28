@@ -665,11 +665,10 @@ public:
           the cell setters, the write interceptor and the column maintenance),
           not only where it is read.
 
-       KEYING, because both columns are ints and only one of them is an index: an
-       effectSend* column is an input PERMANENT NUMBER minus one, and an
-       effectFxSend* column is a DENSE effect index. The accessors below say
-       which in the function name and in the parameter name, so no call site has
-       to remember it.
+       KEYING: an effectSend* column is an input's PERMANENT NUMBER minus one, and
+       an effectFxSend* column is an effect's. The input accessors below take the
+       number and the effect ones the SLOT of the source, as they take the slot of
+       the effect itself; the names say which.
 
        ROW writes go through setEffectParameter - the row identifiers resolve to
        <Sends> like any other property - and the interceptor normalises them,
@@ -715,11 +714,9 @@ public:
     bool  getEffectSendOnFromInput    (int channelIndex, int inputPermanentNumber) const;
     bool  setEffectSendOnFromInput    (int channelIndex, int inputPermanentNumber, bool on);
 
-    /** One effect's send into this effect. The column is a DENSE effect index
-        (0-based, the index every other effect accessor takes), because effect
-        ids are dense and a delete closes the hole up - which is why
-        removeEffectChannel has to shift these columns while the input-keyed rows
-        are left alone.
+    /** One effect's send into this effect. Both are named by slot, as in every
+        other effect accessor; the row they are kept in has a column per effect
+        NUMBER, so that no send changes its source when the list is rearranged.
 
         THE DIAGONAL IS REFUSED: channelIndex == sourceEffectIndex returns false
         and writes nothing, and the interceptor forces that cell back off even
@@ -734,8 +731,8 @@ public:
         pass, for a reader that wants every cell rather than one: the
         calculation engine rebuilds its source x effect gains from these on
         every effects recalc. inLevelsDb / inOns are indexed by input PERMANENT
-        NUMBER minus one, the row's own keying; fxLevelsDb / fxOns by dense
-        effect index, with the diagonal already forced off. A missing channel
+        NUMBER minus one, the row's own keying; fxLevelsDb / fxOns by
+        effect SLOT, with the diagonal already forced off. A missing channel
         or row fills the defaults (every send off, levels at the row default),
         which is what an absent row means. */
     void readEffectSendRows (int channelIndex,
@@ -1334,40 +1331,44 @@ public:
 
     void setNumReverbChannels (int numChannels);
 
-    /** Resize the effect channel list to [0, maxEffectChannels]. Zero is a
-        legal count and the default: a show that uses no effects carries an
-        empty container and nothing else.
+    //==========================================================================
+    // Effect channels: permanent numbers + display order
+    //==========================================================================
+    // As for the outputs above, with the one latch of all three families. An
+    // <Effect>'s `id` is its number: OSC, cues, MCP, snapshots with their scope
+    // and the effectFxSend* rows name it by it. A slot is its place among the
+    // <Effect> children, which the engine, the meters and every accessor that
+    // takes a channelIndex go by. What an input sends to an effect, and what the
+    // effect mutes, is kept on the effect itself and goes with it.
 
-        Growth appends default channels laid out for the TARGET count, so the
-        whole set sits on one ring rather than on the ring each channel happened
-        to be born under; reduction drops from the end. Stopped-only and NOT
-        undoable, like every other structural edit: the undo histories are
-        cleared when the count actually moves.
+    int getEffectChannelNumber (int slot) const;          ///< 0 if there is none
+    int getSlotForEffectNumber (int number) const;        ///< -1 if it is not live
+    int getHighestEffectNumber() const;
+    /** The number the next effect gets: highest + 1, or past maxEffectChannels
+        the lowest free one; 0 when the list is full. */
+    int getNextEffectNumber() const;
 
-        That clear is the INPUT precedent rather than an effects invention.
-        setNumInputChannels is non-undoable in exactly this way and reaches the
-        same end through addInputChannel / removeInputChannel, which clear on
-        every call - so a remote write of inputChannels already empties the
-        stack today, over the same setParameter route effectChannels will use.
-        setNumOutputChannels and setNumReverbChannels do the same. Leaving the old history standing here would let entries
-        recorded above a removal replay onto nodes that have since been
-        renumbered - ids in this family are dense - which is precisely what the
-        clear buys out. */
+    /** Resize the effect channel list to [0, maxEffectChannels], at its end. Zero
+        is a legal count and the default: a show that uses no effects carries an
+        empty container and nothing else. Growth lays the whole set out on the ring
+        of the TARGET count. Stopped-only and NOT undoable, like every other
+        structural edit: the undo histories are cleared when the count moves. */
     void setNumEffectChannels (int numChannels);
 
-    /** Append one effect channel. Fails when the list is already at
-        maxEffectChannels. Stopped-only, not undoable. */
     juce::Result addEffectChannel();
+    /** Take one effect out, and what it sends to the others. */
+    juce::Result removeEffectChannel (int effectNumber);
+    juce::Result moveEffectChannel (int effectNumber, int targetSlot);
+    /** Put the listed effects at the top of the list, in that order. */
+    juce::Result rearrangeEffects (const std::vector<int>& numbersInDisplayOrder);
+    /** The same for a load: the numbers stay as they are in the file. */
+    void arrangeEffectsByNumber (const std::vector<int>& numbersInDisplayOrder);
 
-    /** Remove one effect channel by its dense index (0-based).
-
-        Effect ids are DENSE (id == index + 1) - unlike input channel numbers,
-        which are permanent and leave gaps - so removing a channel renumbers
-        every channel above it. That is why the family has no permanent-number
-        latch and no gap reuse: an effect return is addressed by its position in
-        the list, and a delete is expected to close up behind it. Stopped-only,
-        not undoable. */
-    juce::Result removeEffectChannel (int channelIndex);
+    /** For system.xml, which holds the count and builds the list before
+        effects.xml is read. See the outputs' two. */
+    juce::ValueTree buildEffectChannelInventory() const;
+    void applyEffectChannelInventory (const juce::ValueTree& inventory, int countWithoutInventory);
+    bool migrateEffectChannelModel();
 
     /** Update hardware channel count in patch trees based on actual audio device.
      *  Pass 0 for either count when no device is connected to trigger the
@@ -1708,7 +1709,7 @@ private:
         the feed bearing is only meaningful beside the position it came from,
         and the reverb twin's habit of recomputing the whole layout in each of
         them is what makes that path quadratic. */
-    juce::ValueTree createDefaultEffectChannel (int index, int totalCount);
+    juce::ValueTree createDefaultEffectChannel (int index, int totalCount, int number = 0);   // number 0: index + 1
 
     /** Default ring for the effect returns: the reverb arc helper, pushed
         outwards so the two families do not land on each other when their counts
@@ -1720,7 +1721,7 @@ private:
         the node TYPE rather than an instance number: FxEq1 and FxEq2 differ
         only by type and carry identical defaults, so one builder stamps
         whichever type it is asked for. */
-    juce::ValueTree createEffectChannelSection (int index);
+    juce::ValueTree createEffectChannelSection (int number);
     juce::ValueTree createEffectPositionSection (const ReverbNodePlacement::Node& node);
     juce::ValueTree createEffectFeedSection (int orientationDeg);
     juce::ValueTree createEffectReturnSection (int numOutputs);
@@ -1733,7 +1734,7 @@ private:
         built without knowing which channel it belongs to cannot say which of its
         32 columns is the channel itself, and a self-send that starts on is a
         loop the operator never asked for. */
-    juce::ValueTree createEffectSendsSection (int channelIndex);
+    juce::ValueTree createEffectSendsSection (int number);
     juce::ValueTree createEffectDistSection();
     juce::ValueTree createEffectEQSection (const juce::Identifier& nodeType);
     juce::ValueTree createEffectDynSection (const juce::Identifier& nodeType);
@@ -1754,20 +1755,23 @@ private:
         maintenance and the write interceptor - so a row cannot acquire a shape
         that depends on which door it came in by.
 
-        selfEffectIndex is the DENSE index of the channel the row belongs to, and
-        -1 when that cannot be resolved (a detached node under construction); the
+        selfColumn is the column of the channel the row belongs to - its number
+        less one - and negative when that cannot be resolved (a detached node under construction); the
         fx diagonal is only forced when it is known. Passing an identifier that is
         not one of the four rows is a programming error and returns the input
         unchanged. */
     static juce::String canonicalEffectSendRow (const juce::Identifier& rowId,
                                                 const juce::var& list,
-                                                int selfEffectIndex);
+                                                int selfColumn);
 
     /** The dense index of the <Effect> a node lives under, by the same
         count-by-type walk getEffectState uses, or -1 when the node is not under
         a live effect channel. The interceptor needs it: a <Sends> node knows its
         own diagonal only through its channel. */
     int denseEffectIndexOfNode (const juce::ValueTree& node) const;
+
+    /** The column of the fx rows that is this node's own channel, -1 for none. */
+    int ownFxSendColumn (const juce::ValueTree& node) const;
 
     /** One cell of one row, as the text stored for it; empty when the channel,
         the row or the column does not exist. The read canonicalises first, so a
@@ -1807,14 +1811,12 @@ private:
         because its owner has demonstrably moved away. */
     void remapEffectSendColumnsByInputNumber (const std::map<int, int>& oldToNewNumbers);
 
-    /** EFFECT DELETE. Drop one column from the fx-keyed rows of every surviving
-        channel and shift the ones above it down, then force each survivor's
-        diagonal at its NEW index. The fx rows are keyed by dense index, so a
-        removal renumbers every column above the hole exactly as it renumbers the
-        channels themselves; leaving them put would re-point every send above the
-        deleted channel by one. Call it AFTER the node is gone and the ids have
-        been re-stamped. */
-    void dropEffectFxSendColumn (int removedEffectIndex);
+    /** The effect numbers changed, or went (0): the columns of the fx-keyed rows
+        move with them, all in one pass, and each row's diagonal is forced off at
+        its channel's number of now. Call it AFTER the ids are written. */
+    void remapEffectFxSendColumns (const std::map<int, int>& oldToNewNumbers);
+    void compactEffectNumbersToDisplayOrder();
+    void publishEffectCount();
 
     /** Create reverb channel subsections */
     juce::ValueTree createReverbChannelSection (int index);

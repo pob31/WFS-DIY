@@ -2211,8 +2211,8 @@ bool WFSFileManager::saveInputSnapshotWithExtendedScope (const juce::String& sna
 
     int numInputs = valueTreeState.getNumInputChannels();
 
-    // A ghost effect's scope travels with its data. The <Effect> entries past
-    // the live count are carried over from the previous file below, so their
+    // A ghost effect's scope travels with its data. The <Effect> entries of
+    // numbers that are not live are carried over from the previous file below, so their
     // columns of its effects grid are carried too - wherever the scope being
     // stored is silent about them, which a scope built with fewer effects
     // always is. Without this, a Store over an existing name turned a ghost
@@ -2222,10 +2222,9 @@ bool WFSFileManager::saveInputSnapshotWithExtendedScope (const juce::String& sna
     {
         if (auto oldScopeTree = existing.getChildWithName ("ExtendedScope"); oldScopeTree.isValid())
         {
-            const int numEffects = valueTreeState.getNumEffectChannels();
             const auto oldScope = deserializeExtendedScope (oldScopeTree);
             for (const auto& [key, included] : oldScope.effects.itemChannelStates)
-                if (key.fromLastOccurrenceOf ("_", false, false).getIntValue() >= numEffects)
+                if (key.fromLastOccurrenceOf ("_", false, false).getIntValue() >= firstGhostEffectColumn)
                     scopeToWrite.effects.itemChannelStates.emplace (key, included);   // never over the new scope's own cell
         }
     }
@@ -2263,9 +2262,9 @@ bool WFSFileManager::saveInputSnapshotWithExtendedScope (const juce::String& sna
     snapshot.appendChild (inputsData, nullptr);
 
     // THE EFFECTS HALF (plan revision 8): one <Effect id="n"> per live channel,
-    // n the dense id - filtered by the effects grid when OnSave, whole otherwise,
-    // exactly the input rule. Then the ghosts: entries for ids beyond the live
-    // count are carried over from the previous file, as deleted input numbers
+    // n its permanent number - filtered by the effects grid when OnSave, whole otherwise,
+    // exactly the input rule. Then the ghosts: entries for numbers no live
+    // channel has are carried over from the previous file, as deleted input numbers
     // are, so shrinking the effect count and growing it back loses nothing. A
     // snapshot of a show with no effects and no ghosts writes no <Effects> at
     // all, and stays the file every earlier build wrote.
@@ -2286,7 +2285,7 @@ bool WFSFileManager::saveInputSnapshotWithExtendedScope (const juce::String& sna
             {
                 auto entry = oldEffects.getChild (i);
                 const int effectId = static_cast<int> (entry.getProperty (id, 0));
-                if (entry.hasType (Effect) && effectId > numEffects)
+                if (entry.hasType (Effect) && valueTreeState.getSlotForEffectNumber (effectId) < 0)
                     effectsData.appendChild (entry.createCopy(), nullptr);
             }
         }
@@ -2386,7 +2385,6 @@ bool WFSFileManager::loadInputSnapshotWithExtendedScope (const juce::String& sna
         const ExtendedSnapshotScope everything;
         const auto& effectsMatrix = scope.applyMode == ExtendedSnapshotScope::ApplyMode::OnRecall
                                         ? scope.effects : everything.effects;
-        const int numEffects = valueTreeState.getNumEffectChannels();
 
         for (int i = 0; i < effectsData.getNumChildren(); ++i)
         {
@@ -2395,13 +2393,14 @@ bool WFSFileManager::loadInputSnapshotWithExtendedScope (const juce::String& sna
                 continue;
 
             const int effectId = static_cast<int> (entry.getProperty (id, 0));
-            if (effectId < 1 || effectId > numEffects)
+            const int slot = valueTreeState.getSlotForEffectNumber (effectId);
+            if (slot < 0)
             {
                 lastRecallSkippedEffectIds.push_back (effectId);
                 continue;
             }
 
-            EffectsSnapshotScope::applyEffect (valueTreeState, effectId - 1, entry, effectsMatrix, effectsUndo);
+            EffectsSnapshotScope::applyEffect (valueTreeState, slot, entry, effectsMatrix, effectsUndo);
         }
     }
 
@@ -2525,13 +2524,12 @@ bool WFSFileManager::updateInputSnapshotScope (const juce::String& snapshotName,
         // The effects half the same way: an entry whose id a live channel
         // carries is trimmed with that channel's column; a ghost is left whole.
         auto effectsData = snapshot.getChildWithName (Effects);
-        const int numEffects = valueTreeState.getNumEffectChannels();
         for (int i = 0; i < effectsData.getNumChildren(); ++i)
         {
             auto entry = effectsData.getChild (i);
-            const int effectId = static_cast<int> (entry.getProperty (id, 0));
-            if (entry.hasType (Effect) && effectId >= 1 && effectId <= numEffects)
-                EffectsSnapshotScope::trimEffectToScope (entry, scope.effects, effectId - 1);
+            const int slot = valueTreeState.getSlotForEffectNumber (static_cast<int> (entry.getProperty (id, 0)));
+            if (entry.hasType (Effect) && slot >= 0)
+                EffectsSnapshotScope::trimEffectToScope (entry, scope.effects, slot);
         }
     }
 
@@ -2838,19 +2836,23 @@ namespace
 {
     /** One grid's channel partition, written onto `scopeTree`: fullChannels,
         excludedChannels and one <PartialChannel index excludedItems> per partial
-        channel, channels written as `keyOf (slot)`. The input grid writes it
+        channel. `channels` are the columns of the grid to write, each with the
+        number it is written as. The input grid writes it
         onto <ExtendedScope> itself - byte for byte what every earlier build
         wrote - and the effects grid onto its <EffectsScope> child. */
     void writeScopeMatrix (juce::ValueTree& scopeTree, const WFSFileManager::ScopeMatrix& matrix,
-                           int numChannels, const std::function<int (int)>& keyOf)
+                           const std::vector<std::pair<int, int>>& channels)
     {
         using InclusionState = WFSFileManager::ScopeMatrix::InclusionState;
 
         // Find channels that are fully included, fully excluded, or partial
         std::vector<int> fullChannels, excludedChannels, partialChannels;
+        std::map<int, int> numbers;
+        const auto keyOf = [&numbers] (int column) { return numbers[column]; };
 
-        for (int ch = 0; ch < numChannels; ++ch)
+        for (const auto& [ch, number] : channels)
         {
+            numbers[ch] = number;
             auto state = matrix.getChannelState (ch);
             if (state == InclusionState::AllIncluded)
                 fullChannels.push_back (ch);
@@ -2938,16 +2940,14 @@ namespace
         }
     }
 
-    /** The highest channel index any key of `matrix` names, or -1. An effects
-        grid read from a file keeps the keys of ids the session lacks today, so
-        this can be past the live count. */
-    int highestKeyedChannel (const WFSFileManager::ScopeMatrix& matrix)
-    {
-        int highest = -1;
-        for (const auto& [key, included] : matrix.itemChannelStates)
-            highest = juce::jmax (highest, key.fromLastOccurrenceOf ("_", false, false).getIntValue());
-        return highest;
-    }
+}
+
+int WFSFileManager::effectScopeColumn (const WFSValueTreeState& state, int effectNumber)
+{
+    if (effectNumber < 1 || effectNumber > WFSParameterDefaults::maxEffectChannels)
+        return -1;
+    const int slot = state.getSlotForEffectNumber (effectNumber);
+    return slot >= 0 ? slot : firstGhostEffectColumn + effectNumber - 1;
 }
 
 juce::ValueTree WFSFileManager::serializeExtendedScope (const ExtendedSnapshotScope& scope, int numChannels) const
@@ -2958,29 +2958,35 @@ juce::ValueTree WFSFileManager::serializeExtendedScope (const ExtendedSnapshotSc
     // On disk, input channels are identified by their PERMANENT number
     // (identical to slot + 1 for legacy dense files, so old snapshots parse
     // unchanged); in memory the scope stays slot-keyed.
-    writeScopeMatrix (scopeTree, scope.inputs, numChannels,
-                      [this] (int slot) { return valueTreeState.getInputChannelNumber (slot); });
+    std::vector<std::pair<int, int>> inputColumns;
+    for (int slot = 0; slot < numChannels; ++slot)
+        inputColumns.emplace_back (slot, valueTreeState.getInputChannelNumber (slot));
+    writeScopeMatrix (scopeTree, scope.inputs, inputColumns);
 
-    // The effects grid, as a child: effect ids are dense, so the key is the
-    // index + 1. Written only while the grid has a column to write, so a
-    // snapshot of an effect-less show is the file it always was - and an
-    // absent <EffectsScope> reads back as "every effect item included".
+    // The effects grid, as a child, on the same rule. Written only while the grid
+    // has a column to write, so a snapshot of an effect-less show is the file it
+    // always was - and an absent <EffectsScope> reads back as "every effect item
+    // included".
     //
-    // The columns run past the live count when the grid holds keys for ids the
-    // session lacks today. Those are a GHOST's scope: the file carries the
-    // ghost's <Effect> data over (saveInputSnapshotWithExtendedScope), so its
-    // exclusions have to travel with it, or shrinking the effect count, touching
-    // the scope and growing the count back would recall what the operator had
-    // excluded. (The input grid has the same gap for a deleted input number,
-    // whose data is carried over too; it is keyed by slot in memory, and a
-    // number with no live slot has nowhere to be kept. Not handled here.)
-    const int effectColumns = juce::jlimit (0, WFSParameterDefaults::maxEffectChannels,
-                                            juce::jmax (valueTreeState.getNumEffectChannels(),
-                                                        highestKeyedChannel (scope.effects) + 1));
-    if (effectColumns > 0)
+    // The columns of the numbers that are not live go too (effectScopeColumn).
+    // Those are a GHOST's scope: the file carries the ghost's <Effect> data over
+    // (saveInputSnapshotWithExtendedScope), so its exclusions have to travel with
+    // it, or shrinking the effect count, touching the scope and growing the count
+    // back would recall what the operator had excluded. (The input grid has the
+    // same gap for a deleted input number, whose data is carried over too; it is
+    // keyed by slot in memory, and a number with no live slot has nowhere to be
+    // kept. Not handled here.)
+    std::vector<std::pair<int, int>> columns;   // where it is in the grid, its number
+    for (int slot = 0; slot < valueTreeState.getNumEffectChannels(); ++slot)
+        columns.emplace_back (slot, valueTreeState.getEffectChannelNumber (slot));
+    for (int number = 1; number <= WFSParameterDefaults::maxEffectChannels; ++number)
+        if (const int column = effectScopeColumn (valueTreeState, number); column >= firstGhostEffectColumn
+            && scope.effects.getChannelState (column) != ScopeMatrix::InclusionState::AllIncluded)
+            columns.emplace_back (column, number);
+    if (! columns.empty())
     {
         juce::ValueTree effectsTree ("EffectsScope");
-        writeScopeMatrix (effectsTree, scope.effects, effectColumns, [] (int fx) { return fx + 1; });
+        writeScopeMatrix (effectsTree, scope.effects, columns);
         scopeTree.appendChild (effectsTree, nullptr);
     }
 
@@ -3002,14 +3008,13 @@ WFSFileManager::ExtendedSnapshotScope WFSFileManager::deserializeExtendedScope (
     readScopeMatrix (scopeTree, scope.inputs, valueTreeState.getNumInputChannels(),
                      [this] (int number) { return valueTreeState.getSlotForChannelNumber (number); });
 
-    // Effect channels are stored as dense ids, and read up to the largest id a
-    // session can have, NOT the live count: the entries past it are a ghost's
-    // scope, kept in memory so the next write carries them back out (see
+    // So are effect channels, but a number with no live channel is kept, as the
+    // scope of a ghost, and the next write carries it back out (see
     // serializeExtendedScope). The grid shows the live columns only.
     auto effectsTree = scopeTree.getChildWithName ("EffectsScope");
     if (effectsTree.isValid())
-        readScopeMatrix (effectsTree, scope.effects, WFSParameterDefaults::maxEffectChannels,
-                         [] (int effectId) { return effectId - 1; });
+        readScopeMatrix (effectsTree, scope.effects, firstGhostEffectColumn + WFSParameterDefaults::maxEffectChannels,
+                         [this] (int number) { return effectScopeColumn (valueTreeState, number); });
 
     return scope;
 }
@@ -3565,6 +3570,12 @@ juce::ValueTree WFSFileManager::extractConfigSection() const
         // outputs.xml, and the output patch in this file goes by place.
         io.removeChild (io.getChildWithName (OutputChannelList), nullptr);
         io.appendChild (valueTreeState.buildOutputChannelInventory(), nullptr);
+
+        // The effects' too: the load builds them from this file, before it reads
+        // effects.xml. A show without any stays the file it always was.
+        io.removeChild (io.getChildWithName (EffectChannelList), nullptr);
+        if (valueTreeState.getNumEffectChannels() > 0)
+            io.appendChild (valueTreeState.buildEffectChannelInventory(), nullptr);
     }
 
     // clusterInputOrder is slot-keyed in memory and must not be written that way:
@@ -3904,7 +3915,7 @@ bool WFSFileManager::applyConfigSection (const juce::ValueTree& configTree)
     // live second description of them could only drift. Copied because
     // `configTree` is const and the merge below is free to outlive it; the
     // node the merge drags into the live tree is evicted after it.
-    juce::ValueTree inventory, outputInventory;
+    juce::ValueTree inventory, outputInventory, effectInventory;
     {
         auto loadedIO = configTree.getChildWithName (IO);
         if (loadedIO.isValid())
@@ -3915,9 +3926,13 @@ bool WFSFileManager::applyConfigSection (const juce::ValueTree& configTree)
 
             // Not one that contradicts the count: a version from before this list
             // carries it along without knowing it, and changes only the count.
-            const auto storedOutputs = loadedIO.getChildWithName (OutputChannelList);
-            if (storedOutputs.getNumChildren() == static_cast<int> (loadedIO.getProperty (outputChannels, -1)))
-                outputInventory = storedOutputs.createCopy();
+            const auto listMatching = [&loadedIO] (const juce::Identifier& list, const juce::Identifier& countId)
+            {
+                const auto stored = loadedIO.getChildWithName (list);
+                return stored.getNumChildren() == static_cast<int> (loadedIO.getProperty (countId, -1)) ? stored.createCopy() : juce::ValueTree();
+            };
+            outputInventory = listMatching (OutputChannelList, outputChannels);
+            effectInventory = listMatching (EffectChannelList, effectChannels);
         }
     }
 
@@ -3990,6 +4005,7 @@ bool WFSFileManager::applyConfigSection (const juce::ValueTree& configTree)
         // description of them around invites the two to disagree.
         ioSection.removeChild (ioSection.getChildWithName (InputChannelList), nullptr);
         ioSection.removeChild (ioSection.getChildWithName (OutputChannelList), nullptr);
+        ioSection.removeChild (ioSection.getChildWithName (EffectChannelList), nullptr);
 
         // The marker rode in with the merge too. It describes a file, not a
         // runtime tree — leaving it would claim the in-memory CSVs are numbers,
@@ -4045,7 +4061,7 @@ bool WFSFileManager::applyConfigSection (const juce::ValueTree& configTree)
         // which is a no-op: the family is already empty. applyEffectsSection
         // still re-syncs afterwards, because a file holding MORE <Effect> nodes
         // than this count grows the list past it.
-        valueTreeState.setNumEffectChannels (effectCount);
+        valueTreeState.applyEffectChannelInventory (effectInventory, effectCount);
     }
 
     // The channel list has settled, so slots mean what the file meant. This
@@ -4340,7 +4356,19 @@ bool WFSFileManager::applyEffectsSection (const juce::ValueTree& effectsTree)
     if (! existingEffects.isValid())
         return false;
 
+    // The numbers in the file are in use, as an input file's are
+    valueTreeState.markChannelNumbersUserOwned ("effects config load");
+
     mergeTreeRecursive (existingEffects, effectsTree, valueTreeState.getUndoManager());
+    const bool renumbered = valueTreeState.migrateEffectChannelModel();     // before the rows are read: their diagonal is at the number
+
+    // The merge matches by number and leaves the session's order
+    std::vector<int> fileOrder;
+    for (const auto& effect : effectsTree)
+        if (effect.hasType (Effect))
+            fileOrder.push_back (static_cast<int> (effect.getProperty (WFSParameterIDs::id, 0)));
+    if (! renumbered)
+        valueTreeState.arrangeEffectsByNumber (fileOrder);
 
     // THE OTHER DIRECTION, and it has to run here rather than only in
     // ensureCompleteSchema, which this path never reaches (it runs from

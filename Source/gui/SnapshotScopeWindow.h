@@ -446,8 +446,8 @@ public:
     using ScopeMatrix = WFSFileManager::ScopeMatrix;
     using InclusionState = ScopeMatrix::InclusionState;
 
-    /** channelNumbersIn labels the columns (the inputs' permanent numbers);
-        empty = dense 1..n, which is exactly the effects' ids. */
+    /** channelNumbersIn labels the columns (the channels' permanent numbers);
+        empty = dense 1..n. */
     ScopeChannelHeader (ScopeMatrix& scopeRef, int numChannelsValue,
                         std::vector<int> channelNumbersIn = {})
         : scope (scopeRef), numChannels (numChannelsValue),
@@ -698,9 +698,11 @@ public:
         viewport.setViewedComponent (gridComponent.get(), false);
         viewport.setScrollBarsShown (true, true);
 
-        // The effects grid: the same two components over scope.effects. Its
-        // columns are dense effect ids, which is the header's default labelling.
-        effectsHeader = std::make_unique<ScopeChannelHeader> (scope.effects, numEffects);
+        // The effects grid: the same two components over scope.effects
+        std::vector<int> effectNumbers;
+        for (int slot = 0; slot < numEffects; ++slot)
+            effectNumbers.push_back (parameters.getValueTreeState().getEffectChannelNumber (slot));
+        effectsHeader = std::make_unique<ScopeChannelHeader> (scope.effects, numEffects, std::move (effectNumbers));
         addChildComponent (effectsHeader.get());
         effectsHeader->onScopeChanged = [this]() {
             effectsGrid->repaint();

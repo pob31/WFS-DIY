@@ -1,10 +1,10 @@
-"""Outputs are named by their number, from outside too, whatever their order.
+"""Outputs and effects are named by their number, from outside too, whatever their order.
 
 On a temp copy of the golden fixture: two outputs are added and put first in the
 list, and one is taken out of the middle. Then, over MCP, OSC and OSCQuery, a
 number has to reach the same speaker as before, a number that is gone nobody,
 and the mute list and the patch have to say the same. A save and the files it
-leaves come last.
+leaves come last. The same with the effects, their sends and a snapshot.
 
 Usage:  python channel_order_check.py [--exe path] [--keep-temp]
 Exit codes: 0 pass, 1 mismatch, 2 usage, 3 app failed to start.
@@ -108,6 +108,55 @@ def check_outputs(c: Checker, project: Path) -> None:
     osc.close()
 
 
+def check_effects(c: Checker, project: Path) -> None:
+    osc = common.OSCSender(delay=0.1)
+    before = order(c, "effects")
+    c.expect("(set-up) three effects", before == [1, 2, 3], before)
+    c.ok("effect_set_fx_send_on", {"effect_id": 2, "source_effect_id": 3, "on": True})
+    c.ok("input_set_effect_send_on", {"input_id": 1, "effect_id": 2, "on": True})
+    c.ok("wfs_set_parameter", {"variable": "effectName", "channel_id": 2, "value": "Plate"}, confirm=True)
+    c.ok("wfs_set_parameter", {"variable": "effectAttenuation", "channel_id": 2, "value": -4.0}, confirm=True)
+    c.ok("snapshot_store", {"name": "order"}, confirm=True)
+
+    c.ok("effect_create", {}, confirm=True)
+    moved = c.ok("effect_move", {"effect_id": 4, "position": 1}, confirm=True)
+    c.expect("a new effect goes first", [e["id"] for e in moved["order"]] == [4, 1, 2, 3], moved["order"])
+    c.ok("effect_delete", {"effect_id": 1}, confirm=True)
+    c.expect("any effect can be deleted", order(c, "effects") == [4, 2, 3], order(c, "effects"))
+
+    plate = c.ok("effect_get", {"effect_id": 2})
+    c.expect("the same effect answers to the number", plate.get("name") == "Plate", plate.get("name"))
+    text = json.dumps(plate)
+    c.expect("...fed by the same effect and input", '"effect_id": 3' in text and '"input_id": 1' in text, text[-600:])
+    sends = c.ok("input_get_effect_sends", {"input_id": 1})["sends"]
+    c.expect("an input's sends name them too", [(s["effect_id"], s["on"]) for s in sends] == [(4, False), (2, True), (3, False)], sends)
+    c.refused("a number that is gone", "effect_get", {"effect_id": 1}, "not a live")
+    c.refused("a number that is gone", "wfs_set_parameter", {"variable": "effectAttenuation", "channel_id": 1, "value": -1.0},
+              "not a live", confirm=True)
+
+    osc.send("/wfs/effect/attenuation", [("i", 3), ("f", -11.0)])
+    osc.send("/wfs/effect/attenuation", [("i", 1), ("f", -30.0)])
+    osc.send("/wfs/effect/2/attenuation", [("f", -6.0)])
+    osc.send("/wfs/effect/fxSendOn", [("i", 4), ("i", 2), ("i", 1)])
+    time.sleep(0.5)
+    levels = {n: c.get("effectAttenuation", n) for n in (4, 2, 3)}
+    c.expect("OSC reaches the effect it names, and no other", levels[3] == -11.0 and levels[2] == -6.0 and levels[4] not in (-30.0, -11.0, -6.0), levels)
+    first = json.dumps(c.ok("effect_get", {"effect_id": 4}))
+    c.expect("...and the source it names", '"effect_id": 2' in first, first[-400:])
+    c.expect("OSCQuery lists the numbers", published("effect") == [2, 3, 4], published("effect"))
+
+    osc.send("/wfs/input/snapshot/load", [("s", "order")])
+    until = time.monotonic() + 5.0
+    while float(c.get("effectAttenuation", 2)) != -4.0 and time.monotonic() < until:
+        time.sleep(0.2)
+    c.expect("a snapshot from before finds its effect", float(c.get("effectAttenuation", 2)) == -4.0, c.get("effectAttenuation", 2))
+    c.ok("session_save", {}, confirm=True)
+    system = (project / "system.xml").read_text(encoding="utf-8")
+    listed = re.search(r"<EffectChannelList>(.*?)</EffectChannelList>", system, re.S)
+    c.expect("system.xml has the numbers in order", listed and re.findall(r'\bn="(\d+)"', listed.group(1)) == ["4", "2", "3"], listed)
+    osc.close()
+
+
 def main() -> int:
     p = argparse.ArgumentParser()
     p.add_argument("--exe", default=None)
@@ -117,13 +166,14 @@ def main() -> int:
     exe = common.find_exe(args.exe)
     work_root = Path(os.environ.get("TEMP", ".")) / "wfs-control-replay" / "channel_order"
     project = common.copy_fixture_to_temp(work_root)
+    common.set_fixture_effect_channels(project, 3)
     common.kill_stale_instances()
     app = common.App(exe, common.fixture_wfs(project), ai_enabled=True)
     c = Checker(app)
     try:
         app.wait_for_mcp()
         app.wait_for_oscquery()
-        for name, fn in [("outputs", check_outputs)]:
+        for name, fn in [("outputs", check_outputs), ("effects", check_effects)]:
             print(f"[order] {name}")
             try:
                 fn(c, project)

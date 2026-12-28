@@ -199,7 +199,7 @@ inline ToolResult set (WFSValueTreeState& state, const juce::var& args, ChangeRe
     if (obj->hasProperty ("channel_id"))
     {
         displayId = static_cast<int> (obj->getProperty ("channel_id"));
-        // Holds for a reverb, an effect or a cluster; the others are looked up below
+        // Holds for a reverb or a cluster; the others are looked up below
         channelIndex = displayId - 1;
         if (channelIndex < 0)
             return ToolResult::error ("invalid_args",
@@ -209,19 +209,19 @@ inline ToolResult set (WFSValueTreeState& state, const juce::var& args, ChangeRe
         {
             const juce::String kind = MCPEqBand::familyOf (juce::Identifier (variable)) == MCPEqBand::Family::Output
                                           ? juce::String ("output") : rec->scope;
+            if (kind == "effect")
+            {
+                const auto why = MCPEffect::refuseRegistryTarget (state, juce::Identifier (variable),
+                                                                  displayId, rec->toolName);
+                if (why.isNotEmpty())
+                    return ToolResult::error ("invalid_args", why);
+            }
             if (MCPChannel::hasPermanentNumbers (kind))
             {
                 channelIndex = MCPChannel::slotOf (state, kind, displayId);
                 if (channelIndex < 0)
                     return ToolResult::error ("invalid_args",
                                               "channel_id is not a live " + kind + " channel: " + juce::String (displayId));
-            }
-            else if (rec->scope == "effect")
-            {
-                const auto why = MCPEffect::refuseRegistryTarget (state, juce::Identifier (variable),
-                                                                  displayId, rec->toolName);
-                if (why.isNotEmpty())
-                    return ToolResult::error ("invalid_args", why);
             }
         }
     }

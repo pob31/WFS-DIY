@@ -38,11 +38,13 @@ struct EffectsTabContext
 
     WfsParameters& parameters;
 
-    /** 1-based, as the selector and every wire protocol report it. */
+    /** The effect's permanent number, as the selector and every wire protocol
+        report it - not its place in the list. */
     int currentChannel = 1;
 
-    /** The dense 0-based index every state accessor takes. */
-    int slot() const noexcept { return currentChannel - 1; }
+    /** Its place in the list, from 0, which every state accessor takes; -1 when
+        there is no such effect. */
+    int slot() const { return parameters.getValueTreeState().getSlotForEffectNumber (currentChannel); }
 
     bool hasChannels() const { return parameters.getNumEffectChannels() > 0; }
 

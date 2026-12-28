@@ -266,8 +266,9 @@ private:
 
     juce::String effectLabel (int fx) const
     {
-        const auto name = parameters.getValueTreeState().getEffectParameter (fx, WFSParameterIDs::effectName).toString();
-        return LOC ("effects.sends.effectPrefix") + " " + juce::String (fx + 1)
+        const auto& vts = parameters.getValueTreeState();
+        const auto name = vts.getEffectParameter (fx, WFSParameterIDs::effectName).toString();
+        return LOC ("effects.sends.effectPrefix") + " " + juce::String (vts.getEffectChannelNumber (fx))
              + (name.isNotEmpty() ? "\n" + name : juce::String());
     }
 
@@ -510,7 +511,7 @@ private:
 
         for (auto* strip : strips)
         {
-            const juce::String fx (strip->effectIndex + 1);
+            const juce::String fx (parameters.getValueTreeState().getEffectChannelNumber (strip->effectIndex));
             helpTextMap[&strip->fader]      = LOC ("inputs.help.effectSendLevel");
             helpTextMap[&strip->valueLabel] = LOC ("inputs.help.effectSendLevel");
             helpTextMap[&strip->onButton]   = LOC ("inputs.help.effectSendToggle");

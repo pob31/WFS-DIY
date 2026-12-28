@@ -7,13 +7,19 @@
     From the number a client names a channel by to the slot the state is read
     and written through, and back.
 
-    An input and an output have permanent numbers: the list can have gaps after
+    Inputs, outputs and effects have permanent numbers: the list can have gaps after
     a delete and stops following the numbers after a drag, so `id - 1` would
     address another channel, silently, with the caller's own number echoed back.
-    Reverbs, effects and clusters are numbered by their place.
+    Reverbs and clusters are numbered by their place.
 */
 namespace WFSNetwork::MCPChannel
 {
+
+/** Whether its channels are known by a permanent number. */
+inline bool hasPermanentNumbers (const juce::String& kind)
+{
+    return kind.startsWith ("input") || kind.startsWith ("output") || kind.startsWith ("effect");
+}
 
 /** The slot of the channel `id` names, -1 when there is none.
     @param kind  "input", "output"... - a registry scope, or an argument name
@@ -25,18 +31,13 @@ namespace WFSNetwork::MCPChannel
     number to another channel. */
 inline int slotOf (WFSValueTreeState& state, const juce::String& kind, int id)
 {
-    const bool input = kind.startsWith ("input");
-    if (! input && ! kind.startsWith ("output"))
+    if (! hasPermanentNumbers (kind))
         return id - 1;
 
-    state.markChannelNumbersUserOwned ("MCP tool naming an " + juce::String (input ? "input" : "output") + " by number");
-    return input ? state.getSlotForChannelNumber (id) : state.getSlotForOutputNumber (id);
-}
-
-/** Whether its channels are known by a permanent number. */
-inline bool hasPermanentNumbers (const juce::String& kind)
-{
-    return kind.startsWith ("input") || kind.startsWith ("output");
+    state.markChannelNumbersUserOwned ("MCP tool naming a channel by number");
+    return kind.startsWith ("input")  ? state.getSlotForChannelNumber (id)
+         : kind.startsWith ("output") ? state.getSlotForOutputNumber (id)
+                                      : state.getSlotForEffectNumber (id);
 }
 
 } // namespace WFSNetwork::MCPChannel

@@ -651,7 +651,11 @@ private:
     void valueTreePropertyChanged (juce::ValueTree& tree, const juce::Identifier&) override { markIfUnderEffect (tree); }
     void valueTreeChildAdded (juce::ValueTree& parent, juce::ValueTree&) override { markIfUnderEffect (parent); }
     void valueTreeChildRemoved (juce::ValueTree& parent, juce::ValueTree&, int) override { markIfUnderEffect (parent); }
-    void valueTreeChildOrderChanged (juce::ValueTree&, int, int) override {}
+    void valueTreeChildOrderChanged (juce::ValueTree& parent, int, int) override
+    {
+        if (parent.hasType (WFSParameterIDs::Effects))
+            markAllDirty();     // the slots hold other channels
+    }
     void valueTreeParentChanged (juce::ValueTree&) override {}
 
     void markIfUnderEffect (const juce::ValueTree& node)

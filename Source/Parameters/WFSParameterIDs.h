@@ -128,6 +128,7 @@ namespace WFSParameterIDs
     // the same hazard, as channelNumbersUserOwned above.
     const juce::Identifier InputChannelList  ("InputChannelList");  // <IO> child, display order
     const juce::Identifier OutputChannelList ("OutputChannelList"); // the same for the outputs: n only
+    const juce::Identifier EffectChannelList ("EffectChannelList"); // and for the effects
     const juce::Identifier Ch                ("Ch");                // one per live channel
     // Short attribute names, deliberately long C++ names: this header is pulled
     // in under `using namespace WFSParameterIDs`, where a bare `n` or `type`
@@ -1111,8 +1112,8 @@ namespace WFSParameterIDs
 
     // Effect > Sends - four packed CSV rows on one <Sends> node. effectSend*
     // are maxInputChannels wide and keyed by input PERMANENT NUMBER minus one;
-    // effectFxSend* are maxEffectChannels wide and keyed by dense effect index,
-    // with the diagonal forced off. The widths are FIXED and follow no live
+    // effectFxSend* are maxEffectChannels wide and keyed by the source effect's
+    // number minus one, with the diagonal forced off. The widths are FIXED and follow no live
     // count: a permanent number can be anything up to the maximum however few
     // channels are live, so a row fitted to the live count would drop the
     // columns of channels that still exist.

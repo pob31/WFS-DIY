@@ -2,6 +2,7 @@
 
 #include <JuceHeader.h>
 #include <cmath>
+#include "../MCPEffectWrites.h"
 #include "../MCPCompat.h"
 #include "../../../Parameters/WFSValueTreeState.h"
 #include "../../../Parameters/WFSParameterIDs.h"
@@ -81,15 +82,21 @@ namespace detail
             errorMessage = "The session has no effect channels (set an Effects Channels count first)";
             return std::nullopt;
         }
-        const auto effectId = wholeNumber (obj.getProperty ("effect_id"), "effect_id", 1, numEffects, code, message);
+        const auto effectId = wholeNumber (obj.getProperty ("effect_id"), "effect_id", 1, WFSParameterDefaults::maxEffectChannels, code, message);
         if (! effectId.has_value())
         {
             errorCode = code;
-            errorMessage = message + " (effects are 1-" + juce::String (numEffects) + ")";
+            errorMessage = message;
             return std::nullopt;
         }
         t.effectId = *effectId;
-        t.effectIndex = t.effectId - 1;
+        t.effectIndex = MCPChannel::slotOf (state, "effect", t.effectId);
+        if (t.effectIndex < 0)
+        {
+            errorCode = "invalid_args";
+            errorMessage = MCPEffect::notLiveMessage (state, t.effectId);
+            return std::nullopt;
+        }
         return t;
     }
 
@@ -102,7 +109,7 @@ namespace detail
     inline juce::String effectDisplay (WFSValueTreeState& state, int effectIndex)
     {
         const auto name = state.getEffectParameter (effectIndex, WFSParameterIDs::effectName).toString();
-        return "effect " + juce::String (effectIndex + 1) + (name.isNotEmpty() ? " (" + name + ")" : juce::String());
+        return "effect " + juce::String (state.getEffectChannelNumber (effectIndex)) + (name.isNotEmpty() ? " (" + name + ")" : juce::String());
     }
 
     inline juce::var rowPayload (const juce::Identifier& rowId, const juce::String& row)
@@ -328,7 +335,7 @@ inline ToolResult getSends (WFSValueTreeState& state, const juce::var& args)
     for (int fx = 0; fx < numEffects; ++fx)
     {
         auto cell = std::make_unique<juce::DynamicObject>();
-        cell->setProperty ("effect_id",   fx + 1);
+        cell->setProperty ("effect_id",   state.getEffectChannelNumber (fx));
         cell->setProperty ("effect_name", state.getEffectParameter (fx, WFSParameterIDs::effectName).toString());
         cell->setProperty ("on",          state.getEffectSendOnFromInput (fx, *inputId));
         cell->setProperty ("level_db",    state.getEffectSendLevelFromInput (fx, *inputId));

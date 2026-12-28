@@ -1,6 +1,6 @@
 # Proofreading checklist — Italian (Italiano)
 
-Locale: `it`  |  Total keys: 1191  |  Source: `Resources/lang/en.json` vs `Resources/lang/it.json`
+Locale: `it`  |  Total keys: 1198  |  Source: `Resources/lang/en.json` vs `Resources/lang/it.json`
 
 ## How to use this file
 
@@ -5438,8 +5438,8 @@ Walk through each section. For every entry:
   - [ ] OK    Fix: 
 
 - **`reduceEffectChannels.message`**
-  - EN: Reducing from {current} to {new} effects channels will remove settings for channels {start} to {end}.\n\nThis cannot be undone.
-  - IT: Riducendo da {current} a {new} canali effetti verranno rimosse le impostazioni per i canali da {start} a {end}.\n\nQuesta operazione non può essere annullata.
+  - EN: Reducing from {current} to {new} effects channels will remove settings for channels {channels}.\n\nThis cannot be undone.
+  - IT: Riducendo da {current} a {new} canali effetti verranno rimosse le impostazioni per i canali {channels}.\n\nQuesta operazione non può essere annullata.
   - [ ] OK    Fix: 
 
 - **`reduceEffectChannels.title`**
@@ -5485,6 +5485,38 @@ Walk through each section. For every entry:
 - **`selectProjectFolder`**
   - EN: Select Project Folder
   - IT: Seleziona Cartella Progetto
+  - [ ] OK    Fix: 
+
+## `systemConfig.effectList`
+
+- **`deleteMessage`**
+  - EN: Remove effects channel {number} ({name})? Its chain, its settings and the sends into it and from it are discarded. The other channels keep theirs, and once the session is in use also their numbers.
+  - IT: Rimuovere il canale effetti {number} ({name})? La sua catena, le sue impostazioni e le mandate in entrata e in uscita vengono scartate. Gli altri canali mantengono le loro e, appena la sessione è in uso, anche i loro numeri.
+  - [ ] OK    Fix: 
+
+- **`deleteTitle`**
+  - EN: Remove Effects Channel
+  - IT: Rimuovi canale effetti
+  - [ ] OK    Fix: 
+
+- **`hintFresh`**
+  - EN: Drag effects channels to change their order; select several to move them together. Fresh session: the numbers follow this order. Sends and mutes always stay with their channel.
+  - IT: Trascina i canali effetti per cambiarne l’ordine; selezionane più di uno per spostarli insieme. Sessione nuova: i numeri seguono quest’ordine. Le mandate e i mute restano sempre con il loro canale.
+  - [ ] OK    Fix: 
+
+- **`hintInUse`**
+  - EN: Drag effects channels to change their order; select several to move them together. Session in use: numbers are permanent, and a new channel gets the next free one wherever you put it. Each channel keeps its chain, its mutes and the sends into it and from it, and snapshots, cues and remotes keep pointing at it.
+  - IT: Trascina i canali effetti per cambiarne l’ordine; selezionane più di uno per spostarli insieme. Sessione in uso: i numeri sono permanenti e un nuovo canale prende il primo libero ovunque lo metti. Ogni canale mantiene la sua catena, i suoi mute e le mandate in entrata e in uscita, e snapshot, cue e remoti continuano a puntare a esso.
+  - [ ] OK    Fix: 
+
+- **`status`**
+  - EN: {count} effects channels
+  - IT: {count} canali effetti
+  - [ ] OK    Fix: 
+
+- **`title`**
+  - EN: Arrange Effects Channels
+  - IT: Organizza canali effetti
   - [ ] OK    Fix: 
 
 ## `systemConfig.help`
@@ -5622,6 +5654,11 @@ Walk through each section. For every entry:
 - **`editChannels`**
   - EN: Arrange the input channels: drag to interleave mono and stereo channels in any order, or remove a specific channel. On a fresh session the numbers follow the display order; they become permanent once the session is in use — a project loaded, the Inputs or Map tab opened, the patch window opened, a snapshot stored, or external control connected. From then on a channel keeps its number wherever you drag it and a removed number is retired as a gap, so the patch, snapshots, QLab cues and DAW plug-in mappings never break. Locked when DSP is running.
   - IT: Organizza i canali d’ingresso: trascina per alternare mono e stereo in qualsiasi ordine, o rimuovi un canale specifico. In una sessione nuova i numeri seguono l’ordine di visualizzazione; diventano permanenti appena la sessione è in uso — un progetto caricato, la scheda Inputs o Map aperta, la finestra di patch aperta, uno snapshot salvato o un controllo esterno collegato. Da quel momento un canale mantiene il suo numero ovunque lo trascini e un numero rimosso resta ritirato come vuoto — patch, snapshot, cue QLab e mappature del plug-in DAW non si rompono mai. Bloccato mentre il DSP è in funzione.
+  - [ ] OK    Fix: 
+
+- **`editEffects`**
+  - EN: Arrange the effects channels: drag to change their order, add one anywhere in the list, or remove a specific one. Sends and mutes stay with each channel. Locked when DSP is running.
+  - IT: Organizza i canali effetti: trascina per cambiarne l’ordine, aggiungine uno in qualsiasi punto della lista o rimuovine uno preciso. Le mandate e i mute restano con ogni canale. Bloccato quando il DSP è in funzione.
   - [ ] OK    Fix: 
 
 - **`editOutputs`**

@@ -567,11 +567,10 @@ findings. What was done with each:
 3. **A template without `<EffectsScope>` reset the effects grid** to "all included". FIXED: such a
    template (saved before the effects, or in a show without them) leaves the effects grid alone.
    N15.
-4. **Latent, not reachable today: a middle effect delete would re-point stored effects.** Snapshot
-   `<Effect id>` entries and `<EffectsScope>` columns are dense ids. `removeEffectChannel` closes
-   the hole, so every stored effect above a deleted one would land one channel down. Nothing but
-   the self-test calls it; count changes add and remove at the END only. Whoever wires a middle
-   delete must renumber (or refuse over) the snapshots too.
+4. **A middle effect delete would have re-pointed stored effects.** Snapshot `<Effect id>` entries
+   and `<EffectsScope>` columns were dense ids, and `removeEffectChannel` closed the hole. SOLVED
+   with the Arrange window (after beta76): an effect's id is a permanent number, a delete leaves a
+   gap, and nothing stored has to be renumbered. `WFS_TEST_CHANNEL_ORDER`, F1-F9.
 5. **Cancel / X on the Scope window switched Write to QLab off** (and the load cue): the window
    hands back its defaults on a dismiss, and the session adopted and persisted them. Pre-existing,
    moved verbatim from the Inputs tab in `5d8beae`. FIXED: only OK and Update adopt the toggles.

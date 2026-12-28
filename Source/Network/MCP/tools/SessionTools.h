@@ -54,7 +54,7 @@ inline juce::var summarizeReverbChannel (WFSValueTreeState& state, int channelIn
 inline juce::var summarizeEffectChannel (WFSValueTreeState& state, int channelIndex)
 {
     auto obj = std::make_unique<juce::DynamicObject>();
-    obj->setProperty ("id",   channelIndex + 1);   // dense, like reverbs
+    obj->setProperty ("id",   state.getEffectChannelNumber (channelIndex));
     obj->setProperty ("name", state.getEffectParameter (channelIndex, WFSParameterIDs::effectName).toString());
     obj->setProperty ("x",    state.getEffectParameter (channelIndex, WFSParameterIDs::effectPositionX));
     obj->setProperty ("y",    state.getEffectParameter (channelIndex, WFSParameterIDs::effectPositionY));

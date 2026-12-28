@@ -61,6 +61,14 @@
       "deleteTitle": "Ausgang entfernen",
       "deleteMessage": "Ausgang {number} ({name}) entfernen? Seine Einstellungen und seine Mutes werden verworfen. Die anderen Ausgänge behalten ihre Mutes und ihre Hardware-Ausgänge und, sobald die Session in Benutzung ist, auch ihre Nummern."
     },
+    "effectList": {
+      "title": "Effektkanäle anordnen",
+      "status": "{count} Effektkanäle",
+      "hintFresh": "Effektkanäle ziehen, um ihre Reihenfolge zu ändern; mehrere auswählen, um sie zusammen zu verschieben. Frische Session: Die Nummern folgen dieser Reihenfolge. Sends und Mutes bleiben immer bei ihrem Kanal.",
+      "hintInUse": "Effektkanäle ziehen, um ihre Reihenfolge zu ändern; mehrere auswählen, um sie zusammen zu verschieben. Session in Benutzung: Nummern sind dauerhaft, und ein neuer Kanal bekommt die nächste freie, egal wohin er kommt. Jeder Kanal behält seine Kette, seine Mutes und die Sends in ihn und aus ihm, und Snapshots, Cues und Fernbedienungen zeigen weiter auf ihn.",
+      "deleteTitle": "Effektkanal entfernen",
+      "deleteMessage": "Effektkanal {number} ({name}) entfernen? Seine Kette, seine Einstellungen und die Sends in ihn und aus ihm werden verworfen. Die anderen Kanäle behalten ihre und, sobald die Session in Benutzung ist, auch ihre Nummern."
+    },
     "help": {
       "gpuPipelineDepth": "GPU-Pipeline-Tiefe in Audioblöcken. Fügt depth x Puffer/Abtastrate an konstanter Latenz hinzu (vorab von den WFS-Verzögerungen abgezogen) und gleicht GPU-Aussetzer gleicher Länge aus: tiefer = immun gegen Desktop-/UI-Ruckler, flacher = geringere Latenz. Wird live angewendet. Standard 4.",
       "showName": "Name der aktuellen Show.",
@@ -69,6 +77,7 @@
       "stereoInputChannels": "Anzahl der Stereo-Paar-Eingänge. Jedes Paar behält eine Kanalnummer und belegt zwei Hardware-Eingänge (L und R) im Patch. Erhöhen hängt hinter dem letzten Kanal an; Verringern entfernt die Stereo-Kanäle mit den höchsten Nummern. Gesperrt, solange der DSP läuft.",
       "editChannels": "Eingangskanäle anordnen: Mono- und Stereo-Kanäle per Ziehen beliebig mischen oder einen bestimmten Kanal entfernen. In einer frischen Sitzung folgen die Nummern der Anzeigereihenfolge; sie werden dauerhaft, sobald die Sitzung in Gebrauch ist — ein Projekt geladen, der Inputs- oder Map-Tab geöffnet, das Patch-Fenster geöffnet, ein Snapshot gespeichert oder eine externe Steuerung verbunden. Ab dann behält ein Kanal seine Nummer, wohin er auch gezogen wird, und eine entfernte Nummer bleibt als Lücke reserviert — Patch, Snapshots, QLab-Cues und DAW-Zuordnungen bleiben gültig. Gesperrt, solange der DSP läuft.",
       "editOutputs": "Ausgänge anordnen: ziehen, um die Reihenfolge zu ändern, an beliebiger Stelle einen hinzufügen oder einen bestimmten entfernen. Mutes und Hardware-Patch bleiben bei jedem Lautsprecher. Gesperrt, solange die DSP läuft.",
+      "editEffects": "Effektkanäle anordnen: ziehen, um die Reihenfolge zu ändern, an beliebiger Stelle einen hinzufügen oder einen bestimmten entfernen. Sends und Mutes bleiben bei jedem Kanal. Gesperrt, solange die DSP läuft.",
       "outputChannels": "Anzahl der Output Channels.",
       "reverbChannels": "Anzahl der Reverb Channels.",
       "audioPatch": "Öffnet das Audio-Interface und Patch-Fenster.",
@@ -224,7 +233,7 @@
       },
       "reduceEffectChannels": {
         "title": "Effektkanäle reduzieren?",
-        "message": "Die Reduzierung von {current} auf {new} Effektkanäle entfernt die Einstellungen für Kanäle {start} bis {end}.\n\nDies kann nicht rückgängig gemacht werden."
+        "message": "Die Reduzierung von {current} auf {new} Effektkanäle entfernt die Einstellungen für Kanäle {channels}.\n\nDies kann nicht rückgängig gemacht werden."
       },
       "reduce": "Reduzieren",
       "selectProjectFolder": "Projektordner auswählen",

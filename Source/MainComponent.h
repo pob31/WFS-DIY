@@ -558,6 +558,13 @@ private:
     std::unique_ptr<InputSpeedLimiter> speedLimiter;
     ChannelOrderWatch speedLimiterChannelOrder, samplerChannelOrder;
 
+    /** The effects changed places: the scope of the next snapshot and the marks of
+        what was edited go by place, and follow. False `sameShow` only looks. */
+    void followEffectOrder (bool sameShow);
+    /** Where the effect the Effects tab shows is in the list, -1 for none. */
+    int getShownEffectSlot() const;
+    std::vector<std::pair<juce::ValueTree, int>> effectsSeen;   // node and number, by slot
+
     // Gradient map evaluators (one per input channel, bitmap-based O(1) lookup)
     std::vector<std::unique_ptr<GradientMapEvaluator>> gradientMapEvaluators;
 

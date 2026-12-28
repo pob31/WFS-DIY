@@ -469,9 +469,9 @@ public:
             inputMetersHolder.addAndMakeVisible(ret);
 
             auto* feedLabel = effectLabels.add(new juce::Label());
-            feedLabel->setText(LOC("levelMeter.effects.feed").replace("{n}", juce::String(fx + 1)), juce::dontSendNotification);
+            feedLabel->setText(LOC("levelMeter.effects.feed").replace("{n}", juce::String(valueTreeState.getEffectChannelNumber(fx))), juce::dontSendNotification);
             auto* retLabel = effectLabels.add(new juce::Label());
-            retLabel->setText(LOC("levelMeter.effects.return").replace("{n}", juce::String(fx + 1)), juce::dontSendNotification);
+            retLabel->setText(LOC("levelMeter.effects.return").replace("{n}", juce::String(valueTreeState.getEffectChannelNumber(fx))), juce::dontSendNotification);
             for (auto* l : { feedLabel, retLabel })
             {
                 l->setJustificationType(juce::Justification::centred);

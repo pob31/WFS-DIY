@@ -976,6 +976,15 @@ place in the list is the slot, and `channelNumbersUserOwned` is the one latch fo
   Arrange window, MCP) clears its column.
 - `system.xml` carries `<OutputChannelList>`, for the same reason as `<InputChannelList>`. It is
   ignored when it disagrees with `outputChannels`: a version that does not know it carries it along.
+- **Effects are the same again** (`getEffectChannelNumber` / `getSlotForEffectNumber`,
+  `<EffectChannelList>`). The rows `effectFxSendLevels` / `effectFxSendOns` have a column per
+  SOURCE effect number, their forced-off diagonal at the channel's own; the accessors
+  (`getEffectFxSendOnFromEffect`, `readEffectSendRows`) take and give slots. What an input sends
+  to an effect is kept on the effect and travels with it. A snapshot's `<Effect id>` and its
+  `<EffectsScope>` are by number; in memory the scope's grid goes by slot, with a column past
+  the slots for each number that is not live (`WFSFileManager::effectScopeColumn`), and
+  `MainComponent::followEffectOrder` keeps it in step.
+- Reverb nodes are still numbered by their place.
 - Self-test: `WFS_TEST_CHANNEL_ORDER=1` (`Source/SelfTests/ChannelOrderSelfTest.h`).
 
 **Three id spaces** (never conflate):

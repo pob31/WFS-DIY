@@ -87,6 +87,15 @@
       "deleteTitle": "Rimuovi uscita",
       "deleteMessage": "Rimuovere l’uscita {number} ({name})? Le sue impostazioni e i suoi mute vengono scartati. Le altre uscite mantengono i loro mute e le loro uscite hardware e, appena la sessione è in uso, anche i loro numeri."
     },
+    "effectList": {
+      "title": "Organizza canali effetti",
+      "add": "Aggiungi un canale effetti",
+      "status": "{count} canali effetti",
+      "hintFresh": "Trascina i canali effetti per cambiarne l’ordine; selezionane più di uno per spostarli insieme. Sessione nuova: i numeri seguono quest’ordine. Le mandate e i mute restano sempre con il loro canale.",
+      "hintInUse": "Trascina i canali effetti per cambiarne l’ordine; selezionane più di uno per spostarli insieme. Sessione in uso: i numeri sono permanenti e un nuovo canale prende il primo libero ovunque lo metti. Ogni canale mantiene la sua catena, i suoi mute e le mandate in entrata e in uscita, e snapshot, cue e remoti continuano a puntare a esso.",
+      "deleteTitle": "Rimuovi canale effetti",
+      "deleteMessage": "Rimuovere il canale effetti {number} ({name})? La sua catena, le sue impostazioni e le mandate in entrata e in uscita vengono scartate. Gli altri canali mantengono le loro e, appena la sessione è in uso, anche i loro numeri."
+    },
     "sections": {
       "show": "Spettacolo",
       "io": "I/O",
@@ -238,6 +247,7 @@
       "inputChannels": "Numero di ingressi mono. Aumentare aggiunge canali dopo l’ultimo; ridurre rimuove i canali mono con i numeri più alti. Bloccato mentre il DSP è in funzione.",
       "editChannels": "Organizza i canali d’ingresso: trascina per alternare mono e stereo in qualsiasi ordine, o rimuovi un canale specifico. In una sessione nuova i numeri seguono l’ordine di visualizzazione; diventano permanenti appena la sessione è in uso — un progetto caricato, la scheda Ingressi o Mappa aperta, la finestra di patch aperta, uno snapshot salvato o un controllo esterno collegato. Da quel momento un canale mantiene il suo numero ovunque lo trascini e un numero rimosso resta ritirato come vuoto — patch, snapshot, cue QLab e mappature del plug-in DAW non si rompono mai. Bloccato mentre il DSP è in funzione.",
       "editOutputs": "Organizza le uscite: trascina per cambiarne l’ordine, aggiungine una in qualsiasi punto della lista o rimuovine una precisa. I mute e il patch hardware restano con ogni diffusore. Bloccato quando il DSP è in funzione.",
+      "editEffects": "Organizza i canali effetti: trascina per cambiarne l’ordine, aggiungine uno in qualsiasi punto della lista o rimuovine uno preciso. Le mandate e i mute restano con ogni canale. Bloccato quando il DSP è in funzione.",
       "stereoInputChannels": "Numero di ingressi stereo (coppie). Ogni coppia mantiene un solo numero di canale e occupa due ingressi hardware (L e R) nel patch. Aumentare aggiunge dopo l’ultimo canale; ridurre rimuove gli stereo con i numeri più alti. Bloccato mentre il DSP è in funzione.",
       "outputChannels": "Numero di canali di uscita.",
       "reverbChannels": "Numero di canali di riverbero.",
@@ -396,7 +406,7 @@
       },
       "reduceEffectChannels": {
         "title": "Ridurre i Canali Effetti?",
-        "message": "Riducendo da {current} a {new} canali effetti verranno rimosse le impostazioni per i canali da {start} a {end}.\n\nQuesta operazione non può essere annullata."
+        "message": "Riducendo da {current} a {new} canali effetti verranno rimosse le impostazioni per i canali {channels}.\n\nQuesta operazione non può essere annullata."
       },
       "reduce": "Riduci",
       "selectProjectFolder": "Seleziona Cartella Progetto",

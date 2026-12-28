@@ -885,8 +885,9 @@ private:
      *  getSlotForChannelNumber directly — see the implementation.
      *  Message thread only; the ownership latch writes the ValueTree. */
     int resolveExternalInputSlot(int channelNumber);
-    /** The same for an output: its number is permanent too. */
+    /** The same for an output and an effect: their numbers are permanent too. */
     int resolveExternalOutputSlot(int outputNumber);
+    int resolveExternalEffectSlot(int effectNumber);
 
     /** Send ADM-OSC position for an input to all ADM-OSC targets (transmit). */
     void sendADMOSCPosition(int channelIndex);
