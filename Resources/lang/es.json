@@ -1390,5 +1390,26 @@
       "gate": "Permitir acciones de IA destructivas (cambios de número de canales, reconfiguración de puertos, runDSP, etc.) Y omitir el handshake de confirmación por llamada para acciones de tier 2 menos destructivas mientras esté abierto. Actúa como superconjunto del interruptor de auto-confirmación de Tier 2. El relleno rojo se descarga durante 5 minutos, luego se bloquea de nuevo automáticamente.",
       "aiToggle": "Interruptor principal para toda la integración MCP. En OFF, cada llamada de herramienta de IA se rechaza; en ON, se aplica la gestión normal por niveles (el interruptor de acciones críticas controla las llamadas destructivas por separado)."
     }
+  },
+  "redundancy": {
+    "alarm": {
+      "twoMains": "Los dos ordenadores envían. Elija el que conserva el espectáculo.",
+      "waiting": "Esperando al ordenador Main. Este no envía nada.",
+      "peerLost": "Se ha perdido el otro ordenador. Este envía.",
+      "sameRole": "El otro ordenador tiene la misma función que este. Uno debe ser el ordenador Main y el otro el ordenador Backup.",
+      "version": "El otro ordenador usa otra versión del enlace. Instale la misma versión de WFS-DIY en los dos.",
+      "noPeer": "El ordenador Backup necesita la dirección del ordenador Main."
+    },
+    "help": {
+      "role": "La función de este ordenador en una pareja de procesadores. El ordenador Main envía; el ordenador Backup lo sigue y toma el control cuando calla. Se guarda en este ordenador, nunca en el espectáculo.",
+      "peers": "Dirección IP del ordenador Main, tal como este la alcanza. Dos direcciones separadas por un espacio para dos caminos de red.",
+      "port": "Puerto TCP del enlace entre los dos ordenadores. El mismo en ambos.",
+      "timeout": "Silencio del otro ordenador, en segundos, tras el cual el enlace se da por perdido. El ordenador Backup toma entonces el control.",
+      "takePatch": "Si el ordenador Backup toma el patch de audio del ordenador Main (dos interfaces de audio idénticas) o conserva el suyo (interfaces distintas).",
+      "seat": "Lo que este ordenador es en la pareja y lo que está haciendo.",
+      "takeOver": "Pulsación larga: este ordenador envía a partir de ahora y el otro lo sigue.",
+      "handOver": "Pulsación larga: el otro ordenador envía a partir de ahora y este lo sigue.",
+      "keep": "Pulsación larga: este ordenador conserva el espectáculo y el otro lo sigue."
+    }
   }
 }

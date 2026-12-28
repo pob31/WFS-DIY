@@ -354,6 +354,11 @@ MainComponent::MainComponent()
     updateBanner->onDismiss = [this]() { resized(); };
     addChildComponent (updateBanner.get());
 
+    pairBanner = std::make_unique<PairBanner>();
+    pairBanner->onVisibilityWanted = [this]() { resized(); };
+    pairBanner->onCommand = [this] (Pair::Command command) { pairManager.command (command); };
+    addChildComponent (pairBanner.get());
+
     // A different project means a different snapshot folder, so every armed
     // MIDI note belongs to the previous project. Wired before the restore below
     // so later folder changes are covered; the initial index build happens
@@ -3321,7 +3326,27 @@ MainComponent::MainComponent()
         runPairSelfTest();
 
     // A main or a backup processor: find the other computer. Idle with no role.
+    pairManager.onChanged = [this] { showPairStatus(); };
     pairManager.start (Pair::Settings::load());
+
+    if (networkTab != nullptr)
+    {
+        auto& panel = networkTab->getRedundancyPanel();
+        panel.onCommand = [this] (Pair::Command command) { pairManager.command (command); };
+        panel.onSettingsChanged = [this]
+        {
+            pairManager.start (Pair::Settings::load());
+            networkTab->getRedundancyPanel().setPair (pairManager.getSettings(), pairManager.getStatus());
+            showPairStatus();
+        };
+        panel.setPair (pairManager.getSettings(), pairManager.getStatus());
+
+        // Not on a computer that was never set up as part of a pair: see
+        // AppSettings::getPairShowPanel
+        panel.setVisible (pairManager.getSettings().role != Pair::Role::none || AppSettings::getPairShowPanel());
+    }
+
+    showPairStatus();
 
     // Hidden diagnostic: WFS_TEST_PAIR_COMMAND=<takeOver|handOver|keep>@<ms>
     // gives the pair that command so long after launch, as its button will.
@@ -14928,6 +14953,20 @@ void MainComponent::runLaunchOptionsSelfTest()
                           : "SELF-TEST RESULT: FAIL (" + juce::String(failures) + ")");
 }
 
+void MainComponent::showPairStatus()
+{
+    const auto& status = pairManager.getStatus();
+
+    if (pairBanner != nullptr)
+        pairBanner->setStatus (status);
+
+    if (statusBar != nullptr)
+        statusBar->setPairSeat (status.paired() ? PairText::seat (status) : juce::String(), PairText::colour (status));
+
+    if (networkTab != nullptr)
+        networkTab->getRedundancyPanel().setStatus (status);
+}
+
 void MainComponent::runPairSelfTest()
 {
     int failures = 0;
@@ -20566,6 +20605,9 @@ void MainComponent::resized()
     // Update banner at top (if visible)
     if (updateBanner != nullptr && updateBanner->isVisible())
         updateBanner->setBounds (bounds.removeFromTop (juce::jmax (20, static_cast<int> (30.0f * WfsLookAndFeel::uiScale))));
+
+    if (pairBanner != nullptr && pairBanner->isVisible())
+        pairBanner->setBounds (bounds.removeFromTop (juce::jmax (20, static_cast<int> (30.0f * WfsLookAndFeel::uiScale))));
 
     // Tabbed component takes remaining space
     tabbedComponent.setBounds(bounds);

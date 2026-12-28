@@ -73,6 +73,10 @@ struct Settings
     }
 };
 
+/** What the operator has to know, as a kind: the screen says it in its own
+    language, the log and the wire in English (Status::alarm). */
+enum class Alarm { none, twoMains, waiting, peerLost, sameRole, linkVersion, noPeerAddress };
+
 /** What the screen, the log and (stage R7) the controllers are told. */
 struct Status
 {
@@ -81,7 +85,8 @@ struct Status
     bool linked = false;
     juce::String peer;              // who is at the other end, empty when nobody
     bool peerSending = false;
-    juce::String alarm;             // what the operator has to know, empty when nothing
+    Alarm alarmKind = Alarm::none;
+    juce::String alarm;             // the same in English, empty when nothing
 
     bool paired() const noexcept    { return role != Role::none; }
     bool sending() const noexcept   { return sends (state); }
@@ -117,6 +122,8 @@ public:
         status.state = atLaunch (settings.role);
         everLinked = false;
         acted = false;
+        refusal = Alarm::none;
+        refusalText.clear();
 
         if (settings.role == Role::none)
             return;
@@ -242,16 +249,20 @@ private:
 
             if (version != Link::protocolVersion)
             {
-                refuseLink ("it speaks link version " + juce::String (version) + ", this one " + juce::String (Link::protocolVersion)
-                            + ": update both to the same version");
+                refuseLink (Alarm::linkVersion,
+                            "it speaks link version " + juce::String (version) + ", this one " + juce::String (Link::protocolVersion)
+                                + ": update both to the same version");
                 return;
             }
 
             if (peerRole == status.role || peerRole == Role::none)
             {
-                refuseLink ("it is set as " + juce::String (toString (peerRole)) + ", as this one is: one must be the main, one the backup");
+                refuseLink (Alarm::sameRole,
+                            "it is set as " + juce::String (toString (peerRole)) + ", as this one is: one must be the main, one the backup");
                 return;
             }
+
+            refusal = Alarm::none;
 
             helloHeard = true;
             status.linked = true;
@@ -323,11 +334,13 @@ private:
         }
     }
 
-    void refuseLink (const juce::String& why)
+    void refuseLink (Alarm kind, const juce::String& why)
     {
         WFSLogger::getInstance().logWarning ("Pair: " + status.peer + " is not taken as the other computer: " + why);
-        status.alarm = "The other computer is not taken: " + why;
+        refusal = kind;
+        refusalText = "The other computer is not taken: " + why;
         helloHeard = true;      // heard, and refused: no retry storm on the timer
+        refreshAlarm();
         link.dropConnection();
         changed();
     }
@@ -374,12 +387,18 @@ private:
 
     void refreshAlarm()
     {
-        if (status.role == Role::none)                  status.alarm.clear();
-        else if (status.state == State::bothSending)    status.alarm = "Two mains! Both computers are sending.";
-        else if (status.state == State::waiting)        status.alarm = "Waiting for the main. This computer sends nothing.";
+        auto set = [this] (Alarm kind, const juce::String& text) { status.alarmKind = kind; status.alarm = text; };
+
+        if (status.role == Role::none)                  set (Alarm::none, {});
+        else if (status.state == State::bothSending)    set (Alarm::twoMains, "Two mains! Both computers are sending.");
+        else if (refusal != Alarm::none && ! status.linked)
+                                                        set (refusal, refusalText);
+        else if (status.role == Role::backup && settings.peers.isEmpty())
+                                                        set (Alarm::noPeerAddress, "A backup needs the address of its main.");
+        else if (status.state == State::waiting)        set (Alarm::waiting, "Waiting for the main. This computer sends nothing.");
         else if (status.state == State::alone && everLinked)
-                                                        status.alarm = "The other computer is lost. This one is sending.";
-        else                                            status.alarm.clear();
+                                                        set (Alarm::peerLost, "The other computer is lost. This one is sending.");
+        else                                            set (Alarm::none, {});
     }
 
     void logSeat (const juce::String& why)
@@ -400,6 +419,8 @@ private:
     bool everLinked = false;        // the other machine was met since launch
     bool acted = false;             // something of this machine's own was applied
     bool helloHeard = false;
+    Alarm refusal = Alarm::none;        // why the peer that last dialled was not taken
+    juce::String refusalText;
     bool connectionAnnounced = false;   // handleConnection (true) ran for the connection there is
     Side helloSaid;
     juce::uint32 connectedAtMs = 0;

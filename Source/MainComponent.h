@@ -273,6 +273,10 @@ private:
     std::unique_ptr<LevelMeteringManager> levelMeteringManager;
     std::unique_ptr<GettingStartedWizard> gettingStartedWizard;
     std::unique_ptr<UpdateBanner> updateBanner;
+    std::unique_ptr<PairBanner> pairBanner;     // a main + backup pair with something to say
+
+    /** What the pair says of itself, to the banner, the status bar and the Network tab. */
+    void showPairStatus();
     int lastWizardStepIndex = 0;
 
     // Custom LookAndFeel for centralized widget theming

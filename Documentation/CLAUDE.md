@@ -123,6 +123,17 @@ Stage R0 of the main + backup plan (`Documentation/redundancy-plan.md`, which al
 - Checks: `WFS_TEST_LAUNCH_OPTIONS=1` (parser), `WFS_TEST_AUDIO_DEVICE_LATE=<n>` (first n device tries find nothing), `tools/validation/control-replay/unattended_check.py`.
 - On a Mac, a fresh ad-hoc build that opens a device with inputs blocks the message thread inside CoreAudio until the microphone prompt is answered at the screen: test on an output-only device.
 
+### A main and a backup processor (stage R1: they find each other)
+`Source/Network/Pair/`, header-only. The plan and the wire are in `Documentation/redundancy-plan.md`; the rules and the words are Go.dot's (its namespace draft, section 58).
+- `PairSeat.h` is pure: `atLaunch`, `atLinkUp` (both sides work their seat out from the two hellos and must come to answers that fit: self-test `WFS_TEST_PAIR`), `atLinkLost`, `atPeerSaid`, `onCommand` with Go.dot's refusals. A machine SENDS (alone, leading, bothSending) or HOLDS (following, waiting).
+- `PairLink.h`: the main listens, the backup dials, four bytes of length and one OSC message. **Never call `StreamingSocket::waitUntilReady` for writing on a socket another thread reads**: JUCE try-locks the socket's read lock for it and returns -1 while the reader waits, which cost every send. Frames are written straight away.
+- `PairManager.h` (message thread): hello, a beat every 20 ms both ways from its timer (a held-up message thread stops beating, on purpose: that machine is not applying anything), link lost after `pairTimeoutMs`, commands. Beats are counted on the link's thread so that this machine's own hold-ups do not lose the link. The no-hello watchdog only looks at a connection `handleConnection` has announced.
+- "Fresh" = never linked and nothing applied since launch (`OSCManager::onControlMessageDispatched` -> `noteActed`; local edits join in R4). Opening a show at launch does not count.
+- The role is the computer's: `pairRole`, `pairPeers`, `pairPort`, `pairTimeoutMs`, `pairTakePatch` in `AppSettings`, or `--role=`, `--peer=`, `--link-port=`, `--link-timeout=`.
+- Screen: `gui/RedundancyPanel.h` holds the panel, the banner and `PairText` (seat words, alarm sentences, the command that fits). `Pair::Status::alarmKind` is what the screen translates; `alarm` is the same in English for the log and the wire.
+- **Nothing depends on the seat yet** (gate, hold and stream are R2 to R6). The panel is hidden unless a role is set or `pairShowPanel=1`.
+- Checks: `tools/validation/control-replay/pair_check.py` is the other computer as a stand-in (`Peer`), on port 8102.
+
 ### Core Systems Status
 
 | System | Status | Description |

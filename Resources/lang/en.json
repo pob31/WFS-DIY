@@ -3685,5 +3685,57 @@
     "noDisplay": "No display: choose one, or identify the screens",
     "reading": "Working",
     "empty": "No touch screen connected."
+  },
+  "redundancy": {
+    "section": "Redundancy",
+    "thisComputer": "This computer's setting, not the show's",
+    "labels": {
+      "role": "Role:",
+      "roleNone": "None",
+      "roleMain": "Main",
+      "roleBackup": "Backup",
+      "peers": "Main's address:",
+      "port": "Link port:",
+      "timeout": "Link lost after:",
+      "seconds": "s",
+      "patchTaken": "Audio patch: the main's",
+      "patchOwn": "Audio patch: this computer's",
+      "linkedTo": "linked to {peer}",
+      "notLinked": "not linked"
+    },
+    "seat": {
+      "notPaired": "Not paired",
+      "mainSending": "Main - sending",
+      "mainAlone": "Main - alone",
+      "mainFollowing": "Main - following",
+      "backupFollowing": "Backup - following",
+      "backupWaiting": "Backup - waiting",
+      "backupSending": "Backup - sending",
+      "twoMains": "Two mains!"
+    },
+    "buttons": {
+      "takeOver": "Take over",
+      "handOver": "Hand over",
+      "keep": "Make this the main"
+    },
+    "alarm": {
+      "twoMains": "Both computers are sending. Choose the one that keeps the show.",
+      "waiting": "Waiting for the main computer. This one sends nothing.",
+      "peerLost": "The other computer is lost. This one is sending.",
+      "sameRole": "The other computer has the same role as this one. One must be the main computer, the other the backup computer.",
+      "version": "The other computer runs another version of the link. Install the same version of WFS-DIY on both.",
+      "noPeer": "The backup computer needs the address of the main computer."
+    },
+    "help": {
+      "role": "This computer's part in a pair of processors. The main computer sends; the backup computer follows it and takes over when it falls silent. Kept on this computer, never in the show.",
+      "peers": "IP address of the main computer, as this one reaches it. Two addresses separated by a space for two network paths.",
+      "port": "TCP port of the link between the two computers. The same on both.",
+      "timeout": "Silence from the other computer, in seconds, after which the link counts as lost. The backup computer then takes over.",
+      "takePatch": "Whether the backup computer takes the audio patch of the main computer (two identical audio interfaces) or keeps its own (different interfaces).",
+      "seat": "What this computer is in the pair, and what it is doing.",
+      "takeOver": "Long press: this computer sends from now on, and the other one follows it.",
+      "handOver": "Long press: the other computer sends from now on, and this one follows it.",
+      "keep": "Long press: this computer keeps the show, and the other one follows it."
+    }
   }
 }

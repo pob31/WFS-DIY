@@ -3350,5 +3350,57 @@
     "noDisplay": "Sin pantalla: elija una o identifique las pantallas",
     "reading": "En funcionamiento",
     "empty": "No hay ninguna pantalla táctil conectada."
+  },
+  "redundancy": {
+    "section": "Redundancia",
+    "thisComputer": "Ajuste de este ordenador, no del espectáculo",
+    "labels": {
+      "role": "Función:",
+      "roleNone": "Ninguna",
+      "roleMain": "Principal",
+      "roleBackup": "Respaldo",
+      "peers": "Dirección del principal:",
+      "port": "Puerto del enlace:",
+      "timeout": "Enlace perdido tras:",
+      "seconds": "s",
+      "patchTaken": "Patch de audio: el del principal",
+      "patchOwn": "Patch de audio: el de este ordenador",
+      "linkedTo": "enlazado con {peer}",
+      "notLinked": "sin enlace"
+    },
+    "seat": {
+      "notPaired": "Sin emparejar",
+      "mainSending": "Principal - envía",
+      "mainAlone": "Principal - solo",
+      "mainFollowing": "Principal - sigue",
+      "backupFollowing": "Respaldo - sigue",
+      "backupWaiting": "Respaldo - espera",
+      "backupSending": "Respaldo - envía",
+      "twoMains": "¡Dos principales!"
+    },
+    "buttons": {
+      "takeOver": "Tomar el control",
+      "handOver": "Ceder el control",
+      "keep": "Hacer de este el principal"
+    },
+    "alarm": {
+      "twoMains": "Los dos ordenadores envían. Elija el que conserva el espectáculo.",
+      "waiting": "Esperando al ordenador principal. Este no envía nada.",
+      "peerLost": "Se ha perdido el otro ordenador. Este envía.",
+      "sameRole": "El otro ordenador tiene la misma función que este. Uno debe ser el ordenador principal y el otro el ordenador de respaldo.",
+      "version": "El otro ordenador usa otra versión del enlace. Instale la misma versión de WFS-DIY en los dos.",
+      "noPeer": "El ordenador de respaldo necesita la dirección del ordenador principal."
+    },
+    "help": {
+      "role": "La función de este ordenador en una pareja de procesadores. El ordenador principal envía; el ordenador de respaldo lo sigue y toma el control cuando calla. Se guarda en este ordenador, nunca en el espectáculo.",
+      "peers": "Dirección IP del ordenador principal, tal como este la alcanza. Dos direcciones separadas por un espacio para dos caminos de red.",
+      "port": "Puerto TCP del enlace entre los dos ordenadores. El mismo en ambos.",
+      "timeout": "Silencio del otro ordenador, en segundos, tras el cual el enlace se da por perdido. El ordenador de respaldo toma entonces el control.",
+      "takePatch": "Si el ordenador de respaldo toma el patch de audio del ordenador principal (dos interfaces de audio idénticas) o conserva el suyo (interfaces distintas).",
+      "seat": "Lo que este ordenador es en la pareja y lo que está haciendo.",
+      "takeOver": "Pulsación larga: este ordenador envía a partir de ahora y el otro lo sigue.",
+      "handOver": "Pulsación larga: el otro ordenador envía a partir de ahora y este lo sigue.",
+      "keep": "Pulsación larga: este ordenador conserva el espectáculo y el otro lo sigue."
+    }
   }
 }

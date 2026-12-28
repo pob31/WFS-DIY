@@ -1463,5 +1463,26 @@
   },
   "updateBanner": {
     "available": "WFS-DIY v{version} ist verfügbar!"
+  },
+  "redundancy": {
+    "alarm": {
+      "twoMains": "Beide Rechner senden. Wählen Sie den, der die Show behält.",
+      "waiting": "Warten auf den Main-Rechner. Dieser Rechner sendet nichts.",
+      "peerLost": "Der andere Rechner ist verloren. Dieser sendet.",
+      "sameRole": "Der andere Rechner hat dieselbe Rolle wie dieser. Einer muss der Main-Rechner sein, der andere der Backup-Rechner.",
+      "version": "Der andere Rechner verwendet eine andere Version des Links. Installieren Sie auf beiden dieselbe Version von WFS-DIY.",
+      "noPeer": "Der Backup-Rechner braucht die Adresse des Main-Rechners."
+    },
+    "help": {
+      "role": "Die Rolle dieses Rechners in einem Prozessorpaar. Der Main-Rechner sendet; der Backup-Rechner folgt ihm und übernimmt, wenn er verstummt. Auf diesem Rechner gespeichert, nie in der Show.",
+      "peers": "IP-Adresse des Main-Rechners, wie dieser Rechner ihn erreicht. Zwei Adressen, durch ein Leerzeichen getrennt, für zwei Netzwerkwege.",
+      "port": "TCP-Port des Links zwischen den beiden Rechnern. Auf beiden derselbe.",
+      "timeout": "Stille des anderen Rechners in Sekunden, nach der der Link als verloren gilt. Der Backup-Rechner übernimmt dann.",
+      "takePatch": "Ob der Backup-Rechner den Audio-Patch des Main-Rechners übernimmt (zwei identische Audio-Interfaces) oder seinen eigenen behält (verschiedene Interfaces).",
+      "seat": "Was dieser Rechner im Paar ist und was er gerade tut.",
+      "takeOver": "Langes Drücken: Dieser Rechner sendet von nun an, der andere folgt ihm.",
+      "handOver": "Langes Drücken: Der andere Rechner sendet von nun an, dieser folgt ihm.",
+      "keep": "Langes Drücken: Dieser Rechner behält die Show, der andere folgt ihm."
+    }
   }
 }

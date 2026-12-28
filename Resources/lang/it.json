@@ -1335,5 +1335,26 @@
       "gate": "Permetti azioni IA distruttive (modifiche al numero di canali, riconfigurazione delle porte, runDSP, ecc.) E salta la conferma per chiamata per azioni di tier-2 meno distruttive mentre è aperto. Agisce come superinsieme dell'interruttore di auto-conferma di Tier 2. Il riempimento rosso si svuota in 5 minuti, poi si blocca automaticamente.",
       "aiToggle": "Interruttore principale per l'intera integrazione MCP. In OFF, ogni chiamata di strumento IA viene rifiutata; in ON, si applica la normale gestione per tier (l'interruttore delle azioni critiche controlla separatamente le chiamate distruttive)."
     }
+  },
+  "redundancy": {
+    "alarm": {
+      "twoMains": "Entrambi i computer inviano. Scegliere quello che tiene lo spettacolo.",
+      "waiting": "In attesa del computer Main. Questo non invia nulla.",
+      "peerLost": "L'altro computer è perso. Questo invia.",
+      "sameRole": "L'altro computer ha lo stesso ruolo di questo. Uno deve essere il computer Main, l'altro il computer Backup.",
+      "version": "L'altro computer usa un'altra versione del collegamento. Installare la stessa versione di WFS-DIY su entrambi.",
+      "noPeer": "Il computer Backup ha bisogno dell'indirizzo del computer Main."
+    },
+    "help": {
+      "role": "Il ruolo di questo computer in una coppia di processori. Il computer Main invia; il computer Backup lo segue e prende il controllo quando tace. Conservato su questo computer, mai nello spettacolo.",
+      "peers": "Indirizzo IP del computer Main, come questo lo raggiunge. Due indirizzi separati da uno spazio per due percorsi di rete.",
+      "port": "Porta TCP del collegamento tra i due computer. La stessa su entrambi.",
+      "timeout": "Silenzio dell'altro computer, in secondi, dopo il quale il collegamento è considerato perso. Il computer Backup prende allora il controllo.",
+      "takePatch": "Se il computer Backup prende il patch audio del computer Main (due interfacce audio identiche) o tiene il proprio (interfacce diverse).",
+      "seat": "Che cosa è questo computer nella coppia e che cosa sta facendo.",
+      "takeOver": "Pressione lunga: da ora questo computer invia e l'altro lo segue.",
+      "handOver": "Pressione lunga: da ora l'altro computer invia e questo lo segue.",
+      "keep": "Pressione lunga: questo computer tiene lo spettacolo e l'altro lo segue."
+    }
   }
 }

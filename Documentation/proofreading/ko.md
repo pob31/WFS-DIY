@@ -1,6 +1,6 @@
 # Proofreading checklist — Korean (한국어)
 
-Locale: `ko`  |  Total keys: 1201  |  Source: `Resources/lang/en.json` vs `Resources/lang/ko.json`
+Locale: `ko`  |  Total keys: 1216  |  Source: `Resources/lang/en.json` vs `Resources/lang/ko.json`
 
 ## How to use this file
 
@@ -4441,6 +4441,85 @@ Walk through each section. For every entry:
 - **`setToSingle`**
   - EN: Output {num} set to Single
   - KO: 출력 {num}이(가) 단일로 설정됨
+  - [ ] OK    Fix: 
+
+## `redundancy.alarm`
+
+- **`noPeer`**
+  - EN: The backup computer needs the address of the main computer.
+  - KO: Backup 컴퓨터에는 Main 컴퓨터의 주소가 필요합니다.
+  - [ ] OK    Fix: 
+
+- **`peerLost`**
+  - EN: The other computer is lost. This one is sending.
+  - KO: 다른 컴퓨터와의 연결이 끊겼습니다. 이 컴퓨터가 송신하고 있습니다.
+  - [ ] OK    Fix: 
+
+- **`sameRole`**
+  - EN: The other computer has the same role as this one. One must be the main computer, the other the backup computer.
+  - KO: 다른 컴퓨터가 이 컴퓨터와 같은 역할입니다. 하나는 Main 컴퓨터, 다른 하나는 Backup 컴퓨터여야 합니다.
+  - [ ] OK    Fix: 
+
+- **`twoMains`**
+  - EN: Both computers are sending. Choose the one that keeps the show.
+  - KO: 두 컴퓨터가 모두 송신하고 있습니다. 쇼를 유지할 컴퓨터를 선택하세요.
+  - [ ] OK    Fix: 
+
+- **`version`**
+  - EN: The other computer runs another version of the link. Install the same version of WFS-DIY on both.
+  - KO: 다른 컴퓨터의 링크 버전이 다릅니다. 두 컴퓨터에 같은 버전의 WFS-DIY를 설치하세요.
+  - [ ] OK    Fix: 
+
+- **`waiting`**
+  - EN: Waiting for the main computer. This one sends nothing.
+  - KO: Main 컴퓨터를 기다리는 중입니다. 이 컴퓨터는 아무것도 송신하지 않습니다.
+  - [ ] OK    Fix: 
+
+## `redundancy.help`
+
+- **`handOver`**
+  - EN: Long press: the other computer sends from now on, and this one follows it.
+  - KO: 길게 누르기: 이제부터 다른 컴퓨터가 송신하고 이 컴퓨터가 따라갑니다.
+  - [ ] OK    Fix: 
+
+- **`keep`**
+  - EN: Long press: this computer keeps the show, and the other one follows it.
+  - KO: 길게 누르기: 이 컴퓨터가 쇼를 유지하고 다른 컴퓨터가 따라옵니다.
+  - [ ] OK    Fix: 
+
+- **`peers`**
+  - EN: IP address of the main computer, as this one reaches it. Two addresses separated by a space for two network paths.
+  - KO: 이 컴퓨터에서 접속하는 Main 컴퓨터의 IP 주소입니다. 네트워크 경로가 둘이면 주소 두 개를 공백으로 구분합니다.
+  - [ ] OK    Fix: 
+
+- **`port`**
+  - EN: TCP port of the link between the two computers. The same on both.
+  - KO: 두 컴퓨터 사이 링크의 TCP 포트입니다. 양쪽이 같아야 합니다.
+  - [ ] OK    Fix: 
+
+- **`role`**
+  - EN: This computer's part in a pair of processors. The main computer sends; the backup computer follows it and takes over when it falls silent. Kept on this computer, never in the show.
+  - KO: 프로세서 한 쌍에서 이 컴퓨터가 맡는 역할입니다. Main 컴퓨터가 송신하고, Backup 컴퓨터는 이를 따라가다가 응답이 없으면 넘겨받습니다. 이 컴퓨터에 저장되며 쇼에는 저장되지 않습니다.
+  - [ ] OK    Fix: 
+
+- **`seat`**
+  - EN: What this computer is in the pair, and what it is doing.
+  - KO: 페어에서 이 컴퓨터가 무엇이며 무엇을 하고 있는지 보여줍니다.
+  - [ ] OK    Fix: 
+
+- **`takeOver`**
+  - EN: Long press: this computer sends from now on, and the other one follows it.
+  - KO: 길게 누르기: 이제부터 이 컴퓨터가 송신하고 다른 컴퓨터가 따라옵니다.
+  - [ ] OK    Fix: 
+
+- **`takePatch`**
+  - EN: Whether the backup computer takes the audio patch of the main computer (two identical audio interfaces) or keeps its own (different interfaces).
+  - KO: Backup 컴퓨터가 Main 컴퓨터의 오디오 패치를 가져올지(같은 오디오 인터페이스 두 대), 자기 패치를 유지할지(서로 다른 인터페이스) 정합니다.
+  - [ ] OK    Fix: 
+
+- **`timeout`**
+  - EN: Silence from the other computer, in seconds, after which the link counts as lost. The backup computer then takes over.
+  - KO: 다른 컴퓨터가 이 시간(초) 동안 응답하지 않으면 링크가 끊긴 것으로 봅니다. 그러면 Backup 컴퓨터가 넘겨받습니다.
   - [ ] OK    Fix: 
 
 ## `reverbs`

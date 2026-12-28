@@ -1,6 +1,6 @@
 # Proofreading checklist — Japanese (日本語)
 
-Locale: `ja`  |  Total keys: 1201  |  Source: `Resources/lang/en.json` vs `Resources/lang/ja.json`
+Locale: `ja`  |  Total keys: 1216  |  Source: `Resources/lang/en.json` vs `Resources/lang/ja.json`
 
 ## How to use this file
 
@@ -4441,6 +4441,85 @@ Walk through each section. For every entry:
 - **`setToSingle`**
   - EN: Output {num} set to Single
   - JA: 出力 {num} をシングルに設定
+  - [ ] OK    Fix: 
+
+## `redundancy.alarm`
+
+- **`noPeer`**
+  - EN: The backup computer needs the address of the main computer.
+  - JA: Backup コンピューターにはMain コンピューターのアドレスが必要です。
+  - [ ] OK    Fix: 
+
+- **`peerLost`**
+  - EN: The other computer is lost. This one is sending.
+  - JA: もう一方のコンピューターを見失いました。このコンピューターが送信しています。
+  - [ ] OK    Fix: 
+
+- **`sameRole`**
+  - EN: The other computer has the same role as this one. One must be the main computer, the other the backup computer.
+  - JA: もう一方のコンピューターがこのコンピューターと同じ役割です。一方をMain コンピューター、もう一方をBackup コンピューターにしてください。
+  - [ ] OK    Fix: 
+
+- **`twoMains`**
+  - EN: Both computers are sending. Choose the one that keeps the show.
+  - JA: 両方のコンピューターが送信しています。ショーを保持するほうを選んでください。
+  - [ ] OK    Fix: 
+
+- **`version`**
+  - EN: The other computer runs another version of the link. Install the same version of WFS-DIY on both.
+  - JA: もう一方のコンピューターはリンクのバージョンが異なります。両方に同じバージョンの WFS-DIY をインストールしてください。
+  - [ ] OK    Fix: 
+
+- **`waiting`**
+  - EN: Waiting for the main computer. This one sends nothing.
+  - JA: Main コンピューターを待っています。このコンピューターは何も送信しません。
+  - [ ] OK    Fix: 
+
+## `redundancy.help`
+
+- **`handOver`**
+  - EN: Long press: the other computer sends from now on, and this one follows it.
+  - JA: 長押し: 以後もう一方のコンピューターが送信し、このコンピューターが追従します。
+  - [ ] OK    Fix: 
+
+- **`keep`**
+  - EN: Long press: this computer keeps the show, and the other one follows it.
+  - JA: 長押し: このコンピューターがショーを保持し、もう一方が追従します。
+  - [ ] OK    Fix: 
+
+- **`peers`**
+  - EN: IP address of the main computer, as this one reaches it. Two addresses separated by a space for two network paths.
+  - JA: Main コンピューターの IP アドレス(このコンピューターから届くもの)。ネットワーク経路が2つある場合は、アドレスを2つスペースで区切ります。
+  - [ ] OK    Fix: 
+
+- **`port`**
+  - EN: TCP port of the link between the two computers. The same on both.
+  - JA: 2台のコンピューター間のリンクの TCP ポート。両方で同じにします。
+  - [ ] OK    Fix: 
+
+- **`role`**
+  - EN: This computer's part in a pair of processors. The main computer sends; the backup computer follows it and takes over when it falls silent. Kept on this computer, never in the show.
+  - JA: プロセッサーのペアにおけるこのコンピューターの役割。Main コンピューターが送信し、Backup コンピューターはそれに追従して、応答がなくなると引き継ぎます。このコンピューターに保存され、ショーには保存されません。
+  - [ ] OK    Fix: 
+
+- **`seat`**
+  - EN: What this computer is in the pair, and what it is doing.
+  - JA: ペアの中でこのコンピューターが何であり、何をしているか。
+  - [ ] OK    Fix: 
+
+- **`takeOver`**
+  - EN: Long press: this computer sends from now on, and the other one follows it.
+  - JA: 長押し: 以後このコンピューターが送信し、もう一方が追従します。
+  - [ ] OK    Fix: 
+
+- **`takePatch`**
+  - EN: Whether the backup computer takes the audio patch of the main computer (two identical audio interfaces) or keeps its own (different interfaces).
+  - JA: Backup コンピューターがMain コンピューターのオーディオパッチを使う(同じオーディオインターフェース2台)か、自分のパッチを保つ(異なるインターフェース)か。
+  - [ ] OK    Fix: 
+
+- **`timeout`**
+  - EN: Silence from the other computer, in seconds, after which the link counts as lost. The backup computer then takes over.
+  - JA: もう一方のコンピューターからの応答がこの秒数ないと、リンクが切れたと判断します。そのときBackup コンピューターが引き継ぎます。
   - [ ] OK    Fix: 
 
 ## `reverbs`

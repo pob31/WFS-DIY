@@ -5,8 +5,9 @@ Approved 2026-12-28. This file is the shared reference for the four repositories
 | Stage | State |
 |---|---|
 | R0 unattended running | built on `feature/redundancy-unattended` (2026-12-28) |
+| R1 pair settings, link, seat | built on `feature/redundancy-pair-link`, on top of R0 (2026-12-28) |
 | T1 one sender (tablet) | built on the tablet's `feature/two-processors` (2026-12-28); to try on a real tablet |
-| R1 to R9, T2 to T4, PL1 | not started |
+| R2 to R9, T2 to T4, PL1 | not started |
 | G1 to G5 | not started; no edit in Go.dot before its 0.2.15 release |
 
 ## Context
@@ -122,9 +123,14 @@ Each stage is one PR against `main`. New code in `Source/Network/Pair/`; queue-l
 - Left as they are, after reading the code: the two "Audio Processing Active" prompts (quit, and a second launch naming a show) guard a running show and their unanswered state keeps it playing; the import-failed alert only follows a file the operator chose.
 - Checks: self-test `WFS_TEST_LAUNCH_OPTIONS=1`; `tools/validation/control-replay/unattended_check.py`.
 
-**R1. Pair settings, link, seat** (W1 hello, beat, lead, hold)
-- `PairSettings` over `AppSettings`; `PairLink` on the framing of `spatcore/control/osc/OSCTCPReceiver.cpp`; `PairSeat` with the rules above.
-- UI: Redundancy section in the Network tab, seat in the status bar, banner with the buttons. UI text checklist applies (LOC, 17 language files, proofreading, WFS-UI csv).
+**R1. Pair settings, link, seat** (W1 hello, beat, lead, hold, ask) - built
+- `Source/Network/Pair/`: `PairSeat.h` (the rules, pure), `PairLink.h` (the TCP connection, the framing of `spatcore/control/osc/OSCTCPReceiver.cpp`), `PairManager.h` (settings, hello, beats, timeout, commands).
+- As built on the wire: `/pair/hello ,issiiii` (link version, app version, role, sending, fresh, UDP port, OSCQuery port); `/pair/beat ,ii` every 20 ms both ways; `/pair/lead ,s` and `/pair/hold ,s` when a machine starts or stops sending; `/pair/ask ,s` with `hold` or `lead` for an operator's command on the other machine.
+- "Fresh" is a machine that has not been linked and has applied nothing since launch: it follows one that is at work. A main that restarts follows its backup; two that were both at work stay two mains until an operator chooses.
+- Settings in `WFS-DIY.settings`: `pairRole`, `pairPeers`, `pairPort`, `pairTimeoutMs`, `pairTakePatch`. Launch options over them: `--role=`, `--peer=`, `--link-port=`, `--link-timeout=` (seconds).
+- Screen: `Source/gui/RedundancyPanel.h` (the section on the Network tab and the banner), the seat in the status bar. The command button is a long press and shows the one command that fits the seat. Texts in `redundancy.*` of the 17 language files.
+- **Nothing depends on the seat yet.** The section is hidden unless a role is set on that computer (or `pairShowPanel=1`), so that a release before R6 cannot look like a protection.
+- Checks: self-test `WFS_TEST_PAIR=1` (32 seat rules); `tools/validation/control-replay/pair_check.py` (the app as backup and as main against a stand-in peer); `WFS_TEST_PAIR_COMMAND=<takeOver|handOver|keep>@<ms>` gives a command without the screen.
 
 **R2. Gate and hold**
 - Gate: while following, receive threads put datagrams in a bounded hold-back ring instead of `OSCIngestQueue::push`. Let through: `/remote/pong`, `/remote/heartbeatAck`, `/remote/disconnect`, `/wfs/pair/*`.

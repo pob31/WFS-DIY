@@ -3,6 +3,7 @@
 #include <JuceHeader.h>
 #include <map>
 #include "../WfsParameters.h"
+#include "RedundancyPanel.h"
 #include "TypedTextField.h"
 #include "../Accessibility/TTSManager.h"
 #include "StatusBar.h"
@@ -1679,6 +1680,9 @@ class NetworkTab : public juce::Component,
 public:
     using NetworkLogWindowCallback = std::function<void()>;
     using MCPHistoryWindowCallback = std::function<void()>;
+    /** The Redundancy section: MainComponent feeds it the pair and takes its commands. */
+    RedundancyPanel& getRedundancyPanel() noexcept { return redundancyPanel; }
+
     NetworkTab(WfsParameters& params, StatusBar* statusBarPtr = nullptr)
         : parameters(params), statusBar(statusBarPtr)
     {
@@ -1731,6 +1735,18 @@ public:
         // Phase 1 minimum-viable UI: status read-out + two buttons. Strings
         // are hardcoded for now; localization keys land in the i18n pass
         // that's already on the project's translation TODO.
+        // A main and a backup processor: this computer's part (RedundancyPanel.h).
+        // Behind the help cards, which open over this corner of the column.
+        addAndMakeVisible(redundancyPanel);
+        redundancyPanel.toBack();
+        redundancyPanel.onHelpText = [this] (const juce::String& help)
+        {
+            if (statusBar == nullptr)
+                return;
+            if (help.isEmpty())  statusBar->clearText();
+            else                 statusBar->setHelpText(help);
+        };
+
         addAndMakeVisible(mcpServerLabel);
         mcpServerLabel.setText(LOC("ai.server.label"), juce::dontSendNotification);
 
@@ -2441,6 +2457,12 @@ public:
         }
         leftY += rowHeight + spacing;
 
+        // --- Redundancy: a main and a backup processor ---
+        leftY += scaled(15);
+        redundancyPanel.setRowMetrics(rowHeight, spacing, layoutScale);
+        redundancyPanel.setBounds(leftX, leftY, leftColumnWidth, redundancyPanel.getIdealHeight());
+        leftY += redundancyPanel.getHeight() + spacing;
+
         // Help cards — anchored to the bottom of their respective column.
         // The MCP card lives in the right column so that opening it leaves
         // the AI / MCP Server control row in the left column visible.
@@ -2743,6 +2765,7 @@ private:
     // MCP Server: a "MCP Server:" label + a clickable URL button (acts as
     // both live status read-out and copy-on-click), the AI History opener,
     // and the Phase 6 tier controls — all on one row.
+    RedundancyPanel redundancyPanel;
     juce::Label mcpServerLabel;
     juce::TextButton mcpUrlButton;
     juce::TextButton mcpOpenLogButton;

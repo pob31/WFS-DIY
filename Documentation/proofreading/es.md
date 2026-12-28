@@ -1,6 +1,6 @@
 # Proofreading checklist — Spanish (Español)
 
-Locale: `es`  |  Total keys: 1201  |  Source: `Resources/lang/en.json` vs `Resources/lang/es.json`
+Locale: `es`  |  Total keys: 1216  |  Source: `Resources/lang/en.json` vs `Resources/lang/es.json`
 
 ## How to use this file
 
@@ -4441,6 +4441,85 @@ Walk through each section. For every entry:
 - **`setToSingle`**
   - EN: Output {num} set to Single
   - ES: Salida {num} configurada como Individual
+  - [ ] OK    Fix: 
+
+## `redundancy.alarm`
+
+- **`noPeer`**
+  - EN: The backup computer needs the address of the main computer.
+  - ES: El ordenador Backup necesita la dirección del ordenador Main.
+  - [ ] OK    Fix: 
+
+- **`peerLost`**
+  - EN: The other computer is lost. This one is sending.
+  - ES: Se ha perdido el otro ordenador. Este envía.
+  - [ ] OK    Fix: 
+
+- **`sameRole`**
+  - EN: The other computer has the same role as this one. One must be the main computer, the other the backup computer.
+  - ES: El otro ordenador tiene la misma función que este. Uno debe ser el ordenador Main y el otro el ordenador Backup.
+  - [ ] OK    Fix: 
+
+- **`twoMains`**
+  - EN: Both computers are sending. Choose the one that keeps the show.
+  - ES: Los dos ordenadores envían. Elija el que conserva el espectáculo.
+  - [ ] OK    Fix: 
+
+- **`version`**
+  - EN: The other computer runs another version of the link. Install the same version of WFS-DIY on both.
+  - ES: El otro ordenador usa otra versión del enlace. Instale la misma versión de WFS-DIY en los dos.
+  - [ ] OK    Fix: 
+
+- **`waiting`**
+  - EN: Waiting for the main computer. This one sends nothing.
+  - ES: Esperando al ordenador Main. Este no envía nada.
+  - [ ] OK    Fix: 
+
+## `redundancy.help`
+
+- **`handOver`**
+  - EN: Long press: the other computer sends from now on, and this one follows it.
+  - ES: Pulsación larga: el otro ordenador envía a partir de ahora y este lo sigue.
+  - [ ] OK    Fix: 
+
+- **`keep`**
+  - EN: Long press: this computer keeps the show, and the other one follows it.
+  - ES: Pulsación larga: este ordenador conserva el espectáculo y el otro lo sigue.
+  - [ ] OK    Fix: 
+
+- **`peers`**
+  - EN: IP address of the main computer, as this one reaches it. Two addresses separated by a space for two network paths.
+  - ES: Dirección IP del ordenador Main, tal como este la alcanza. Dos direcciones separadas por un espacio para dos caminos de red.
+  - [ ] OK    Fix: 
+
+- **`port`**
+  - EN: TCP port of the link between the two computers. The same on both.
+  - ES: Puerto TCP del enlace entre los dos ordenadores. El mismo en ambos.
+  - [ ] OK    Fix: 
+
+- **`role`**
+  - EN: This computer's part in a pair of processors. The main computer sends; the backup computer follows it and takes over when it falls silent. Kept on this computer, never in the show.
+  - ES: La función de este ordenador en una pareja de procesadores. El ordenador Main envía; el ordenador Backup lo sigue y toma el control cuando calla. Se guarda en este ordenador, nunca en el espectáculo.
+  - [ ] OK    Fix: 
+
+- **`seat`**
+  - EN: What this computer is in the pair, and what it is doing.
+  - ES: Lo que este ordenador es en la pareja y lo que está haciendo.
+  - [ ] OK    Fix: 
+
+- **`takeOver`**
+  - EN: Long press: this computer sends from now on, and the other one follows it.
+  - ES: Pulsación larga: este ordenador envía a partir de ahora y el otro lo sigue.
+  - [ ] OK    Fix: 
+
+- **`takePatch`**
+  - EN: Whether the backup computer takes the audio patch of the main computer (two identical audio interfaces) or keeps its own (different interfaces).
+  - ES: Si el ordenador Backup toma el patch de audio del ordenador Main (dos interfaces de audio idénticas) o conserva el suyo (interfaces distintas).
+  - [ ] OK    Fix: 
+
+- **`timeout`**
+  - EN: Silence from the other computer, in seconds, after which the link counts as lost. The backup computer then takes over.
+  - ES: Silencio del otro ordenador, en segundos, tras el cual el enlace se da por perdido. El ordenador Backup toma entonces el control.
   - [ ] OK    Fix: 
 
 ## `reverbs`

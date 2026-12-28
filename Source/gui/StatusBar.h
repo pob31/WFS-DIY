@@ -39,6 +39,11 @@ public:
         addAndMakeVisible(statusLabel);
         statusLabel.setJustificationType(juce::Justification::centredLeft);
 
+        // A main or a backup processor says what it is; hidden with no role
+        addChildComponent(pairLabel);
+        pairLabel.setJustificationType(juce::Justification::centredRight);
+        pairLabel.setMinimumHorizontalScale(0.7f);
+
         setSize(800, 30);
     }
 
@@ -64,8 +69,15 @@ public:
         selectorArea.removeFromLeft(sc(5));
         modeSelector.setBounds(selectorArea.removeFromLeft(sc(100)));
 
-        // Status text on the left
+        // The pair's seat, when there is one
         area.removeFromRight(sc(10)); // spacing
+        if (pairLabel.isVisible())
+        {
+            pairLabel.setBounds(area.removeFromRight(sc(170)));
+            area.removeFromRight(sc(10));
+        }
+
+        // Status text on the left
         statusLabel.setBounds(area);
     }
 
@@ -99,6 +111,20 @@ public:
 
     DisplayMode getCurrentMode() const { return currentMode; }
 
+    /** "Backup - following", in the colour of how things are; empty hides it. */
+    void setPairSeat(const juce::String& seat, juce::Colour colour)
+    {
+        const bool wanted = seat.isNotEmpty();
+        pairLabel.setText(seat, juce::dontSendNotification);
+        pairLabel.setColour(juce::Label::textColourId, colour);
+
+        if (wanted != pairLabel.isVisible())
+        {
+            pairLabel.setVisible(wanted);
+            resized();
+        }
+    }
+
 private:
     void timerCallback() override
     {
@@ -126,6 +152,7 @@ private:
     juce::Label modeLabel;
     juce::ComboBox modeSelector;
     juce::Label statusLabel;
+    juce::Label pairLabel;
 
     DisplayMode currentMode = DisplayMode::Help;
     juce::String currentHelpText;

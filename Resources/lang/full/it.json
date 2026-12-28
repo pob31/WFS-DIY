@@ -3383,5 +3383,57 @@
     "noDisplay": "Nessun display: scegline uno o identifica gli schermi",
     "reading": "In funzione",
     "empty": "Nessuno schermo touch collegato."
+  },
+  "redundancy": {
+    "section": "Ridondanza",
+    "thisComputer": "Impostazione di questo computer, non dello spettacolo",
+    "labels": {
+      "role": "Ruolo:",
+      "roleNone": "Nessuno",
+      "roleMain": "Principale",
+      "roleBackup": "Riserva",
+      "peers": "Indirizzo del principale:",
+      "port": "Porta del collegamento:",
+      "timeout": "Collegamento perso dopo:",
+      "seconds": "s",
+      "patchTaken": "Patch audio: quello del principale",
+      "patchOwn": "Patch audio: quello di questo computer",
+      "linkedTo": "collegato a {peer}",
+      "notLinked": "non collegato"
+    },
+    "seat": {
+      "notPaired": "Non abbinato",
+      "mainSending": "Principale - invia",
+      "mainAlone": "Principale - solo",
+      "mainFollowing": "Principale - segue",
+      "backupFollowing": "Riserva - segue",
+      "backupWaiting": "Riserva - attende",
+      "backupSending": "Riserva - invia",
+      "twoMains": "Due principali!"
+    },
+    "buttons": {
+      "takeOver": "Prendi il controllo",
+      "handOver": "Cedi il controllo",
+      "keep": "Rendi questo il principale"
+    },
+    "alarm": {
+      "twoMains": "Entrambi i computer inviano. Scegliere quello che tiene lo spettacolo.",
+      "waiting": "In attesa del computer principale. Questo non invia nulla.",
+      "peerLost": "L'altro computer è perso. Questo invia.",
+      "sameRole": "L'altro computer ha lo stesso ruolo di questo. Uno deve essere il computer principale, l'altro il computer di riserva.",
+      "version": "L'altro computer usa un'altra versione del collegamento. Installare la stessa versione di WFS-DIY su entrambi.",
+      "noPeer": "Il computer di riserva ha bisogno dell'indirizzo del computer principale."
+    },
+    "help": {
+      "role": "Il ruolo di questo computer in una coppia di processori. Il computer principale invia; il computer di riserva lo segue e prende il controllo quando tace. Conservato su questo computer, mai nello spettacolo.",
+      "peers": "Indirizzo IP del computer principale, come questo lo raggiunge. Due indirizzi separati da uno spazio per due percorsi di rete.",
+      "port": "Porta TCP del collegamento tra i due computer. La stessa su entrambi.",
+      "timeout": "Silenzio dell'altro computer, in secondi, dopo il quale il collegamento è considerato perso. Il computer di riserva prende allora il controllo.",
+      "takePatch": "Se il computer di riserva prende il patch audio del computer principale (due interfacce audio identiche) o tiene il proprio (interfacce diverse).",
+      "seat": "Che cosa è questo computer nella coppia e che cosa sta facendo.",
+      "takeOver": "Pressione lunga: da ora questo computer invia e l'altro lo segue.",
+      "handOver": "Pressione lunga: da ora l'altro computer invia e questo lo segue.",
+      "keep": "Pressione lunga: questo computer tiene lo spettacolo e l'altro lo segue."
+    }
   }
 }

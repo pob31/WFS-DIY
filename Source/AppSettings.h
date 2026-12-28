@@ -228,6 +228,17 @@ struct AppSettings
           pairPort       the main listens on it, the backup dials it (8002)
           pairTimeoutMs  silence that loses the link (1000)
           pairTakePatch  a backup takes the main's audio patch (true) */
+    /** The Redundancy section of the Network tab is shown where a role is set,
+        or where this says so (pairShowPanel=1). Until the stages that make a
+        following backup real are in, a computer that was never set up as part
+        of a pair shows nothing of it: a section that only looked like a
+        protection would be worse than none. */
+    static bool getPairShowPanel()
+    {
+        juce::PropertiesFile props (getOptions());
+        return props.getBoolValue ("pairShowPanel", false);
+    }
+
     static juce::String getPairRole()
     {
         juce::PropertiesFile props (getOptions());
