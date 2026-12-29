@@ -1986,6 +1986,15 @@ def main() -> int:
                     say(summary_after, 3)
                     v = verdict()
                     check(v[0] == 0 and v[2] == "media files (1)", f"step (backup): and the verdict says so ({v})")
+
+                    # A main that no longer says what its show comes to: what was found is not
+                    # known to hold, and is no longer said
+                    time.sleep(33.0)
+                    v = verdict()
+                    check(v[0] == -1 and v[2] == "", f"step (backup): not compared for half a minute, it no longer says what it found ({v})")
+                    check(run.wait("Pair: the two shows have not been compared for", 3.0)
+                          and "the other computer does not say what its show comes to" in run.text(),
+                          "step (backup): and its log says what is in the way")
             finally:
                 run.end()
                 if peer is not None:

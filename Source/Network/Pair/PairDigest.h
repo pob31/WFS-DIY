@@ -17,8 +17,9 @@
     Left out of the numbers:
       - what is the computer's and not the show's (TreeMirror::isOfThisComputer,
         Show::isAPartOfThisComputer): the patch, the monitoring, the screen;
-      - what each computer works out from its own input: the position of an
-        input that follows a tracker (`leftOut`, set by the app).
+      - what each computer works out from its own input: the offset and the
+        rotation of an input that follows a tracker (Digest::isATrackersValue,
+        through `leftOut`, set by the app).
 
     A value is counted as the number it reads as, so that 1, 1.0 and the text
     "1.0" a show file holds are the same value on both sides.
@@ -80,11 +81,17 @@ namespace Digest
             return mix (mix (start, juce::uint64 (1)), text);
 
         const double d = number ? static_cast<double> (value) : text.getDoubleValue();
+        float f = std::isfinite (d) ? static_cast<float> (d) : 0.0f;
+
+        // Whole once rounded to a float: 2.9999999999999996 is 3, as the show
+        // file that says "3.0" has it. (Beyond what a float holds exactly,
+        // whole numbers are counted as they are: a colour, an address.)
+        if (std::isfinite (d) && std::abs (d) < 16777216.0 && f == std::floor (f))
+            return mix (mix (start, juce::uint64 (2)), static_cast<juce::uint64> (static_cast<juce::int64> (f)));
 
         if (std::isfinite (d) && d == std::floor (d) && std::abs (d) < 9.0e15)
             return mix (mix (start, juce::uint64 (2)), static_cast<juce::uint64> (static_cast<juce::int64> (d)));
 
-        float f = std::isfinite (d) ? static_cast<float> (d) : 0.0f;
         juce::uint32 bits = 0;
         std::memcpy (&bits, &f, sizeof (bits));
         return mix (mix (start, juce::uint64 (std::isfinite (d) ? 3 : 4)), juce::uint64 (bits));
@@ -113,6 +120,22 @@ namespace Digest
                 sum = mix (sum, of (child, leftOut));
 
         return sum;
+    }
+
+    /** What a tracker writes, on each computer from that computer's own
+        tracker input: the offset of an input that follows one, and its
+        rotation (PSN, RTTrP). The input's own position is the show's. */
+    inline bool isATrackersValue (const juce::ValueTree& node, const juce::Identifier& property)
+    {
+        static const juce::Identifier ox ("inputOffsetX"), oy ("inputOffsetY"), oz ("inputOffsetZ"), rotation ("inputRotation"),
+                                      active ("inputTrackingActive"), position ("Position");
+
+        if (property != ox && property != oy && property != oz && property != rotation)
+            return false;
+
+        // The switch is on the input's Position; the rotation is on a part beside it
+        const auto holder = node.hasProperty (active) ? node : node.getParent().getChildWithName (position);
+        return static_cast<int> (holder.getProperty (active, 0)) != 0;
     }
 
     inline juce::String asText (juce::uint64 sum)
@@ -248,6 +271,14 @@ public:
     /** The numbers as last worked out, which may be behind the show: for a
         summary that says in the same breath that the show is not at rest. */
     const Sums& last() const noexcept                    { return sums; }
+
+    /** What is left out has changed for the whole show (tracking switched on
+        or off): everything is worked out again, and the show is not at rest. */
+    void everythingChanged()
+    {
+        layoutStale = true;
+        touched ("what is left out");
+    }
 
     /** How long ago anything that counts last changed. */
     juce::uint32 quietForMs() const noexcept

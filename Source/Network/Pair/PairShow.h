@@ -276,6 +276,8 @@ inline void applyDifferences (juce::ValueTree live, const juce::ValueTree& incom
     if (! sameChildren && heldByTabs)
     {
         juce::StringArray seen;
+        juce::Array<juce::ValueTree> inOrder;       // this computer's pieces, in the order the other one has them
+        juce::Array<juce::ValueTree> added;
 
         for (const auto& child : incoming)
         {
@@ -300,6 +302,7 @@ inline void applyDifferences (juce::ValueTree live, const juce::ValueTree& incom
             if (mine.isValid())
             {
                 applyDifferences (mine, child, takePatch, applied);
+                inOrder.add (mine);
             }
             else
             {
@@ -308,7 +311,34 @@ inline void applyDifferences (juce::ValueTree live, const juce::ValueTree& incom
                 live.appendChild (piece, nullptr);
                 applied.note (piece, "(added)");
                 ++applied.reshaped;
+                inOrder.add (piece);
+                added.add (piece);
             }
+        }
+
+        // The same order as on the other computer: moved, which keeps each
+        // node the node it is. (A part made on first use, the cluster LFO
+        // presets, is not at the same place on two computers.)
+        int at = 0, moved = 0;
+        for (const auto& piece : inOrder)
+        {
+            while (at < live.getNumChildren() && isAPartOfThisComputer (live.getChild (at)))
+                ++at;
+
+            const int from = live.indexOf (piece);
+            if (from >= 0 && from != at)
+            {
+                live.moveChild (from, at, nullptr);
+                if (! added.contains (piece))
+                    ++moved;        // (a piece that was just added is counted already)
+            }
+            ++at;
+        }
+
+        if (moved > 0)
+        {
+            applied.note (live, "(its pieces in the other computer's order)");
+            ++applied.reshaped;
         }
     }
     else if (! sameChildren)

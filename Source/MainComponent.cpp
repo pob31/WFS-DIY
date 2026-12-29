@@ -15896,10 +15896,14 @@ void MainComponent::pairScanMedia()
                 const auto name = file.getFileName();
                 if (name.startsWithChar ('.') || name.equalsIgnoreCase ("Thumbs.db") || name.equalsIgnoreCase ("desktop.ini"))
                     continue;       // what a file browser leaves behind
-                if (entries.size() < 4000)
+                if (entries.size() < 100000)
                     entries.add (file.getRelativePathFrom (folder).replaceCharacter ('\\', '/') + "|" + juce::String (file.getSize()));
             }
+
+        // In order first, cut after: two systems do not list a folder in the
+        // same order, and must keep the same ones
         entries.sort (false);
+        entries.removeRange (4000, entries.size());
 
         if (juce::MessageManager::getInstanceWithoutCreating() != nullptr)
             juce::MessageManager::callAsync ([safe, folder, entries]
@@ -15922,6 +15926,7 @@ void MainComponent::pairMediaScanned (const juce::File& folder, const juce::Stri
         pairMediaCompareDue = true;
     }
     pairMediaMineKnown = true;
+    pairMediaFolder = folder;
 }
 
 void MainComponent::applyPairStepFrame (const juce::OSCMessage& message)
@@ -15945,7 +15950,7 @@ void MainComponent::applyPairStepFrame (const juce::OSCMessage& message)
 
         for (int i = 4; i + 1 < message.size() && pairLeaderSums.names.size() < 64; i += 2)
         {
-            pairLeaderSums.names.add (text (i));
+            pairLeaderSums.names.add (text (i).substring (0, 64));      // they are said in the log and on the screen
             pairLeaderSums.sums.add (static_cast<juce::uint64> (text (i + 1).getHexValue64()));
         }
 
@@ -15956,6 +15961,7 @@ void MainComponent::applyPairStepFrame (const juce::OSCMessage& message)
     {
         const int inStep = juce::jlimit (-1, 1, number (0));
         const auto differs = text (2).substring (0, 300);
+        pairPeerVerdictAtMs = juce::jmax (juce::uint32 (1), juce::Time::getMillisecondCounter());
         pairPeerDevice = number (4) != 0 ? text (5).substring (0, 200) : juce::String();
         pairPeerXruns = number (6);
         pairPeerCpu = number (7);
@@ -15994,6 +16000,7 @@ void MainComponent::pollPairStep()
         pairLeaderSummaryAtMs = 0;
         pairLeaderSummaryNew = false;
         pairStepComparedMs = 0;
+        pairPeerVerdictAtMs = 0;
         pairMediaTheirsKnown = false;
         pairMediaMissing.clear();
         pairMediaToSend = true;
@@ -16005,20 +16012,29 @@ void MainComponent::pollPairStep()
 
     if (pairDigest == nullptr)
     {
-        pairDigest = std::make_unique<Pair::ShowDigest> (parameters.getValueTreeState().getState());
+        // A part of the show that is only made when something first asks for
+        // it: made now on both, or the one that has it differs for ever from
+        // the one that has not
+        parameters.getValueTreeState().getClusterLFOPresetsSection();
 
-        // An input that follows a tracker is where this computer's own tracker
-        // input puts it: each of the two has its own (the plan's "Tracking")
-        pairDigest->leftOut = [] (const juce::ValueTree& node, const juce::Identifier& property)
+        pairTrackingOn = parameters.getValueTreeState().getIntParameter (WFSParameterIDs::trackingEnabled) != 0;
+        pairDigest = std::make_unique<Pair::ShowDigest> (parameters.getValueTreeState().getState());
+        pairDigest->leftOut = [this] (const juce::ValueTree& node, const juce::Identifier& property)
         {
-            return (property == WFSParameterIDs::inputPositionX || property == WFSParameterIDs::inputPositionY
-                    || property == WFSParameterIDs::inputPositionZ)
-                && static_cast<int> (node.getProperty (WFSParameterIDs::inputTrackingActive, 0)) != 0;
+            return pairTrackingOn && Pair::Digest::isATrackersValue (node, property);
         };
 
         // Hidden diagnostic: WFS_TEST_PAIR_COUNTED=1 logs every change that counts
         if (std::getenv ("WFS_TEST_PAIR_COUNTED") != nullptr)
             pairDigest->onCounted = [] (const juce::String& what) { WFSLogger::getInstance().logInfo ("Pair: counted " + what); };
+    }
+
+    // This show's media files: every 15 s, and at once for another show's folder
+    if (pairMediaMineKnown && pairMediaFolder != parameters.getFileManager().getProjectFolder())
+    {
+        pairMediaMineKnown = false;
+        pairMediaMissing.clear();
+        pairMediaScannedMs = now - 20000;
     }
 
     if (now - pairMediaScannedMs > 15000 && ! pairMediaScanning)
@@ -16028,14 +16044,37 @@ void MainComponent::pollPairStep()
         return;
     pairStepSaidMs = now;
 
+    // What a tracker writes is each computer's own (the plan's "Tracking"),
+    // while the show's tracking is on: switched, every number is another
+    if (const bool trackingOn = parameters.getValueTreeState().getIntParameter (WFSParameterIDs::trackingEnabled) != 0;
+        trackingOn != pairTrackingOn)
+    {
+        pairTrackingOn = trackingOn;
+        pairDigest->everythingChanged();
+    }
+
     // Nothing is worked out while the show moves: the other computer does not
     // compare then, and a fader in motion costs nothing more here
     static constexpr juce::uint32 restMs = 700;
 
     if (leading)
     {
+        // Nothing of when this machine followed is kept: the next time it does starts afresh
         pairManager.setStep (-1, {}, true);
         pairStepState = -1;
+        pairStepDiffers.clear();
+        pairStepMisses = 0;
+        pairStepAskedFor.clear();
+        pairStepComparedMs = 0;
+        pairLeaderSummaryAtMs = 0;
+
+        // A follower that says nothing any more is not known to hold the same show
+        if (pairPeerVerdictAtMs != 0 && now - pairPeerVerdictAtMs > 3000)
+        {
+            pairPeerVerdictAtMs = 0;
+            pairPeerStepLogged = -2;
+            pairManager.setPeerStep (-1, {}, -1);
+        }
 
         // At rest for that long: nothing of the show changed, and no show is
         // about to go to the other computer
@@ -16081,6 +16120,7 @@ void MainComponent::pollPairStep()
     // THE ONE THAT FOLLOWS COMPARES, and only when both are at rest: a value
     // on its way from one to the other is not a difference
     pairManager.setPeerStep (-1, {}, -1);
+    pairPeerVerdictAtMs = 0;
 
     const bool fresh = pairLeaderSummaryAtMs != 0 && now - pairLeaderSummaryAtMs < 2000;
     const bool hereAtRest = pairDigest->quietForMs() >= restMs && (oscManager == nullptr || oscManager->isPairQueueEmpty())
@@ -16111,8 +16151,10 @@ void MainComponent::pollPairStep()
             pairStepDiffers = differing.joinIntoString (", ");
 
             // The leader's show mends it, when it can be mended: asked once
-            // for what differs, and again after five minutes if it still does
-            if (pairStepDiffers != pairStepAskedFor || now - pairStepAskedMs > 300000)
+            // for what differs, and again after five minutes if it still does.
+            // Never more often than every 30 s, whatever the other one says differs.
+            if ((pairStepDiffers != pairStepAskedFor && (pairStepAskedFor.isEmpty() || now - pairStepAskedMs > 30000))
+                || now - pairStepAskedMs > 300000)
             {
                 pairStepAskedFor = pairStepDiffers;
                 pairStepAskedMs = now;
@@ -16120,14 +16162,27 @@ void MainComponent::pollPairStep()
             }
         }
     }
-    else if (fresh && now - pairStepComparedMs > 30000 && now - pairStepRestlessSaidMs > 120000)
+    else if (now - pairStepComparedMs > 30000)
     {
-        // Never at rest: said, with what keeps moving, since nothing is being compared
-        pairStepRestlessSaidMs = now;
-        WFSLogger::getInstance().logInfo ("Pair: the two shows have not been compared for "
-                                          + juce::String (static_cast<int> ((now - pairStepComparedMs) / 1000)) + " s: "
-                                          + (hereAtRest ? juce::String ("the other computer's show keeps changing")
-                                                        : "this computer's show keeps changing (last: " + pairDigest->lastChanged() + ")"));
+        // NOT COMPARED FOR HALF A MINUTE: what was found then is not known to
+        // hold now, and is no longer said. The log says what is in the way.
+        pairStepState = -1;
+        pairStepDiffers.clear();
+        pairStepMisses = 0;
+
+        if (now - pairStepRestlessSaidMs > 120000)
+        {
+            pairStepRestlessSaidMs = now;
+            const auto why = ! fresh                                    ? juce::String ("the other computer does not say what its show comes to")
+                           : pairSeatAwaited || pairSeatNextPart != 0 || pairRealignWhy.isNotEmpty()
+                                                                        ? juce::String ("the other computer's show was asked for and has not come")
+                           : (oscManager != nullptr && ! oscManager->isPairQueueEmpty())
+                                                                        ? juce::String ("what the other computer sent is still being acted on here")
+                           : pairDigest->quietForMs() < restMs          ? "this computer's show keeps changing (last: " + pairDigest->lastChanged() + ")"
+                                                                        : juce::String ("the other computer's show keeps changing");
+            WFSLogger::getInstance().logInfo ("Pair: the two shows have not been compared for "
+                                              + juce::String (static_cast<int> ((now - pairStepComparedMs) / 1000)) + " s: " + why);
+        }
     }
     pairLeaderSummaryNew = false;
 

@@ -712,6 +712,29 @@ inline void runShow (const Check& check)
         check (again.values == 0 && again.reshaped == 0, "and taken again it writes nothing");
     }
 
+    // The same sections in another order (one of them was made later on one
+    // computer): put in the other computer's order, each still the node it was
+    {
+        auto mine = build (2, 1.0, 2, "0,1;1,0");
+        auto theirs = build (2, 1.0, 0, "1,0;0,1");
+        auto config = mine.getChildWithName ("Config");
+        const auto io = config.getChildWithName ("IO"), stage = config.getChildWithName ("Stage");
+        config.moveChild (config.indexOf (stage), 0, nullptr);          // Stage, IO, UI
+        mine.moveChild (mine.indexOf (mine.getChildWithName ("Inputs")), 0, nullptr);
+        const auto p = Show::pack (theirs);
+        const auto incoming = Show::unpack (p.getData(), p.getSize());
+
+        Show::Applied applied;
+        Show::applyDifferences (mine, incoming, false, applied);
+        check (config.getChild (0) == io && config.getChild (1) == stage && config.getParent() == mine
+                   && mine.getChild (0) == config && mine.getChild (1).hasType ("Inputs") && applied.values == 0 && applied.reshaped == 2,
+               "sections in another order are put in the other computer's order, each still the node it was");
+
+        Show::Applied again;
+        Show::applyDifferences (mine, incoming, false, again);
+        check (again.values == 0 && again.reshaped == 0, "and then nothing is left to do");
+    }
+
     // Other channels: another layout, and the show is taken whole, keeping the computer's own
     {
         auto more = build (4, 5.0, 0, "1,0,0;0,1,0");
@@ -754,8 +777,10 @@ inline void runDigest (const Check& check)
     check (Digest::ofValue (1) == Digest::ofValue (1.0) && Digest::ofValue (1) == Digest::ofValue ("1")
                && Digest::ofValue (1) == Digest::ofValue ("1.0") && Digest::ofValue (true) == Digest::ofValue (1)
                && Digest::ofValue (static_cast<double> (0.1f)) == Digest::ofValue ("0.1")
-               && Digest::ofValue (-2.5) == Digest::ofValue ("-2.50"),
-           "a number counts the same as a whole number, as a decimal one, as a show file's text, as a slider's float");
+               && Digest::ofValue (-2.5) == Digest::ofValue ("-2.50")
+               && Digest::ofValue (2.9999999999999996) == Digest::ofValue ("3.0") && Digest::ofValue (-0.0) == Digest::ofValue (0),
+           "a number counts the same as a whole number, as a decimal one, as a show file's text, as a slider's float, "
+           "as the sum that falls a hair short of it");
     check (Digest::ofValue (1) != Digest::ofValue (2) && Digest::ofValue (0.1) != Digest::ofValue (0.2)
                && Digest::ofValue ("0,1") != Digest::ofValue ("0.1") && Digest::ofValue ("abc") != Digest::ofValue ("abd")
                && Digest::ofValue (16777217) != Digest::ofValue (16777216) && Digest::ofValue ("1-2") != Digest::ofValue (1)
@@ -774,13 +799,16 @@ inline void runDigest (const Check& check)
 
         for (int i = 1; i <= 3; ++i)
         {
-            juce::ValueTree in ("Input"), position ("Position");
+            juce::ValueTree in ("Input"), position ("Position"), directivity ("Directivity");
             in.setProperty ("id", i, nullptr);
             position.setProperty ("inputPositionX", x + i, nullptr);
             position.setProperty ("inputPositionY", 0.5f * static_cast<float> (i), nullptr);
+            position.setProperty ("inputOffsetX", 0.0, nullptr);
             position.setProperty ("inputTrackingActive", i == 3 ? 1 : 0, nullptr);
             position.setProperty ("inputSolo", scheme, nullptr);
+            directivity.setProperty ("inputRotation", 0, nullptr);
             in.appendChild (position, nullptr);
+            in.appendChild (directivity, nullptr);
             list.appendChild (in, nullptr);
         }
 
@@ -796,9 +824,15 @@ inline void runDigest (const Check& check)
         return show;
     };
 
+    // The app's own rule: what a tracker writes on an input that follows one
     const Digest::LeftOut tracked = [] (const juce::ValueTree& node, const juce::Identifier& property)
     {
-        return property.toString().startsWith ("inputPosition") && static_cast<int> (node.getProperty ("inputTrackingActive", 0)) != 0;
+        return Digest::isATrackersValue (node, property);
+    };
+
+    auto rotationOf = [] (const juce::ValueTree& show, int id)
+    {
+        return show.getChildWithName ("Inputs").getChildWithProperty ("id", id).getChildWithName ("Directivity");
     };
 
     auto positionOf = [] (const juce::ValueTree& show, int id)
@@ -814,7 +848,8 @@ inline void runDigest (const Check& check)
     follower.getChildWithName ("Config").getChildWithName ("IO").setProperty ("algorithmDSP", 2, nullptr);
     follower.getChildWithName ("AudioPatch").setProperty ("patchData", "0,1;1,0", nullptr);
     positionOf (follower, 1).setProperty ("inputSolo", 1, nullptr);
-    positionOf (follower, 3).setProperty ("inputPositionX", 99.0, nullptr);     // its own tracker's
+    positionOf (follower, 3).setProperty ("inputOffsetX", 99.0, nullptr);       // its own tracker's
+    rotationOf (follower, 3).setProperty ("inputRotation", 45, nullptr);
 
     ShowDigest mine (leader), theirs (follower);
     mine.leftOut = tracked;
@@ -828,6 +863,15 @@ inline void runDigest (const Check& check)
     check (mine.get().sums[1] == Digest::of (leader.getChildWithName ("Inputs"), tracked),
            "a section's number is the number of the whole of it");
 
+    // A tracked input's own position is the show's, and so is the offset of one that follows no tracker
+    positionOf (follower, 3).setProperty ("inputPositionX", 50.0, nullptr);
+    check (mine.get().differingFrom (theirs.get()) == juce::StringArray ({ "Inputs" }), "the position a tracked input has in the show counts");
+    positionOf (follower, 3).setProperty ("inputPositionX", 4.0, nullptr);
+    positionOf (follower, 1).setProperty ("inputOffsetX", 0.5, nullptr);
+    check (mine.get().differingFrom (theirs.get()) == juce::StringArray ({ "Inputs" }), "and the offset of an input that follows no tracker");
+    positionOf (follower, 1).setProperty ("inputOffsetX", 0.0, nullptr);
+    check (mine.get().differingFrom (theirs.get()).isEmpty(), "put back, the two agree");
+
     // One value: its section, and only the channel it is in is worked out again
     const auto before = theirs.getItemsWorkedOut();
     positionOf (follower, 2).setProperty ("inputPositionX", 7.25, nullptr);
@@ -840,20 +884,29 @@ inline void runDigest (const Check& check)
     const auto worked = theirs.getItemsWorkedOut();
     juce::Thread::sleep (30);
     const auto quietBefore = theirs.quietForMs();
-    positionOf (follower, 3).setProperty ("inputPositionX", -4.0, nullptr);
+    positionOf (follower, 3).setProperty ("inputOffsetX", -4.0, nullptr);
+    rotationOf (follower, 3).setProperty ("inputRotation", 90, nullptr);
     positionOf (follower, 1).setProperty ("inputSolo", 0, nullptr);
     follower.getChildWithName ("AudioPatch").setProperty ("patchData", "1,1;1,1", nullptr);
     follower.getChildWithName ("AudioPatch").appendChild (juce::ValueTree ("InputPatch"), nullptr);
     check (mine.get().differingFrom (theirs.get()).isEmpty() && theirs.getItemsWorkedOut() == worked && theirs.quietForMs() >= quietBefore,
-           "a tracked input moved, a solo, the patch: nothing is worked out again, and the show is still at rest");
+           "a tracked input moved and turned by its tracker, a solo, the patch: nothing is worked out again, and the show is still at rest");
 
-    // An input that stops following its tracker counts where it is
+    // An input that stops following its tracker counts where the tracker left it
     positionOf (follower, 3).setProperty ("inputTrackingActive", 0, nullptr);
     positionOf (leader, 3).setProperty ("inputTrackingActive", 0, nullptr);
     check (mine.get().differingFrom (theirs.get()) == juce::StringArray ({ "Inputs" }),
-           "an input that no longer follows a tracker counts where it is");
-    positionOf (follower, 3).setProperty ("inputPositionX", 4.0, nullptr);
-    check (mine.get().differingFrom (theirs.get()).isEmpty() && theirs.quietForMs() < 1000, "and its move is a change");
+           "an input that no longer follows a tracker counts where the tracker left it");
+    positionOf (follower, 3).setProperty ("inputOffsetX", 0.0, nullptr);
+    check (mine.get().differingFrom (theirs.get()) == juce::StringArray ({ "Inputs" }), "its rotation too");
+    rotationOf (follower, 3).setProperty ("inputRotation", 0, nullptr);
+    check (mine.get().differingFrom (theirs.get()).isEmpty() && theirs.quietForMs() < 1000, "and what is written to it then is a change");
+
+    // What is left out changed for the whole show: all of it is worked out again
+    const auto all = theirs.getItemsWorkedOut();
+    theirs.everythingChanged();
+    check (theirs.quietForMs() < 1000 && mine.get().differingFrom (theirs.get()).isEmpty() && theirs.getItemsWorkedOut() >= all + 4,
+           "tracking switched for the whole show: every number is worked out again");
 
     // The order of the channels counts; a channel more does; a section more is named
     follower.getChildWithName ("Inputs").moveChild (0, 2, nullptr);

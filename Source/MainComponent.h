@@ -513,6 +513,9 @@ private:
     juce::StringArray pairMediaMine, pairMediaTheirs, pairMediaSent, pairMediaMissing;
     bool pairMediaMineKnown = false, pairMediaTheirsKnown = false, pairMediaScanning = false, pairMediaToSend = true, pairMediaCompareDue = false;
     juce::uint32 pairMediaScannedMs = 0;
+    juce::File pairMediaFolder;                             // the show folder the list is of
+    bool pairTrackingOn = false;                            // the show's tracking switch, as the numbers were last worked out with
+    juce::uint32 pairPeerVerdictAtMs = 0;                   // when the one that follows last said its verdict; 0: never
 
     // Stage R5, the seat: the leader's whole show for the one that follows
     void pollPairSeat();                                    // from the timer: what is due
