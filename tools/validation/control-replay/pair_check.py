@@ -230,7 +230,9 @@ class Peer:
         body = encode(address, *args)
         try:
             self.sock.sendall(struct.pack(">I", len(body)) + body)
-        except OSError:
+        except OSError as e:
+            if self.open:
+                self.ended = f"send of {address}: {type(e).__name__} {e}"
             self.open = False
 
     def record(self, counter: int, inner: bytes, sender: str = "127.0.0.1", sender_port: int = 0,
@@ -268,9 +270,11 @@ class Peer:
                 chunk = s.recv(65536)
             except socket.timeout:
                 continue
-            except OSError:
+            except OSError as e:
+                self.ended = getattr(self, "ended", None) or f"recv: {type(e).__name__} {e}"
                 break
             if not chunk:
+                self.ended = getattr(self, "ended", None) or "recv: the app closed the connection"
                 break
             buf += chunk
             while len(buf) >= 4:
@@ -1015,6 +1019,47 @@ def main() -> int:
                 if peer is not None:
                     peer.close()
 
+        if wanted("busy"):
+            # A hello that came while the message thread was held is not "no hello":
+            # the connection is made just before the hold, the main says hello during
+            # it, and the hold lasts longer than the two seconds a connection is given
+            # to say one. (The watchdog used to judge by what this thread had got to,
+            # and dropped the good connection the moment it ran again.)
+            import datetime
+            ran += 1
+            peer = None
+            hold_at_ms = 16000
+            run = Run(exe, as_backup, {"WFS_TEST_PAIR_STALL": f"2700@{hold_at_ms}"})
+            try:
+                check(run.wait("Pair: Backup - waiting [waiting] (launch)", 30.0), "busy (late hello): waits for its main")
+                stamp = re.search(r"\[(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\.\d{3})\] \[INFO\] Pair: Backup - waiting", run.text())
+                check(stamp is not None, "busy (late hello): the moment it started is in its log")
+                if stamp is not None:
+                    started = datetime.datetime.strptime(stamp.group(1), "%Y-%m-%d %H:%M:%S.%f")
+                    hold = started + datetime.timedelta(milliseconds=hold_at_ms)
+                    # The connection in the second and a half before the hold (the backup
+                    # dials once a second); no hello yet
+                    wait = (hold - datetime.timedelta(milliseconds=1500) - datetime.datetime.now()).total_seconds()
+                    check(wait > 0, f"busy (late hello): in time to connect before the hold ({wait:.1f} s)")
+                    time.sleep(max(0.0, wait))
+                    peer = Peer(as_main=True)
+                    connected = peer.connect(1.4)
+                    check(connected and "TEST: the message thread is held" not in run.text(),
+                          "busy (late hello): the backup dials its main just before its message thread is held")
+                    check(run.wait("TEST: the message thread is held", 5.0), "busy (late hello): then it is held")
+                    peer.hello("main", sending=1, fresh=0)
+                    peer.beating = True
+                    check(run.wait("TEST: the message thread runs again", 8.0), "busy (late hello): for longer than a hello is waited for")
+                    check(run.wait("Pair: Backup - following [following] (link up)", 6.0),
+                          "busy (late hello): the hello that came meanwhile is taken: it follows")
+                    time.sleep(1.0)
+                    check("no hello came on it" not in run.text() and "Pair: link to" not in run.text(),
+                          "busy (late hello): on that same connection, which was not dropped for want of a hello")
+            finally:
+                run.end()
+                if peer is not None:
+                    peer.close()
+
         if wanted("stalled"):
             ran += 1
             peer = None
@@ -1251,7 +1296,8 @@ def main() -> int:
                 check(run.wait("Pair: gate closed"), "mirror (told): follows")
 
                 peer.send("/pair/cmd", 1, "arrayMute", 3, 1)
-                check(run.wait("Pair: array 3 muted, as on the other computer"), "mirror (told): an array is muted as on the main")
+                check(run.wait("Pair: array 3 muted, as on the other computer"),
+                      f"mirror (told): an array is muted as on the main (the stand-in's link: {getattr(peer, 'ended', 'up')})")
                 peer.send("/pair/cmd", 2, "flags", 2)
                 check(run.wait("Mute Pre on, Mute Post off"), "mirror (told): the reverb's Mute Pre as on the main")
                 peer.send("/pair/cmd", 3, "otomo", 0, 4, 1)
@@ -1302,8 +1348,11 @@ def main() -> int:
                             and not (a == "/pair/cmd" and args[1:2] == ["realign"])]
                     asks = [args[2] for a, args in peer.frames if a == "/pair/cmd" and args[1:2] == ["realign"]]
                 check(back == [], f"mirror (told): none of it is told back ({back})")
+                # (the stand-in never sends its show, so the asking is repeated; an edit the
+                # test sends for a channel that is not here asks too)
                 check("records of the stream are missing" in asks
-                      and set(asks) <= {"linked", "a show's files were opened", "records of the stream are missing"},
+                      and set(asks) <= {"linked", "a show's files were opened", "records of the stream are missing",
+                                        "no show came for the last asking", "edits that found no place here"},
                       f"mirror (told): the counters this test skipped are records missing: it asks the main for its show ({asks[:3]})")
 
                 # What was muted is muted when this machine speaks to the tablet

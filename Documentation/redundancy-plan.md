@@ -17,7 +17,8 @@ Approved 2026-12-28. This file is the shared reference for the four repositories
 | R7 the processor's half of W2, W3, W4 | built on `feature/redundancy-controllers` (2026-12-29); QLab cues for two patches still to do (it needs a choice of yours, below) |
 | T2 to T4 two processors on the tablet | built and reviewed on the tablet's `feature/two-processors` (`19fd93c`, fixes after review in the commit that follows it, 2026-12-29): its pure logic is unit-tested (27 tests, one on bytes captured from the processor); never run on a tablet; no version bump |
 | PL1 two processors in the plugins' Master | built on `feature/redundancy-plugins` (2026-12-29); checked against two stand-in apps (`WFSPluginLinkTest`), not in a DAW; no plugins release |
-| R8, R9 | not started |
+| R8 doubled senders and matching motion | the movements' clock built on `feature/redundancy-motion` (2026-12-29); doubled senders, and the LFO phases in the seat, not started |
+| R9 | not started |
 | G1 to G5 | not started; no edit in Go.dot before its 0.2.15 release |
 
 ## Context
@@ -294,6 +295,19 @@ Each stage is one PR against `main`. New code in `Source/Network/Pair/`; queue-l
 - QLab: export each cue for two network patches; fix each QLab row using the first row's patch number (`OSCManager.cpp:6944`).
 - Mocks: pair cases in `tools/validation/control-replay/remote_tablet_mock.py`.
 
+**Found on the way (2026-12-29): a good connection dropped for "no hello"** (`Pair::Manager::timerCallback`, on `feature/redundancy-motion`)
+- A connection that says no hello within two seconds is not the other computer and is dropped. The check asked whether the message thread had ACTED on a hello. A computer held for two seconds just as the link was made (the update check and the audio devices being listed at launch; a show being opened) had the hello waiting in its queue, and JUCE calls the timers that became due during a hold before the messages that arrived during it: the good connection was dropped, and the backup linked a second or two late. Seen as one run in three of the `mirror` case failing. Now the link's thread notes the hello as it arrives (`helloArrivedOn`).
+- `Link::readFrames` says why a connection ended, each way it can; it said nothing, which is why this took an hour.
+- Check: `pair_check.py` case `busy`, "late hello" (fails on the build before). `WFS_TEST_PAIR_STALL` now holds the thread in a message of its own, as a show does, not inside a timer's callback.
+
+**R8, the part that is built: movements by the time that really passed** (`Source/Helpers/ControlClock.h`)
+- The LFOs, AutomOtion, the speed limit, the effects' movements and the cluster LFOs were stepped by a fixed 20 ms at each control tick. The tick comes from a 5 ms timer counted by four: late when the message thread is busy, and not exact on any computer, nor the same on two. A movement of ten seconds took longer than ten, and a main and a backup that started it together ended it apart.
+- `ControlClock::advance` gives each tick the time since the last one. At most 100 ms at once, the rest owed to the next ticks, so that a stall is caught up over a few ticks and never becomes one jump of the source; more than 2 s owed is a computer that slept, and is dropped. `OSCParameterRamper` has stepped fades that way since it was found stretching them.
+- Check: self-test `WFS_TEST_PAIR=1`, the four "ticks" lines.
+- Not done: identical one-shot messages from two senders within 100 ms (a show setting and its switch on the Network tab); the seat carrying the LFO phases, the random seeds and the sampler's round-robin, without which a backup that links during an LFO runs it from another phase.
+
+*The plan's first wording:*
+
 **R8. Doubled senders and matching motion**
 - Optional show setting: identical one-shot bytes from a different sender within 100 ms are dropped and counted (`OSCIngestQueue`). Covers two QLab machines and two Go.dot both sending, whose copies differ only by source IP.
 - AutomOtion and LFO ticks on wall-clock time (`Source/Automation/AutomOtionProcessor.h`, `ClustersTab.h:2963`); the seat carries LFO phases, random seeds and the sampler round-robin.
@@ -371,7 +385,8 @@ Each stage is one PR against `main`. New code in `Source/Network/Pair/`; queue-l
 - A main that does not answer when Connect is pressed, with a backup that does: the backup is listened to from the start.
 - The status reads "Connected (the main sends)" or "Connected (the backup sends)". Tracks and the bridge are unchanged.
 - Check: `WFSPluginLinkTest`, block "Two processors": a move reaches both; a hand over, a hand back and the main going away each move the values' source; a pair of plain processors stays on the first.
-- Not done: a try in a DAW; the editor by eye (one row more in the same window); the plugins' version and release.
+- After review: the backup's moves leave from the SAME port as the main's (`OscTransport::connectSharing`), so that either processor knows them for the plugin's own and does not report them back, whichever leads (two ports made the plugin's moves echo for the two seconds after a hand over); a reply is read with the depth limit every other reply has; a connection that is still being made is not taken for one that was lost, and the one listened to is asked first; no answer in time is not "no such node"; a disconnect during a change of source does not wait for it.
+- Not done: a try in a DAW; the editor by eye (one row more in the same window, which in the ADM-OSC profile may push the status log into the logo strip); the plugins' version and release; Connect still looks the backup's name up on the message thread.
 
 *The plan's first wording:*
 

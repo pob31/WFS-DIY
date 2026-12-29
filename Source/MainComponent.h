@@ -42,6 +42,7 @@
 #include "Network/Pair/PairShow.h"
 #include "Network/Pair/PairTreeMirror.h"
 #include "Network/Pair/PairDigest.h"
+#include "Helpers/ControlClock.h"
 #include "gui/UpdateBanner.h"
 #include "gui/SystemConfigTab.h"
 #include "gui/NetworkTab.h"
@@ -825,6 +826,7 @@ private:
     float delaySmoothingFactor = 0.03f;          // ~100ms time constant (slow for Doppler-free delay changes)
     float levelSmoothingFactor = 0.05f;          // ~50ms time constant (faster for levels, less artifact-prone)
     int timerTicksSinceLastRandom = 0;
+    ControlClock controlClock;          // how long each 50 Hz tick really stands for (Helpers/ControlClock.h)
     const int rampDurationTicks = 200;          // 1 second at 5ms per tick
     int patchSaveCountdown = 0;                 // Debounce timer for auto-saving patch (0 = idle)
     bool patchSaveFailing = false;              // The last patch auto-save failed (logged once, retried)

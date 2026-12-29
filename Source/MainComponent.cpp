@@ -3513,9 +3513,16 @@ MainComponent::MainComponent()
         const int delayMs = juce::jmax (0, text.fromFirstOccurrenceOf ("@", false, false).getIntValue());
         juce::Timer::callAfterDelay (delayMs, [holdMs]
         {
-            WFSLogger::getInstance().logInfo ("TEST: the message thread is held for " + juce::String (holdMs) + " ms");
-            juce::Thread::sleep (holdMs);
-            WFSLogger::getInstance().logInfo ("TEST: the message thread runs again");
+            // Held in a message of its own, not inside this timer's callback: what
+            // holds this thread in a show is a message like any other (a show's files
+            // being read, a device opening), and the timers that became due meanwhile
+            // are then called before anything that arrived during the hold
+            juce::MessageManager::callAsync ([holdMs]
+            {
+                WFSLogger::getInstance().logInfo ("TEST: the message thread is held for " + juce::String (holdMs) + " ms");
+                juce::Thread::sleep (holdMs);
+                WFSLogger::getInstance().logInfo ("TEST: the message thread runs again");
+            });
         });
     }
 
@@ -22733,6 +22740,12 @@ void MainComponent::timerCallback()
         if (oscManager != nullptr)
             oscManager->processParameterRamps();
 
+        // The time this tick really stands for, for everything that moves: the
+        // timer runs late when this thread is busy and is not exact on any
+        // computer, and a movement must last what it says (and end together
+        // on a main and a backup processor). See Helpers/ControlClock.h.
+        const float controlSeconds = controlClock.advance (juce::Time::getMillisecondCounterHiRes());
+
         // Process Input Speed Limiter at 50Hz (BEFORE flip/offset/LFO)
         if (speedLimiter != nullptr)
         {
@@ -22769,7 +22782,7 @@ void MainComponent::timerCallback()
                 speedLimiter->setPathModeEnabled(i, pathModeActive);
             }
 
-            speedLimiter->process(0.02f);  // 20ms delta time (50Hz)
+            speedLimiter->process (controlSeconds);
 
             // Pass speed-limited positions to calculation engine
             for (int i = 0; i < numInputChannels; ++i)
@@ -22841,7 +22854,7 @@ void MainComponent::timerCallback()
         // Process LFO at 50Hz (control rate)
         if (lfoProcessor != nullptr)
         {
-            lfoProcessor->process(0.02f);  // 20ms delta time (50Hz)
+            lfoProcessor->process (controlSeconds);
         }
 
         // Collapse the render-source input meters onto channels. Must run
@@ -22905,7 +22918,7 @@ void MainComponent::timerCallback()
         // Process AutomOtion at 50Hz (control rate)
         if (automOtionProcessor != nullptr)
         {
-            automOtionProcessor->process(0.02f);  // 20ms delta time (50Hz)
+            automOtionProcessor->process (controlSeconds);
 
             // Repaint map while AutomOtion is active (shows moving grey dot)
             if (mapVisible && automOtionProcessor->isAnyActive() && mapTab != nullptr)
@@ -22917,7 +22930,7 @@ void MainComponent::timerCallback()
         // dirties the effect rows itself.
         if (effectOtomoProcessor != nullptr)
         {
-            effectOtomoProcessor->process (0.02f);
+            effectOtomoProcessor->process (controlSeconds);
 
             const bool effectMoving = effectOtomoProcessor->isAnyActive();
             if (mapVisible && (effectMoving || effectWasMoving) && mapTab != nullptr)
@@ -22933,7 +22946,7 @@ void MainComponent::timerCallback()
         // it shows.
         if (effectLfoProcessor != nullptr && calculationEngine != nullptr)
         {
-            effectLfoProcessor->process (0.02f);
+            effectLfoProcessor->process (controlSeconds);
 
             bool anyEffectLfoMoving = false;
             const int numFx = juce::jmin (parameters.getNumEffectChannels(),

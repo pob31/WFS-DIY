@@ -178,6 +178,9 @@ Stage R0 of the main + backup plan (`Documentation/redundancy-plan.md`, which al
   - W4: `/godot/cmd/mount/pair` after each declare and every 10 s (`OSCManager::setPairForGoDot`, `sendGoDotPair`), never while holding.
   - The other machine's control address and ports come by `/pair/ports` (`Pair::Status::peerHost`, `peerUdpPort`, `peerQueryPort`); the link's own address is only the fallback.
   - Alarms `peerStalled` and `differs` (after 5 s: `Manager::noteDiffering`) are set in `Manager::refreshAlarm`, which must be called by whatever changes what they stand on.
+- **Movements are stepped by the time that really passed** (`Helpers/ControlClock.h`: the 50 Hz block of `MainComponent::timerCallback`, and `ClustersTab::processAllClusterLFOs`), never by a fixed 0.02: the tick is late on a busy computer and not the same on two. A new processor stepped from that block takes `controlSeconds`.
+- `Link::readFrames` says in the log why a connection ended (`endedBecause`; `dropConnection (why)` for one closed from another thread).
+- **The manager's watchdogs must judge by what the link's thread saw, never by what the message thread has got to**: the "no hello" one dropped a good connection whose hello sat in the queue behind two seconds of show loading (`helloArrivedOn`). JUCE calls the timers that became due during a hold BEFORE the messages that arrived during it.
 - Checks: `tools/validation/control-replay/pair_check.py` is the other computer as a stand-in (`Peer`), on port 8102; `seat` is R5, `mirror` is R4; `follow` and `lead` are the stream's two halves; its `gate` and `hold` cases add a show, a mock tablet and a controller. Make the mock main only when the app is to link: a listener open since launch hands over a connection the app gave up on.
 
 ### Core Systems Status

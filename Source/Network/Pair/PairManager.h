@@ -647,6 +647,7 @@ private:
             streamCounterKnown = false;
             peerActedAtMs.store (now);
             peerAgeMs.store (0);
+            helloArrivedOn.store (link.currentConnection());    // for the watchdog: it came, whenever it is acted on
         }
 
         if (address == "/pair/beat")
@@ -930,15 +931,20 @@ private:
             if (silentMs > settings.timeoutMs)
             {
                 linkLost ("silent for " + juce::String (settings.timeoutMs) + " ms");
-                link.dropConnection();
+                link.dropConnection ("the other computer was silent");
                 changed();
             }
         }
-        else if (! helloHeard && static_cast<juce::int32> (now - connectedAtMs) > juce::jmax (2000, settings.timeoutMs))
+        else if (! helloHeard && helloArrivedOn.load() != announcedConnection
+                 && static_cast<juce::int32> (now - connectedAtMs) > juce::jmax (2000, settings.timeoutMs))
         {
-            // Something connected and never said hello: not the other machine
+            // Something connected and never said hello: not the other machine.
+            // NOT a hello that came and waits for this thread to get to it: a
+            // computer that is busy for two seconds as the link is made (its
+            // show being opened, its audio devices listed) dropped a good
+            // connection here, and was a second or two late to link for it.
             connectedAtMs = now;
-            link.dropConnection();
+            link.dropConnection ("no hello came on it");
         }
     }
 
@@ -953,7 +959,7 @@ private:
         refusalText = "The other computer is not taken: " + why;
         helloHeard = true;      // heard, and refused: no retry storm on the timer
         refreshAlarm();
-        link.dropConnection();
+        link.dropConnection ("the other computer was refused");
         changed();
     }
 
@@ -1092,6 +1098,7 @@ private:
     juce::uint32 connectedAtMs = 0;
     std::atomic<juce::uint32> beatCounter { 0 };
     std::atomic<juce::uint32> lastHeardMs { 0 };
+    std::atomic<int> helloArrivedOn { 0 };      // the connection the last hello came on, as the link's thread saw it
 
     // What the link's threads say of this machine, and hear of the other
     static constexpr int stalledAfterMs = 3000;

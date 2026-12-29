@@ -4,6 +4,7 @@
 #include <functional>
 
 #include "../Network/OSCConnection.h"
+#include "../Helpers/ControlClock.h"
 #include "../Network/Pair/PairDigest.h"
 #include "../Network/Pair/PairGate.h"
 #include "../Network/Pair/PairSeat.h"
@@ -769,6 +770,61 @@ inline void runShow (const Check& check)
     }
 }
 
+inline void runClock (const Check& check)
+{
+    // A movement lasts what it says, whatever the timer does
+    auto about = [] (double a, double b) { return std::abs (a - b) < 1.0e-4; };
+
+    {
+        ControlClock clock;
+        double total = 0.0, now = 1000.0;
+        bool steady = true;
+        for (int i = 0; i < 500; ++i, now += 20.0)
+        {
+            const float step = clock.advance (now);
+            steady = steady && about (step, 0.02);
+            total += step;
+        }
+        check (steady && about (total, 10.0), "ticks that come every 20 ms each stand for 20 ms");
+    }
+    {
+        // A timer that runs slow by a tenth, as a busy computer's does
+        ControlClock clock;
+        double total = 0.0, now = 5000.0;
+        for (int i = 0; i < 455; ++i, now += 22.0)
+            total += clock.advance (now);
+        check (about (total, 0.02 + 454 * 0.022), "ticks that come late stand for the time that passed: ten seconds are ten seconds");
+    }
+    {
+        // A stall of half a second: no jump of half a second, and nothing lost
+        ControlClock clock;
+        double now = 0.0, total = 0.0;
+        float most = 0.0f;
+        for (int i = 0; i < 10; ++i, now += 20.0)
+            total += clock.advance (now);
+        now += 500.0;
+        int ticksToCatchUp = 0;
+        for (int i = 0; i < 20; ++i, now += 20.0)
+        {
+            const float step = clock.advance (now);
+            most = juce::jmax (most, step);
+            total += step;
+            if (step > 0.021f)
+                ++ticksToCatchUp;
+        }
+        check (about (most, 0.1) && ticksToCatchUp >= 5 && ticksToCatchUp <= 8 && about (total, (now - 20.0) * 0.001 + 0.02),
+               "a stall of half a second is caught up over the next ticks, a tenth of a second at most at once");
+    }
+    {
+        // The computer slept: nothing to catch up on
+        ControlClock clock;
+        clock.advance (0.0);
+        const float after = clock.advance (60000.0);
+        const float next = clock.advance (60020.0);
+        check (about (after, 0.02) && about (next, 0.02), "a minute of sleep is not a minute of movement");
+    }
+}
+
 inline void runDigest (const Check& check)
 {
     using namespace Pair;
@@ -1089,6 +1145,7 @@ inline void runGate (const Check& check)
     runMirror (check);
     runShow (check);
     runDigest (check);
+    runClock (check);
 
     // What a machine that holds still says
     check (sendsWhileHolding ("/remote/ping") && sendsWhileHolding ("/remote/heartbeat") && sendsWhileHolding ("/remote/disconnect")

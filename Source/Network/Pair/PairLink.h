@@ -134,11 +134,14 @@ public:
 
     /** Ends the connection there is, so that the next one can be taken: the other
         machine has been silent for too long and a pulled cable tells TCP nothing. */
-    void dropConnection()
+    void dropConnection (const char* why = "asked to")
     {
         const juce::ScopedLock lock (socketLock);
         if (socket != nullptr)
+        {
+            droppedBecause = why;       // read by the link's thread when its wait fails
             socket->close();
+        }
     }
 
     /** From any thread, and never waits: the frame is left for the writer.
@@ -197,7 +200,7 @@ public:
         {
             WFSLogger::getInstance().logWarning ("Pair: the other computer does not take what it is sent ("
                                                  + juce::String (static_cast<int> (maxOutboxBytes >> 20)) + " MB waiting), link closed");
-            dropConnection();
+            dropConnection ("too much waiting to be sent");
             return false;
         }
 
@@ -286,8 +289,13 @@ private:
             }
 
             notifyConnection (true, peer, serial);
+            endedBecause.clear();
+            droppedBecause.store (nullptr);
             readFrames (serial);
             beatsFor.store (0);
+            if (! threadShouldExit())
+                WFSLogger::getInstance().logInfo ("Pair: the connection to " + peer + " ended: "
+                                                  + (endedBecause.isNotEmpty() ? endedBecause : juce::String ("its reading stopped")));
 
             {
                 const juce::ScopedLock lock (socketLock);
@@ -422,18 +430,33 @@ private:
                 s = socket.get();
             }
 
+            // Why a connection ends is said, each way it can: "the connection
+            // ended" alone has cost an hour more than once
             if (s == nullptr || ! s->isConnected())
+            {
+                endedBecause = s == nullptr ? "the socket was closed here" : "the socket is no longer connected";
                 return;
+            }
 
             const int ready = s->waitUntilReady (true, 100);
             if (ready < 0)
+            {
+                // Closed from here (and why), or the socket itself failed
+                const char* dropped = droppedBecause.exchange (nullptr);
+                endedBecause = dropped != nullptr ? juce::String ("closed here: ") + dropped
+                             : s->isConnected()   ? juce::String ("the wait for its next frame failed on a socket that is still open")
+                                                  : juce::String ("the socket was closed");
                 return;
+            }
             if (ready == 0)
                 continue;
 
             juce::uint8 lengthBytes[4];
             if (! readExactly (*s, lengthBytes, 4))
+            {
+                endedBecause = "the other end closed it, or reading failed";
                 return;
+            }
 
             const auto size = (static_cast<juce::uint32> (lengthBytes[0]) << 24)
                             | (static_cast<juce::uint32> (lengthBytes[1]) << 16)
@@ -447,7 +470,10 @@ private:
             }
 
             if (! readExactly (*s, buffer.getData(), static_cast<int> (size)))
+            {
+                endedBecause = "a frame of " + juce::String (size) + " bytes did not come whole";
                 return;
+            }
 
             if (onRawFrameOnLinkThread && onRawFrameOnLinkThread (buffer.getData(), static_cast<int> (size)))
                 continue;
@@ -667,6 +693,8 @@ private:
     std::atomic<bool> connected { false };
     std::atomic<int> connectionSerial { 0 };
     std::atomic<int> beatsFor { 0 };        // the connection the writer beats on, 0 for none
+    juce::String endedBecause;              // why the connection being read ended (the link's thread only)
+    std::atomic<const char*> droppedBecause { nullptr };    // set by whoever closes the connection from another thread
     bool listenFailureLogged = false;
     juce::String lastStrangerLogged;
 
