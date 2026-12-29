@@ -3401,7 +3401,8 @@
     "buttons": {
       "takeOver": "Assumir",
       "handOver": "Ceder",
-      "keep": "Tornar este o principal"
+      "keep": "Tornar este o principal",
+      "realign": "Realinhar"
     },
     "alarm": {
       "twoMains": "Os dois computadores estão a enviar. Escolha o que fica com o espetáculo.",
@@ -3409,7 +3410,9 @@
       "peerLost": "O outro computador perdeu-se. Este está a enviar.",
       "sameRole": "O outro computador tem a mesma função que este. Um tem de ser o computador principal e o outro o computador de reserva.",
       "version": "O outro computador usa outra versão da ligação. Instale a mesma versão do WFS-DIY nos dois.",
-      "noPeer": "O computador de reserva precisa do endereço do computador principal."
+      "noPeer": "O computador de reserva precisa do endereço do computador principal.",
+      "peerStalled": "O outro computador está presente mas não reage. Assuma se ele não voltar.",
+      "differs": "Os dois computadores não têm o mesmo espetáculo: {what}"
     },
     "help": {
       "role": "A função deste computador num par de processadores. O computador principal envia; o computador de reserva segue-o e assume quando ele se cala. Guardada neste computador, nunca no espetáculo.",
@@ -3421,7 +3424,8 @@
       "seat": "O que este computador é no par e o que está a fazer.",
       "takeOver": "Pressão longa: este computador passa a enviar e o outro segue-o.",
       "handOver": "Pressão longa: o outro computador passa a enviar e este segue-o.",
-      "keep": "Pressão longa: este computador fica com o espetáculo e o outro segue-o."
+      "keep": "Pressão longa: este computador fica com o espetáculo e o outro segue-o.",
+      "realign": "O espetáculo do computador que envia passa inteiro para o que o segue, que fica com o mesmo."
     },
     "messages": {
       "exportHeld": "Não enviado: este computador não é o que envia. Faça-o no outro computador."

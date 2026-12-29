@@ -3721,7 +3721,8 @@
     "buttons": {
       "takeOver": "Take over",
       "handOver": "Hand over",
-      "keep": "Make this the main"
+      "keep": "Make this the main",
+      "realign": "Realign"
     },
     "alarm": {
       "twoMains": "Both computers are sending. Choose the one that keeps the show.",
@@ -3729,7 +3730,9 @@
       "peerLost": "The other computer is lost. This one is sending.",
       "sameRole": "The other computer has the same role as this one. One must be the main computer, the other the backup computer.",
       "version": "The other computer runs another version of the link. Install the same version of WFS-DIY on both.",
-      "noPeer": "The backup computer needs the address of the main computer."
+      "noPeer": "The backup computer needs the address of the main computer.",
+      "peerStalled": "The other computer is there but acts on nothing. Take over if it does not come back.",
+      "differs": "The two computers do not hold the same show: {what}"
     },
     "help": {
       "role": "This computer's part in a pair of processors. The main computer sends; the backup computer follows it and takes over when it falls silent. Kept on this computer, never in the show.",
@@ -3741,7 +3744,8 @@
       "seat": "What this computer is in the pair, and what it is doing.",
       "takeOver": "Long press: this computer sends from now on, and the other one follows it.",
       "handOver": "Long press: the other computer sends from now on, and this one follows it.",
-      "keep": "Long press: this computer keeps the show, and the other one follows it."
+      "keep": "Long press: this computer keeps the show, and the other one follows it.",
+      "realign": "The show of the computer that sends goes whole to the one that follows it, which then holds the same."
     },
     "messages": {
       "exportHeld": "Not sent: this computer is not the one that sends. Do it on the other computer."

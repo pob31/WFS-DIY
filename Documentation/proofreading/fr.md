@@ -1,6 +1,6 @@
 # Proofreading checklist — French (Français)
 
-Locale: `fr`  |  Total keys: 1218  |  Source: `Resources/lang/en.json` vs `Resources/lang/fr.json`
+Locale: `fr`  |  Total keys: 1221  |  Source: `Resources/lang/en.json` vs `Resources/lang/fr.json`
 
 ## How to use this file
 
@@ -4445,6 +4445,11 @@ Walk through each section. For every entry:
 
 ## `redundancy.alarm`
 
+- **`differs`**
+  - EN: The two computers do not hold the same show: {what}
+  - FR: Les deux ordinateurs n'ont pas le même spectacle : {what}
+  - [ ] OK    Fix: 
+
 - **`noPeer`**
   - EN: The backup computer needs the address of the main computer.
   - FR: L'ordinateur Backup a besoin de l'adresse de l'ordinateur Main.
@@ -4453,6 +4458,11 @@ Walk through each section. For every entry:
 - **`peerLost`**
   - EN: The other computer is lost. This one is sending.
   - FR: L'autre ordinateur est perdu. Celui-ci envoie.
+  - [ ] OK    Fix: 
+
+- **`peerStalled`**
+  - EN: The other computer is there but acts on nothing. Take over if it does not come back.
+  - FR: L'autre ordinateur est là mais ne réagit plus. Prenez la main s'il ne revient pas.
   - [ ] OK    Fix: 
 
 - **`sameRole`**
@@ -4500,6 +4510,11 @@ Walk through each section. For every entry:
 - **`port`**
   - EN: TCP port of the link between the two computers. The same on both.
   - FR: Port TCP du lien entre les deux ordinateurs. Le même sur les deux.
+  - [ ] OK    Fix: 
+
+- **`realign`**
+  - EN: The show of the computer that sends goes whole to the one that follows it, which then holds the same.
+  - FR: Le spectacle de l'ordinateur qui envoie est transmis en entier à celui qui le suit, qui a alors le même.
   - [ ] OK    Fix: 
 
 - **`role`**

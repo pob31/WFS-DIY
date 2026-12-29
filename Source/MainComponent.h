@@ -490,6 +490,7 @@ private:
     void applyPairStepFrame (const juce::OSCMessage& message);
     std::vector<std::pair<juce::String, juce::var>> pairValuesForControllers();    // /wfs/pair/<name> (stage R7, W2)
     void pairCommandFromNetwork (const juce::String& command, const juce::String& senderIP);
+    void pairRealignFromScreen();
     juce::String pairPeerShowLogged;
     juce::uint32 pairPortsLookedMs = 0;
     int pairBesideBits();                                   // the array mutes and the four switches, as the seat says them

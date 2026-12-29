@@ -2036,8 +2036,9 @@ def main() -> int:
             ran += 1
             peer = Peer(as_main=False)
             osc = common.OSCSender()
-            run = Run(exe, as_main, wfs=show_with_tablet())
+            run = Run(exe, as_main, wfs=show_with_tablet(), ai=True)
             try:
+                run.app.wait_for_mcp()
                 run.app.wait_for_oscquery()
                 check(run.wait("Configuration reloaded", 30.0), "w2 (main): its show is open")
                 alone = {n: node(n) for n in ("role", "state", "linked", "sending", "peer", "peerInStep", "alarm")}
@@ -2057,6 +2058,11 @@ def main() -> int:
                 check(run.wait("Pair: Main - sending [leading] (link up)"), "w2 (main): leads")
                 check(wait_node("state", "leading") and node("linked") == 1 and node("peer") == "127.0.0.1" and node("sending") == 1,
                       "w2 (main): linked and leading, its nodes say so")
+                told = common.tool_payload(run.app.tool("pair_get_status", {}))
+                told = told if isinstance(told, dict) else {}
+                told = told.get("result", told) if isinstance(told.get("result", told), dict) else told
+                check(told.get("role") == "main" and told.get("state") == "leading" and told.get("sending") == 1 and len(told) >= 16,
+                      f"w2 (main): the assistant's interface reads the same ({ {k: told.get(k) for k in ('role', 'state', 'sending')} })")
 
                 # Where each takes its control messages
                 ports = peer.wait_frame("/pair/ports", 8.0)
@@ -2076,6 +2082,24 @@ def main() -> int:
                       f"w2 (main): what the backup says of the two shows is in its nodes ({said})")
                 check(wait_node("peerInStep", "unknown", 8.0) and node("peerDiffers") == "",
                       "w2 (main): a backup that says nothing any more is no longer quoted")
+
+                # A difference that stays is an alarm: the banner's, the tablets', the controllers'
+                check(node("alarm") == "", f"w2 (main): no alarm for a difference of a second ({node('alarm')})")
+                deadline = time.monotonic() + 10.0
+                while time.monotonic() < deadline and not node("alarm").startswith("The two computers"):
+                    peer.send("/pair/verdict", 0, 1, "Inputs", 1, 1, "A device", 0, 12, "")
+                    time.sleep(0.4)
+                check(node("alarm") == "The two computers do not hold the same show: Inputs",
+                      f"w2 (main): a difference that stays for five seconds is an alarm ({node('alarm')})")
+                peer.send("/pair/verdict", 1, 1, "", 1, 1, "A device", 0, 12, "")
+                check(wait_node("alarm", "", 3.0), "w2 (main): gone the moment the two agree")
+
+                # A backup that is there and acts on nothing
+                peer.acted_at = time.monotonic()
+                check(wait_node("alarm", "The other computer is there but acts on nothing.", 8.0),
+                      "w2 (main): a backup that is there and acts on nothing is an alarm")
+                peer.acted_at = None
+                check(wait_node("alarm", "", 5.0), "w2 (main): gone when it acts again")
 
                 # The commands, over OSC
                 osc.send("/wfs/pair/takeOver", [])

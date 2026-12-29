@@ -3419,7 +3419,8 @@
     "buttons": {
       "takeOver": "Prendi il controllo",
       "handOver": "Cedi il controllo",
-      "keep": "Rendi questo il principale"
+      "keep": "Rendi questo il principale",
+      "realign": "Riallinea"
     },
     "alarm": {
       "twoMains": "Entrambi i computer inviano. Scegliere quello che tiene lo spettacolo.",
@@ -3427,7 +3428,9 @@
       "peerLost": "L'altro computer è perso. Questo invia.",
       "sameRole": "L'altro computer ha lo stesso ruolo di questo. Uno deve essere il computer principale, l'altro il computer di riserva.",
       "version": "L'altro computer usa un'altra versione del collegamento. Installare la stessa versione di WFS-DIY su entrambi.",
-      "noPeer": "Il computer di riserva ha bisogno dell'indirizzo del computer principale."
+      "noPeer": "Il computer di riserva ha bisogno dell'indirizzo del computer principale.",
+      "peerStalled": "L'altro computer c'è ma non reagisce. Prendi il controllo se non torna.",
+      "differs": "I due computer non hanno lo stesso spettacolo: {what}"
     },
     "help": {
       "role": "Il ruolo di questo computer in una coppia di processori. Il computer principale invia; il computer di riserva lo segue e prende il controllo quando tace. Conservato su questo computer, mai nello spettacolo.",
@@ -3439,7 +3442,8 @@
       "seat": "Che cosa è questo computer nella coppia e che cosa sta facendo.",
       "takeOver": "Pressione lunga: da ora questo computer invia e l'altro lo segue.",
       "handOver": "Pressione lunga: da ora l'altro computer invia e questo lo segue.",
-      "keep": "Pressione lunga: questo computer tiene lo spettacolo e l'altro lo segue."
+      "keep": "Pressione lunga: questo computer tiene lo spettacolo e l'altro lo segue.",
+      "realign": "Lo spettacolo del computer che invia passa per intero a quello che lo segue, che ha così lo stesso."
     },
     "messages": {
       "exportHeld": "Non inviato: questo computer non è quello che invia. Fallo sull'altro computer."

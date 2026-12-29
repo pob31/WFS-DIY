@@ -1,6 +1,6 @@
 # Proofreading checklist — Japanese (日本語)
 
-Locale: `ja`  |  Total keys: 1218  |  Source: `Resources/lang/en.json` vs `Resources/lang/ja.json`
+Locale: `ja`  |  Total keys: 1221  |  Source: `Resources/lang/en.json` vs `Resources/lang/ja.json`
 
 ## How to use this file
 
@@ -4445,6 +4445,11 @@ Walk through each section. For every entry:
 
 ## `redundancy.alarm`
 
+- **`differs`**
+  - EN: The two computers do not hold the same show: {what}
+  - JA: 2台のコンピューターのショーが一致していません: {what}
+  - [ ] OK    Fix: 
+
 - **`noPeer`**
   - EN: The backup computer needs the address of the main computer.
   - JA: Backup コンピューターにはMain コンピューターのアドレスが必要です。
@@ -4453,6 +4458,11 @@ Walk through each section. For every entry:
 - **`peerLost`**
   - EN: The other computer is lost. This one is sending.
   - JA: もう一方のコンピューターを見失いました。このコンピューターが送信しています。
+  - [ ] OK    Fix: 
+
+- **`peerStalled`**
+  - EN: The other computer is there but acts on nothing. Take over if it does not come back.
+  - JA: もう一方のコンピューターは接続されていますが、反応していません。復帰しない場合は引き継いでください。
   - [ ] OK    Fix: 
 
 - **`sameRole`**
@@ -4500,6 +4510,11 @@ Walk through each section. For every entry:
 - **`port`**
   - EN: TCP port of the link between the two computers. The same on both.
   - JA: 2台のコンピューター間のリンクの TCP ポート。両方で同じにします。
+  - [ ] OK    Fix: 
+
+- **`realign`**
+  - EN: The show of the computer that sends goes whole to the one that follows it, which then holds the same.
+  - JA: 送信しているコンピューターのショー全体が追従側に送られ、同じ内容になります。
   - [ ] OK    Fix: 
 
 - **`role`**

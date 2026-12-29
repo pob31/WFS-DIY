@@ -1,6 +1,6 @@
 # Proofreading checklist — Spanish (Español)
 
-Locale: `es`  |  Total keys: 1218  |  Source: `Resources/lang/en.json` vs `Resources/lang/es.json`
+Locale: `es`  |  Total keys: 1221  |  Source: `Resources/lang/en.json` vs `Resources/lang/es.json`
 
 ## How to use this file
 
@@ -4445,6 +4445,11 @@ Walk through each section. For every entry:
 
 ## `redundancy.alarm`
 
+- **`differs`**
+  - EN: The two computers do not hold the same show: {what}
+  - ES: Los dos ordenadores no tienen el mismo espectáculo: {what}
+  - [ ] OK    Fix: 
+
 - **`noPeer`**
   - EN: The backup computer needs the address of the main computer.
   - ES: El ordenador Backup necesita la dirección del ordenador Main.
@@ -4453,6 +4458,11 @@ Walk through each section. For every entry:
 - **`peerLost`**
   - EN: The other computer is lost. This one is sending.
   - ES: Se ha perdido el otro ordenador. Este envía.
+  - [ ] OK    Fix: 
+
+- **`peerStalled`**
+  - EN: The other computer is there but acts on nothing. Take over if it does not come back.
+  - ES: El otro ordenador está ahí pero no reacciona. Tome el control si no vuelve.
   - [ ] OK    Fix: 
 
 - **`sameRole`**
@@ -4500,6 +4510,11 @@ Walk through each section. For every entry:
 - **`port`**
   - EN: TCP port of the link between the two computers. The same on both.
   - ES: Puerto TCP del enlace entre los dos ordenadores. El mismo en ambos.
+  - [ ] OK    Fix: 
+
+- **`realign`**
+  - EN: The show of the computer that sends goes whole to the one that follows it, which then holds the same.
+  - ES: El espectáculo del ordenador que envía pasa entero al que lo sigue, que entonces tiene el mismo.
   - [ ] OK    Fix: 
 
 - **`role`**

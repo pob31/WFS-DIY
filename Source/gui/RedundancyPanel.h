@@ -76,6 +76,8 @@ namespace PairText
             case Pair::Alarm::sameRole:       return LOC ("redundancy.alarm.sameRole");
             case Pair::Alarm::linkVersion:    return LOC ("redundancy.alarm.version");
             case Pair::Alarm::noPeerAddress:  return LOC ("redundancy.alarm.noPeer");
+            case Pair::Alarm::peerStalled:    return LOC ("redundancy.alarm.peerStalled");
+            case Pair::Alarm::differs:        return LOC ("redundancy.alarm.differs").replace ("{what}", status.whatDiffers());
             case Pair::Alarm::none:           break;
         }
 
@@ -144,6 +146,7 @@ public:
 
     /** The operator's command, from the long press. */
     std::function<void (Pair::Command)> onCommand;
+    std::function<void()> onRealign;      // the leader's show, whole, to the one that follows
 
     /** Help for the status bar while the pointer is over a control; empty when it leaves. */
     std::function<void (const juce::String&)> onHelpText;
@@ -198,9 +201,14 @@ public:
                 onCommand (command);
         };
 
+        // The leader's show, whole, to the one that follows: from either screen
+        addChildComponent (realignButton);
+        realignButton.setButtonText (LOC ("redundancy.buttons.realign"));
+        realignButton.onClick = [this] { if (onRealign) onRealign(); };
+
         for (auto* c : std::initializer_list<juce::Component*> { &roleLabel, &roleSelector, &peersLabel, &peersEditor, &portLabel,
                                                                  &portEditor, &timeoutLabel, &timeoutEditor, &secondsLabel,
-                                                                 &takePatchButton, &seatLabel, &commandButton })
+                                                                 &takePatchButton, &seatLabel, &commandButton, &realignButton })
             c->addMouseListener (this, false);
     }
 
@@ -279,6 +287,11 @@ public:
         row = area.removeFromTop (rowHeight);
         commandButton.setBounds (row.removeFromRight (juce::jmin (w / 3, sc (190))));
         row.removeFromRight (gap * 2);
+        if (realignButton.isVisible())
+        {
+            realignButton.setBounds (row.removeFromRight (juce::jmin (w / 5, sc (110))));
+            row.removeFromRight (gap * 2);
+        }
         seatLabel.setBounds (row);
     }
 
@@ -298,6 +311,7 @@ public:
                                                                 help = LOC ("redundancy.help.timeout");
         else if (c == &takePatchButton)                         help = LOC ("redundancy.help.takePatch");
         else if (c == &seatLabel)                               help = LOC ("redundancy.help.seat");
+        else if (c == &realignButton)                           help = LOC ("redundancy.help.realign");
         else if (c == &commandButton)
         {
             Pair::Command command;
@@ -348,8 +362,9 @@ private:
             text << "  -  " << (status.linked ? LOC ("redundancy.labels.linkedTo").replace ("{peer}", status.peer)
                                               : LOC ("redundancy.labels.notLinked"));
 
+            // (an alarm about what differs says it already)
             const auto step = PairText::step (status);
-            if (step.isNotEmpty())
+            if (step.isNotEmpty() && status.alarmKind != Pair::Alarm::differs)
                 text << "  -  " << step;
 
             const auto alarm = PairText::alarm (status);
@@ -374,6 +389,14 @@ private:
         commandButton.setVisible (has);
         if (has)
             commandButton.setButtonText (PairText::commandName (command));
+
+        // Realign: while one leads the other, linked
+        const bool canRealign = status.linked && (status.state == Pair::State::leading || status.state == Pair::State::following);
+        if (canRealign != realignButton.isVisible())
+        {
+            realignButton.setVisible (canRealign);
+            resized();
+        }
     }
 
     /** Seconds as they were typed: "1", "1.25", never rounded on the way back. */
@@ -441,6 +464,7 @@ private:
     float fontScale = 1.0f;
 
     juce::Label roleLabel, peersLabel, portLabel, timeoutLabel, secondsLabel, seatLabel;
+    juce::TextButton realignButton;
     juce::ComboBox roleSelector;
     juce::TextEditor peersEditor, portEditor, timeoutEditor;
     juce::TextButton takePatchButton;
@@ -456,6 +480,7 @@ class PairBanner : public juce::Component
 {
 public:
     std::function<void (Pair::Command)> onCommand;
+    std::function<void()> onRealign;      // the leader's show, whole, to the one that follows
 
     /** The banner came or went: the layout around it has to follow. */
     std::function<void()> onVisibilityWanted;
@@ -473,6 +498,10 @@ public:
             if (onCommand && PairText::commandFor (status, command))
                 onCommand (command);
         };
+
+        addChildComponent (realignButton);
+        realignButton.setButtonText (LOC ("redundancy.buttons.realign"));
+        realignButton.onClick = [this] { if (onRealign) onRealign(); };
 
         setVisible (false);
     }
@@ -500,6 +529,10 @@ public:
             commandButton.setButtonText (PairText::commandName (command));
             commandButton.setTooltip (PairText::commandHelp (command));
         }
+
+        // What mends a difference that stays, beside the alarm that says it
+        realignButton.setVisible (status.alarmKind == Pair::Alarm::differs);
+        realignButton.setTooltip (LOC ("redundancy.help.realign"));
 
         const bool was = isVisible();
         setVisible (wanted);
@@ -531,6 +564,12 @@ public:
             bounds.removeFromRight (juce::roundToInt (10 * s));
         }
 
+        if (realignButton.isVisible())
+        {
+            realignButton.setBounds (bounds.removeFromRight (juce::roundToInt (120 * s)));
+            bounds.removeFromRight (juce::roundToInt (10 * s));
+        }
+
         messageLabel.setBounds (bounds);
     }
 
@@ -540,6 +579,7 @@ private:
     Pair::Command shownCommand = Pair::Command::takeOver;
     juce::Label messageLabel;
     LongPressButton commandButton;
+    juce::TextButton realignButton;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (PairBanner)
 };

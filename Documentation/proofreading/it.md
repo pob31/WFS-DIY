@@ -1,6 +1,6 @@
 # Proofreading checklist — Italian (Italiano)
 
-Locale: `it`  |  Total keys: 1218  |  Source: `Resources/lang/en.json` vs `Resources/lang/it.json`
+Locale: `it`  |  Total keys: 1221  |  Source: `Resources/lang/en.json` vs `Resources/lang/it.json`
 
 ## How to use this file
 
@@ -4445,6 +4445,11 @@ Walk through each section. For every entry:
 
 ## `redundancy.alarm`
 
+- **`differs`**
+  - EN: The two computers do not hold the same show: {what}
+  - IT: I due computer non hanno lo stesso spettacolo: {what}
+  - [ ] OK    Fix: 
+
 - **`noPeer`**
   - EN: The backup computer needs the address of the main computer.
   - IT: Il computer Backup ha bisogno dell'indirizzo del computer Main.
@@ -4453,6 +4458,11 @@ Walk through each section. For every entry:
 - **`peerLost`**
   - EN: The other computer is lost. This one is sending.
   - IT: L'altro computer è perso. Questo invia.
+  - [ ] OK    Fix: 
+
+- **`peerStalled`**
+  - EN: The other computer is there but acts on nothing. Take over if it does not come back.
+  - IT: L'altro computer c'è ma non reagisce. Prendi il controllo se non torna.
   - [ ] OK    Fix: 
 
 - **`sameRole`**
@@ -4500,6 +4510,11 @@ Walk through each section. For every entry:
 - **`port`**
   - EN: TCP port of the link between the two computers. The same on both.
   - IT: Porta TCP del collegamento tra i due computer. La stessa su entrambi.
+  - [ ] OK    Fix: 
+
+- **`realign`**
+  - EN: The show of the computer that sends goes whole to the one that follows it, which then holds the same.
+  - IT: Lo spettacolo del computer che invia passa per intero a quello che lo segue, che ha così lo stesso.
   - [ ] OK    Fix: 
 
 - **`role`**

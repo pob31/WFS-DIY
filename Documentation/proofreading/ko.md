@@ -1,6 +1,6 @@
 # Proofreading checklist — Korean (한국어)
 
-Locale: `ko`  |  Total keys: 1218  |  Source: `Resources/lang/en.json` vs `Resources/lang/ko.json`
+Locale: `ko`  |  Total keys: 1221  |  Source: `Resources/lang/en.json` vs `Resources/lang/ko.json`
 
 ## How to use this file
 
@@ -4445,6 +4445,11 @@ Walk through each section. For every entry:
 
 ## `redundancy.alarm`
 
+- **`differs`**
+  - EN: The two computers do not hold the same show: {what}
+  - KO: 두 컴퓨터의 쇼가 같지 않습니다: {what}
+  - [ ] OK    Fix: 
+
 - **`noPeer`**
   - EN: The backup computer needs the address of the main computer.
   - KO: Backup 컴퓨터에는 Main 컴퓨터의 주소가 필요합니다.
@@ -4453,6 +4458,11 @@ Walk through each section. For every entry:
 - **`peerLost`**
   - EN: The other computer is lost. This one is sending.
   - KO: 다른 컴퓨터와의 연결이 끊겼습니다. 이 컴퓨터가 송신하고 있습니다.
+  - [ ] OK    Fix: 
+
+- **`peerStalled`**
+  - EN: The other computer is there but acts on nothing. Take over if it does not come back.
+  - KO: 다른 컴퓨터가 연결되어 있지만 반응하지 않습니다. 돌아오지 않으면 넘겨받으십시오.
   - [ ] OK    Fix: 
 
 - **`sameRole`**
@@ -4500,6 +4510,11 @@ Walk through each section. For every entry:
 - **`port`**
   - EN: TCP port of the link between the two computers. The same on both.
   - KO: 두 컴퓨터 사이 링크의 TCP 포트입니다. 양쪽이 같아야 합니다.
+  - [ ] OK    Fix: 
+
+- **`realign`**
+  - EN: The show of the computer that sends goes whole to the one that follows it, which then holds the same.
+  - KO: 송신하는 컴퓨터의 쇼 전체가 따라오는 컴퓨터로 전송되어 같은 쇼를 갖게 됩니다.
   - [ ] OK    Fix: 
 
 - **`role`**

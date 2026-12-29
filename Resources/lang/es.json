@@ -1398,7 +1398,9 @@
       "peerLost": "Se ha perdido el otro ordenador. Este envía.",
       "sameRole": "El otro ordenador tiene la misma función que este. Uno debe ser el ordenador Main y el otro el ordenador Backup.",
       "version": "El otro ordenador usa otra versión del enlace. Instale la misma versión de WFS-DIY en los dos.",
-      "noPeer": "El ordenador Backup necesita la dirección del ordenador Main."
+      "noPeer": "El ordenador Backup necesita la dirección del ordenador Main.",
+      "peerStalled": "El otro ordenador está ahí pero no reacciona. Tome el control si no vuelve.",
+      "differs": "Los dos ordenadores no tienen el mismo espectáculo: {what}"
     },
     "help": {
       "role": "La función de este ordenador en una pareja de procesadores. El ordenador Main envía; el ordenador Backup lo sigue y toma el control cuando calla. Se guarda en este ordenador, nunca en el espectáculo.",
@@ -1410,7 +1412,8 @@
       "seat": "Lo que este ordenador es en la pareja y lo que está haciendo.",
       "takeOver": "Pulsación larga: este ordenador envía a partir de ahora y el otro lo sigue.",
       "handOver": "Pulsación larga: el otro ordenador envía a partir de ahora y este lo sigue.",
-      "keep": "Pulsación larga: este ordenador conserva el espectáculo y el otro lo sigue."
+      "keep": "Pulsación larga: este ordenador conserva el espectáculo y el otro lo sigue.",
+      "realign": "El espectáculo del ordenador que envía pasa entero al que lo sigue, que entonces tiene el mismo."
     },
     "messages": {
       "exportHeld": "No enviado: este ordenador no es el que envía. Hágalo en el otro ordenador."

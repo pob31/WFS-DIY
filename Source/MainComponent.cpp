@@ -357,6 +357,7 @@ MainComponent::MainComponent()
     pairBanner = std::make_unique<PairBanner>();
     pairBanner->onVisibilityWanted = [this]() { resized(); };
     pairBanner->onCommand = [this] (Pair::Command command) { pairManager.command (command); };
+    pairBanner->onRealign = [this] { pairRealignFromScreen(); };
     addChildComponent (pairBanner.get());
 
     // A different project means a different snapshot folder, so every armed
@@ -1173,6 +1174,7 @@ MainComponent::MainComponent()
     }
 
     // patch_set: the same reload a project load runs on the patch.
+    mcpServer->setPairStatusProvider ([this] { return pairValuesForControllers(); });
     mcpServer->setPatchChangedCallback ([this]
     {
         repairInputPatchAfterLoad();
@@ -3428,6 +3430,7 @@ MainComponent::MainComponent()
     {
         auto& panel = networkTab->getRedundancyPanel();
         panel.onCommand = [this] (Pair::Command command) { pairManager.command (command); };
+        panel.onRealign = [this] { pairRealignFromScreen(); };
         panel.onSettingsChanged = [this]
         {
             pairManager.applySettings (Pair::Settings::load());
@@ -16648,6 +16651,16 @@ std::vector<std::pair<juce::String, juce::var>> MainComponent::pairValuesForCont
         { "processing",      isProcessingActive() ? 1 : 0 },
         { "peerProcessing",  said (peerProcessing) }
     };
+}
+
+void MainComponent::pairRealignFromScreen()
+{
+    // The leader's show, whole: sent by the one that leads, asked for by the one that follows
+    const auto& status = pairManager.getStatus();
+    if (status.linked && status.state == Pair::State::leading)
+        pairWantSeat (0, "asked at this computer");
+    else if (status.linked && status.state == Pair::State::following)
+        pairAskRealign ("asked at this computer");
 }
 
 void MainComponent::pairCommandFromNetwork (const juce::String& command, const juce::String& senderIP)

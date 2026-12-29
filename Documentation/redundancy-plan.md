@@ -14,7 +14,8 @@ Approved 2026-12-28. This file is the shared reference for the four repositories
 | R4 stream of local edits, both ways | built on `feature/redundancy-tree-mirror`, on top of the link fix (2026-12-29); the tree's shape is left to R5 |
 | R5 seat, show check, in step | the seat and the snapshot files built on `feature/redundancy-seat`; the summary, the verdict and the media files' comparison on `feature/redundancy-in-step` (2026-12-29) |
 | R6 processing follows the main | built on `feature/redundancy-processing` (2026-12-29) |
-| R7 to R9, T2 to T4, PL1 | not started |
+| R7 the processor's half of W2, W3, W4 | built on `feature/redundancy-controllers` (2026-12-29); QLab cues for two patches still to do (it needs a choice of yours, below) |
+| R8, R9, T2 to T4, PL1 | not started |
 | G1 to G5 | not started; no edit in Go.dot before its 0.2.15 release |
 
 ## Context
@@ -267,7 +268,22 @@ Each stage is one PR against `main`. New code in `Source/Network/Pair/`; queue-l
 *The plan's first wording:*
 - Start and stop travel as commands and are part of the seat. A refusal is said up the link. CPU/GPU choice stays the machine's.
 
-**R7. The processor's half of W2, W3 and W4**
+**R7. The processor's half of W2, W3 and W4** - built, as follows
+- **Each computer tells the other where it takes its control messages**: `/pair/ports ,sii` (the IPv4 of the network interface chosen in the Network tab, the UDP port, the OSCQuery port), beside the counted records, when the link is made, when it changes and every 5 s (`Pair::Manager::setOwnPorts`). An address that does not read is replaced by the link's own. The link may run on a cable of its own: the controllers need the other address.
+- **W2**, `/wfs/pair/*` over OSCQuery (`OSCQueryServer::buildTree`, values from `MainComponent::pairValuesForControllers`, pushed to listeners when they change):
+  - read-only: `role`, `state`, `linked`, `sending`, `peer`, `inStep`, `differs`, `showMatch`, `showDiffers` (what the one that follows found), `peerInStep`, `peerDiffers`, `peerShowMatch`, `peerShowDiffers` (`yes`, `no`, `unknown`: what the one that follows told the one that leads), `alarm`, `processing`, `peerProcessing`. Booleans are ints. A processor with no role has them too: `role` none, `sending` 1.
+  - "In step" is the live state; "show match" is the show itself: the folder's name and the media files. Go.dot's two words, kept apart here too (the verdict carries both: `/pair/verdict ,iisiisiis`, the last text is what differs between the two shows).
+  - commands, no argument (`TYPE` `I`): `/wfs/pair/takeOver`, `handOver`, `keep`, `realign`, over OSC past the source filter. They do what the buttons do and are refused where the buttons would be (the log says by whom and why). They pass a closed gate, are never streamed and do not count as this machine having acted on its show.
+  - `pair_get_status` for an assistant: the same names and values. No tool takes over or hands over.
+- **W3**, `/remote/pair ,ssiis` (role, state, linked, in step 1/0/-1, alarm): after every `/remote/ping` and `/remote/heartbeat`, and at once to every connected tablet when any of it changes; never from a processor with no role. It is one of the few things a machine that holds still says (`sendsWhileHolding`). "Still 4" entry in `RemoteProtocol.h`.
+- **W4**, `/godot/cmd/mount/pair ,sssii` ("/wfs", role, the other processor's host, UDP port, OSCQuery port): from the processor that sends, after each declare, when it changes and every 10 s; never from one that holds, and not before the other is known. `/godot/paired <id> <outcome>` is taken and said. A Go.dot that never answers (three answer times over) is said once to be an older one, which works with the processor that declares.
+- **Alarms**: `peerStalled` (the other computer is there and acts on nothing for 3 s) and `differs` (the two do not hold the same show, for 5 s: longer than the show that mends most differences takes). Both show the banner, go to the tablets and are `/wfs/pair/alarm`. Two texts in the 17 language files.
+- **Realign** button: in the Redundancy section while one leads the other, and on the banner beside the `differs` alarm. The leader sends its show; the follower asks for it.
+- QLab: every QLab row of the Network tab now gets its own network patch number (`QLabCueSequence::withPatch`; they all got the first row's).
+- **Not done: QLab cues for two network patches.** A QLab network cue has one patch, so a pair needs each cue twice, or a group of two. It needs a second patch number per QLab row and a place to set it on the screen: to decide with the user.
+- Checks: `pair_check.py` cases `w2`, `w3`, `w4` (a stand-in Go.dot that knows of pairs, and one that does not).
+
+*The plan's first wording:*
 - W2: nodes in `Source/Network/OSCQueryServer.cpp`, commands in `OSCMessageRouter.cpp` and `OSCManager`. One MCP read tool for the status; no takeover over MCP.
 - W3: `/remote/pair` beside `sendRemotePing` and `sendRemoteHeartbeat` (`OSCManager.cpp:5583, 5599`); no dump from `onRemoteConnected` (`:5675`) while following; "Still 4" entry in `Source/Network/RemoteProtocol.h`.
 - W4: `pairMessage` and the `/godot/paired` answer in `Source/Network/GoDotProtocol.h`; sent from `declareToGoDot` (`OSCManager.cpp:7192`) and the 10 s timer (`:1603`). With two Go.dot rows, a capture is complete when one has answered every chunk (check the present behaviour first).

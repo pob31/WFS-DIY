@@ -29,6 +29,19 @@ struct QLabCueSequence
     };
 
     std::vector<NetworkCue> networkCues;
+
+    /** The same cues for another of QLab's network patches. The sequence is
+        built once, with one patch number, and sent to every QLab row of the
+        Network tab: each row has its own. */
+    QLabCueSequence withPatch (int patchNumber) const
+    {
+        auto out = *this;
+        for (auto& cue : out.networkCues)
+            for (auto& message : cue.messages)
+                if (message.getAddressPattern().toString() == "/cue/selected/patch")
+                    message = juce::OSCMessage ("/cue/selected/patch", patchNumber);
+        return out;
+    }
 };
 
 /**

@@ -7501,7 +7501,9 @@ void OSCManager::sendToQLab (const QLabCueSequence& sequence,
         juce::StringArray failed;
         for (int target : qlabTargets)
         {
-            const int made = exportToQLab (sequence, target, qlabTargets.size() > 1);
+            // Each QLab row with its own network patch: they all got the first row's
+            const int made = exportToQLab (sequence.withPatch (targetConfigs[static_cast<size_t> (target)].qlabPatchNumber),
+                                           target, qlabTargets.size() > 1);
             cues = juce::jmax (cues, made);
             if (made == 0)
                 failed.add (targetConfigs[static_cast<size_t> (target)].ipAddress);

@@ -112,6 +112,35 @@ MCPServer::MCPServer (WFSValueTreeState& state,
     // Phase 1 hand-written tools — registered after the generated set so
     // that any name collision keeps the hand-written variant.
     registry->registerTool (Tools::Session::describe (state));
+
+    // A main and a backup processor: what this one is, read only
+    {
+        ToolDescriptor d;
+        d.name        = "pair_get_status";
+        d.description = "Read what this processor is in a main + backup pair: its role (none, main, backup), its state "
+                        "(alone, leading, following, waiting, bothSending), whether the link to the other computer is up, "
+                        "whether this is the one that sends (the one to control), whether the two hold the same show and "
+                        "what differs, its alarm and whether processing runs on each. The same names and values as the "
+                        "OSCQuery nodes under /wfs/pair. Read-only: there is no tool to take over or hand over.";
+        auto schema = std::make_unique<juce::DynamicObject>();
+        schema->setProperty ("type", "object");
+        schema->setProperty ("properties", juce::var (new juce::DynamicObject()));
+        schema->setProperty ("additionalProperties", false);
+        d.inputSchema   = juce::var (schema.release());
+        d.modifiesState = false;
+        d.tier          = 1;
+        d.handler = [provider = &pairStatus] (const juce::var&, ChangeRecord*) -> ToolResult
+        {
+            auto result = std::make_unique<juce::DynamicObject>();
+            if (*provider)
+                for (const auto& [name, value] : (*provider)())
+                    result->setProperty (juce::Identifier (name), value);
+            else
+                result->setProperty ("role", "none");
+            return ToolResult::ok (juce::var (result.release()));
+        };
+        registry->registerTool (std::move (d));
+    }
     // Full-session save — the only headless path to persist a project
     // (every other saveCompleteConfig caller is a UI button). Tier 2.
     // Added for the control-replay harnesses (docs/architecture/

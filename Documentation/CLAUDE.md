@@ -172,6 +172,12 @@ Stage R0 of the main + backup plan (`Documentation/redundancy-plan.md`, which al
   - After a show taken whole, and whenever the leader's folder has another name, the follower's system config is not auto-saved (`WFSFileManager::holdAutoSaves`) until the show is stored: the leader's channel list saved alone beside this folder's `inputs.xml` is a project that no longer opens. With `pairTakePatch` off the take reads no patch from the files (`loadCompleteConfigFromFolder (folder, false)`): the channel lists carry the rows by number, a file's patch lands by position.
   - `applyDifferences` never swaps the root's children or the root itself for copies (`heldByTabs`): the same reason as for `replaceState`.
   - Files go into the follower's show only when its folder has the leader's name (`pairLeaderFolder`).
+- **R7, the pair for its controllers** (`MainComponent::showPairStatus` feeds all three; `pairValuesForControllers`).
+  - W2: `/wfs/pair/*` read-only OSCQuery nodes (`OSCQueryServer::pairValues`, pushed by `OSCManager::pairValuesChanged`) and the commands `/wfs/pair/takeOver|handOver|keep|realign` (`OSCManager::onPairCommandAsked`, taken at the top of `handleIncomingMessage`: never a parameter, never streamed, not "acted"). `pair_get_status` is the only assistant tool, read-only on purpose.
+  - W3: `/remote/pair ,ssiis` after every ping and heartbeat and on a change (`OSCManager::setPairForRemotes`), one of what `Pair::sendsWhileHolding` lets out. **A test that lists what a holding machine says to a tablet must allow it.**
+  - W4: `/godot/cmd/mount/pair` after each declare and every 10 s (`OSCManager::setPairForGoDot`, `sendGoDotPair`), never while holding.
+  - The other machine's control address and ports come by `/pair/ports` (`Pair::Status::peerHost`, `peerUdpPort`, `peerQueryPort`); the link's own address is only the fallback.
+  - Alarms `peerStalled` and `differs` (after 5 s: `Manager::noteDiffering`) are set in `Manager::refreshAlarm`, which must be called by whatever changes what they stand on.
 - Checks: `tools/validation/control-replay/pair_check.py` is the other computer as a stand-in (`Peer`), on port 8102; `seat` is R5, `mirror` is R4; `follow` and `lead` are the stream's two halves; its `gate` and `hold` cases add a show, a mock tablet and a controller. Make the mock main only when the app is to link: a listener open since launch hands over a connection the app gave up on.
 
 ### Core Systems Status

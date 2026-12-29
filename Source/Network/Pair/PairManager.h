@@ -135,7 +135,7 @@ struct Settings
 
 /** What the operator has to know, as a kind: the screen says it in its own
     language, the log and the wire in English (Status::alarm). */
-enum class Alarm { none, twoMains, waiting, peerLost, sameRole, linkVersion, noPeerAddress };
+enum class Alarm { none, twoMains, waiting, peerLost, sameRole, linkVersion, noPeerAddress, peerStalled, differs };
 
 /** What the screen, the log and (stage R7) the controllers are told. */
 struct Status
@@ -166,6 +166,17 @@ struct Status
     // controllers that are told where both processors are
     juce::String peerHost;
     int peerUdpPort = 0, peerQueryPort = 0;
+
+    /** What is not the same on the two, as the one that follows found it or
+        told it: the live state first, then the show itself. Empty when all is. */
+    juce::String whatDiffers() const
+    {
+        const bool follows = state == State::following;
+        const auto& live = follows ? differs : peerDiffers;
+        const auto& show = follows ? showDiffers : peerShowDiffers;
+        const int in = follows ? inStep : peerInStep;
+        return in == 0 && live.isNotEmpty() ? live : show;
+    }
 
     bool paired() const noexcept    { return role != Role::none; }
     bool sending() const noexcept   { return sends (state); }
@@ -386,6 +397,7 @@ public:
         status.differs = differs;
         status.showMatch = showMatch;
         status.showDiffers = showDiffers;
+        noteDiffering();
         changed();
     }
 
@@ -399,6 +411,7 @@ public:
         status.peerShowMatch = showMatch;
         status.peerShowDiffers = showDiffers;
         status.peerProcessing = processing;
+        noteDiffering();
         changed();
     }
 
@@ -861,11 +874,24 @@ private:
                 peerStalledSaid = true;
                 WFSLogger::getInstance().logWarning ("Pair: the other computer is there but has acted on nothing for "
                                                      + juce::String (peerAge / 1000.0, 1) + " s");
+                refreshAlarm();
+                changed();
             }
             else if (peerStalledSaid && peerAge < 500)
             {
                 peerStalledSaid = false;
                 WFSLogger::getInstance().logInfo ("Pair: the other computer acts again");
+                refreshAlarm();
+                changed();
+            }
+
+            // A difference that stays: an alarm once it has outlived the show
+            // that mends most of them (asked for the moment it is seen)
+            if (differsSinceMs != 0 && ! differsAlarmed && nowMs - differsSinceMs > differsAlarmAfterMs)
+            {
+                differsAlarmed = true;
+                refreshAlarm();
+                changed();
             }
 
             // Records that never came: said once a second at most, while it lasts
@@ -1002,7 +1028,26 @@ private:
         else if (status.state == State::waiting)        set (Alarm::waiting, "Waiting for the main. This computer sends nothing.");
         else if (status.state == State::alone && everLinked)
                                                         set (Alarm::peerLost, "The other computer is lost. This one is sending.");
+        else if (status.linked && peerStalledSaid)      set (Alarm::peerStalled, "The other computer is there but acts on nothing.");
+        else if (status.linked && differsAlarmed && status.whatDiffers().isNotEmpty())
+                                                        set (Alarm::differs, "The two computers do not hold the same show: " + status.whatDiffers());
         else                                            set (Alarm::none, {});
+    }
+
+    /** After the two were compared: since when they differ, if they do. */
+    void noteDiffering()
+    {
+        const bool differing = status.linked && status.whatDiffers().isNotEmpty();
+
+        if (differing && differsSinceMs == 0)
+            differsSinceMs = juce::jmax (juce::uint32 (1), juce::Time::getMillisecondCounter());
+        else if (! differing)
+        {
+            differsSinceMs = 0;
+            differsAlarmed = false;
+        }
+
+        refreshAlarm();     // gone at once when they agree again; its words follow what differs
     }
 
     void logSeat (const juce::String& why)
@@ -1067,6 +1112,9 @@ private:
 
     std::atomic<int> ownUdpPort { 0 }, ownQueryPort { 0 };
     juce::String ownHost;               // this machine's address on the network it is controlled on, empty when not known
+    juce::uint32 differsSinceMs = 0;    // since when the two are known to differ; 0: they do not
+    bool differsAlarmed = false;        // for long enough to be an alarm
+    static constexpr juce::uint32 differsAlarmAfterMs = 5000;
     juce::uint32 portsSaidMs = 0;       // when `/pair/ports` last went; 0: due
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (Manager)

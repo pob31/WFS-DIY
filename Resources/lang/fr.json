@@ -1340,7 +1340,9 @@
       "peerLost": "L'autre ordinateur est perdu. Celui-ci envoie.",
       "sameRole": "L'autre ordinateur a le même rôle que celui-ci. L'un doit être l'ordinateur Main, l'autre l'ordinateur Backup.",
       "version": "L'autre ordinateur utilise une autre version du lien. Installez la même version de WFS-DIY sur les deux.",
-      "noPeer": "L'ordinateur Backup a besoin de l'adresse de l'ordinateur Main."
+      "noPeer": "L'ordinateur Backup a besoin de l'adresse de l'ordinateur Main.",
+      "peerStalled": "L'autre ordinateur est là mais ne réagit plus. Prenez la main s'il ne revient pas.",
+      "differs": "Les deux ordinateurs n'ont pas le même spectacle : {what}"
     },
     "help": {
       "role": "Le rôle de cet ordinateur dans une paire de processeurs. L'ordinateur Main envoie ; l'ordinateur Backup le suit et prend le relais quand il se tait. Conservé sur cet ordinateur, jamais dans le spectacle.",
@@ -1352,7 +1354,8 @@
       "seat": "Ce qu'est cet ordinateur dans la paire, et ce qu'il fait.",
       "takeOver": "Appui long : cet ordinateur envoie désormais, et l'autre le suit.",
       "handOver": "Appui long : l'autre ordinateur envoie désormais, et celui-ci le suit.",
-      "keep": "Appui long : cet ordinateur garde le spectacle, et l'autre le suit."
+      "keep": "Appui long : cet ordinateur garde le spectacle, et l'autre le suit.",
+      "realign": "Le spectacle de l'ordinateur qui envoie est transmis en entier à celui qui le suit, qui a alors le même."
     },
     "messages": {
       "exportHeld": "Non envoyé : cet ordinateur n'est pas celui qui envoie. Faites-le sur l'autre ordinateur."
