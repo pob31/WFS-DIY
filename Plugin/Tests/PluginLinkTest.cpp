@@ -5,6 +5,10 @@
 //   cmake --build <build> --target WFSPluginLinkTest && <build>/WFSPluginLinkTest
 //   WFSPluginLinkTest --live <host> <oscPort> <httpPort> <input>    shows what a
 //       Cartesian Track holds after connecting to a running app
+//   WFSPluginLinkTest --live-pair <host> <backupHost> <oscPort> <httpPort> <input> <seconds>
+//       the same against a main and a backup processor, a line a second: which
+//       one the values are taken from, and a height (positionZ) the Track moves
+//       by 0.1 m every second, which both processors should follow
 
 #include "../Source/Master/MasterProcessor.h"
 #include "../Source/Track/TrackProcessor.h"
@@ -991,6 +995,28 @@ namespace
 int main (int argc, char** argv)
 {
     juce::ScopedJuceInitialiser_GUI gui;
+
+    if (argc == 8 && juce::String (argv[1]) == "--live-pair")
+    {
+        MasterProcessor master;
+        TrackProcessor track (cartesian());
+        master.prepareToPlay (48000.0, 512);
+        track.prepareToPlay (48000.0, 512);
+        setParam (track, "inputId", juce::String (argv[6]).getFloatValue());
+        if (! master.connectToApp (argv[2], juce::String (argv[4]).getIntValue(), juce::String (argv[5]).getIntValue(), 0, argv[3]))
+            return 1;
+        const int seconds = juce::String (argv[7]).getIntValue();
+        for (int i = 0; i < seconds; ++i)
+        {
+            pump (1000);
+            const float height = 1.0f + 0.1f * (float) i;
+            setParam (track, "positionZ", height);
+            std::cout << i << " s  " << master.getConnectionStatus() << "  source " << master.getFeedbackSource()
+                      << "  sent positionZ " << height << "  positionX " << getParam (track, "positionX") << std::endl;
+        }
+        master.disconnectFromApp();
+        return 0;
+    }
 
     if (argc == 6 && juce::String (argv[1]) == "--live")
     {
