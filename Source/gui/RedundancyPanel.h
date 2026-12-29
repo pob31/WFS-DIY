@@ -482,7 +482,9 @@ public:
     std::function<void (Pair::Command)> onCommand;
     std::function<void()> onRealign;      // the leader's show, whole, to the one that follows
 
-    /** The banner came or went: the layout around it has to follow. */
+    /** The banner came or went: the status bar, where it lives, lays itself
+        out again. (It was a strip across the top of the window: the tabs were
+        squashed by its height every time it came.) */
     std::function<void()> onVisibilityWanted;
 
     PairBanner()
@@ -513,7 +515,9 @@ public:
         const auto alarm = PairText::alarm (status);
         const bool wanted = status.paired() && alarm.isNotEmpty();
 
-        messageLabel.setText (PairText::seat (status) + "  -  " + alarm, juce::dontSendNotification);
+        // The seat itself is said beside it, in the status bar
+        messageLabel.setText (alarm, juce::dontSendNotification);
+        messageLabel.setTooltip (alarm);    // the whole sentence, when the bar is short of room
 
         Pair::Command command = Pair::Command::takeOver;
         const bool has = PairText::commandFor (status, command);
@@ -546,9 +550,12 @@ public:
     void paint (juce::Graphics& g) override
     {
         const auto tint = PairText::colour (status);
-        g.fillAll (tint.withAlpha (0.18f));
+        const auto area = getLocalBounds().toFloat().reduced (0.5f);
+        const auto corner = 4.0f * (float) getHeight() / 30.0f;
+        g.setColour (tint.withAlpha (0.18f));
+        g.fillRoundedRectangle (area, corner);
         g.setColour (tint.withAlpha (0.6f));
-        g.drawLine (0.0f, (float) getHeight(), (float) getWidth(), (float) getHeight(), 1.0f);
+        g.drawRoundedRectangle (area, corner, 1.0f);
     }
 
     void resized() override
@@ -556,7 +563,7 @@ public:
         const float s = (float) getHeight() / 30.0f;
         messageLabel.setColour (juce::Label::textColourId, ColorScheme::get().textPrimary);
 
-        auto bounds = getLocalBounds().reduced (juce::roundToInt (8 * s), juce::roundToInt (2 * s));
+        auto bounds = getLocalBounds().reduced (juce::roundToInt (8 * s), juce::roundToInt (1 * s));
 
         if (commandButton.isVisible())
         {

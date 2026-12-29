@@ -77,6 +77,13 @@ public:
             area.removeFromRight(sc(10));
         }
 
+        // What the pair has to say, with its buttons, while it has something
+        if (pairStrip != nullptr && pairStrip->isVisible())
+        {
+            pairStrip->setBounds(area.removeFromRight(juce::jmin(sc(760), area.getWidth() * 60 / 100)));
+            area.removeFromRight(sc(10));
+        }
+
         // Status text on the left
         statusLabel.setBounds(area);
     }
@@ -118,6 +125,22 @@ public:
     std::function<void (const juce::String& message)> onTemporaryMessage;
 
     DisplayMode getCurrentMode() const { return currentMode; }
+
+    /** The strip of a main + backup pair (its alarm and the button that mends
+        it) lives here, left of the seat: it comes and goes without moving
+        anything else in the window. Owned by the caller; call layOutAgain()
+        when it shows or hides. */
+    void setPairStrip(juce::Component* strip)
+    {
+        pairStrip = strip;
+
+        if (strip != nullptr)
+            addChildComponent(strip);
+
+        resized();
+    }
+
+    void layOutAgain() { resized(); }
 
     /** "Backup - following", in the colour of how things are; empty hides it. */
     void setPairSeat(const juce::String& seat, juce::Colour colour)
@@ -161,6 +184,7 @@ private:
     juce::ComboBox modeSelector;
     juce::Label statusLabel;
     juce::Label pairLabel;
+    juce::Component::SafePointer<juce::Component> pairStrip;
 
     DisplayMode currentMode = DisplayMode::Help;
     juce::String currentHelpText;

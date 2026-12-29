@@ -356,10 +356,10 @@ MainComponent::MainComponent()
     addChildComponent (updateBanner.get());
 
     pairBanner = std::make_unique<PairBanner>();
-    pairBanner->onVisibilityWanted = [this]() { resized(); };
+    pairBanner->onVisibilityWanted = [this]() { if (statusBar != nullptr) statusBar->layOutAgain(); };
     pairBanner->onCommand = [this] (Pair::Command command) { pairManager.command (command); };
     pairBanner->onRealign = [this] { pairRealignFromScreen(); };
-    addChildComponent (pairBanner.get());
+    statusBar->setPairStrip (pairBanner.get());     // in the status bar: nothing above moves when it comes
 
     // A different project means a different snapshot folder, so every armed
     // MIDI note belongs to the previous project. Wired before the restore below
@@ -4243,6 +4243,9 @@ void MainComponent::renderUiSnapshots (const juce::File& dir)
     for (int i = 0; i < tabbedComponent.getNumTabs(); ++i)
         if (auto* content = tabbedComponent.getTabContentComponent (i))
             save (*content, "tab-" + juce::String (i) + "-" + tabbedComponent.getTabNames()[i]);
+
+    // The whole window as it stands: the tab bar, the status bar and what a pair says in it
+    save (*this, "window");
 
     // The Arrange windows, with two rows selected, on the colour their dialog has
     struct Backdrop : juce::Component
@@ -23140,9 +23143,6 @@ void MainComponent::resized()
     // Update banner at top (if visible)
     if (updateBanner != nullptr && updateBanner->isVisible())
         updateBanner->setBounds (bounds.removeFromTop (juce::jmax (20, static_cast<int> (30.0f * WfsLookAndFeel::uiScale))));
-
-    if (pairBanner != nullptr && pairBanner->isVisible())
-        pairBanner->setBounds (bounds.removeFromTop (juce::jmax (20, static_cast<int> (30.0f * WfsLookAndFeel::uiScale))));
 
     // Tabbed component takes remaining space
     tabbedComponent.setBounds(bounds);

@@ -178,6 +178,7 @@ Each stage is one PR against `main`. New code in `Source/Network/Pair/`; queue-l
 - **A machine that begins to follow does not act on what still waited in its own queue.** Those items go to its ring, and the new leader's stream brings them: acted on in both places, steps and commands would be applied twice.
 - **The link never makes the caller wait, and never loses a frame for want of room.** Frames are left for a writer thread of the link's own. The socket does not block (JUCE makes it so for the reading side), so the writer offers what is left again until all of it is taken. A link whose other end takes nothing for 3 s, or with 8 MB waiting, is closed and made again.
 - The banner is shown 300 ms after the seat changes: showing it lays the whole window out again, and a backup that takes over acts on what it held back first.
+- 2026-12-29, the user: the tabs squashed by the banner's height each time it came were "very strange" to see. The banner now lives in the status bar, left of the seat (`StatusBar::setPairStrip`): the alarm sentence (the whole of it as a tooltip when the bar is short of room) and its buttons. Nothing above it moves. Less obvious, by the user's choice.
 - Known limits:
   - Two controllers that write the same value within the half second before a takeover can leave the older of the two in place until the next message.
   - A message the leader's queue dropped under a flood is acted on by the follower at a takeover and not by the leader.
