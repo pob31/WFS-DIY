@@ -51,6 +51,9 @@
       /pair/file  ,issb     a show file one machine wrote or removed: counter,
                             "put" or "delete", its path inside the show's
                             folder, its bytes packed
+      /pair/seat  ,iiiisb   the whole show, from the leader (stage R5,
+                            PairShow.h): counter, part, parts, array mutes and
+                            switches as bits, the show folder's name, bytes
 */
 namespace Pair
 {
@@ -505,7 +508,8 @@ private:
         }
 
         // A command or a file: rare, and read as the OSC message it is
-        if ((size > 10 && std::memcmp (data, "/pair/cmd", 10) == 0) || (size > 11 && std::memcmp (data, "/pair/file", 11) == 0))
+        if ((size > 10 && std::memcmp (data, "/pair/cmd", 10) == 0) || (size > 11 && std::memcmp (data, "/pair/file", 11) == 0)
+            || (size > 11 && std::memcmp (data, "/pair/seat", 11) == 0))
         {
             lastHeardMs.store (juce::Time::getMillisecondCounter());
 

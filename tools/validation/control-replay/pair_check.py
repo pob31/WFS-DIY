@@ -49,6 +49,11 @@ the stream's records, /pair/osc.
               interface: as MAIN, an edit goes to the backup as a change of
               the tree, a message from the network does not; as BACKUP, a
               change the main sends is applied, and an edit made here goes up
+  seat        the whole show (stage R5): as MAIN, the show goes to the backup
+              when the link comes up, when it is asked for and when the
+              channels change; as BACKUP, a show in step writes nothing, one
+              that differs is taken value by value, one with other channels
+              whole, and what could not be followed is asked for again
   stall       the app as MAIN over a mock backup that stops reading: the main
               goes on with the show and gives the link up by itself
   hold        the app as MAIN with a show and a tablet: sending, an edit
@@ -1089,9 +1094,10 @@ def main() -> int:
                       f"mirror (main): that goes down as a record of the stream, not as a change of the tree "
                       f"({len(peer.records()) - records} record(s), {len(later)} change(s) since)")
 
-                counters = [args[0] for a, args in peer.frames if a in ("/pair/osc", "/pair/tree")]
-                check(counters == sorted(counters) and len(set(counters)) == len(counters) and counters[-1] == len(counters),
-                      f"mirror (main): the stream and the mirror count as one ({counters[-6:]})")
+                counters = [args[0] for a, args in peer.frames
+                            if a in ("/pair/osc", "/pair/tree", "/pair/cmd", "/pair/file", "/pair/seat")]
+                check(counters == list(range(1, len(counters) + 1)),
+                      f"mirror (main): the stream, the mirror and the show count as one ({counters[-6:]})")
 
                 # A datagram that claims to be one of the link's own frames is
                 # not streamed: on the backup it would stand for the main's word
@@ -1166,9 +1172,9 @@ def main() -> int:
 
                 run.app.tool_confirmed("session_save", {})
                 got = wait_for(lambda: commands("store"))
-                check(got is not None and sorted(got[-1][2:]) == ["effects.xml", "inputs.xml", "network.xml", "outputs.xml",
-                                                                 "reverbs.xml", "system.xml"],
-                      f"mirror (beside): Store Complete Config is told once, with the six files ({got})")
+                check(got is not None and got[-1][2] == "golden-project"
+                      and sorted(got[-1][3:]) == ["effects.xml", "inputs.xml", "network.xml", "outputs.xml", "reverbs.xml", "system.xml"],
+                      f"mirror (beside): Store Complete Config is told once, with the show's folder and the six files ({got})")
 
                 run.app.tool_confirmed("snapshot_store", {"name": "Pair Test"})
                 got = wait_for(files)
@@ -1185,8 +1191,9 @@ def main() -> int:
                 check(got is not None and got[-1][1:3] == ["delete", "snapshots/inputs/Pair Test.xml"],
                       "mirror (beside): and its removal")
 
-                counters = [args[0] for a, args in peer.frames if a.startswith("/pair/") and a not in ("/pair/hello",)
-                            and args and isinstance(args[0], int)]
+                with peer.lock:
+                    counters = [args[0] for a, args in peer.frames
+                                if a in ("/pair/osc", "/pair/tree", "/pair/cmd", "/pair/file", "/pair/seat")]
                 check(counters == list(range(1, len(counters) + 1)), f"mirror (beside): everything sent counts as one ({counters[-5:]})")
             finally:
                 run.end()
@@ -1244,7 +1251,10 @@ def main() -> int:
 
                 before = (wfs.parent / "inputs.xml").stat().st_mtime
                 time.sleep(1.1)
-                peer.send("/pair/cmd", 49, "store", "system.xml", "network.xml", "inputs.xml", "outputs.xml", "reverbs.xml", "effects.xml")
+                peer.send("/pair/cmd", 49, "store", "another-show", "system.xml", "network.xml", "inputs.xml", "outputs.xml", "reverbs.xml", "effects.xml")
+                check(run.wait("another show: nothing is stored here") and (wfs.parent / "inputs.xml").stat().st_mtime == before,
+                      "mirror (told): Store on a main that has another show's folder stores nothing here")
+                peer.send("/pair/cmd", 50, "store", "golden-project", "system.xml", "network.xml", "inputs.xml", "outputs.xml", "reverbs.xml", "effects.xml")
                 check(run.wait("Pair: stored as the other computer did") and (wfs.parent / "inputs.xml").stat().st_mtime > before,
                       "mirror (told): Store on the main stores this show too")
                 with peer.lock:
@@ -1316,6 +1326,180 @@ def main() -> int:
                 check(later == [], f"mirror (backup): none of what the show's files hold goes up to the main ({len(later)} change(s))")
                 check(run.wait("Pair: the layout of the show changed here (a show's files were opened)", 3.0),
                       "mirror (backup): and it says that the two are out of step")
+            finally:
+                run.end()
+                if peer is not None:
+                    peer.close()
+
+        if wanted("seat"):
+            import zlib
+
+            def seats(p):
+                """The shows received so far, each as (xml text, bits, folder)."""
+                with p.lock:
+                    parts = [args for a, args in p.frames if a == "/pair/seat"]
+                out, buf = [], b""
+                for _counter, part, count, bits, folder, blob in parts:
+                    buf = blob if part == 0 else buf + blob
+                    if part + 1 == count:
+                        out.append((zlib.decompress(buf).decode("utf-8"), bits, folder))
+                return out
+
+            def wait_seats(p, n, timeout=8.0):
+                deadline = time.monotonic() + timeout
+                while len(seats(p)) < n and time.monotonic() < deadline:
+                    time.sleep(0.1)
+                return seats(p)
+
+            def named(p, name):
+                with p.lock:
+                    return [args for a, args in p.frames if a == "/pair/cmd" and len(args) > 1 and args[1] == name]
+
+            # As MAIN: the show goes to the backup
+            ran += 1
+            peer = Peer(as_main=False)
+            show_xml = None
+            wfs_main = show_with_tablet()
+            run = Run(exe, as_main, wfs=wfs_main, ai=True)
+            try:
+                run.app.wait_for_mcp()
+                run.app.wait_for_oscquery()
+                check(run.wait("Configuration reloaded", 30.0), "seat (main): its show is open")
+                run.app.tool_confirmed("snapshot_store", {"name": "Seat"})
+                check((wfs_main.parent / "snapshots" / "inputs" / "Seat.xml").is_file(), "seat (main): a snapshot stored in it")
+                check(peer.connect(), "seat (main): a backup dials it")
+                peer.wait_frame("/pair/hello")
+                peer.hello("backup", sending=0, fresh=1)
+                peer.beating = True
+                check(run.wait("Pair: Main - sending [leading] (link up)"), "seat (main): leads")
+
+                got = wait_seats(peer, 1)
+                ok = len(got) == 1 and got[0][0].startswith("<") and "WFSProcessor" in got[0][0][:200]
+                check(ok, f"seat (main): the link up, its show goes to the backup, whole ({len(got)} show(s))")
+                if ok:
+                    show_xml = got[0][0]
+                    check(show_xml.count("<Input ") == 8 and show_xml.count("<Output ") == 16 and got[0][2] == "golden-project",
+                          f"seat (main): eight inputs, sixteen outputs, the show folder's name "
+                          f"({show_xml.count('<Input ')}, {show_xml.count('<Output ')}, {got[0][2]}; {len(show_xml)} characters)")
+                deadline = time.monotonic() + 5.0
+                while not named(peer, "snapshots") and time.monotonic() < deadline:
+                    time.sleep(0.1)
+                listed = named(peer, "snapshots")
+                check(listed and listed[-1][2] == "golden-project" and "snapshots/inputs/Seat.xml" in listed[-1][3:],
+                      f"seat (main): and the list of its snapshot files, each with its fingerprint ({listed[-1][2:5] if listed else None})")
+
+                # Asked for a file the backup lacks: sent
+                peer.send("/pair/cmd", 1, "want", "snapshots/inputs/Seat.xml", "snapshots/inputs/Nope.xml", "../system.xml")
+                deadline = time.monotonic() + 5.0
+                files_got = []
+                while not files_got and time.monotonic() < deadline:
+                    with peer.lock:
+                        files_got = [args for a, args in peer.frames if a == "/pair/file"]
+                    time.sleep(0.1)
+                time.sleep(0.5)
+                with peer.lock:
+                    files_got = [args[1:3] for a, args in peer.frames if a == "/pair/file"]
+                check(files_got == [["put", "snapshots/inputs/Seat.xml"]],
+                      f"seat (main): a snapshot file the backup asks for is sent, and nothing that is not one ({files_got})")
+
+                # Asked for the show again: sent again
+                peer.send("/pair/cmd", 2, "realign", "the test asks")
+                check(len(wait_seats(peer, 2)) == 2, "seat (main): asked for its show, it sends it again")
+
+                # A channel added: the backup cannot follow that by edits, so it gets the show
+                run.app.tool_confirmed("input_create", {})
+                got = wait_seats(peer, 3, 10.0)
+                check(len(got) >= 3 and got[-1][0].count("<Input ") == 9,
+                      f"seat (main): a channel added here, the show goes again, with nine inputs "
+                      f"({len(got)} show(s), {got[-1][0].count('<Input ') if got else 0} inputs)")
+            finally:
+                run.end()
+                peer.close()
+
+            # As BACKUP: the main's show is taken
+            ran += 1
+            peer = None
+            wfs = show_with_tablet()
+            run = Run(exe, as_backup, wfs=wfs, ai=True)
+            ox = "/wfs/output/1/positionX"
+
+            def send_show(p, counter, xml, bits=0, folder="golden-project"):
+                packed = zlib.compress(xml.encode("utf-8"))
+                step = 1 << 20
+                pieces = [packed[i:i + step] for i in range(0, len(packed), step)] or [b""]
+                for i, piece in enumerate(pieces):
+                    p.send("/pair/seat", counter + i, i, len(pieces), bits, folder, piece)
+                return counter + len(pieces)
+
+            try:
+                run.app.wait_for_mcp()
+                run.app.wait_for_oscquery()
+                check(show_xml is not None, "seat (backup): a show captured from the main to work with")
+                peer = Peer(as_main=True)
+                check(peer.connect(), "seat (backup): it dials its main")
+                peer.wait_frame("/pair/hello")
+                peer.hello("main", sending=1, fresh=0)
+                peer.beating = True
+                check(run.wait("Pair: gate closed"), "seat (backup): follows")
+
+                if show_xml is not None:
+                    # The same show: in step
+                    n = send_show(peer, 1, show_xml)
+                    check(run.wait("Pair: in step with the other computer's show"), "seat (backup): the main's show, the same as this one: nothing is written")
+
+                    # One value differs, and a row of the computer: the value is taken, the row is not
+                    m = re.search(r'(<Output id="1".*?outputPositionX=")([^"]*)(")', show_xml, re.S)
+                    check(m is not None, "seat (backup): output 1's position found in the show")
+                    edited = show_xml[:m.start(2)] + "6.5" + show_xml[m.end(2):] if m else show_xml
+                    edited = re.sub(r'algorithmDSP="[^"]*"', 'algorithmDSP="77"', edited, count=1)
+                    n = send_show(peer, n, edited, bits=(1 << 2) | (2 << 16))
+                    check(run.wait("Pair: 1 value(s) and 0 part(s) taken from the other computer's show"),
+                          "seat (backup): a show that differs by one value: that value is taken, and not the engine this computer runs")
+                    check(wait_value(ox, 6.5), f"seat (backup): and is in this machine's state ({value_of(ox)})")
+                    check(run.wait("Mute Pre on, Mute Post off"), "seat (backup): the mute and solo switches come with the show")
+                    check("The reload changes the channel layout" not in run.text().split("gate closed")[-1],
+                          "seat (backup): nothing of the engine is rebuilt for it")
+
+                    # Another show's folder: said
+                    n = send_show(peer, n, edited, folder="another-show")
+                    check(run.wait('Pair: the other computer\'s show folder is "another-show"'),
+                          "seat (backup): a main whose show folder has another name is said")
+                    n = send_show(peer, n, edited)
+
+                    # A snapshot the main has and this one lacks, or holds another under its name: asked for
+                    peer.send("/pair/cmd", n, "snapshots", "golden-project", "snapshots/inputs/Only Main.xml", "12:abc")
+                    n += 1
+                    deadline = time.monotonic() + 5.0
+                    while not named(peer, "want") and time.monotonic() < deadline:
+                        time.sleep(0.1)
+                    asked = named(peer, "want")
+                    check(asked and asked[-1][2:] == ["snapshots/inputs/Only Main.xml"],
+                          f"seat (backup): a snapshot file the main has and this one lacks is asked for ({asked})")
+
+                    # Other channels: one input less. Taken whole, and the engine is rebuilt.
+                    last = list(re.finditer(r'<Input id="8".*?</Input>', show_xml, re.S))
+                    check(len(last) == 1, "seat (backup): input 8 found in the show")
+                    if last:
+                        fewer = show_xml[:last[0].start()] + show_xml[last[0].end():]
+                        fewer = re.sub(r'inputChannels="8"', 'inputChannels="7"', fewer, count=1)
+                        n = send_show(peer, n, fewer)
+                        check(run.wait("Pair: the other computer's show taken whole", 15.0),
+                              "seat (backup): a show with other channels is taken whole")
+                        check(run.wait("Channel count changed: 7 inputs", 10.0), "seat (backup): and the engine is rebuilt for its seven inputs")
+                        back = [a for a, _args in peer.frames if a == "/pair/tree"]
+                        check(back == [], f"seat (backup): none of it goes back up as edits ({len(back)})")
+
+                    # An edit for a channel this machine does not have: it asks for the show
+                    asked_before = len(named(peer, "realign"))
+                    change = b"\x01\x01\x02" + b"Outputs\0\x00\x00\x00\x00\x00" + b"Output\0\x01" + b"99\0" \
+                             + b"outputName\0" + b"\x05\x05abc\0"
+                    peer.send("/pair/tree", n, struct.pack(">I", len(change)) + change)
+                    n += 1
+                    deadline = time.monotonic() + 6.0
+                    while len(named(peer, "realign")) == asked_before and time.monotonic() < deadline:
+                        time.sleep(0.1)
+                    check(len(named(peer, "realign")) > asked_before,
+                          f"seat (backup): an edit that finds no place here, and it asks the main for its show ({named(peer, 'realign')[-1:]})")
             finally:
                 run.end()
                 if peer is not None:

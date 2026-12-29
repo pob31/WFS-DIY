@@ -3384,9 +3384,16 @@ MainComponent::MainComponent()
             if (now - pairShapeSaidMs > 1000)
             {
                 pairShapeSaidMs = now;
-                WFSLogger::getInstance().logWarning ("Pair: the layout of the show changed here (" + what
-                                                     + "): the other computer does not follow that, and is out of step until it is realigned");
+                WFSLogger::getInstance().logInfo ("Pair: the layout of the show changed here (" + what
+                                                  + "): the two computers are out of step until the show is sent whole");
             }
+
+            // The seat mends it (stage R5): the leader sends its show, the
+            // follower asks for the leader's
+            if (pairManager.getStatus().state == Pair::State::leading)
+                pairWantSeat (500, what);
+            else if (pairManager.getStatus().state == Pair::State::following)
+                pairAskRealign (what);
         };
 
         pairManager.onTreeRecord = [osc = oscManager.get()] (const juce::MemoryBlock& frame) { osc->pushPairTreeItem (frame); };
@@ -3441,10 +3448,18 @@ MainComponent::MainComponent()
                            : name == "keep"     ? Pair::Command::keep
                                                 : Pair::Command::takeOver;
         MainComponent* const self = this;
-        juce::Timer::callAfterDelay (delayMs, [safe = juce::Component::SafePointer<MainComponent> (self), command]
+        juce::Timer::callAfterDelay (delayMs, [safe = juce::Component::SafePointer<MainComponent> (self), command, name]
         {
-            if (safe != nullptr)
+            if (safe == nullptr)
+                return;
+
+            // "realign": the show whole, sent by the leader or asked by the follower
+            if (name != "realign")
                 safe->pairManager.command (command);
+            else if (safe->pairManager.getStatus().state == Pair::State::leading)
+                safe->pairWantSeat (0, "asked at this computer");
+            else
+                safe->pairAskRealign ("asked at this computer");
         });
     }
 
@@ -15109,6 +15124,9 @@ void MainComponent::applyPairTreeBatch (const char* batch, int batchSize)
                                              + (firstWhy.isNotEmpty() ? firstWhy : juce::String ("see above")) + ")");
         pairTreeUnsaid = 0;
     }
+
+    if (failed > 0)
+        pairAskRealign ("edits that found no place here");
 }
 
 //==============================================================================
@@ -15193,35 +15211,7 @@ void MainComponent::pairShowFileChanged (const juce::File& file, bool removed)
     // A snapshot: its file goes whole, packed
     if (path.startsWith ("snapshots/") && path.endsWithIgnoreCase (".xml"))
     {
-        juce::MemoryBlock packed;
-
-        if (! removed)
-        {
-            juce::MemoryBlock bytes;
-            if (! file.loadFileAsData (bytes))
-                return;
-
-            juce::MemoryOutputStream out (packed, false);
-            {
-                juce::GZIPCompressorOutputStream gzip (out, 6);
-                gzip.write (bytes.getData(), bytes.getSize());
-            }
-            out.flush();
-
-            if (packed.getSize() > 3u * 1024u * 1024u)
-            {
-                WFSLogger::getInstance().logWarning ("Pair: " + path + " is too large to send to the other computer ("
-                                                     + juce::String (static_cast<int> (packed.getSize() >> 10)) + " kB packed)");
-                return;
-            }
-        }
-
-        pairManager.sendCommand ("/pair/file", [&] (juce::OSCMessage& m)
-        {
-            m.addString (removed ? "delete" : "put");
-            m.addString (path);
-            m.addBlob (packed);
-        });
+        pairSendSnapshotFile (file, removed);
         return;
     }
 
@@ -15242,13 +15232,362 @@ void MainComponent::pairShowFileChanged (const juce::File& file, bool removed)
                 return;
             const auto stored = safe->pairStoresPending;
             safe->pairStoresPending.clear();
-            safe->pairManager.sendCommand ("/pair/cmd", [&stored] (juce::OSCMessage& m)
+            const auto folderName = safe->pairShowFolderName();
+            safe->pairManager.sendCommand ("/pair/cmd", [&stored, &folderName] (juce::OSCMessage& m)
             {
                 m.addString ("store");
+                m.addString (folderName);
                 for (const auto& name : stored)
                     m.addString (name);
             });
         });
+}
+
+void MainComponent::pairSendSnapshotFile (const juce::File& file, bool removed)
+{
+    const auto path = file.getRelativePathFrom (parameters.getFileManager().getProjectFolder()).replaceCharacter ('\\', '/');
+    juce::MemoryBlock packed;
+
+    if (! removed)
+    {
+        juce::MemoryBlock bytes;
+        if (! file.loadFileAsData (bytes))
+            return;
+
+        juce::MemoryOutputStream out (packed, false);
+        {
+            juce::GZIPCompressorOutputStream zip (out, 6);
+            zip.write (bytes.getData(), bytes.getSize());
+        }
+        out.flush();
+
+        if (packed.getSize() > 3u * 1024u * 1024u)
+        {
+            WFSLogger::getInstance().logWarning ("Pair: " + path + " is too large to send to the other computer ("
+                                                 + juce::String (static_cast<int> (packed.getSize() >> 10)) + " kB packed)");
+            return;
+        }
+    }
+
+    pairManager.sendCommand ("/pair/file", [&] (juce::OSCMessage& m)
+    {
+        m.addString (removed ? "delete" : "put");
+        m.addString (path);
+        m.addBlob (packed);
+    });
+}
+
+void MainComponent::applyPairSwitches (int flags)
+{
+    const bool solo = (flags & 1) != 0, pre = (flags & 2) != 0, post = (flags & 4) != 0, soloFx = (flags & 8) != 0;
+    const int before = pairFlagsSaid;
+    pairFlagsSaid = flags;
+
+    soloReverbs.store (solo, std::memory_order_relaxed);
+    muteReverbPre.store (pre, std::memory_order_relaxed);
+    muteReverbPost.store (post, std::memory_order_relaxed);
+    soloEffects.store (soloFx, std::memory_order_relaxed);
+
+    // The buttons: the ones that are off first, since one that goes on puts
+    // the others off on the screen
+    if (reverbTab != nullptr)
+    {
+        if (! solo)  reverbTab->setSoloReverbsFromExternal (false);
+        if (! pre)   reverbTab->setMutePreFromExternal (false);
+        if (! post)  reverbTab->setMutePostFromExternal (false);
+        if (solo)    reverbTab->setSoloReverbsFromExternal (true);
+        if (pre)     reverbTab->setMutePreFromExternal (true);
+        if (post)    reverbTab->setMutePostFromExternal (true);
+    }
+    if (effectsTab != nullptr)
+        effectsTab->setSoloEffectsFromExternal (soloFx);
+
+    if (flags != before)
+        WFSLogger::getInstance().logInfo (juce::String ("Pair: as on the other computer, Solo Reverbs ") + (solo ? "on" : "off")
+                                          + ", Mute Pre " + (pre ? "on" : "off") + ", Mute Post " + (post ? "on" : "off")
+                                          + ", Solo Effects " + (soloFx ? "on" : "off"));
+}
+
+//==============================================================================
+// Stage R5: the seat
+
+juce::String MainComponent::pairShowFolderName() const
+{
+    const auto folder = parameters.getFileManager().getProjectFolder();
+    return folder == juce::File() ? juce::String() : folder.getFileName();
+}
+
+void MainComponent::pairWantSeat (int delayMs, const juce::String& why)
+{
+    // Once for everything asked in that time: a show being opened is asked for many times over
+    const auto due = juce::Time::getMillisecondCounter() + static_cast<juce::uint32> (delayMs);
+    if (! pairSeatWanted)
+        pairSeatWhy = why;
+    pairSeatWanted = true;
+    pairSeatDueMs = due;
+}
+
+void MainComponent::pairAskRealign (const juce::String& why)
+{
+    if (pairRealignWhy.isEmpty())
+        pairRealignWhy = why;       // asked from pollPairSeat, two seconds apart at most
+}
+
+void MainComponent::pollPairSeat()
+{
+    const auto& status = pairManager.getStatus();
+    const auto now = juce::Time::getMillisecondCounter();
+
+    // The moment this machine leads a linked pair, the other one gets its show
+    const bool leading = status.linked && status.state == Pair::State::leading;
+    if (leading && ! pairWasLeading)
+        pairWantSeat (300, "the link is up");
+    pairWasLeading = leading;
+
+    if (pairSeatWanted && static_cast<juce::int32> (now - pairSeatDueMs) >= 0)
+    {
+        pairSeatWanted = false;
+        if (leading)
+            pairSendSeat();
+    }
+
+    // The follower: records that never came, a break that was mended, edits
+    // without a place, a show opened here. The leader's show mends them all.
+    if (status.state == Pair::State::following)
+    {
+        const auto gaps = pairManager.getStreamGapsTotal();
+        const int breaks = pairManager.getStreamBreaksTotal();
+        if (gaps != pairGapsSeen)       pairAskRealign ("records of the stream are missing");
+        if (breaks != pairBreaksSeen)   pairAskRealign ("the connection broke and was made again");
+        pairGapsSeen = gaps;
+        pairBreaksSeen = breaks;
+
+        if (pairRealignWhy.isNotEmpty() && status.linked && now - pairRealignAskedMs > 2000)
+        {
+            const auto why = pairRealignWhy;
+            pairRealignWhy.clear();
+            pairRealignAskedMs = now;
+            WFSLogger::getInstance().logInfo ("Pair: asking the other computer for its show (" + why + ")");
+            pairManager.sendCommand ("/pair/cmd", [&why] (juce::OSCMessage& m)
+            {
+                m.addString ("realign");
+                m.addString (why);
+            });
+        }
+    }
+    else
+    {
+        pairRealignWhy.clear();
+        pairGapsSeen = pairManager.getStreamGapsTotal();
+        pairBreaksSeen = pairManager.getStreamBreaksTotal();
+    }
+}
+
+void MainComponent::pairSendSeat()
+{
+    auto& state = parameters.getValueTreeState();
+    const auto packed = Pair::Show::pack (state.getState());
+    if (packed.isEmpty())
+        return;
+
+    // What is beside the tree: the ten array mutes, and the four switches above them
+    int bits = (juce::jmax (0, pairFlagsSaid) & 0xf) << 16;
+    for (int a = 1; a <= ArrayMuteState::numArrays && a <= 16; ++a)
+        if (state.getArrayMutes().isMuted (a))
+            bits |= 1 << (a - 1);
+
+    static constexpr size_t partBytes = 1024 * 1024;
+    const int parts = static_cast<int> ((packed.getSize() + partBytes - 1) / partBytes);
+    const auto folderName = pairShowFolderName();
+    bool sent = true;
+
+    for (int part = 0; part < parts && sent; ++part)
+    {
+        const size_t from = static_cast<size_t> (part) * partBytes;
+        const juce::MemoryBlock bytes (juce::addBytesToPointer (packed.getData(), from), juce::jmin (partBytes, packed.getSize() - from));
+
+        sent = pairManager.sendCommand ("/pair/seat", [&] (juce::OSCMessage& m)
+        {
+            m.addInt32 (part);
+            m.addInt32 (parts);
+            m.addInt32 (bits);
+            m.addString (folderName);
+            m.addBlob (bytes);
+        });
+    }
+
+    if (! sent)
+        return;
+
+    WFSLogger::getInstance().logInfo ("Pair: this computer's show sent to the other one (" + juce::String (static_cast<int> (packed.getSize() >> 10))
+                                      + " kB packed; " + pairSeatWhy + ")");
+    pairSendSnapshotList();
+}
+
+void MainComponent::applyPairSeat (const juce::OSCMessage& message)
+{
+    auto number = [&message] (int i) { return i < message.size() && message[i].isInt32() ? message[i].getInt32() : 0; };
+
+    // Only a machine that follows takes a show
+    if (pairManager.getStatus().state != Pair::State::following || message.size() < 6 || ! message[5].isBlob())
+        return;
+
+    const int part = number (1), parts = number (2);
+    if (part == 0)
+    {
+        pairSeatParts.reset();
+        pairSeatNextPart = 0;
+    }
+
+    if (part != pairSeatNextPart || parts <= 0 || parts > 256)
+    {
+        pairSeatParts.reset();
+        pairSeatNextPart = 0;
+        pairAskRealign ("a part of the show did not come");
+        return;
+    }
+
+    pairSeatParts.append (message[5].getBlob().getData(), message[5].getBlob().getSize());
+    ++pairSeatNextPart;
+
+    if (part + 1 < parts)
+        return;
+
+    auto incoming = Pair::Show::unpack (pairSeatParts.getData(), pairSeatParts.getSize());
+    pairSeatParts.reset();
+    pairSeatNextPart = 0;
+
+    auto& state = parameters.getValueTreeState();
+    auto live = state.getState();
+
+    if (! incoming.isValid() || incoming.getType() != live.getType() || ! state.validateState (incoming))
+    {
+        WFSLogger::getInstance().logWarning ("Pair: the show the other computer sent does not read as one, and is left out");
+        return;
+    }
+
+    pairLeaderFolder = message[4].isString() ? message[4].getString() : juce::String();
+
+    {
+        // The other machine's doing, and a show read into the state: this
+        // machine's own mirror sends none of it back
+        const Pair::PeerWriteScope fromPeer;
+        const Pair::ShowLoadScope notAnEdit;
+        const bool takePatch = pairManager.getSettings().takePatch;
+
+        if (! Pair::Show::sameLayout (live, incoming))
+        {
+            // Other channels: the whole tree, as a show opened from its files,
+            // and the engine rebuilt for it (processing stops, as after any
+            // change of the channel counts)
+            Pair::Show::keepThisComputers (incoming, live, takePatch);
+            state.replaceState (incoming);
+            state.enforceAllSharedClusterInvariants();
+            handleConfigReloaded();
+            WFSLogger::getInstance().logInfo ("Pair: the other computer's show taken whole: its channels are not the ones this computer had");
+        }
+        else
+        {
+            Pair::Show::Applied applied;
+            const auto patchBefore = live.getChildWithName ("AudioPatch").createCopy();
+            Pair::Show::applyDifferences (live, incoming, takePatch, applied);
+
+            // A piece of structure replaced, or the patch: the same funnel a
+            // reload goes through, which rebuilds nothing when the layout holds
+            if (applied.reshaped > 0 || ! patchBefore.isEquivalentTo (live.getChildWithName ("AudioPatch")))
+                handleConfigReloaded();
+
+            if (applied.values == 0 && applied.reshaped == 0)
+                WFSLogger::getInstance().logInfo ("Pair: in step with the other computer's show");
+            else
+                WFSLogger::getInstance().logInfo ("Pair: " + juce::String (applied.values) + " value(s) and " + juce::String (applied.reshaped)
+                                                  + " part(s) taken from the other computer's show");
+        }
+
+        // Beside the tree
+        const int bits = number (3);
+        for (int a = 1; a <= ArrayMuteState::numArrays && a <= 16; ++a)
+            state.getArrayMutes().setMuted (a, (bits & (1 << (a - 1))) != 0);
+        applyPairSwitches ((bits >> 16) & 0xf);
+    }
+
+    if (pairLeaderFolder != pairShowFolderName() && ! pairFolderSaid)
+    {
+        pairFolderSaid = true;
+        WFSLogger::getInstance().logWarning ("Pair: the other computer's show folder is \"" + pairLeaderFolder + "\", this one's is \""
+                                             + pairShowFolderName() + "\": its snapshot files and its stores are not taken here");
+    }
+    else if (pairLeaderFolder == pairShowFolderName())
+    {
+        pairFolderSaid = false;
+    }
+}
+
+void MainComponent::pairSendSnapshotList()
+{
+    const auto folder = parameters.getFileManager().getProjectFolder();
+    if (folder == juce::File())
+        return;
+
+    juce::StringArray paths, prints;
+    for (const auto& file : folder.getChildFile ("snapshots").findChildFiles (juce::File::findFiles, true, "*.xml"))
+    {
+        paths.add (file.getRelativePathFrom (folder).replaceCharacter ('\\', '/'));
+        prints.add (Pair::Show::fingerprintOf (file));
+    }
+
+    const auto folderName = folder.getFileName();
+    pairManager.sendCommand ("/pair/cmd", [&] (juce::OSCMessage& m)
+    {
+        m.addString ("snapshots");
+        m.addString (folderName);
+        for (int i = 0; i < paths.size(); ++i)
+        {
+            m.addString (paths[i]);
+            m.addString (prints[i]);
+        }
+    });
+}
+
+void MainComponent::applyPairSnapshotList (const juce::OSCMessage& message)
+{
+    auto text = [&message] (int i) { return i < message.size() && message[i].isString() ? message[i].getString() : juce::String(); };
+
+    if (pairManager.getStatus().state != Pair::State::following)
+        return;
+
+    pairLeaderFolder = text (2);
+    const auto folder = parameters.getFileManager().getProjectFolder();
+    if (folder == juce::File() || pairLeaderFolder != folder.getFileName())
+        return;     // another show's folder: said when its seat came
+
+    juce::StringArray wanted, theirs;
+    for (int i = 3; i + 1 < message.size(); i += 2)
+    {
+        const auto path = text (i);
+        theirs.add (path);
+        if (Pair::Show::fingerprintOf (folder.getChildFile (path)) != text (i + 1))
+            wanted.add (path);
+    }
+
+    int onlyHere = 0;
+    for (const auto& file : folder.getChildFile ("snapshots").findChildFiles (juce::File::findFiles, true, "*.xml"))
+        if (! theirs.contains (file.getRelativePathFrom (folder).replaceCharacter ('\\', '/')))
+            ++onlyHere;
+
+    if (onlyHere > 0)
+        WFSLogger::getInstance().logInfo ("Pair: " + juce::String (onlyHere) + " snapshot(s) are in this computer's show and not in the other's: left as they are");
+
+    if (wanted.isEmpty())
+        return;
+
+    WFSLogger::getInstance().logInfo ("Pair: " + juce::String (wanted.size()) + " snapshot file(s) asked of the other computer");
+    pairManager.sendCommand ("/pair/cmd", [&wanted] (juce::OSCMessage& m)
+    {
+        m.addString ("want");
+        for (const auto& path : wanted)
+            m.addString (path);
+    });
 }
 
 void MainComponent::applyPairCommand (const juce::OSCMessage& message)
@@ -15267,6 +15606,12 @@ void MainComponent::applyPairCommand (const juce::OSCMessage& message)
         return;
     }
 
+    if (address == "/pair/seat")
+    {
+        applyPairSeat (message);
+        return;
+    }
+
     if (address != "/pair/cmd")
         return;
 
@@ -15280,32 +15625,34 @@ void MainComponent::applyPairCommand (const juce::OSCMessage& message)
     }
     else if (name == "flags")
     {
-        const int flags = number (2);
-        const bool solo = (flags & 1) != 0, pre = (flags & 2) != 0, post = (flags & 4) != 0, soloFx = (flags & 8) != 0;
-        pairFlagsSaid = flags;
-
-        soloReverbs.store (solo, std::memory_order_relaxed);
-        muteReverbPre.store (pre, std::memory_order_relaxed);
-        muteReverbPost.store (post, std::memory_order_relaxed);
-        soloEffects.store (soloFx, std::memory_order_relaxed);
-
-        // The buttons: the ones that are off first, since one that goes on
-        // puts the others off on the screen
-        if (reverbTab != nullptr)
+        applyPairSwitches (number (2));
+    }
+    else if (name == "realign")
+    {
+        // The follower asks for the show whole
+        if (pairManager.getStatus().state == Pair::State::leading)
+            pairWantSeat (100, "asked by the other computer: " + text (2));
+    }
+    else if (name == "snapshots")
+    {
+        applyPairSnapshotList (message);
+    }
+    else if (name == "want")
+    {
+        // The follower lacks these snapshot files, or holds others under their names
+        const auto folder = parameters.getFileManager().getProjectFolder();
+        for (int i = 2; i < message.size(); ++i)
         {
-            if (! solo)  reverbTab->setSoloReverbsFromExternal (false);
-            if (! pre)   reverbTab->setMutePreFromExternal (false);
-            if (! post)  reverbTab->setMutePostFromExternal (false);
-            if (solo)    reverbTab->setSoloReverbsFromExternal (true);
-            if (pre)     reverbTab->setMutePreFromExternal (true);
-            if (post)    reverbTab->setMutePostFromExternal (true);
+            const auto path = text (i);
+            const auto steps = juce::StringArray::fromTokens (path, "/", "");
+            if (path.startsWith ("snapshots/") && path.endsWithIgnoreCase (".xml") && ! steps.contains ("..")
+                && ! path.containsAnyOf (":\\") && folder != juce::File())
+            {
+                const auto file = folder.getChildFile (path);
+                if (file.existsAsFile())
+                    pairSendSnapshotFile (file, false);
+            }
         }
-        if (effectsTab != nullptr)
-            effectsTab->setSoloEffectsFromExternal (soloFx);
-
-        WFSLogger::getInstance().logInfo (juce::String ("Pair: as on the other computer, Solo Reverbs ") + (solo ? "on" : "off")
-                                          + ", Mute Pre " + (pre ? "on" : "off") + ", Mute Post " + (post ? "on" : "off")
-                                          + ", Solo Effects " + (soloFx ? "on" : "off"));
     }
     else if (name == "otomo")
     {
@@ -15360,8 +15707,16 @@ void MainComponent::applyPairCommand (const juce::OSCMessage& message)
             return;
         }
 
+        // Into the same show only: the folder's name comes first
+        if (text (2) != pairShowFolderName())
+        {
+            WFSLogger::getInstance().logWarning ("Pair: the other computer stored its show (" + text (2) + "); this one's folder is "
+                                                 + pairShowFolderName() + ", another show: nothing is stored here");
+            return;
+        }
+
         juce::StringArray stored;
-        for (int i = 2; i < message.size(); ++i)
+        for (int i = 3; i < message.size(); ++i)
             stored.add (text (i));
 
         bool ok = true;
@@ -15400,6 +15755,14 @@ void MainComponent::applyPairFile (const juce::String& action, const juce::Strin
         || steps.contains ("") || path.containsAnyOf (":\\") || ! files.hasValidProjectFolder())
     {
         WFSLogger::getInstance().logWarning ("Pair: a file of the other computer is not taken (" + path + ")");
+        return;
+    }
+
+    // Into the same show only, once the leader has said which is its
+    if (pairLeaderFolder.isNotEmpty() && pairLeaderFolder != pairShowFolderName())
+    {
+        WFSLogger::getInstance().logWarning ("Pair: " + path + " of the other computer's show (" + pairLeaderFolder
+                                             + ") is not taken into this one (" + pairShowFolderName() + ")");
         return;
     }
 
@@ -21178,6 +21541,7 @@ void MainComponent::timerCallback()
     // The reverb and effects mute and solo switches, for the other machine of
     // a pair: four atomics looked at here, whoever set them
     pollPairFlags();
+    pollPairSeat();
 
     // MIDI-triggered recall. The MIDI thread only parked a packed (ch<<8)|note;
     // the recall itself (XML read + whole-ValueTree write + handleConfigReloaded)

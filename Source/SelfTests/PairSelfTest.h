@@ -6,6 +6,7 @@
 #include "../Network/OSCConnection.h"
 #include "../Network/Pair/PairGate.h"
 #include "../Network/Pair/PairSeat.h"
+#include "../Network/Pair/PairShow.h"
 #include "../Network/Pair/PairStream.h"
 #include "../Network/Pair/PairTreeMirror.h"
 
@@ -522,6 +523,165 @@ inline void runMirror (const Check& check)
     }
 }
 
+/** The seat: the leader's whole show taken by the one that follows. */
+inline void runShow (const Check& check)
+{
+    using namespace Pair;
+
+    auto build = [] (int inputs, double x, int scheme, const char* patch)
+    {
+        juce::ValueTree show ("WFSProcessor"), config ("Config"), io ("IO"), stage ("Stage"), ui ("UI"),
+                        list ("Inputs"), audioPatch ("AudioPatch"), inputPatch ("InputPatch");
+        io.setProperty ("inputChannels", inputs, nullptr);
+        io.setProperty ("algorithmDSP", scheme, nullptr);
+        stage.setProperty ("stageWidth", 10.0, nullptr);
+        ui.setProperty ("colorScheme", scheme, nullptr);
+        config.appendChild (io, nullptr);
+        config.appendChild (stage, nullptr);
+        config.appendChild (ui, nullptr);
+        inputPatch.setProperty ("patchData", patch, nullptr);
+        inputPatch.setProperty ("activeHardwareInputs", 2 + scheme, nullptr);
+        audioPatch.appendChild (inputPatch, nullptr);
+
+        for (int i = 1; i <= inputs; ++i)
+        {
+            juce::ValueTree in ("Input"), position ("Position"), eq ("EQ");
+            in.setProperty ("id", i, nullptr);
+            in.setProperty ("inputName", "In " + juce::String (i), nullptr);
+            position.setProperty ("inputPositionX", x + i, nullptr);
+            position.setProperty ("inputSolo", scheme, nullptr);
+            for (int band = 1; band <= 2; ++band)
+            {
+                juce::ValueTree b ("Band");
+                b.setProperty ("id", band, nullptr);
+                b.setProperty ("gain", 0.5 * band, nullptr);
+                eq.appendChild (b, nullptr);
+            }
+            in.appendChild (position, nullptr);
+            in.appendChild (eq, nullptr);
+            list.appendChild (in, nullptr);
+        }
+
+        show.appendChild (config, nullptr);
+        show.appendChild (list, nullptr);
+        show.appendChild (audioPatch, nullptr);
+        return show;
+    };
+
+    auto positionOf = [] (const juce::ValueTree& show, int id)
+    {
+        return show.getChildWithName ("Inputs").getChildWithProperty ("id", id).getChildWithName ("Position");
+    };
+
+    // There and back: text, as a show file
+    const auto leader = build (3, 1.0, 0, "1,0;0,1");
+    const auto packed = Show::pack (leader);
+    const auto taken = Show::unpack (packed.getData(), packed.getSize());
+    check (taken.isValid() && taken.getType() == leader.getType()
+               && taken.getChildWithName ("Inputs").getNumChildren() == 3
+               && positionOf (taken, 2)["inputPositionX"].isString()
+               && Show::sameValue (positionOf (taken, 2)["inputPositionX"], positionOf (leader, 2)["inputPositionX"]),
+           "a show packed and unpacked holds what it held, as a show file's text");
+    {
+        const char junk[] = "not a show";
+        check (! Show::unpack (junk, sizeof (junk)).isValid() && ! Show::unpack (junk, 0).isValid(), "what is not a packed show gives none");
+    }
+
+    // The same layout: in step, nothing is written
+    auto follower = build (3, 1.0, 2, "0,1;1,0");
+    check (Show::sameLayout (follower, taken), "two shows with the same channels have the same layout");
+    {
+        Show::Applied applied;
+        Show::applyDifferences (follower, taken, false, applied);
+        check (applied.values == 0 && applied.reshaped == 0, "a show taken by one that is in step writes nothing");
+        check (static_cast<int> (follower.getChildWithName ("Config").getChildWithName ("UI")["colorScheme"]) == 2
+                   && static_cast<int> (follower.getChildWithName ("Config").getChildWithName ("IO")["algorithmDSP"]) == 2
+                   && follower.getChildWithName ("AudioPatch").getChildWithName ("InputPatch")["patchData"].toString() == "0,1;1,0"
+                   && static_cast<int> (positionOf (follower, 1)["inputSolo"]) == 2,
+               "and what is this computer's is not looked at: its screen, its engine, its patch, its monitoring");
+    }
+
+    // Values that differ: those and no others
+    {
+        auto changed = build (3, 1.0, 0, "1,0;0,1");
+        positionOf (changed, 2).setProperty ("inputPositionX", 7.5, nullptr);
+        changed.getChildWithName ("Config").getChildWithName ("Stage").setProperty ("stageShape", "dome", nullptr);
+        changed.getChildWithName ("Config").getChildWithName ("Stage").removeProperty ("stageWidth", nullptr);
+        const auto p = Show::pack (changed);
+        const auto incoming = Show::unpack (p.getData(), p.getSize());
+
+        Show::Applied applied;
+        Show::applyDifferences (follower, incoming, false, applied);
+        const auto stage = follower.getChildWithName ("Config").getChildWithName ("Stage");
+        check (applied.values == 3 && applied.reshaped == 0
+                   && static_cast<double> (positionOf (follower, 2)["inputPositionX"]) == 7.5
+                   && static_cast<double> (positionOf (follower, 1)["inputPositionX"]) == 2.0
+                   && stage["stageShape"].toString() == "dome" && ! stage.hasProperty ("stageWidth"),
+               "values that differ are taken, the ones that are gone are taken away, and nothing else is written");
+    }
+
+    // The patch, when this computer is set to take it: the patch itself, not the device
+    {
+        Show::Applied applied;
+        Show::applyDifferences (follower, taken, true, applied);
+        const auto patch = follower.getChildWithName ("AudioPatch").getChildWithName ("InputPatch");
+        check (patch["patchData"].toString() == "1,0;0,1" && static_cast<int> (patch["activeHardwareInputs"]) == 4,
+               "set to take the main's patch, a backup takes the patch and keeps what its own device opened");
+    }
+
+    // A part that is not channels and differs in its children: replaced
+    {
+        auto changed = build (3, 1.0, 0, "1,0;0,1");
+        auto eq = changed.getChildWithName ("Inputs").getChildWithProperty ("id", 3).getChildWithName ("EQ");
+        juce::ValueTree third ("Band");
+        third.setProperty ("id", 3, nullptr);
+        third.setProperty ("gain", 9.0, nullptr);
+        eq.appendChild (third, nullptr);
+        const auto p = Show::pack (changed);
+        const auto incoming = Show::unpack (p.getData(), p.getSize());
+
+        check (Show::sameLayout (follower, incoming), "a band more is not another layout of channels");
+        Show::Applied applied;
+        Show::applyDifferences (follower, incoming, false, applied);
+        const auto eqNow = follower.getChildWithName ("Inputs").getChildWithProperty ("id", 3).getChildWithName ("EQ");
+        check (applied.reshaped == 1 && eqNow.getNumChildren() == 3
+                   && Show::sameValue (eqNow.getChildWithProperty ("id", 3)["gain"], 9.0),
+               "a part whose pieces differ is replaced by the other computer's");
+    }
+
+    // Other channels: another layout, and the show is taken whole, keeping the computer's own
+    {
+        auto more = build (4, 5.0, 0, "1,0,0;0,1,0");
+        auto reordered = build (3, 1.0, 0, "1,0;0,1");
+        reordered.getChildWithName ("Inputs").moveChild (0, 2, nullptr);
+        auto stereo = build (3, 1.0, 0, "1,0;0,1");
+        stereo.getChildWithName ("Inputs").getChild (1).setProperty ("inputChannelType", "stereo", nullptr);
+        check (! Show::sameLayout (follower, more) && ! Show::sameLayout (follower, reordered) && ! Show::sameLayout (follower, stereo),
+               "a channel more, the channels in another order, a channel of another kind: another layout");
+
+        const auto p = Show::pack (more);
+        auto incoming = Show::unpack (p.getData(), p.getSize());
+        auto mine = build (3, 1.0, 2, "0,1;1,0");
+        Show::keepThisComputers (incoming, mine, false);
+        const auto patch = incoming.getChildWithName ("AudioPatch").getChildWithName ("InputPatch");
+        check (incoming.getChildWithName ("Inputs").getNumChildren() == 4
+                   && Show::sameValue (positionOf (incoming, 4)["inputPositionX"], 9.0)
+                   && Show::sameValue (incoming.getChildWithName ("Config").getChildWithName ("UI")["colorScheme"], 2)
+                   && Show::sameValue (incoming.getChildWithName ("Config").getChildWithName ("IO")["algorithmDSP"], 2)
+                   && Show::sameValue (incoming.getChildWithName ("Config").getChildWithName ("IO")["inputChannels"], 4)
+                   && patch["patchData"].toString() == "0,1;1,0"
+                   && Show::sameValue (positionOf (incoming, 1)["inputSolo"], 2)
+                   && Show::sameValue (positionOf (incoming, 4)["inputSolo"], 0),
+               "a show taken whole keeps this computer's screen, engine, patch and monitoring, and has the other's channels");
+
+        auto withPatch = Show::unpack (p.getData(), p.getSize());
+        Show::keepThisComputers (withPatch, mine, true);
+        const auto taken2 = withPatch.getChildWithName ("AudioPatch").getChildWithName ("InputPatch");
+        check (taken2["patchData"].toString() == "1,0,0;0,1,0" && Show::sameValue (taken2["activeHardwareInputs"], 4),
+               "and, set to take the main's patch, has the main's patch on its own device");
+    }
+}
+
 inline void runGate (const Check& check)
 {
     using namespace Pair;
@@ -683,6 +843,7 @@ inline void runGate (const Check& check)
     runHold (check);
     runStream (check);
     runMirror (check);
+    runShow (check);
 
     // What a machine that holds still says
     check (sendsWhileHolding ("/remote/ping") && sendsWhileHolding ("/remote/heartbeat") && sendsWhileHolding ("/remote/disconnect")

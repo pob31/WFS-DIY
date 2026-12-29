@@ -39,6 +39,7 @@
 #include "Accessibility/TTSManager.h"
 #include "gui/StatusBar.h"
 #include "Network/Pair/PairManager.h"
+#include "Network/Pair/PairShow.h"
 #include "Network/Pair/PairTreeMirror.h"
 #include "gui/UpdateBanner.h"
 #include "gui/SystemConfigTab.h"
@@ -473,6 +474,30 @@ private:
     void pairShowFileChanged (const juce::File& file, bool removed);
     void pairTransportAsked (bool effects, AutomOtionProcessor::Asked what, int slot);
     void pollPairFlags();
+    void applyPairSwitches (int flags);
+
+    // Stage R5, the seat: the leader's whole show for the one that follows
+    void pollPairSeat();                                    // from the timer: what is due
+    void pairWantSeat (int delayMs, const juce::String& why);       // the leader's: send the show, a moment from now
+    void pairAskRealign (const juce::String& why);          // the follower's: ask for it
+    void pairSendSeat();
+    void applyPairSeat (const juce::OSCMessage& message);
+    void pairSendSnapshotList();
+    void pairSendSnapshotFile (const juce::File& file, bool removed);
+    void applyPairSnapshotList (const juce::OSCMessage& message);
+    juce::String pairShowFolderName() const;
+    bool pairSeatWanted = false;
+    juce::uint32 pairSeatDueMs = 0;
+    juce::String pairSeatWhy;
+    bool pairWasLeading = false;            // linked and leading at the last look
+    juce::uint32 pairRealignAskedMs = 0;
+    juce::String pairRealignWhy;            // asked as soon as two seconds have passed since the last asking
+    juce::MemoryBlock pairSeatParts;        // the parts of a seat as they come
+    int pairSeatNextPart = 0;
+    juce::String pairLeaderFolder;          // the leader's show folder, as its last seat or list said
+    bool pairFolderSaid = false;            // that the two folders differ, once
+    juce::uint64 pairGapsSeen = 0;
+    int pairBreaksSeen = 0;
     int pairFlagsSaid = -1;             // the mute and solo switches as last told or heard: bit 0 Solo Reverbs, 1 Mute Pre, 2 Mute Post, 3 Solo Effects
     juce::StringArray pairStoresPending;    // sections stored in this turn of the message loop, told together
 
