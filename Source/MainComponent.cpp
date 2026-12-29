@@ -15434,9 +15434,18 @@ void MainComponent::pollPairProcessing()
                  && pairLeaderProcessing >= 0 && now != pairLeaderProcessing)
         {
             // Switched at this machine's own screen: not sent up (the backup's
-            // button must not be able to stop the main), and said
+            // button must not be able to stop the main), and said. It stays
+            // so through the shows this machine takes (an operator who stopped
+            // it to patch is not started again, the patch window closed under
+            // the hand), until the leader's own processing changes.
+            pairProcessingKeptHere = true;
             WFSLogger::getInstance().logWarning (juce::String ("Pair: processing was switched ") + (now ? "on" : "off")
-                                                 + " at this computer; on the one it follows it is " + (pairLeaderProcessing ? "on" : "off"));
+                                                 + " at this computer; on the one it follows it is " + (pairLeaderProcessing ? "on" : "off")
+                                                 + ". It stays so here until the other computer's processing changes");
+        }
+        else if (! first && now == pairLeaderProcessing)
+        {
+            pairProcessingKeptHere = false;     // as the leader's again
         }
     }
 
@@ -15446,7 +15455,7 @@ void MainComponent::pollPairProcessing()
     {
         pairProcessingCheckMs = 0;
 
-        if (status.state == Pair::State::following && pairLeaderProcessing == 1 && ! isProcessingActive())
+        if (status.state == Pair::State::following && pairLeaderProcessing == 1 && ! isProcessingActive() && ! pairProcessingKeptHere)
         {
             const juce::String why = deviceManager.getCurrentAudioDevice() == nullptr ? "no audio device is open"
                                                                                        : "the audio engine did not start";
@@ -15460,9 +15469,20 @@ void MainComponent::pollPairProcessing()
     }
 }
 
-void MainComponent::applyPairProcessing (bool on)
+void MainComponent::applyPairProcessing (bool on, bool withAShow)
 {
+    const bool leaderChanged = pairLeaderProcessing != (on ? 1 : 0);
     pairLeaderProcessing = on ? 1 : 0;
+
+    // What the operator switched at this machine stands against a show that
+    // only says what the leader's processing already was
+    if (withAShow && pairProcessingKeptHere && ! leaderChanged && processingEnabled.load() != on)
+    {
+        WFSLogger::getInstance().logInfo (juce::String ("Pair: processing is kept ") + (on ? "off" : "on")
+                                          + " here, as switched at this computer; on the other one it is " + (on ? "on" : "off"));
+        return;
+    }
+    pairProcessingKeptHere = false;
 
     if (processingEnabled.load() == on || systemConfigTab == nullptr)
     {
@@ -15528,6 +15548,7 @@ void MainComponent::pollPairSeat()
     {
         pairAsksUnanswered = 0;
         pairTakesFailed = 0;
+        pairProcessingKeptHere = false;     // a new link: as the leader's
         pairAskRealign ("linked");
     }
     pairWasFollowing = following;
@@ -15812,7 +15833,7 @@ void MainComponent::applyPairSeat (const juce::OSCMessage& message)
         // Processing runs with the leader's (stage R6). After everything
         // else: a show taken whole has stopped it, as any change of the
         // channel counts does.
-        applyPairProcessing ((bits & (1 << 20)) != 0);
+        applyPairProcessing ((bits & (1 << 20)) != 0, true);
     }
 
     if (pairLeaderFolder != pairShowFolderName())
@@ -15955,7 +15976,7 @@ void MainComponent::applyPairCommand (const juce::OSCMessage& message)
     {
         // Only the one that follows runs with the other's processing
         if (pairManager.getStatus().state == Pair::State::following)
-            applyPairProcessing (number (2) != 0);
+            applyPairProcessing (number (2) != 0, false);
     }
     else if (name == "processingRefused")
     {

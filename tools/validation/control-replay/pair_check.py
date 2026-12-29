@@ -1634,6 +1634,46 @@ def main() -> int:
                         peer.close()
                     write_settings(base, device, None, open_last=False)
 
+            # As BACKUP STOPPED AT ITS OWN SCREEN: a show taken does not start
+            # it again; the main's next change of processing does
+            if show_xml is not None:
+                ran += 1
+                peer = None
+                run = Run(exe, as_backup, {"WFS_TEST_PAIR_LOCAL": "processingoff@32000"}, wfs=show_with_tablet(), ai=True)
+                started = "Pair: processing switched on, as on the other computer"
+                try:
+                    run.app.wait_for_mcp()
+                    run.app.wait_for_oscquery()
+                    peer = Peer(as_main=True)
+                    check(peer.connect(), "seat (kept): it dials its main")
+                    peer.wait_frame("/pair/hello")
+                    peer.hello("main", sending=1, fresh=0)
+                    peer.beating = True
+                    check(run.wait("Pair: gate closed"), "seat (kept): follows")
+                    n = send_show(peer, 1, show_xml, bits=1 << 20)
+                    check(run.wait(started), "seat (kept): the main's show says it is processing, and this one is switched on")
+                    check("TEST: at the screen" not in run.text(), "seat (kept): before anything is switched at its own screen")
+                    check(run.wait("Pair: processing was switched off at this computer", 45.0),
+                          "seat (kept): switched off at its own screen, it says so")
+                    n = send_show(peer, n, show_xml, bits=1 << 20)
+                    check(run.wait("Pair: processing is kept off here, as switched at this computer"),
+                          "seat (kept): the main's show taken again does not switch it back on")
+                    time.sleep(1.0)
+                    check(run.text().count(started) == 1, "seat (kept): and it is still off")
+                    peer.send("/pair/cmd", n, "processing", 0)
+                    peer.send("/pair/cmd", n + 1, "processing", 1)
+                    deadline = time.monotonic() + 6.0
+                    while run.text().count(started) < 2 and time.monotonic() < deadline:
+                        time.sleep(0.1)
+                    check(run.text().count(started) == 2, "seat (kept): the main stops and starts: this one starts with it again")
+                    # Stopped before it is closed: an app that processes asks before it quits
+                    peer.send("/pair/cmd", n + 2, "processing", 0)
+                    check(run.wait("Pair: processing switched off, as on the other computer"), "seat (kept): and stops with it")
+                finally:
+                    run.end()
+                    if peer is not None:
+                        peer.close()
+
         if wanted("processing"):
             def cmds(p, name):
                 with p.lock:

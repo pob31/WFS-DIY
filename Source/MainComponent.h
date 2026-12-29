@@ -478,10 +478,11 @@ private:
 
     // Stage R6: the follower's processing runs with the leader's
     void pollPairProcessing();                          // from the timer
-    void applyPairProcessing (bool on);                 // the leader's, taken by the one that follows
+    void applyPairProcessing (bool on, bool withAShow);                 // the leader's, taken by the one that follows
     int pairProcessingSaid = -1;                        // this machine's processing as last told or taken; -1 not looked at yet
     int pairLeaderProcessing = -1;                      // the leader's as last heard, for the one that follows
     juce::uint32 pairProcessingCheckMs = 0;             // when a start asked by the leader is checked; 0: not due
+    bool pairProcessingKeptHere = false;                // switched at this follower's own screen, against the leader's: a show taken does not undo it
 
     // Stage R5, the seat: the leader's whole show for the one that follows
     void pollPairSeat();                                    // from the timer: what is due
