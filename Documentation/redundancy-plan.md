@@ -15,7 +15,7 @@ Approved 2026-12-28. This file is the shared reference for the four repositories
 | R5 seat, show check, in step | the seat and the snapshot files built on `feature/redundancy-seat`; the summary, the verdict and the media files' comparison on `feature/redundancy-in-step` (2026-12-29) |
 | R6 processing follows the main | built on `feature/redundancy-processing` (2026-12-29) |
 | R7 the processor's half of W2, W3, W4 | built on `feature/redundancy-controllers` (2026-12-29); QLab cues for two patches still to do (it needs a choice of yours, below) |
-| T2 to T4 two processors on the tablet | built on the tablet's `feature/two-processors` (`19fd93c`, 2026-12-29): its pure logic is unit-tested (22 tests, one on bytes captured from the processor); never run on a tablet; no version bump |
+| T2 to T4 two processors on the tablet | built and reviewed on the tablet's `feature/two-processors` (`19fd93c`, fixes after review in the commit that follows it, 2026-12-29): its pure logic is unit-tested (27 tests, one on bytes captured from the processor); never run on a tablet; no version bump |
 | PL1 two processors in the plugins' Master | built on `feature/redundancy-plugins` (2026-12-29); checked against two stand-in apps (`WFSPluginLinkTest`), not in a DAW; no plugins release |
 | R8, R9 | not started |
 | G1 to G5 | not started; no edit in Go.dot before its 0.2.15 release |
@@ -317,6 +317,8 @@ Each stage is one PR against `main`. New code in `Source/Network/Pair/`; queue-l
 - On a change of the one shown: what was learned of the other is dropped as for a connection to another desktop, and the new one is sent `/remote/disconnect`, so that it shakes hands again and sends its whole state, whatever the takeover's own dump did.
 - A filter is at the processing loop, not at the receive thread: the queue holds each datagram with its sender.
 - The strip: a dot and the seat words for each, the one shown in bold, the alarm, and Take over / Make this the main / Realign with a confirmation. Hand over is not offered (Take over on the other one is the same).
+- After review: anything a processor sends counts as hearing it (two computers that cannot see each other no longer trade places on one lost heartbeat); a lost `/remote/disconnect` at the change is recovered by the heartbeat handler's nudge; addresses are compared as the system writes them; each processor is called by the role it says, not by its place in the settings.
+- Known: the backup's own dump at a takeover is never used (it is dropped while the main is still shown, then asked for again), so the new state shows 1 to 3.5 s after the backup starts sending; the strip says "heard" of a backup whose pings arrive even if the tablet's pongs do not reach it.
 - Not done: the quick start, the version bump (with the release), a run on a tablet.
 
 *The plan's first wording:*
