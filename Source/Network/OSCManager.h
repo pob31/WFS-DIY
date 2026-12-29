@@ -1219,6 +1219,8 @@ private:
     juce::int64 goDotPairSentMs = 0;        // when the pair was last told to Go.dot; 0: not yet
     bool goDotPairAnswered = false;         // Go.dot answered /godot/paired at least once
     bool goDotPairUnknownSaid = false;      // that it never did, said once
+    juce::String goDotPairToldAs;           // what Go.dot was last told of the pair, so the log says it once
+    std::array<int, MAX_TARGETS> sendFailureSaid {};    // the reason last said for each target's failed sends, 0 for none
     juce::int64 goDotPairSentRepeatMs = 0;
     juce::String goDotPairOutcome;              // Go.dot's last answer about the pair
     juce::int64 goDotPairWaitingSinceMs = 0;    // the first telling Go.dot could have answered (it answers declares) and has not

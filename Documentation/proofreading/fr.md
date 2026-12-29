@@ -1,6 +1,6 @@
 # Proofreading checklist — French (Français)
 
-Locale: `fr`  |  Total keys: 1222  |  Source: `Resources/lang/en.json` vs `Resources/lang/fr.json`
+Locale: `fr`  |  Total keys: 1223  |  Source: `Resources/lang/en.json` vs `Resources/lang/fr.json`
 
 ## How to use this file
 
@@ -4552,6 +4552,11 @@ Walk through each section. For every entry:
 - **`exportHeld`**
   - EN: Not sent: this computer is not the one that sends. Do it on the other computer.
   - FR: Non envoyé : cet ordinateur n'est pas celui qui envoie. Faites-le sur l'autre ordinateur.
+  - [ ] OK    Fix: 
+
+- **`heldElsewhere`**
+  - EN: Held at the other computer: let go there first.
+  - FR: Tenu sur l'autre ordinateur : à relâcher là-bas d'abord.
   - [ ] OK    Fix: 
 
 ## `reverbs`

@@ -1362,6 +1362,7 @@
     },
     "messages": {
       "exportHeld": "Non inviato: questo computer non è quello che invia. Fallo sull'altro computer.",
+      "heldElsewhere": "Tenuto sull'altro computer: va rilasciato prima lì.",
       "exportAsked": "Richiesto al computer che invia, che scrive il cue."
     }
   }

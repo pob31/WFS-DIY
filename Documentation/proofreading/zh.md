@@ -1,6 +1,6 @@
 # Proofreading checklist — Chinese (中文)
 
-Locale: `zh`  |  Total keys: 1222  |  Source: `Resources/lang/en.json` vs `Resources/lang/zh.json`
+Locale: `zh`  |  Total keys: 1223  |  Source: `Resources/lang/en.json` vs `Resources/lang/zh.json`
 
 ## How to use this file
 
@@ -4552,6 +4552,11 @@ Walk through each section. For every entry:
 - **`exportHeld`**
   - EN: Not sent: this computer is not the one that sends. Do it on the other computer.
   - ZH: 未发送:这台电脑不是发送方。请在另一台电脑上操作。
+  - [ ] OK    Fix: 
+
+- **`heldElsewhere`**
+  - EN: Held at the other computer: let go there first.
+  - ZH: 另一台电脑正在操作此控件，请先在那边松开。
   - [ ] OK    Fix: 
 
 ## `reverbs`

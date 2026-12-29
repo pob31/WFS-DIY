@@ -489,6 +489,22 @@ private:
 
     // Stage R5, in step: the leader's summary of its show, the follower's verdict
     void pollPairStep();                                    // from the timer: twice a second
+
+    // The second seat: what is pressed at each computer of a pair is shown at
+    // the other, and not to be pressed there (gui/PressLayer.h). A control
+    // travels as its PLACE in the window - the tab, the channel that tab
+    // shows, the way down to the control - never as a parameter, so no table
+    // of which control edits what is needed.
+    void pollPairPresses();                                 // from the timer: ten times a second
+    juce::String pressPlaceOf (juce::Component& control);   // empty for what has no place to say
+    juce::Component* pressControlAt (const juce::String& place);
+    int pressContextOfTab (int tabIndex) const;             // the channel that tab shows, or 0
+    juce::StringArray pairPressesSent, pairPressesHeard;
+    juce::uint32 pairPressesSentMs = 0, pairPressesHeardMs = 0, pairPressesPolledMs = 0;
+    juce::uint32 pairPressRefusedSaidMs = 0;
+    std::vector<juce::Component*> pairHeldShown;    // compared, never used: what the layer was last given for the other seat
+    bool pairPressesForTest = false;                // what is "heard" was put there by runPressLayerTest, with no pair
+    static void stampSeatOrder (juce::Component& parent);   // each child's place among its siblings, whatever comes to the front later
     void applyPairStepFrame (const juce::OSCMessage& message);
     std::vector<std::pair<juce::String, juce::var>> pairValuesForControllers();    // /wfs/pair/<name> (stage R7, W2)
     void pairCommandFromNetwork (const juce::String& command, const juce::String& senderIP);
@@ -1028,7 +1044,7 @@ private:
         touch is let go away from the control, so no button fires. The window
         stays on top of the others for the run: JUCE gives a press only to the
         window that is on top where it lands. */
-    void runPressLayerTest (const juce::File& dir);
+    void runPressLayerTest (const juce::File& dir);     // and WFS_TEST_PAIR_PRESS, for the second seat's wire (the constructor's end)
 
     /** WFS_TEST_TOUCH_INJECT=1 — the gate for the macOS touch panel backend:
         two fingers injected through ComponentPeer::handleMouseEvent as JUCE

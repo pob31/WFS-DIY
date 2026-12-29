@@ -3749,6 +3749,7 @@
     },
     "messages": {
       "exportHeld": "Not sent: this computer is not the one that sends. Do it on the other computer.",
+      "heldElsewhere": "Held at the other computer: let go there first.",
       "exportAsked": "Asked of the computer that sends, which writes the cue."
     }
   }

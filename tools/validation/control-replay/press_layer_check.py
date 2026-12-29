@@ -29,6 +29,10 @@ What must hold:
              the Map must be given the press itself); a band held on the
              outputs' EQ graph boxes its frequency slider and gain dial, the
              wheel over the graph its Q dial
+  seat       what the other computer of a pair holds: a control's place is
+             found again from its own words; held there, it is boxed here and
+             a press on it lands on the layer and makes no box of this
+             computer's; let go there, a press reaches the control again
   surfaces   nothing larger than 8 % of the window is ever boxed (the Map,
              the EQ curves and the patch matrix are surfaces, not controls)
   pictures   one PNG per press
@@ -146,7 +150,7 @@ def main() -> int:
           f"typing: {len(typing)} typed-in labels, field open and still boxed")
 
     # wheel: by the kind of what the press landed on (a target under something else says nothing)
-    wheel = dict(re.findall(r"PRESS-LAYER (t\d+-\d+-.+?) wheel: boxed (.+?)\s*$", text, flags=re.M))
+    wheel = dict(re.findall(r"PRESS-LAYER (t\d+-\d+-.+?) wheel: boxed (.+?) \(over .*?\)\s*$", text, flags=re.M))
     reached = [m for m in presses if m.group(9) == m.group(4) and m.group(1) in wheel]
     turns = [m for m in reached if re.search(r"Wfs\w*(Slider|Dial)", m.group(4))
              and "AutoCenter" not in m.group(4) and "LFO" not in m.group(4)]
@@ -165,6 +169,19 @@ def main() -> int:
         check(linked.get("map") == "X 1 Y 1 Z 0 offset 0", f"linked: a marker held on the Map boxes X and Y ({linked.get('map')})")
     else:
         print("  ----  linked: the Map not run (" + str(linked.get("map")) + ")")
+
+    seat = re.search(r"PRESS-LAYER seat place (\S+) found (\d)", text)
+    held = re.search(r"PRESS-LAYER seat held: (\d+) boxed for the other, a press on one landed on (\S+), own boxes (\d+)", text)
+    free = re.search(r"PRESS-LAYER seat let go: a press lands on (\S+), own boxes (\d+)", text)
+    check(seat is not None and seat.group(2) == "1" and seat.group(1).startswith("T"),
+          f"seat: the joystick's place is found again from its words ({seat.group(1) if seat else None})")
+    order = re.search(r"PRESS-LAYER seat order: with another child brought to the front, the same place (\d), found (\d)", text)
+    check(order is not None and order.group(1) == "1" and order.group(2) == "1",
+          "seat: a child of the tab brought to the front (a help card opening) does not move the joystick's place")
+    check(held is not None and held.group(1) == "2" and "PressLayer" in held.group(2) and held.group(3) == "0",
+          f"seat: held at the other computer, two are boxed here and a press on one goes to the layer ({held.group(0)[18:] if held else None})")
+    check(free is not None and "Joystick" in free.group(1) and int(free.group(2)) >= 1,
+          f"seat: let go there, a press reaches the control again ({free.group(0)[12:] if free else None})")
 
     large = [m.group(1) for m in presses if m.group(11) and int(m.group(13)) * int(m.group(14)) > 0.08 * whole]
     check(not large, f"surfaces: nothing large boxed {large or ''}")

@@ -85,6 +85,12 @@ the stream's records, /pair/osc.
               that follows is passed to the one that sends, which writes it
               into Go.dot and says back what came of it; a snapshot's cue is
               not written from another show's folder
+  presses     the second seat: what is pressed at this computer's screen is
+              said to the other one, each control as its place in the window
+              (the tab, the channel it shows, the way down to the control),
+              several times a second while it is held and once when it is let
+              go; what the other one says is found again on this screen, a
+              marker by its input, and let go when it stops being said
   stall       the app as MAIN over a mock backup that stops reading: the main
               goes on with the show and gives the link up by itself
   hold        the app as MAIN with a show and a tablet: sending, an edit
@@ -2249,6 +2255,64 @@ def main() -> int:
             finally:
                 run.end()
                 osc.close()
+
+        if wanted("presses"):
+            # The second seat: what is pressed at one screen is said to the other
+            # computer, each control as its place in the window, and what the other
+            # says is found again on this screen
+            ran += 1
+            peer = Peer(as_main=False)
+            run = Run(exe, as_main, {"WFS_TEST_PAIR_PRESS": "1"}, wfs=show_with_tablet(), ai=True)
+            try:
+                run.app.wait_for_mcp()
+                check(peer.connect(), "presses: a backup dials it")
+                peer.wait_frame("/pair/hello")
+                peer.hello("backup", sending=0, fresh=1)
+                peer.beating = True
+                check(run.wait("Pair: Main - sending [leading] (link up)"), "presses: leads")
+
+                def said():
+                    with peer.lock:
+                        return [args for a, args in peer.frames if a == "/pair/presses"]
+
+                # Nine seconds after its launch the app shows its Inputs tab and holds its joystick
+                check(run.wait("PAIR-PRESS holds the joystick", 30.0), "presses: (its joystick is held, as by a finger)")
+                deadline = time.monotonic() + 3.0
+                while time.monotonic() < deadline and not any(said()):
+                    time.sleep(0.05)
+                held = next((args for args in said() if args), [])
+                check(len(held) == 3 and all(isinstance(x, str) and x.startswith("T5|C1|P") for x in held),
+                      f"presses: it says three places to the other computer: the joystick and the two fields it moves ({held})")
+                check(len({x.rsplit("|", 1)[1] for x in held}) == 2,
+                      f"presses: each with its kind, a control of the app's own and two text fields ({[x.rsplit('|', 1)[1] for x in held]})")
+
+                # The same places said back: they are this screen's, and are boxed for the other seat
+                peer.send("/pair/presses", *held)
+                check(run.wait("PAIR-PRESS 3 heard, 3 on this screen, 0 marker(s)", 4.0),
+                      "presses: the places it is told are found again on its own screen")
+                time.sleep(1.0)
+                again = [args for args in said() if args]
+                check(len(again) >= 3, f"presses: while it is held, said again several times a second ({len(again)} frames)")
+
+                check(run.wait("PAIR-PRESS lets the joystick go", 8.0), "presses: (the joystick is let go)")
+                deadline = time.monotonic() + 3.0
+                while time.monotonic() < deadline and (not said() or said()[-1]):
+                    time.sleep(0.05)
+                check(said()[-1] == [], "presses: let go, it says that nothing is held")
+
+                # What it is told and nobody says again is let go by itself
+                check(run.wait("PAIR-PRESS 0 heard, 0 on this screen, 0 marker(s)", 5.0),
+                      "presses: what the other computer stops saying is let go here after a second and a half")
+
+                # A marker moved on the other computer's Map, and a place that is not on this screen
+                peer.send("/pair/presses", "M|0|1", "T2|C1|P3:9|Kx0", "nonsense")
+                check(run.wait("PAIR-PRESS 3 heard, 2 on this screen, 1 marker(s)", 4.0),
+                      "presses: a marker moved there is held here with the two fields of its input; a place of another tab is on no screen here")
+                peer.send("/pair/presses")
+                check(run.wait("PAIR-PRESS 0 heard, 0 on this screen, 0 marker(s)", 4.0), "presses: and let go when the other says so")
+            finally:
+                run.end()
+                peer.close()
 
         if wanted("w3"):
             def pairs(t, mark=0):

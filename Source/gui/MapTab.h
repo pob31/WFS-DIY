@@ -200,52 +200,117 @@ public:
         fields of the Inputs tab that show it. */
     enum { movesXY = 1, movesZ = 2 };
 
+    /** The inputs the mouse and the fingers now on the Map are moving, by slot,
+        with what of each (movedOfInput). For the other computer of a pair. */
+    std::vector<std::pair<int, int>> inputsMovedNow() const
+    {
+        std::vector<std::pair<int, int>> moved;
+        const auto now = movingNow();
+
+        if (! now.any())
+            return moved;
+
+        for (int i = 0; i < parameters.getNumInputChannels(); ++i)
+            if (const int what = now.of (i, static_cast<int> (parameters.getInputParam (i, "inputCluster"))); what != 0)
+                moved.emplace_back (i, what);
+
+        return moved;
+    }
+
+    /** The inputs moved at the other computer of a pair: each marker ringed in
+        the other seat's colour, and not to be taken here while it lasts. */
+    void setInputsHeldElsewhere (std::set<int> held)
+    {
+        if (held == inputsHeldElsewhere)
+            return;
+
+        inputsHeldElsewhere = std::move (held);
+        repaint();
+    }
+
     int movedOfInput (int inputIndex) const
     {
         if (inputIndex < 0 || inputIndex >= parameters.getNumInputChannels())
             return 0;
 
-        const int cluster = static_cast<int> (parameters.getInputParam (inputIndex, "inputCluster"));
+        const auto now = movingNow();
+        return now.any() ? now.of (inputIndex, static_cast<int> (parameters.getInputParam (inputIndex, "inputCluster"))) : 0;
+    }
 
-        // Moved itself, or with the reference of its cluster
-        const auto movesWith = [this, inputIndex, cluster] (int dragged)
+    /*  WHAT THE GESTURES NOW ON THE MAP MOVE, worked out once for however many
+        inputs are asked about: the inputs dragged themselves, the clusters
+        that move whole (a reference dragged, a barycentre, two fingers
+        turning one), and the inputs a second finger lifts. Asking each input
+        in turn whether each dragged one was its cluster's reference was the
+        square of the selection, ten times a second. */
+    struct MovingNow
+    {
+        std::set<int> inputsXY, inputsZ, clustersXY;
+
+        bool any() const noexcept { return ! (inputsXY.empty() && inputsZ.empty() && clustersXY.empty()); }
+
+        int of (int inputIndex, int cluster) const
         {
-            return dragged == inputIndex
-                || (cluster > 0 && isClusterDragReference (dragged, cluster));
-        };
+            int moved = 0;
 
-        int moved = 0;
+            if (inputsXY.count (inputIndex) != 0 || (cluster > 0 && clustersXY.count (cluster) != 0))
+                moved |= movesXY;
+
+            if (inputsZ.count (inputIndex) != 0)
+                moved |= movesZ;
+
+            return moved;
+        }
+    };
+
+    MovingNow movingNow() const
+    {
+        MovingNow now;
+
+        if (! isDraggingInput && ! isDraggingBarycenter && activeTouches.empty() && activeSecondaryTouches.empty())
+            return now;
+
+        // An input dragged, and its cluster with it when it is the cluster's reference
+        const auto drags = [this, &now] (int dragged)
+        {
+            if (dragged < 0 || dragged >= parameters.getNumInputChannels())
+                return;
+
+            now.inputsXY.insert (dragged);
+            const int cluster = static_cast<int> (parameters.getInputParam (dragged, "inputCluster"));
+
+            if (cluster > 0 && isClusterDragReference (dragged, cluster))
+                now.clustersXY.insert (cluster);
+        };
 
         if (isDraggingInput)
             for (int dragged : selectedInputs)
-                if (movesWith (dragged))
-                    moved |= movesXY;
+                drags (dragged);
 
-        if (isDraggingBarycenter && selectedBarycenter > 0 && selectedBarycenter == cluster)
-            moved |= movesXY;
+        if (isDraggingBarycenter && selectedBarycenter > 0)
+            now.clustersXY.insert (selectedBarycenter);
 
         for (const auto& [source, touch] : activeTouches)
         {
             juce::ignoreUnused (source);
 
-            if (touch.type == TouchInfo::Type::Input && movesWith (touch.targetIndex))
-                moved |= movesXY;
-            else if (touch.type == TouchInfo::Type::Barycenter && touch.targetIndex > 0 && touch.targetIndex == cluster)
-                moved |= movesXY;
+            if (touch.type == TouchInfo::Type::Input)
+                drags (touch.targetIndex);
+            else if (touch.type == TouchInfo::Type::Barycenter && touch.targetIndex > 0)
+                now.clustersXY.insert (touch.targetIndex);
         }
 
         for (const auto& [source, second] : activeSecondaryTouches)
         {
             juce::ignoreUnused (source);
 
-            if (second.targetType == SecondaryTouchInfo::TargetType::InputZ && second.targetIndex == inputIndex)
-                moved |= movesZ;
-            else if (second.targetType == SecondaryTouchInfo::TargetType::ClusterScaleRotation
-                     && second.targetIndex > 0 && second.targetIndex == cluster)
-                moved |= movesXY;
+            if (second.targetType == SecondaryTouchInfo::TargetType::InputZ)
+                now.inputsZ.insert (second.targetIndex);
+            else if (second.targetType == SecondaryTouchInfo::TargetType::ClusterScaleRotation && second.targetIndex > 0)
+                now.clustersXY.insert (second.targetIndex);
         }
 
-        return moved;
+        return now;
     }
 
     /** Get the number of selected inputs (0, 1, or N for multi-select) */
@@ -3492,6 +3557,7 @@ private:
 
     // Constants
     float markerRadius = 14.0f;
+    std::set<int> inputsHeldElsewhere;      // by slot: moved at the other computer of a pair
     static constexpr float innerRadiusRatio = 0.6f;
 
     /** Convert level in dB to color for metering visualization.
@@ -4616,6 +4682,15 @@ private:
                 continue;
 
             drawInputMarker(g, i, isInputSelected(i));
+
+            // Moved at the other computer of a pair: a ring in the other seat's colour
+            if (inputsHeldElsewhere.count (i) != 0)
+            {
+                const auto ring = juce::Rectangle<float> (markerRadius * 3.4f, markerRadius * 3.4f)
+                                      .withCentre (getInputMarkerScreenPosition (i));
+                g.setColour (juce::Colour (0xFFFFB300));
+                g.drawEllipse (ring, 2.5f);
+            }
         }
     }
 
@@ -5119,6 +5194,11 @@ private:
                 bestIndex = i;
             }
         }
+
+        // The nearest is being moved at the other computer of a pair: the press
+        // is for it and takes nothing, not the next marker along
+        if (bestIndex >= 0 && inputsHeldElsewhere.count (bestIndex) != 0)
+            return -1;
 
         return bestIndex;
     }
