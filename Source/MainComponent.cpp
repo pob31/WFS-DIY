@@ -3689,16 +3689,19 @@ MainComponent::MainComponent()
     // is pressed there is written to the log as it changes (pollPairPresses).
     if (const char* pressAfter = std::getenv ("WFS_TEST_PAIR_PRESS"))
     {
-        // Its value is the wait in milliseconds, for two computers that are to hold it one after the other; 9 s if less
-        juce::Timer::callAfterDelay (juce::jmax (9000, juce::String (pressAfter).getIntValue()),
-                                     [safe = juce::Component::SafePointer<MainComponent> (this)]
+        // The tab at nine seconds; the hold a second and a half on, or as many
+        // milliseconds after the launch as the value says when that is later:
+        // for two computers that are to hold it one after the other.
+        const int holdAt = juce::jmax (10500, juce::String (pressAfter).getIntValue());
+
+        juce::Timer::callAfterDelay (9000, [safe = juce::Component::SafePointer<MainComponent> (this), holdAt]
         {
             if (safe == nullptr || safe->inputsTab == nullptr || safe->pressLayer == nullptr)
                 return;
 
             safe->tabbedComponent.setCurrentTabIndex (TabIndex::Inputs);
 
-            juce::Timer::callAfterDelay (1500, [safe]
+            juce::Timer::callAfterDelay (holdAt - 9000, [safe]
             {
                 if (safe == nullptr)
                     return;
