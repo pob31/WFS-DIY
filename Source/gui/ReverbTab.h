@@ -14,6 +14,7 @@
 #include "TypedTextField.h"
 #include "ChannelSelector.h"
 #include "ColorScheme.h"
+#include "PressLinks.h"
 #include "SliderUIComponents.h"
 #include "DialUIComponents.h"
 #include "StatusBar.h"
@@ -34,6 +35,7 @@
  * Configuration for reverb channels with 6 sub-tabs
  */
 class ReverbTab : public juce::Component,
+                  public PressLinks,
                   private juce::TextEditor::Listener,
                   private juce::ChangeListener,
                   private juce::Label::Listener,
@@ -142,6 +144,26 @@ public:
         loadPostEQParameters();
         loadPostExpParameters();
         updateVisibility();
+    }
+
+    /** For the press layer: a band moved on one of the EQ graphs shows in that
+        band's frequency slider and gain dial, or in its Q dial (PressLinks). */
+    void addControlsChangedBy (juce::Component& pressed, int fingers, std::vector<juce::Component*>& controls) override
+    {
+        if (eqDisplay != nullptr && &pressed == eqDisplay.get())
+        {
+            const int band = eqDisplay->getSelectedBand();
+
+            if (band >= 0 && band < numEqBands)
+                addEqBandControls (fingers, &eqBandFreqSlider[band], &eqBandGainDial[band], &eqBandQDial[band], controls);
+        }
+        else if (postEqDisplay != nullptr && &pressed == postEqDisplay.get())
+        {
+            const int band = postEqDisplay->getSelectedBand();
+
+            if (band >= 0 && band < numPostEqBands)
+                addEqBandControls (fingers, &postEqBandFreqSlider[band], &postEqBandGainDial[band], &postEqBandQDial[band], controls);
+        }
     }
 
     ~ReverbTab() override

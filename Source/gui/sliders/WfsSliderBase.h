@@ -25,6 +25,7 @@ public:
     WfsSliderBase(float minValueIn, float maxValueIn, Orientation orientationIn)
         : minValue(minValueIn), maxValue(maxValueIn), orientation(orientationIn), value(minValueIn)
     {
+        getProperties().set ("wheelChangesValue", true);   // the press layer boxes it for a turn of the wheel
         setRepaintsOnMouseActivity(false); // Disable to prevent hover effects - mouseDrag will repaint manually
         setWantsKeyboardFocus(false);
         setFocusContainerType(FocusContainerType::none);

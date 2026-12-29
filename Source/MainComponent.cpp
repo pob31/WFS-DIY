@@ -22,6 +22,7 @@
 #include "SelfTests/ChannelOrderSelfTest.h"
 #include "SelfTests/PairSelfTest.h"
 #include <numeric>
+#include <deque>
 #include "Helpers/CoordinateConverter.h"
 #include "Helpers/ArrayGeometryCalculator.h"
 #include "MapShapes/MapShapeData.h"
@@ -1253,6 +1254,20 @@ MainComponent::MainComponent()
     // Shows itself only while something is pressed
     pressLayer = std::make_unique<PressLayer>();
     addChildComponent (*pressLayer);
+
+    // What a press moves in another tab or window than its own (within one
+    // tab the tab answers itself, as a PressLinks): a drag on the Map, in its
+    // own window too, moves the position or the offset that the Inputs tab
+    // shows in its fields.
+    pressLayer->linkedControls = [this] (const std::vector<juce::Component*>&,
+                                         std::vector<juce::Component*>& alsoShown)
+    {
+        if (inputsTab != nullptr && mapTab != nullptr)
+        {
+            const int moved = mapTab->movedOfInput (inputsTab->getShownInputSlot());
+            inputsTab->addPositionFieldsMoved ((moved & MapTab::movesXY) != 0, (moved & MapTab::movesZ) != 0, alsoShown);
+        }
+    };
 
    #if JUCE_MAC
     // USB multitouch panels. "WFS-DIY" names the per-panel settings store, as
@@ -3675,6 +3690,9 @@ void MainComponent::runPressLayerTest (const juce::File& dir)
         juce::String landed { "-" }, boxed { "-" };
         juce::Rectangle<int> boxedArea;
         int pressesSeen = 0;
+        std::deque<std::function<int()>> steps;     // done before anything else; each gives the wait after it
+        bool extrasDone = false;
+        int wheelPictures = 0;
     };
 
     auto state = std::make_shared<State>();
@@ -3741,6 +3759,31 @@ void MainComponent::runPressLayerTest (const juce::File& dir)
         juce::PopupMenu::dismissAllActiveMenus();
     };
 
+    const auto turnWheel = [this, direct] (juce::Component& over)
+    {
+        auto* peer = getPeer();
+
+        if (peer == nullptr)
+            return;
+
+        const auto at = peer->getComponent().getLocalPoint (&over, over.getLocalBounds().getCentre());
+
+        if (direct)
+        {
+            pressLayer->wheelForTest (peer->getComponent().getComponentAt (at));
+            return;
+        }
+
+        juce::MouseWheelDetails wheel;
+        wheel.deltaX = 0.0f;
+        wheel.deltaY = 0.1f;
+        wheel.isReversed = false;
+        wheel.isSmooth = false;
+        wheel.isInertial = false;
+        peer->handleMouseWheel (juce::MouseInputSource::InputSourceType::mouse, at.toFloat(),
+                                juce::Time::currentTimeMillis(), wheel);
+    };
+
     const auto save = [this, state] (juce::Rectangle<int> around, const juce::String& name)
     {
         const auto area = around.expanded (70).getIntersection (getLocalBounds());
@@ -3766,8 +3809,237 @@ void MainComponent::runPressLayerTest (const juce::File& dir)
         });
     };
 
-    pressLayerTestStep = [this, state, touch, letGo, save, later, safeThis, direct]
+    // The wheel over a control just pressed: boxed only if the wheel changes it
+    const auto thenTheWheel = [this, state, turnWheel, save] (juce::Component::SafePointer<juce::Component> target,
+                                                              const juce::String& name)
     {
+        // A field just clicked keeps its box while it has the caret: take the caret away first
+        state->steps.push_back ([] { juce::Component::unfocusAllComponents(); return 250; });
+
+        state->steps.push_back ([target, turnWheel]
+        {
+            if (target != nullptr && target->isShowing())
+                turnWheel (*target);
+
+            return 80;
+        });
+
+        state->steps.push_back ([this, state, name, save]
+        {
+            const auto boxed = pressLayer->boxedNow();
+            WFSLogger::getInstance().logInfo ("PRESS-LAYER " + name + " wheel: boxed "
+                                              + nameOf (boxed.empty() ? nullptr : boxed.front()));
+
+            if (! boxed.empty() && state->wheelPictures++ < 3)
+                save (getLocalArea (boxed.front(), boxed.front()->getLocalBounds()), name + "-wheel");
+
+            return boxed.empty() ? 1 : 800;     // until its box has gone
+        });
+    };
+
+    // What moves the shown input's position: which fields of the Inputs tab are boxed with it
+    const auto linkedFields = [this, state, save] (const juce::String& what, juce::Rectangle<int> pictureAround)
+    {
+        const auto boxed = pressLayer->boxedNow();
+        const auto has = [&boxed] (juce::Component& c)
+        {
+            return juce::String (std::find (boxed.begin(), boxed.end(), &c) != boxed.end() ? 1 : 0);
+        };
+
+        int offsets = 0;
+        for (int axis = 0; axis < 3; ++axis)
+            offsets += has (inputsTab->getOffsetEditorForTest (axis)).getIntValue();
+
+        WFSLogger::getInstance().logInfo ("PRESS-LAYER linked " + what
+                                          + ": X " + has (inputsTab->getPositionEditorForTest (0))
+                                          + " Y " + has (inputsTab->getPositionEditorForTest (1))
+                                          + " Z " + has (inputsTab->getPositionEditorForTest (2))
+                                          + " offset " + juce::String (offsets));
+
+        if (! pictureAround.isEmpty())
+            save (pictureAround, "linked-" + what);
+    };
+
+    pressLayerTestStep = [this, state, touch, letGo, save, later, safeThis, direct, thenTheWheel, linkedFields]
+    {
+        if (! state->steps.empty())
+        {
+            const auto step = std::move (state->steps.front());
+            state->steps.pop_front();
+            later (step());
+            return;
+        }
+
+        if (state->next >= state->targets.size() && ! state->extrasDone)
+        {
+            state->extrasDone = true;
+            auto* content = tabbedComponent.getTabContentComponent (state->tab);
+
+            if (content != nullptr && content == inputsTab)
+            {
+                // The joystick and the Z slider of the input shown, with the fields they move
+                const auto held = [this, state, touch, letGo, linkedFields] (juce::Component& control, const juce::String& what)
+                {
+                    juce::Component::SafePointer<juce::Component> safeControl (&control);
+
+                    state->steps.push_back ([safeControl, touch]
+                    {
+                        if (safeControl != nullptr && safeControl->isShowing())
+                            touch (*safeControl, safeControl->getLocalBounds().getCentre(), true, 0);
+
+                        return 150;
+                    });
+
+                    state->steps.push_back ([this, safeControl, what, letGo, linkedFields]
+                    {
+                        auto around = getLocalArea (&inputsTab->getPositionEditorForTest (0),
+                                                    inputsTab->getPositionEditorForTest (0).getLocalBounds())
+                                          .getUnion (getLocalArea (&inputsTab->getOffsetEditorForTest (2),
+                                                                   inputsTab->getOffsetEditorForTest (2).getLocalBounds()));
+
+                        if (safeControl != nullptr)
+                            around = around.getUnion (getLocalArea (safeControl, safeControl->getLocalBounds()));
+
+                        linkedFields (what, around);
+                        letGo (0);
+                        return 450;
+                    });
+                };
+
+                held (inputsTab->getPositionJoystickForTest(), "joystick");
+                held (inputsTab->getPositionZSliderForTest(), "z");
+            }
+            else if (content != nullptr && content == outputsTab)
+            {
+                // A band held on the EQ graph, then the wheel over it. The band is
+                // selected here and the layer handed the graph: no press is aimed
+                // at a band's handle, whose place the graph does not tell.
+                const auto eqControls = [this] (const juce::String& what)
+                {
+                    const auto boxed = pressLayer->boxedNow();
+                    const auto has = [&boxed] (juce::Component& c)
+                    {
+                        return juce::String (std::find (boxed.begin(), boxed.end(), &c) != boxed.end() ? 1 : 0);
+                    };
+
+                    WFSLogger::getInstance().logInfo ("PRESS-LAYER linked " + what
+                                                      + ": freq " + has (outputsTab->getEqBandControlForTest (1, 0))
+                                                      + " gain " + has (outputsTab->getEqBandControlForTest (1, 1))
+                                                      + " q " + has (outputsTab->getEqBandControlForTest (1, 2)));
+                };
+
+                state->steps.push_back ([this] { outputsTab->setSubTabIndex (1); return 400; });
+
+                state->steps.push_back ([this]
+                {
+                    if (auto* graph = outputsTab->getEqDisplayForTest())
+                    {
+                        graph->setSelectedBand (1);
+                        pressLayer->pressForTest (graph, 0);
+                    }
+                    else
+                    {
+                        WFSLogger::getInstance().logInfo ("PRESS-LAYER linked eq: not run (no graph)");
+                    }
+
+                    return 150;
+                });
+
+                state->steps.push_back ([this, eqControls, save]
+                {
+                    if (auto* graph = outputsTab->getEqDisplayForTest())
+                    {
+                        eqControls ("eq");
+                        save (getLocalArea (graph, graph->getLocalBounds())
+                                  .getUnion (getLocalArea (&outputsTab->getEqBandControlForTest (1, 2),
+                                                           outputsTab->getEqBandControlForTest (1, 2).getLocalBounds())),
+                              "linked-eq");
+                        pressLayer->releaseForTest (0);
+                    }
+
+                    return 450;
+                });
+
+                state->steps.push_back ([this]
+                {
+                    if (auto* graph = outputsTab->getEqDisplayForTest())
+                        pressLayer->wheelForTest (graph);
+
+                    return 100;
+                });
+
+                state->steps.push_back ([this, eqControls]
+                {
+                    if (auto* graph = outputsTab->getEqDisplayForTest())
+                    {
+                        eqControls ("eqwheel");
+                        graph->setSelectedBand (-1);
+                    }
+
+                    outputsTab->setSubTabIndex (0);
+                    return 800;
+                });
+            }
+            else if (content != nullptr && content == mapTab.get() && inputsTab != nullptr)
+            {
+                // The shown input's marker held on the Map. The Map is given the
+                // press itself, and is put in its own window: as a tab it has the
+                // Inputs tab out of the window, and nothing of it to box.
+                if (direct)
+                {
+                    WFSLogger::getInstance().logInfo ("PRESS-LAYER linked map: not run (no press can be injected)");
+                }
+                else
+                {
+                    const auto onMarker = [this] (bool down)
+                    {
+                        auto* mapPeer = mapTab->getPeer();
+
+                        if (mapPeer == nullptr)
+                            return;
+
+                        const auto marker = mapTab->getInputMarkerScreenPosition (inputsTab->getShownInputSlot());
+                        mapPeer->handleMouseEvent (juce::MouseInputSource::InputSourceType::touch,
+                                                   mapPeer->getComponent().getLocalPoint (mapTab.get(), marker),
+                                                   down ? juce::ModifierKeys (juce::ModifierKeys::leftButtonModifier) : juce::ModifierKeys(),
+                                                   juce::MouseInputSource::defaultPressure, juce::MouseInputSource::defaultOrientation,
+                                                   juce::Time::currentTimeMillis(), {}, 0);
+                    };
+
+                    state->steps.push_back ([this]
+                    {
+                        detachMapTab();
+                        tabbedComponent.setCurrentTabIndex (TabIndex::Inputs);
+
+                        if (mapTabWindow != nullptr)
+                        {
+                            mapTabWindow->setAlwaysOnTop (true);    // over the main window, which is kept on top too
+                            mapTabWindow->toFront (false);
+                        }
+
+                        return 900;
+                    });
+
+                    state->steps.push_back ([onMarker] { onMarker (true); return 200; });
+
+                    state->steps.push_back ([this, onMarker, linkedFields]
+                    {
+                        linkedFields ("map", getLocalArea (&inputsTab->getPositionEditorForTest (0),
+                                                           inputsTab->getPositionEditorForTest (0).getLocalBounds())
+                                                 .getUnion (getLocalArea (&inputsTab->getOffsetEditorForTest (2),
+                                                                          inputsTab->getOffsetEditorForTest (2).getLocalBounds())));
+                        onMarker (false);       // let go where it is: the marker stays
+                        return 450;
+                    });
+
+                    state->steps.push_back ([this] { attachMapTab(); return 600; });
+                }
+            }
+
+            later (1);
+            return;
+        }
+
         if (state->next >= state->targets.size())
         {
             // Two fingers on two controls of the tab just done, then the next tab
@@ -3787,6 +4059,7 @@ void MainComponent::runPressLayerTest (const juce::File& dir)
             state->targets.clear();
             state->kinds.clear();
             state->next = 0;
+            state->extrasDone = false;
 
             if (++state->tab >= tabbedComponent.getNumTabs())
             {
@@ -3869,7 +4142,7 @@ void MainComponent::runPressLayerTest (const juce::File& dir)
         state->boxedArea = {};
         touch (*target, target->getLocalBounds().getCentre(), true, 0);
 
-        juce::Timer::callAfterDelay (120, [this, state, target, index, touch, letGo, save, later, safeThis, direct,
+        juce::Timer::callAfterDelay (120, [this, state, target, index, touch, letGo, save, later, safeThis, direct, thenTheWheel,
                                            safe = safeThis]
         {
             if (safe == nullptr)
@@ -3897,7 +4170,7 @@ void MainComponent::runPressLayerTest (const juce::File& dir)
                 if (direct)
                     label->showEditor();
 
-                juce::Timer::callAfterDelay (450, [this, state, target, name, save, later,
+                juce::Timer::callAfterDelay (450, [this, state, target, name, save, later, thenTheWheel,
                                                    safe2 = safeThis]
                 {
                     if (safe2 == nullptr)
@@ -3912,6 +4185,7 @@ void MainComponent::runPressLayerTest (const juce::File& dir)
                         typedIn->hideEditor (true);
                     }
 
+                    thenTheWheel (target, name);
                     later (400);
                 });
 
@@ -3919,6 +4193,7 @@ void MainComponent::runPressLayerTest (const juce::File& dir)
             }
 
             letGo (0);
+            thenTheWheel (target, name);
             later (400);
         });
     };

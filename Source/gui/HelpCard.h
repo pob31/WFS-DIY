@@ -768,6 +768,7 @@ class HelpCardButton : public juce::Component,
 public:
     HelpCardButton()
     {
+        getProperties().set ("roundControl", true);   // the press layer draws its box as a circle
         setOpaque(false);
         setWantsKeyboardFocus(true);
         setMouseClickGrabsKeyboardFocus(true);

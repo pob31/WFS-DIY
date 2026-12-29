@@ -10,6 +10,7 @@ public:
     explicit WfsAutoCenterSlider(Orientation direction = Orientation::horizontal)
         : WfsSliderBase(-1.0f, 1.0f, direction)
     {
+        getProperties().remove ("wheelChangesValue");   // the wheel does nothing here (see mouseWheelMove)
         setTrackColours(juce::Colour::fromRGB(32, 32, 32),
                         juce::Colour::fromRGB(255, 152, 0));
         setThumbColour(juce::Colours::white);

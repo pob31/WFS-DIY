@@ -21,6 +21,14 @@ What must hold:
              boxes the whole widget
   text       a label that only shows text takes no box
   typing     a label that is typed in keeps its box while its field is open
+  wheel      the wheel over a slider or a dial boxes it; over a button, a combo
+             box, the joystick or the Z slider (which it does not change), no
+  linked     the joystick of the input shown boxes the X and Y fields of its
+             position with it, the Z slider the Z field; a press on the input's
+             marker on the Map boxes X and Y (not run behind a locked screen:
+             the Map must be given the press itself); a band held on the
+             outputs' EQ graph boxes its frequency slider and gain dial, the
+             wheel over the graph its Q dial
   surfaces   nothing larger than 8 % of the window is ever boxed (the Map,
              the EQ curves and the patch matrix are surfaces, not controls)
   pictures   one PNG per press
@@ -136,6 +144,27 @@ def main() -> int:
 
     check(bool(typing) and all(field == "open" and layer == "showing" for _, field, layer in typing),
           f"typing: {len(typing)} typed-in labels, field open and still boxed")
+
+    # wheel: by the kind of what the press landed on (a target under something else says nothing)
+    wheel = dict(re.findall(r"PRESS-LAYER (t\d+-\d+-.+?) wheel: boxed (.+?)\s*$", text, flags=re.M))
+    reached = [m for m in presses if m.group(9) == m.group(4) and m.group(1) in wheel]
+    turns = [m for m in reached if re.search(r"Wfs\w*(Slider|Dial)", m.group(4))
+             and "AutoCenter" not in m.group(4) and "LFO" not in m.group(4)]
+    still = [m for m in reached if m not in turns]
+    wrong = [m.group(1) for m in turns if wheel[m.group(1)] != m.group(4)]
+    check(len(turns) >= 8 and not wrong, f"wheel: {len(turns)} sliders and dials boxed by the wheel {wrong or ''}")
+    wrong = [m.group(1) + " -> " + wheel[m.group(1)] for m in still if wheel[m.group(1)] != "nothing"]
+    check(len(still) >= 20 and not wrong, f"wheel: {len(still)} other controls not boxed by it {wrong or ''}")
+
+    linked = dict(re.findall(r"PRESS-LAYER linked (\w+): (.+?)\s*$", text, flags=re.M))
+    check(linked.get("joystick") == "X 1 Y 1 Z 0 offset 0", f"linked: the joystick boxes X and Y ({linked.get('joystick')})")
+    check(linked.get("z") == "X 0 Y 0 Z 1 offset 0", f"linked: the Z slider boxes Z ({linked.get('z')})")
+    check(linked.get("eq") == "freq 1 gain 1 q 0", f"linked: a band held on the EQ graph boxes its frequency and gain ({linked.get('eq')})")
+    check(linked.get("eqwheel") == "freq 0 gain 0 q 1", f"linked: the wheel over the EQ graph boxes the band's Q ({linked.get('eqwheel')})")
+    if injected:
+        check(linked.get("map") == "X 1 Y 1 Z 0 offset 0", f"linked: a marker held on the Map boxes X and Y ({linked.get('map')})")
+    else:
+        print("  ----  linked: the Map not run (" + str(linked.get("map")) + ")")
 
     large = [m.group(1) for m in presses if m.group(11) and int(m.group(13)) * int(m.group(14)) > 0.08 * whole]
     check(not large, f"surfaces: nothing large boxed {large or ''}")

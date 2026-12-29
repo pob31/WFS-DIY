@@ -2,14 +2,15 @@
 
 #include <JuceHeader.h>
 #include "ColorScheme.h"
+#include "PressLinks.h"
 
 /** Shows what is being pressed.
 
-    One layer over the whole main window. It hears every mouse press and every
-    touch in the application, finds the control that was pressed, dims it a
-    little and draws a box around it until the press ends. Nothing in the tabs
-    takes part: the layer looks at the component a press landed on, so a control
-    added later is covered without a line of its own.
+    One layer over the whole main window. It hears every mouse press, every
+    touch and every turn of the wheel in the application, finds the control it
+    landed on, dims it a little and draws a box around it until the press ends.
+    Nothing in the tabs takes part: the layer looks at the component a press
+    landed on, so a control added later is covered without a line of its own.
 
     What counts as a control:
       - a JUCE widget (button, slider, combo box, text field, a label that can
@@ -23,11 +24,29 @@
     The box stays while a combo box has its list open and while a text field
     is being typed in, moving with Tab from one field to the next.
 
+    The wheel boxes the control under the pointer for half a second after its
+    last turn, but only a control whose value the wheel changes: one that has
+    the property wheelChangesValue (the app's sliders and dials set it), or a
+    JUCE slider.
+
+    A control that is round says so with the property roundControl (the dials,
+    the joystick, the round buttons): its box and its dimming are the largest
+    circle in its bounds, about their centre, as those controls draw themselves.
+
+    A component that changes values shown elsewhere has those boxed with it
+    (not dimmed: they are read while they move): the joystick of an input and
+    the fields of the position it moves, a band dragged on an EQ graph and its
+    frequency slider and gain dial. The layer asks every parent of what is
+    pressed that is a PressLinks (PressLinks.h), 30 times a second while the
+    press lasts, and for a turn of the wheel. What is pressed in another
+    window is asked of linkedControls: a drag on the Map in its own window
+    shows in the Inputs tab that way.
+
     It never takes a press itself (setInterceptsMouseClicks false), and it is
     hidden whenever there is nothing to show, so it costs nothing at rest.
 
-    The main window only: the Map in its own window, dialogs and menus are not
-    covered. */
+    The main window only: the Map in its own window, dialogs and menus take
+    no box of their own. */
 class PressLayer : public juce::Component,
                    private juce::Timer,
                    private juce::FocusChangeListener
@@ -49,6 +68,22 @@ public:
         juce::Desktop::getInstance().removeGlobalMouseListener (&presses);
     }
 
+    /** The property a control sets on itself (to true) when the wheel changes
+        its value: getProperties().set (PressLayer::wheelChangesValue, true).
+        The name alone is enough, for a control that does not know this file. */
+    static inline const juce::Identifier wheelChangesValue { "wheelChangesValue" };
+
+    /** The property of a control that is drawn as a circle about the centre of
+        its bounds: boxed with a circle. */
+    static inline const juce::Identifier roundControl { "roundControl" };
+
+    /** The controls that show what the presses now held are changing, for what
+        no parent of the pressed component can answer as a PressLinks (another
+        window). pressedOn: the component each press landed on, in any window
+        of the application. Asked 30 times a second while there is one. */
+    std::function<void (const std::vector<juce::Component*>& pressedOn,
+                        std::vector<juce::Component*>& alsoShown)> linkedControls;
+
     /** Test tap: every press heard in the main window, with the component it
         landed on and the control that was boxed (nullptr for none). */
     std::function<void (juce::Component* landedOn, juce::Component* boxed)> onPressSeen;
@@ -63,11 +98,24 @@ public:
 
     void releaseForTest (int finger)
     {
-        for (auto& entry : shown)
-            if (entry.pressed && entry.testFinger == finger)
-                release (entry);
+        ended (juce::Desktop::getInstance().getMainMouseSource(), finger);
+    }
 
-        refresh();
+    /** For the test: as if the wheel had turned over this component. Returns
+        the control boxed for it, or nullptr. */
+    juce::Component* wheelForTest (juce::Component* over)   { return wheelTurned (over); }
+
+    /** The controls boxed now, for the test. */
+    std::vector<juce::Component*> boxedNow() const
+    {
+        std::vector<juce::Component*> boxed;
+
+        for (auto& entry : shown)
+            if (entry.control != nullptr && entry.inUse
+                && std::find (boxed.begin(), boxed.end(), entry.control.getComponent()) == boxed.end())
+                boxed.push_back (entry.control.getComponent());
+
+        return boxed;
     }
 
     /** The control a press on this component belongs to, or nullptr when the
@@ -135,10 +183,36 @@ public:
             if (entry.drawn.isEmpty() || drawnEarlier (i))
                 continue;
 
-            // Dimmed while the press lasts, the box for as long as the control is in use
+            // Dimmed while it is held, the box for as long as the control is in use
             const auto boxStrength = entry.inUse ? 1.0f : fading (entry.idleMs, now);
-            const auto dimStrength = entry.pressed ? 1.0f : fading (entry.releasedMs, now);
+            const auto dimStrength = ! entry.dims ? 0.0f : (entry.isHeld() ? 1.0f : fading (entry.releasedMs, now));
             const auto area = entry.drawn.toFloat();
+            auto* control = entry.control.getComponent();
+
+            if (control != nullptr && static_cast<bool> (control->getProperties().getWithDefault (roundControl, false)))
+            {
+                // The circle of the whole control, cut to what shows of it
+                const auto whole = getLocalArea (control, control->getLocalBounds()).toFloat();
+                const auto side = juce::jmin (whole.getWidth(), whole.getHeight());
+                const auto circle = juce::Rectangle<float> (side, side).withCentre (whole.getCentre());
+
+                juce::Graphics::ScopedSaveState saved (g);
+                g.reduceClipRegion (entry.drawn);
+
+                if (dimStrength > 0.0f)
+                {
+                    g.setColour (juce::Colours::black.withAlpha (dimAlpha * dimStrength));
+                    g.fillEllipse (circle);
+                }
+
+                if (boxStrength > 0.0f)
+                {
+                    g.setColour (boxColour.withAlpha (boxAlpha * boxStrength));
+                    g.drawEllipse (circle.reduced (line * 0.5f), line);
+                }
+
+                continue;
+            }
 
             if (dimStrength > 0.0f)
             {
@@ -155,23 +229,53 @@ public:
     }
 
 private:
+    /** What keeps a box in its held look (dimmed). */
+    enum class Held
+    {
+        no,         // let go: the box stays only while the control is in use (a list open, a field typed in)
+        byPress,    // until its mouse or finger lets go
+        byTest,     // until releaseForTest
+        byWheel,    // until a little after the wheel's last turn
+        byLink      // while linkedControls names it
+    };
+
     struct Entry
     {
         juce::Component::SafePointer<juce::Component> control;
         juce::MouseInputSource source;
-        bool pressed = false;       // the press that made it still lasts
-        int testFinger = -1;        // held by the test, not by a mouse source
-        bool inUse = false;         // pressed, or its list is open, or it is being typed in
-        juce::uint32 releasedMs = 0;    // when the press ended
+        Held held = Held::no;
+        int testFinger = -1;
+        juce::uint32 untilMs = 0;       // byWheel
+        bool named = false;             // byLink: named at the last asking
+        bool dims = true;               // not a field whose value is to be read while it moves
+        bool inUse = false;             // held, or its list is open, or it is being typed in
+        juce::uint32 releasedMs = 0;    // when it stopped being held
         juce::uint32 idleMs = 0;        // when it stopped being in use
-        juce::Rectangle<int> drawn; // in this layer, cut to what shows of the control
+        juce::Rectangle<int> drawn;     // in this layer, cut to what shows of the control
+
+        bool isHeld() const noexcept    { return held != Held::no; }
+    };
+
+    /** A press that lasts, wherever in the application it landed. */
+    struct Down
+    {
+        juce::Component::SafePointer<juce::Component> on;
+        juce::MouseInputSource source;
+        int testFinger = -1;
     };
 
     struct Presses : juce::MouseListener
     {
         explicit Presses (PressLayer& l) : layer (l) {}
-        void mouseDown (const juce::MouseEvent& e) override  { layer.pressBegan (e); }
-        void mouseUp (const juce::MouseEvent& e) override    { layer.pressEnded (e); }
+        void mouseDown (const juce::MouseEvent& e) override  { layer.began (e.eventComponent, e.source, -1); }
+        void mouseUp (const juce::MouseEvent& e) override    { layer.ended (e.source, -1); }
+
+        void mouseWheelMove (const juce::MouseEvent& e, const juce::MouseWheelDetails& wheel) override
+        {
+            if (! juce::exactlyEqual (wheel.deltaX, 0.0f) || ! juce::exactlyEqual (wheel.deltaY, 0.0f))
+                layer.wheelTurned (e.eventComponent);
+        }
+
         PressLayer& layer;
     };
 
@@ -195,6 +299,17 @@ private:
         return true;
     }
 
+    static bool isChangedByTheWheel (juce::Component& control)
+    {
+        if (static_cast<bool> (control.getProperties().getWithDefault (wheelChangesValue, false)))
+            return true;
+
+        if (auto* slider = dynamic_cast<juce::Slider*> (&control))
+            return slider->isScrollWheelEnabled();
+
+        return false;
+    }
+
     /** The field being typed in, when it is this control or inside it. */
     static bool isBeingTypedIn (juce::Component& control)
     {
@@ -206,7 +321,7 @@ private:
         return false;
     }
 
-    static bool isInUseAfterThePress (juce::Component& control)
+    static bool isInUseOnceLetGo (juce::Component& control)
     {
         if (auto* combo = dynamic_cast<juce::ComboBox*> (&control))
             if (combo->isPopupActive())
@@ -220,36 +335,126 @@ private:
         return isBeingTypedIn (control);
     }
 
-    void pressBegan (const juce::MouseEvent& e)     { began (e.eventComponent, e.source, -1); }
+    bool isSameFinger (const juce::MouseInputSource& a, int testA, const juce::MouseInputSource& b, int testB) const
+    {
+        return testA == testB && (testA >= 0 || a == b);
+    }
 
     void began (juce::Component* landedOn, juce::MouseInputSource source, int testFinger)
     {
-        auto* window = getParentComponent();
-
-        if (window == nullptr || landedOn == nullptr || ! window->isParentOf (landedOn))
+        if (landedOn == nullptr)
             return;
 
-        auto* control = controlFor (landedOn);
+        // One press per finger: a new one by the same finger replaces its last
+        letGo (source, testFinger);
+        downs.push_back ({ landedOn, source, testFinger });
 
-        if (onPressSeen)
-            onPressSeen (landedOn, control);
+        auto* window = getParentComponent();
 
-        // One box per finger: a new press by the same one replaces its last
-        for (auto& entry : shown)
-            if (entry.pressed && entry.testFinger == testFinger && (testFinger >= 0 || entry.source == source))
-                release (entry);
+        if (window != nullptr && window->isParentOf (landedOn))
+        {
+            auto* control = controlFor (landedOn);
 
-        if (control != nullptr)
-            show (*control, source, true, testFinger);
+            if (onPressSeen)
+                onPressSeen (landedOn, control);
+
+            if (control != nullptr)
+            {
+                Entry entry { control, source };
+                entry.held = testFinger >= 0 ? Held::byTest : Held::byPress;
+                entry.testFinger = testFinger;
+                entry.inUse = true;
+                shown.push_back (entry);
+            }
+        }
+
+        // Even with nothing boxed: the press may move what other controls show
+        refresh();
+        startTimerHz (30);
     }
 
-    void pressEnded (const juce::MouseEvent& e)
+    void ended (juce::MouseInputSource source, int testFinger)
     {
+        letGo (source, testFinger);
+        refresh();
+    }
+
+    void letGo (const juce::MouseInputSource& source, int testFinger)
+    {
+        downs.erase (std::remove_if (downs.begin(), downs.end(), [&] (const Down& down)
+                     {
+                         return isSameFinger (down.source, down.testFinger, source, testFinger);
+                     }),
+                     downs.end());
+
         for (auto& entry : shown)
-            if (entry.pressed && entry.testFinger < 0 && entry.source == e.source)
+            if ((entry.held == Held::byPress || entry.held == Held::byTest)
+                && isSameFinger (entry.source, entry.testFinger, source, testFinger))
                 release (entry);
+    }
+
+    /** What the parents of this component say it changes. */
+    static void askItsParents (juce::Component& pressed, int fingers, std::vector<juce::Component*>& controls)
+    {
+        for (auto* c = &pressed; c != nullptr; c = c->getParentComponent())
+            if (auto* links = dynamic_cast<PressLinks*> (c))
+                links->addControlsChangedBy (pressed, fingers, controls);
+    }
+
+    bool canBeBoxed (juce::Component* control) const
+    {
+        auto* window = getParentComponent();
+        return control != nullptr && window != nullptr && window->isParentOf (control) && control->isEnabled();
+    }
+
+    juce::Component* wheelTurned (juce::Component* over)
+    {
+        if (over == nullptr)
+            return nullptr;
+
+        // The control under the pointer if the wheel changes it, and what its parents say the wheel changes
+        auto* control = controlFor (over);
+
+        if (control != nullptr && ! isChangedByTheWheel (*control))
+            control = nullptr;
+
+        std::vector<juce::Component*> linked;
+        askItsParents (*over, 0, linked);
+
+        const auto until = juce::Time::getMillisecondCounter() + (juce::uint32) wheelHoldMs;
+
+        const auto hold = [this, until] (juce::Component* turned, bool dims)
+        {
+            for (auto& entry : shown)
+            {
+                if (entry.held == Held::byWheel && entry.control == turned)
+                {
+                    entry.untilMs = until;
+                    return;
+                }
+            }
+
+            Entry entry { turned, juce::Desktop::getInstance().getMainMouseSource() };
+            entry.held = Held::byWheel;
+            entry.untilMs = until;
+            entry.dims = dims;
+            entry.inUse = true;
+            shown.push_back (entry);
+        };
+
+        if (control != nullptr)
+            hold (control, true);
+
+        for (auto* other : linked)
+            if (canBeBoxed (other) && other != control)
+                hold (other, false);
+
+        if (control == nullptr && linked.empty())
+            return nullptr;
 
         refresh();
+        startTimerHz (30);
+        return control != nullptr ? control : linked.front();
     }
 
     /** Tab moves the typing from a boxed field to the next: the box follows.
@@ -265,36 +470,29 @@ private:
         if (juce::Time::getMillisecondCounter() - typingSeenMs > (juce::uint32) typingFollowsWithinMs)
             return;
 
-        if (auto* control = controlFor (field))
-            show (*control, juce::Desktop::getInstance().getMainMouseSource(), false, -1);
-    }
+        auto* control = controlFor (field);
 
-    void show (juce::Component& control, juce::MouseInputSource source, bool pressed, int testFinger)
-    {
-        if (! pressed)
-            for (auto& entry : shown)
-                if (entry.control == &control)
-                    return;     // boxed already
+        if (control == nullptr)
+            return;
 
-        Entry entry { &control, source };
-        entry.pressed = pressed;
-        entry.testFinger = testFinger;
+        for (auto& entry : shown)
+            if (entry.control == control)
+                return;     // boxed already
+
+        Entry entry { control, juce::Desktop::getInstance().getMainMouseSource() };
         entry.inUse = true;
-        entry.releasedMs = pressed ? 0 : juce::Time::getMillisecondCounter() - (juce::uint32) lingerMs;
+        entry.releasedMs = juce::Time::getMillisecondCounter() - (juce::uint32) lingerMs;   // never dimmed
         shown.push_back (entry);
 
-        setVisible (true);
         refresh();
-
-        if (! isTimerRunning())
-            startTimerHz (30);
+        startTimerHz (30);
     }
 
     static void release (Entry& entry)
     {
-        if (entry.pressed)
+        if (entry.isHeld())
         {
-            entry.pressed = false;
+            entry.held = Held::no;
             entry.releasedMs = juce::Time::getMillisecondCounter();
         }
     }
@@ -307,7 +505,7 @@ private:
     bool drawnEarlier (size_t index) const
     {
         for (size_t i = 0; i < index; ++i)
-            if (shown[i].control == shown[index].control && shown[i].pressed >= shown[index].pressed)
+            if (shown[i].control == shown[index].control && shown[i].isHeld() >= shown[index].isHeld())
                 return true;
 
         return false;
@@ -337,16 +535,83 @@ private:
         return c == window ? getLocalArea (window, area) : juce::Rectangle<int>();
     }
 
+    /** The controls that show what the presses now held are changing. */
+    void askForLinkedControls()
+    {
+        for (auto& entry : shown)
+            entry.named = false;
+
+        if (! downs.empty())
+        {
+            std::vector<juce::Component*> pressedOn, alsoShown;
+
+            for (auto& down : downs)
+                if (down.on != nullptr)
+                    pressedOn.push_back (down.on.getComponent());
+
+            // Each pressed component once, with the number of fingers on it
+            for (size_t i = 0; i < pressedOn.size(); ++i)
+            {
+                if (std::find (pressedOn.begin(), pressedOn.begin() + (std::ptrdiff_t) i, pressedOn[i]) == pressedOn.begin() + (std::ptrdiff_t) i)
+                    askItsParents (*pressedOn[i], (int) std::count (pressedOn.begin(), pressedOn.end(), pressedOn[i]), alsoShown);
+            }
+
+            if (linkedControls)
+                linkedControls (pressedOn, alsoShown);
+
+            for (auto* control : alsoShown)
+            {
+                if (! canBeBoxed (control))
+                    continue;
+
+                bool known = false;
+
+                for (auto& entry : shown)
+                {
+                    if (entry.held == Held::byLink && entry.control == control)
+                    {
+                        entry.named = true;
+                        known = true;
+                    }
+                }
+
+                if (! known)
+                {
+                    Entry entry { control, juce::Desktop::getInstance().getMainMouseSource() };
+                    entry.held = Held::byLink;
+                    entry.named = true;
+                    entry.dims = false;
+                    entry.inUse = true;
+                    shown.push_back (entry);
+                }
+            }
+        }
+
+        for (auto& entry : shown)
+            if (entry.held == Held::byLink && ! entry.named)
+                release (entry);
+    }
+
     void refresh()
     {
         const auto now = juce::Time::getMillisecondCounter();
+
+        // A press whose release was never told (its component went away, the window lost it)
+        downs.erase (std::remove_if (downs.begin(), downs.end(), [] (const Down& down)
+                     {
+                         return down.on == nullptr || (down.testFinger < 0 && ! down.source.isDragging());
+                     }),
+                     downs.end());
+
+        askForLinkedControls();
 
         for (auto& entry : shown)
         {
             auto* control = entry.control.getComponent();
 
-            // A press whose release was never told (its component went away, the window lost it)
-            if (entry.pressed && (control == nullptr || (entry.testFinger < 0 && ! entry.source.isDragging())))
+            if (control == nullptr
+                || (entry.held == Held::byPress && ! entry.source.isDragging())
+                || (entry.held == Held::byWheel && now >= entry.untilMs))
                 release (entry);
 
             const bool typing = control != nullptr && isBeingTypedIn (*control);
@@ -354,7 +619,7 @@ private:
             if (typing)
                 typingSeenMs = now;
 
-            const bool inUse = control != nullptr && (entry.pressed || isInUseAfterThePress (*control));
+            const bool inUse = control != nullptr && (entry.isHeld() || isInUseOnceLetGo (*control));
 
             if (entry.inUse && ! inUse)
                 entry.idleMs = now;
@@ -365,7 +630,7 @@ private:
 
             // Drawn again when it moved, and while the dimming or the box fades out
             const bool fadingOut = ! entry.inUse
-                                || (! entry.pressed && now - entry.releasedMs <= (juce::uint32) lingerMs + 50u);
+                                || (! entry.isHeld() && now - entry.releasedMs <= (juce::uint32) lingerMs + 50u);
 
             if (place != entry.drawn || fadingOut)
             {
@@ -382,16 +647,16 @@ private:
                      }),
                      shown.end());
 
-        if (shown.empty())
-        {
+        setVisible (! shown.empty());
+
+        if (shown.empty() && downs.empty())
             stopTimer();
-            setVisible (false);
-        }
     }
 
     void timerCallback() override { refresh(); }
 
     static constexpr int lingerMs = 180;                // a click stays long enough to be seen
+    static constexpr int wheelHoldMs = 500;             // after the wheel's last turn
     static constexpr int typingFollowsWithinMs = 300;
     static constexpr int smallestSide = 8;
     static constexpr double largestShare = 0.08;        // of the window: larger is a surface
@@ -400,6 +665,7 @@ private:
 
     Presses presses { *this };
     std::vector<Entry> shown;
+    std::vector<Down> downs;
     juce::uint32 typingSeenMs = 0;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (PressLayer)

@@ -25,6 +25,8 @@ class WfsDirectionalDial : public juce::Component
 public:
     WfsDirectionalDial()
     {
+        getProperties().set ("wheelChangesValue", true);   // the press layer boxes it for a turn of the wheel
+        getProperties().set ("roundControl", true);        // and draws its box as a circle
         setWantsKeyboardFocus(false);
         setFocusContainerType(FocusContainerType::none);
         setOpaque(false);

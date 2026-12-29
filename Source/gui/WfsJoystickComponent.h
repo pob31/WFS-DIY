@@ -9,6 +9,7 @@ class WfsJoystickComponent : public juce::Component,
 public:
     WfsJoystickComponent()
     {
+        getProperties().set ("roundControl", true);   // the press layer draws its box as a circle
         setRepaintsOnMouseActivity(false); // Disable to prevent hover background drawing
         setWantsKeyboardFocus(false);
         setFocusContainerType(FocusContainerType::none);
