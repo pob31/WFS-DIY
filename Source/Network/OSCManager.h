@@ -132,6 +132,16 @@ public:
     /** Whether anything the other processor of a pair sent still waits to be
         acted on here. Message thread. */
     bool isPairQueueEmpty() const               { return pairStreamWaitingInQueue() == 0; }
+
+    /** W2, the pair for its controllers (stage R7). `pairValuesProvider`
+        gives the values of the read-only nodes /wfs/pair/<name>;
+        pairValuesChanged() tells OSCQuery's listeners of the ones that are
+        not what they were; `onPairCommandAsked` gets /wfs/pair/takeOver,
+        handOver, keep and realign as they arrive, past the source filter,
+        with the sender's address. Message thread. */
+    std::function<std::vector<std::pair<juce::String, juce::var>>()> pairValuesProvider;
+    std::function<void (const juce::String& command, const juce::String& senderIP)> onPairCommandAsked;
+    void pairValuesChanged();
     const Pair::Gate& getPairGate() const       { return pairGate; }
 
     /** An operator asked this machine to write cues into QLab or Go.dot while
@@ -1173,6 +1183,7 @@ private:
     // What the leader's stream brings while this machine follows: a queue of
     // its own, with the same rules, drained on the message thread as the other
     std::unique_ptr<OSCIngestQueue> pairIngestQueue;
+    std::map<juce::String, juce::var> pairValuesPushed;     // /wfs/pair/<name> as OSCQuery's listeners last had them
     std::atomic<juce::uint64> pairStreamPushed { 0 };
     int pairStreamWaitingInQueue() const;
 

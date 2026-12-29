@@ -51,13 +51,17 @@ namespace PairText
         if (! status.linked)
             return {};
 
+        // The live state first, then the show itself (its folder, its media files)
         const bool follows = status.state == Pair::State::following;
         const int inStep = follows ? status.inStep : status.peerInStep;
+        const auto& showDiffers = follows ? status.showDiffers : status.peerShowDiffers;
 
-        if (inStep == 1)
-            return LOC ("redundancy.step.same");
         if (inStep == 0)
             return LOC ("redundancy.step.differs").replace ("{what}", follows ? status.differs : status.peerDiffers);
+        if (showDiffers.isNotEmpty())
+            return LOC ("redundancy.step.differs").replace ("{what}", showDiffers);
+        if (inStep == 1)
+            return LOC ("redundancy.step.same");
         return {};
     }
 

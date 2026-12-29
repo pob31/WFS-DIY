@@ -1130,6 +1130,57 @@ juce::DynamicObject* OSCQueryServer::buildTree(const juce::String& onlyFamily, c
     if (wanted("config"))
         wfsContents->setProperty("config", juce::var(buildConfigJson()));
 
+    // /wfs/pair: this machine's seat in a pair of processors, read-only, and
+    // the four commands. Go.dot's names and values for its own pair.
+    if (wanted("pair") && pairValues)
+    {
+        static const std::map<juce::String, const char*> descriptions {
+            { "role",            "This computer's part in a pair of processors: none, main or backup" },
+            { "state",           "alone, leading, following, waiting or bothSending" },
+            { "linked",          "1 while the link to the other computer is up" },
+            { "sending",         "1 while this computer is the one that sends: the one to listen to" },
+            { "peer",            "The other computer's address on the link, empty when there is none" },
+            { "inStep",          "On the computer that follows: 1 once it holds the same live state as the one it follows" },
+            { "differs",         "On the computer that follows: the parts of the show that differ, empty when none" },
+            { "showMatch",       "On the computer that follows: 1 while its show folder and media files are the other's" },
+            { "showDiffers",     "On the computer that follows: what differs between the two shows, in one sentence" },
+            { "peerInStep",      "On the computer that leads: yes, no or unknown, as the one that follows says" },
+            { "peerDiffers",     "On the computer that leads: what the one that follows says differs" },
+            { "peerShowMatch",   "On the computer that leads: yes, no or unknown, as the one that follows says of its show" },
+            { "peerShowDiffers", "On the computer that leads: what the one that follows says differs between the two shows" },
+            { "alarm",           "What the operator should know, in one sentence; empty when nothing" },
+            { "processing",      "1 while this computer's audio engine runs" },
+            { "peerProcessing",  "yes, no or unknown: whether the other computer's audio processing runs" }
+        };
+
+        auto* container = makeContainerNode("/wfs/pair", "Main and backup processor");
+        auto* contents = container->getProperties()["CONTENTS"].getDynamicObject();
+
+        for (const auto& [name, value] : pairValues())
+        {
+            auto* node = new juce::DynamicObject();
+            node->setProperty("FULL_PATH", "/wfs/pair/" + name);
+            node->setProperty("TYPE", value.isString() ? "s" : "i");
+            node->setProperty("ACCESS", 1);
+            juce::Array<juce::var> valueArr;
+            valueArr.add(value);
+            node->setProperty("VALUE", valueArr);
+            const auto found = descriptions.find(name);
+            node->setProperty("DESCRIPTION", found != descriptions.end() ? found->second : "");
+            contents->setProperty(juce::Identifier(name), juce::var(node));
+        }
+
+        contents->setProperty("takeOver", juce::var(makeEventNode("/wfs/pair/takeOver", "I", {},
+            "This computer sends from now on, and the other one follows it. Refused on a computer that sends already")));
+        contents->setProperty("handOver", juce::var(makeEventNode("/wfs/pair/handOver", "I", {},
+            "The other computer sends from now on, and this one follows it. Refused on a computer that does not send")));
+        contents->setProperty("keep", juce::var(makeEventNode("/wfs/pair/keep", "I", {},
+            "When both send: this computer keeps the show, and the other one follows it")));
+        contents->setProperty("realign", juce::var(makeEventNode("/wfs/pair/realign", "I", {},
+            "The show of the computer that leads goes whole to the one that follows")));
+        wfsContents->setProperty("pair", juce::var(container));
+    }
+
     wfs->setProperty("CONTENTS", juce::var(wfsContents));
 
     auto* rootContents = new juce::DynamicObject();

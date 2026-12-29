@@ -1683,6 +1683,14 @@ public:
     /** The Redundancy section: MainComponent feeds it the pair and takes its commands. */
     RedundancyPanel& getRedundancyPanel() noexcept { return redundancyPanel; }
 
+    /** The IPv4 address of the network interface chosen here, as the tab
+        shows it; empty when it shows none. */
+    juce::String getCurrentIPv4() const
+    {
+        const auto text = currentIPEditor.getText().trim();
+        return juce::IPAddress (text).toString() == text && text != "0.0.0.0" ? text : juce::String();
+    }
+
     NetworkTab(WfsParameters& params, StatusBar* statusBarPtr = nullptr)
         : parameters(params), statusBar(statusBarPtr)
     {

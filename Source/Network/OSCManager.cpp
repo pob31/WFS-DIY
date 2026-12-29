@@ -956,6 +956,10 @@ bool OSCManager::startOSCQuery(int oscPort, int httpPort)
     if (!oscQueryServer)
     {
         oscQueryServer = std::make_unique<OSCQueryServer>(state);
+        oscQueryServer->pairValues = [this]()
+        {
+            return pairValuesProvider ? pairValuesProvider() : std::vector<std::pair<juce::String, juce::var>>();
+        };
         oscQueryServer->snapshotNames = [this]()
         {
             return snapshotNamesProvider ? snapshotNamesProvider() : juce::StringArray();
@@ -990,6 +994,23 @@ void OSCManager::stopOSCQuery()
 bool OSCManager::isOSCQueryRunning() const
 {
     return oscQueryServer && oscQueryServer->isRunning();
+}
+
+void OSCManager::pairValuesChanged()
+{
+    if (! pairValuesProvider)
+        return;
+
+    for (const auto& [name, value] : pairValuesProvider())
+    {
+        auto& had = pairValuesPushed[name];
+        if (had.isVoid() || ! had.equalsWithSameType (value))
+        {
+            had = value;
+            if (oscQueryServer != nullptr)
+                oscQueryServer->pairValueChanged (name, value);
+        }
+    }
 }
 
 int OSCManager::getOSCQueryHttpPort() const
@@ -2401,6 +2422,16 @@ void OSCManager::handleIncomingMessage(const juce::OSCMessage& message,
     ++messagesReceived;
 
     juce::String address = message.getAddressPattern().toString();
+
+    // A command for this machine's seat in a pair (W2): not a parameter, not
+    // something this machine "acted on" for its show, never streamed
+    if (address.startsWith ("/wfs/pair/"))
+    {
+        logger.logReceivedWithDetails (message, Protocol::OSC, senderIP, port, transport);
+        if (! dispatchingFromPair && onPairCommandAsked)
+            onPairCommandAsked (address.substring (10), senderIP);
+        return;
+    }
 
     // Past the filters, and something that controls the show: not the tablets'
     // handshake and requests, nor Go.dot's answers

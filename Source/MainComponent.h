@@ -488,6 +488,10 @@ private:
     // Stage R5, in step: the leader's summary of its show, the follower's verdict
     void pollPairStep();                                    // from the timer: twice a second
     void applyPairStepFrame (const juce::OSCMessage& message);
+    std::vector<std::pair<juce::String, juce::var>> pairValuesForControllers();    // /wfs/pair/<name> (stage R7, W2)
+    void pairCommandFromNetwork (const juce::String& command, const juce::String& senderIP);
+    juce::String pairPeerShowLogged;
+    juce::uint32 pairPortsLookedMs = 0;
     int pairBesideBits();                                   // the array mutes and the four switches, as the seat says them
     void pairScanMedia();                                   // the show's IR, sample and SOFA files, listed on a thread of its own
     void pairMediaScanned (const juce::File& folder, const juce::StringArray& entries);

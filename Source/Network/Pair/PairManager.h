@@ -150,12 +150,22 @@ struct Status
 
     // Whether the two hold the same show (stage R5). On the one that follows:
     // what it found. On the one that leads: what the other one told it.
+    // Go.dot's words for its own pair: "in step" is the live state, "show
+    // match" is the show itself (its folder, its media files).
     int inStep = -1;                // 1 yes, 0 no, -1 not known (not compared yet: one of the two is not at rest)
     juce::String differs;           // the sections that differ, when they do
-    bool showMatch = true;          // the two show folders have the same name
+    bool showMatch = true;          // the same show folder, and every media file of the leader's
+    juce::String showDiffers;       // what is not, in one sentence
     int peerInStep = -1;
     juce::String peerDiffers;
+    int peerShowMatch = -1;
+    juce::String peerShowDiffers;
     int peerProcessing = -1;        // the other machine's audio engine runs: 1, 0, -1 not known
+
+    // Where the other machine takes its control messages (stage R7): for the
+    // controllers that are told where both processors are
+    juce::String peerHost;
+    int peerUdpPort = 0, peerQueryPort = 0;
 
     bool paired() const noexcept    { return role != Role::none; }
     bool sending() const noexcept   { return sends (state); }
@@ -181,8 +191,13 @@ public:
 
     /** What this machine's own show ports are, for the hello: the other machine
         tells Go.dot and the plugins where both processors are (stage R7). */
-    void setOwnPorts (int udpReceivePort, int oscQueryPort)
+    void setOwnPorts (const juce::String& controlHost, int udpReceivePort, int oscQueryPort)
     {
+        // Said again at once when it changes (`/pair/ports`, from the timer)
+        if (controlHost != ownHost || ownUdpPort.load() != udpReceivePort || ownQueryPort.load() != oscQueryPort)
+            portsSaidMs = 0;
+
+        ownHost = controlHost;
         ownUdpPort.store (udpReceivePort);
         ownQueryPort.store (oscQueryPort);
     }
@@ -363,22 +378,26 @@ public:
 
     /** What this machine found when it compared (the one that follows), and
         what the other one said it found (the one that leads). */
-    void setStep (int inStep, const juce::String& differs, bool showMatch)
+    void setStep (int inStep, const juce::String& differs, bool showMatch, const juce::String& showDiffers)
     {
-        if (status.inStep == inStep && status.differs == differs && status.showMatch == showMatch)
+        if (status.inStep == inStep && status.differs == differs && status.showMatch == showMatch && status.showDiffers == showDiffers)
             return;
         status.inStep = inStep;
         status.differs = differs;
         status.showMatch = showMatch;
+        status.showDiffers = showDiffers;
         changed();
     }
 
-    void setPeerStep (int inStep, const juce::String& differs, int processing)
+    void setPeerStep (int inStep, const juce::String& differs, int showMatch, const juce::String& showDiffers, int processing)
     {
-        if (status.peerInStep == inStep && status.peerDiffers == differs && status.peerProcessing == processing)
+        if (status.peerInStep == inStep && status.peerDiffers == differs && status.peerShowMatch == showMatch
+            && status.peerShowDiffers == showDiffers && status.peerProcessing == processing)
             return;
         status.peerInStep = inStep;
         status.peerDiffers = differs;
+        status.peerShowMatch = showMatch;
+        status.peerShowDiffers = showDiffers;
         status.peerProcessing = processing;
         changed();
     }
@@ -737,8 +756,10 @@ private:
             lastHeardMs.store (juce::Time::getMillisecondCounter());
             status.linked = true;
             status.peerSending = number (3) != 0;
-            peerUdpPort = number (5);
-            peerQueryPort = number (6);
+            status.peerHost = status.peer;      // until it says otherwise (`/pair/ports`)
+            status.peerUdpPort = number (5);
+            status.peerQueryPort = number (6);
+            portsSaidMs = 0;
 
             const Side peerSaid { status.peerSending, number (4) != 0 };
             const auto seat = atLinkUp (status.role, helloSaid, peerSaid);
@@ -758,6 +779,27 @@ private:
         {
             if (onStepFrame)
                 onStepFrame (message);
+            return;
+        }
+
+        if (address == "/pair/ports")
+        {
+            // Where the other machine takes its control messages: the address
+            // of the network it is controlled on, which need not be the link's
+            const auto host = text (0).substring (0, 64);
+            const auto said = Link::isNumericAddress (host) ? host : status.peer;
+            const int udp = juce::jlimit (0, 65535, number (1)), query = juce::jlimit (0, 65535, number (2));
+
+            if (said != status.peerHost || udp != status.peerUdpPort || query != status.peerQueryPort)
+            {
+                status.peerHost = said;
+                status.peerUdpPort = udp;
+                status.peerQueryPort = query;
+                WFSLogger::getInstance().logInfo ("Pair: the other computer takes its control messages at " + said + ", UDP port "
+                                                  + juce::String (udp) + (query > 0 ? ", OSCQuery port " + juce::String (query)
+                                                                                    : juce::String (", no OSCQuery")));
+                changed();
+            }
             return;
         }
 
@@ -797,6 +839,19 @@ private:
 
         if (status.linked)
         {
+            // Where this machine takes its control messages: when the link is
+            // made, when it changes, and every five seconds
+            const auto nowMs = juce::Time::getMillisecondCounter();
+            if (! relinking && (portsSaidMs == 0 || nowMs - portsSaidMs > 5000))
+            {
+                portsSaidMs = juce::jmax (juce::uint32 (1), nowMs);
+                juce::OSCMessage ports ("/pair/ports");
+                ports.addString (ownHost);
+                ports.addInt32 (ownUdpPort.load());
+                ports.addInt32 (ownQueryPort.load());
+                link.send (ports, announcedConnection);
+            }
+
             // The other machine is there and its message thread is not
             // running: it acts on nothing meanwhile. Said, and left to the
             // operator: it may be opening a show.
@@ -1011,7 +1066,8 @@ private:
     juce::uint32 streamGapsLoggedMs = 0;
 
     std::atomic<int> ownUdpPort { 0 }, ownQueryPort { 0 };
-    int peerUdpPort = 0, peerQueryPort = 0;
+    juce::String ownHost;               // this machine's address on the network it is controlled on, empty when not known
+    juce::uint32 portsSaidMs = 0;       // when `/pair/ports` last went; 0: due
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (Manager)
 };

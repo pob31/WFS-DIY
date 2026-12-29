@@ -3404,6 +3404,13 @@ MainComponent::MainComponent()
         // switches are looked at from the timer: pollPairFlags)
         oscManager->onPairCommand = [this] (const juce::OSCMessage& message) { applyPairCommand (message); };
         pairManager.onStepFrame = [this] (const juce::OSCMessage& message) { applyPairStepFrame (message); };
+
+        // The pair for its controllers (stage R7): /wfs/pair/* over OSCQuery, and the commands over OSC
+        oscManager->pairValuesProvider = [this] { return pairValuesForControllers(); };
+        oscManager->onPairCommandAsked = [this] (const juce::String& command, const juce::String& senderIP)
+        {
+            pairCommandFromNetwork (command, senderIP);
+        };
         parameters.getValueTreeState().getArrayMutes().addListener (&pairArrayMutes);
         parameters.getFileManager().onShowFileChanged = [this] (const juce::File& file, bool removed)
         {
@@ -15966,6 +15973,8 @@ void MainComponent::applyPairStepFrame (const juce::OSCMessage& message)
         pairPeerXruns = number (6);
         pairPeerCpu = number (7);
 
+        const auto showDiffers = text (8).substring (0, 512);
+
         if (inStep != pairPeerStepLogged || differs != pairPeerStepLoggedWhat)
         {
             pairPeerStepLogged = inStep;
@@ -15976,7 +15985,14 @@ void MainComponent::applyPairStepFrame (const juce::OSCMessage& message)
                 WFSLogger::getInstance().logWarning ("Pair: the other computer's show differs from this one's: " + differs);
         }
 
-        pairManager.setPeerStep (inStep, differs, number (3) != 0 ? 1 : 0);
+        if (showDiffers != pairPeerShowLogged)
+        {
+            pairPeerShowLogged = showDiffers;
+            if (showDiffers.isNotEmpty())
+                WFSLogger::getInstance().logWarning ("Pair: the other computer says of its show: " + showDiffers);
+        }
+
+        pairManager.setPeerStep (inStep, differs, inStep == -1 ? -1 : (number (1) != 0 ? 1 : 0), showDiffers, number (3) != 0 ? 1 : 0);
     }
 }
 
@@ -15987,11 +16003,21 @@ void MainComponent::pollPairStep()
     const bool leading = status.linked && status.state == Pair::State::leading;
     const bool following = status.linked && status.state == Pair::State::following;
 
+    // Where this machine takes its control messages, for the other one to
+    // tell the controllers (stage R7): looked at once a second
+    if (status.paired() && now - pairPortsLookedMs > 1000 && oscManager != nullptr)
+    {
+        pairPortsLookedMs = now;
+        pairManager.setOwnPorts (networkTab != nullptr ? networkTab->getCurrentIPv4() : juce::String(),
+                                 oscManager->getGlobalConfig().udpReceivePort, oscManager->getOSCQueryHttpPort());
+    }
+
     if (! leading && ! following)
     {
         // Nobody to compare with
-        pairManager.setStep (-1, {}, true);
-        pairManager.setPeerStep (-1, {}, -1);
+        pairManager.setStep (-1, {}, true, {});
+        pairManager.setPeerStep (-1, {}, -1, {}, -1);
+        pairPeerShowLogged.clear();
         pairStepState = -1;
         pairStepDiffers.clear();
         pairStepMisses = 0;
@@ -16060,7 +16086,7 @@ void MainComponent::pollPairStep()
     if (leading)
     {
         // Nothing of when this machine followed is kept: the next time it does starts afresh
-        pairManager.setStep (-1, {}, true);
+        pairManager.setStep (-1, {}, true, {});
         pairStepState = -1;
         pairStepDiffers.clear();
         pairStepMisses = 0;
@@ -16073,13 +16099,17 @@ void MainComponent::pollPairStep()
         {
             pairPeerVerdictAtMs = 0;
             pairPeerStepLogged = -2;
-            pairManager.setPeerStep (-1, {}, -1);
+            pairPeerShowLogged.clear();
+            pairManager.setPeerStep (-1, {}, -1, {}, -1);
         }
 
         // At rest for that long: nothing of the show changed, and no show is
         // about to go to the other computer
         const int quiet = pairSeatWanted ? 0 : static_cast<int> (juce::jmin (pairDigest->quietForMs(), 600000u));
         const auto& sums = quiet >= static_cast<int> (restMs) ? pairDigest->get() : pairDigest->last();
+
+        if (oscManager != nullptr)
+            oscManager->pairValuesChanged();
 
         juce::OSCMessage summary ("/pair/summary");
         summary.addInt32 (quiet);
@@ -16119,7 +16149,7 @@ void MainComponent::pollPairStep()
 
     // THE ONE THAT FOLLOWS COMPARES, and only when both are at rest: a value
     // on its way from one to the other is not a difference
-    pairManager.setPeerStep (-1, {}, -1);
+    pairManager.setPeerStep (-1, {}, -1, {}, -1);
     pairPeerVerdictAtMs = 0;
 
     const bool fresh = pairLeaderSummaryAtMs != 0 && now - pairLeaderSummaryAtMs < 2000;
@@ -16210,14 +16240,19 @@ void MainComponent::pollPairStep()
         }
     }
 
-    // What is said: the show itself, then its media files
-    int shown = pairStepState;
-    auto what = pairStepDiffers;
-    if (! pairMediaMissing.isEmpty() && shown != -1)
-    {
-        shown = 0;
-        what << (what.isEmpty() ? "" : ", ") << "media files (" << pairMediaMissing.size() << ")";
-    }
+    // What is said: the live state ("in step"), and the show itself, its
+    // folder and its media files ("show match"): Go.dot's two words
+    const int shown = pairStepState;
+    const auto& what = pairStepDiffers;
+
+    juce::String showDiffers;
+    if (fresh && pairLeaderSummaryFolder != pairShowFolderName())
+        showDiffers << "the show folder is \"" << pairShowFolderName() << "\" here and \"" << pairLeaderSummaryFolder << "\" on the other computer";
+    if (! pairMediaMissing.isEmpty())
+        showDiffers << (showDiffers.isEmpty() ? "" : "; ") << pairMediaMissing.size() << " media file(s) missing here or not the same: "
+                    << juce::StringArray (pairMediaMissing.begin(), juce::jmin (3, pairMediaMissing.size())).joinIntoString (", ")
+                    << (pairMediaMissing.size() > 3 ? ", ..." : "");
+    const bool showMatch = showDiffers.isEmpty();
 
     if (shown != pairStepLogged || what != pairStepLoggedWhat)
     {
@@ -16229,8 +16264,7 @@ void MainComponent::pollPairStep()
             WFSLogger::getInstance().logWarning ("Pair: this computer's show differs from the other one's: " + what);
     }
 
-    const bool showMatch = ! fresh || pairLeaderSummaryFolder == pairShowFolderName();
-    pairManager.setStep (shown, what, showMatch);
+    pairManager.setStep (shown, what, showMatch, showDiffers);
 
     auto* device = deviceManager.getCurrentAudioDevice();
     juce::OSCMessage verdict ("/pair/verdict");
@@ -16242,7 +16276,11 @@ void MainComponent::pollPairStep()
     verdict.addString (device != nullptr ? device->getName() : juce::String());
     verdict.addInt32 (device != nullptr ? device->getXRunCount() : -1);
     verdict.addInt32 (juce::roundToInt (deviceManager.getCpuUsage() * 100.0));
+    verdict.addString (showDiffers);
     pairManager.sendBeside (verdict);
+
+    if (oscManager != nullptr)
+        oscManager->pairValuesChanged();    // processing, and what the other one says, as they are now
 }
 
 void MainComponent::pairSendSnapshotList()
@@ -16560,6 +16598,88 @@ void MainComponent::showPairStatus()
 
     if (networkTab != nullptr)
         networkTab->getRedundancyPanel().setStatus (status);
+
+    if (oscManager != nullptr)
+        oscManager->pairValuesChanged();
+}
+
+//==============================================================================
+// Stage R7, W2: the pair for its controllers
+
+std::vector<std::pair<juce::String, juce::var>> MainComponent::pairValuesForControllers()
+{
+    const auto& status = pairManager.getStatus();
+    const bool follows = status.linked && status.state == Pair::State::following;
+    const bool leads = status.linked && status.state == Pair::State::leading;
+    auto said = [] (int value) { return juce::String (value == 1 ? "yes" : value == 0 ? "no" : "unknown"); };
+
+    // What the other machine's processing is: the leader's as its summary and
+    // commands say, the follower's as its verdict says
+    const int peerProcessing = follows ? pairLeaderProcessing : leads ? status.peerProcessing : -1;
+
+    return {
+        { "role",            juce::String (Pair::toString (status.role)) },
+        { "state",           juce::String (Pair::toString (status.state)) },
+        { "linked",          status.linked ? 1 : 0 },
+        { "sending",         status.sending() ? 1 : 0 },
+        { "peer",            status.linked ? status.peer : juce::String() },
+        { "inStep",          follows && status.inStep == 1 ? 1 : 0 },
+        { "differs",         follows ? status.differs : juce::String() },
+        { "showMatch",       follows && status.inStep != -1 && status.showMatch ? 1 : 0 },
+        { "showDiffers",     follows ? status.showDiffers : juce::String() },
+        { "peerInStep",      said (leads ? status.peerInStep : -1) },
+        { "peerDiffers",     leads ? status.peerDiffers : juce::String() },
+        { "peerShowMatch",   said (leads ? status.peerShowMatch : -1) },
+        { "peerShowDiffers", leads ? status.peerShowDiffers : juce::String() },
+        { "alarm",           status.alarm },
+        { "processing",      isProcessingActive() ? 1 : 0 },
+        { "peerProcessing",  said (peerProcessing) }
+    };
+}
+
+void MainComponent::pairCommandFromNetwork (const juce::String& command, const juce::String& senderIP)
+{
+    const auto& status = pairManager.getStatus();
+    const auto asked = "Pair: " + command + " asked over the network by " + senderIP;
+
+    if (! status.paired())
+    {
+        WFSLogger::getInstance().logWarning (asked + ": refused, this computer is not half of a pair");
+        return;
+    }
+
+    if (command == "realign")
+    {
+        // The leader's show, whole: sent by the one that leads, asked for by the one that follows
+        if (status.linked && status.state == Pair::State::leading)
+            pairWantSeat (0, "asked over the network by " + senderIP);
+        else if (status.linked && status.state == Pair::State::following)
+            pairAskRealign ("asked over the network by " + senderIP);
+        else
+        {
+            WFSLogger::getInstance().logWarning (asked + ": refused, there is no linked pair with one computer leading");
+            return;
+        }
+        WFSLogger::getInstance().logInfo (asked);
+        return;
+    }
+
+    const bool known = command == "takeOver" || command == "handOver" || command == "keep";
+    if (! known)
+    {
+        WFSLogger::getInstance().logWarning (asked + ": not a command of the pair");
+        return;
+    }
+
+    const auto what = command == "handOver" ? Pair::Command::handOver
+                    : command == "keep"     ? Pair::Command::keep
+                                            : Pair::Command::takeOver;
+
+    // The same as its button: the seat's rules decide, and say why not
+    if (const char* refusal = pairManager.command (what))
+        WFSLogger::getInstance().logWarning (asked + ": refused (" + refusal + ")");
+    else
+        WFSLogger::getInstance().logInfo (asked);
 }
 
 void MainComponent::runPairSelfTest()

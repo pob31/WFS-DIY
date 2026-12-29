@@ -65,9 +65,22 @@ public:
         message thread while the tree is built. */
     std::function<juce::StringArray()> snapshotNames;
 
+    /** A main and a backup processor (Network/Pair/, stage R7): what this
+        machine is in its pair, as (name, value) for the read-only nodes
+        /wfs/pair/<name>; a value is a text or a whole number. Beside them the
+        four commands, which take no argument. */
+    std::function<std::vector<std::pair<juce::String, juce::var>>()> pairValues;
+
     /** The snapshot list changed: /wfs/input changed shape for a client that
         reads the VALS (PATH_CHANGED, coalesced on the 30 ms flush). */
     void snapshotsChanged() { queueStructureChange ("/wfs/input"); }
+
+    /** One of the values `pairValues` gives is not what it was: told to the
+        clients that listen to its node. Message thread. */
+    void pairValueChanged (const juce::String& name, const juce::var& value)
+    {
+        pushValueChange ("/wfs/pair/" + name, value, {});
+    }
 
 
 private:

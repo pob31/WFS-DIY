@@ -66,6 +66,12 @@ the stream's records, /pair/osc.
               seen twice at rest is said and mended by the main's show, one
               that the show cannot mend is asked for once, a media file it
               lacks is said
+  w2          the pair for its controllers (stage R7): /wfs/pair/* over
+              OSCQuery says what this computer is, linked or not, and what the
+              one that follows says; each computer tells the other where it
+              takes its control messages; /wfs/pair/takeOver, handOver and
+              realign over OSC do what the buttons do, and are refused where
+              the buttons would be; a computer with no role says so
   stall       the app as MAIN over a mock backup that stops reading: the main
               goes on with the show and gives the link up by itself
   hold        the app as MAIN with a show and a tablet: sending, an edit
@@ -1870,10 +1876,10 @@ def main() -> int:
                                                      f"counted: {counted[-6:]})")
 
                 # What the backup answers is said
-                peer.send("/pair/verdict", 0, 1, "Inputs", 1, 1, "A device", 0, 12)
+                peer.send("/pair/verdict", 0, 1, "Inputs", 1, 1, "A device", 0, 12, "")
                 check(run.wait("Pair: the other computer's show differs from this one's: Inputs"),
                       "step (main): the backup says its show differs, and this one says so")
-                peer.send("/pair/verdict", 1, 1, "", 1, 1, "A device", 0, 12)
+                peer.send("/pair/verdict", 1, 1, "", 1, 1, "A device", 0, 12, "")
                 check(run.wait("Pair: the other computer holds the same show as this one"),
                       "step (main): the backup says it holds the same show, and this one says so")
 
@@ -1947,7 +1953,7 @@ def main() -> int:
                     check(v is not None and v[0] == 1 and v[1] == 1 and v[2] == "",
                           f"step (backup): the same show as the main's: it says so ({v})")
                     check(run.wait("Pair: this computer holds the same show as the other one"), "step (backup): and in its log")
-                    check(v is not None and len(v) == 8 and v[3] == 0 and isinstance(v[5], str),
+                    check(v is not None and len(v) == 9 and v[3] == 0 and isinstance(v[5], str),
                           f"step (backup): with its processing, its audio device, its dropouts and its load ({v[3:] if v else None})")
 
                     # A main that is not at rest is not compared with
@@ -1985,7 +1991,8 @@ def main() -> int:
                           "step (backup): a media file of the main's show that is not here is said")
                     say(summary_after, 3)
                     v = verdict()
-                    check(v[0] == 0 and v[2] == "media files (1)", f"step (backup): and the verdict says so ({v})")
+                    check(v[0] == 1 and v[1] == 0 and v[8] == "1 media file(s) missing here or not the same: ir/Hall.wav",
+                          f"step (backup): and the verdict says the show is not the main's, in one sentence ({v})")
 
                     # A main that no longer says what its show comes to: what was found is not
                     # known to hold, and is no longer said
@@ -1999,6 +2006,117 @@ def main() -> int:
                 run.end()
                 if peer is not None:
                     peer.close()
+
+        if wanted("w2"):
+            import json
+            import urllib.request
+
+            def node(name):
+                return common.oscquery_get("/wfs/pair/" + name)[0]
+
+            def wait_node(name, value, timeout=6.0):
+                deadline = time.monotonic() + timeout
+                while time.monotonic() < deadline:
+                    if node(name) == value:
+                        return True
+                    time.sleep(0.15)
+                return False
+
+            # As MAIN over a mock backup
+            ran += 1
+            peer = Peer(as_main=False)
+            osc = common.OSCSender()
+            run = Run(exe, as_main, wfs=show_with_tablet())
+            try:
+                run.app.wait_for_oscquery()
+                check(run.wait("Configuration reloaded", 30.0), "w2 (main): its show is open")
+                alone = {n: node(n) for n in ("role", "state", "linked", "sending", "peer", "peerInStep", "alarm")}
+                check(alone == {"role": "main", "state": "alone", "linked": 0, "sending": 1, "peer": "", "peerInStep": "unknown", "alarm": ""},
+                      f"w2 (main): alone, its nodes say so ({alone})")
+                with urllib.request.urlopen(f"http://127.0.0.1:{common.OSCQUERY_HTTP_PORT}/wfs/pair", timeout=5.0) as resp:
+                    tree = json.loads(resp.read().decode("utf-8"))["CONTENTS"]
+                check(tree["role"]["ACCESS"] == 1 and tree["role"]["TYPE"] == "s" and tree["linked"]["TYPE"] == "i"
+                      and all(tree[c]["ACCESS"] == 2 and "VALUE" not in tree[c] for c in ("takeOver", "handOver", "keep", "realign"))
+                      and len(tree) == 20,
+                      f"w2 (main): sixteen read-only nodes and four commands ({len(tree)}: {sorted(tree)})")
+
+                check(peer.connect(), "w2 (main): a backup dials it")
+                peer.wait_frame("/pair/hello")
+                peer.hello("backup", sending=0, fresh=1)
+                peer.beating = True
+                check(run.wait("Pair: Main - sending [leading] (link up)"), "w2 (main): leads")
+                check(wait_node("state", "leading") and node("linked") == 1 and node("peer") == "127.0.0.1" and node("sending") == 1,
+                      "w2 (main): linked and leading, its nodes say so")
+
+                # Where each takes its control messages
+                ports = peer.wait_frame("/pair/ports", 8.0)
+                check(ports is not None and ports[1] == common.OSC_UDP_PORT and ports[2] == common.OSCQUERY_HTTP_PORT,
+                      f"w2 (main): it tells the backup where it takes its control messages ({ports})")
+                peer.send("/pair/ports", "10.0.0.7", 8000, 5005)
+                check(run.wait("Pair: the other computer takes its control messages at 10.0.0.7, UDP port 8000, OSCQuery port 5005"),
+                      "w2 (main): and takes the backup's")
+
+                # What the one that follows says
+                for _ in range(3):
+                    peer.send("/pair/verdict", 0, 0, "Inputs", 1, 1, "A device", 0, 12, "1 media file(s) missing here or not the same: a.wav")
+                    time.sleep(0.4)
+                said = {n: node(n) for n in ("peerInStep", "peerDiffers", "peerShowMatch", "peerShowDiffers", "peerProcessing")}
+                check(said == {"peerInStep": "no", "peerDiffers": "Inputs", "peerShowMatch": "no",
+                               "peerShowDiffers": "1 media file(s) missing here or not the same: a.wav", "peerProcessing": "yes"},
+                      f"w2 (main): what the backup says of the two shows is in its nodes ({said})")
+                check(wait_node("peerInStep", "unknown", 8.0) and node("peerDiffers") == "",
+                      "w2 (main): a backup that says nothing any more is no longer quoted")
+
+                # The commands, over OSC
+                osc.send("/wfs/pair/takeOver", [])
+                check(run.wait("Pair: takeOver asked over the network by 127.0.0.1: refused ("),
+                      "w2 (main): Take over on the computer that sends already is refused, as its button would be")
+                osc.send("/wfs/pair/dance", [])
+                check(run.wait("Pair: dance asked over the network by 127.0.0.1: not a command of the pair"),
+                      "w2 (main): what is not a command is said")
+                x = "/wfs/input/1/positionX"
+                osc.send("/wfs/input/positionX", [("i", 1), ("f", 1.75)])
+                check(wait_value(x, 1.75), "w2 (main): (a control message is acted on)")
+                with peer.lock:
+                    seats = len([1 for a, _args in peer.frames if a == "/pair/seat"])
+                osc.send("/wfs/pair/realign", [])
+                check(peer.wait_frame("/pair/seat", 8.0) is not None and run.wait("Pair: realign asked over the network by 127.0.0.1"),
+                      "w2 (main): Realign sends its show to the backup")
+                streamed = [r for r in peer.records() if b"/wfs/pair/" in r[5]]
+                check(streamed == [], f"w2 (main): a command of the pair is never streamed to the backup ({len(streamed)})")
+
+                osc.send("/wfs/pair/handOver", [])
+                check(peer.wait_frame("/pair/hold", 8.0) is not None and run.wait("Pair: Main - following [following] (handOver)"),
+                      "w2 (main): Hand over, over the network: the main follows")
+                check(wait_node("state", "following") and node("sending") == 0, "w2 (main): and its nodes say so")
+
+                # It follows now, its gate is closed: a command of the pair still gets through
+                osc.send("/wfs/input/positionX", [("i", 1), ("f", 2.25)])
+                time.sleep(0.6)
+                check(abs(value_of(x) - 2.25) > 1e-3, "w2 (main): following, it does not act on a control message")
+                osc.send("/wfs/pair/takeOver", [])
+                check(run.wait("[leading] (takeOver)", 8.0) and wait_node("sending", 1),
+                      "w2 (main): Take over, over the network, on the computer that follows: it sends again")
+            finally:
+                run.end()
+                peer.close()
+                osc.close()
+
+            # With no role
+            ran += 1
+            osc = common.OSCSender()
+            run = Run(exe, [], wfs=show_with_tablet())
+            try:
+                run.app.wait_for_oscquery()
+                check(run.wait("Configuration reloaded", 30.0), "w2 (none): its show is open")
+                check(node("role") == "none" and node("sending") == 1 and node("linked") == 0,
+                      "w2 (none): a computer with no role says so, and that it is the one to listen to")
+                osc.send("/wfs/pair/takeOver", [])
+                check(run.wait("Pair: takeOver asked over the network by 127.0.0.1: refused, this computer is not half of a pair"),
+                      "w2 (none): and refuses the pair's commands")
+            finally:
+                run.end()
+                osc.close()
 
         if wanted("stall"):
             ran += 1
