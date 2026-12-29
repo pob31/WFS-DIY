@@ -2966,6 +2966,10 @@ MainComponent::MainComponent()
     oscManager->onOtomoTransport = [this] (bool effects, WFSNetwork::OSCManager::OtomoTransport action,
                                            int slot, int value)
     {
+        // Asked by a message of the network: the other machine of a pair got
+        // the same message, and is not told again (pairTransportAsked)
+        const Pair::NetworkWriteScope fromNetwork;
+
         using T = WFSNetwork::OSCManager::OtomoTransport;
         auto* otomo = effects ? effectOtomoProcessor.get() : automOtionProcessor.get();
         if (otomo == nullptr)
@@ -3386,6 +3390,20 @@ MainComponent::MainComponent()
 
         pairManager.onTreeRecord = [osc = oscManager.get()] (const juce::MemoryBlock& frame) { osc->pushPairTreeItem (frame); };
         oscManager->onPairTreeBatch = [this] (const char* batch, int batchSize) { applyPairTreeBatch (batch, batchSize); };
+
+        // And what is not in the tree: array mutes, the transport of
+        // movements asked at the screen, the show's files (the mute and solo
+        // switches are looked at from the timer: pollPairFlags)
+        oscManager->onPairCommand = [this] (const juce::OSCMessage& message) { applyPairCommand (message); };
+        parameters.getValueTreeState().getArrayMutes().addListener (&pairArrayMutes);
+        parameters.getFileManager().onShowFileChanged = [this] (const juce::File& file, bool removed)
+        {
+            pairShowFileChanged (file, removed);
+        };
+        if (automOtionProcessor != nullptr)
+            automOtionProcessor->onTransportAsked = [this] (AutomOtionProcessor::Asked what, int slot) { pairTransportAsked (false, what, slot); };
+        if (effectOtomoProcessor != nullptr)
+            effectOtomoProcessor->onTransportAsked = [this] (AutomOtionProcessor::Asked what, int slot) { pairTransportAsked (true, what, slot); };
     }
 
     pairManager.start (Pair::Settings::load());
@@ -3427,6 +3445,31 @@ MainComponent::MainComponent()
             if (safe != nullptr)
                 safe->pairManager.command (command);
         });
+    }
+
+    // Hidden diagnostic: WFS_TEST_PAIR_LOCAL=<what>@<ms> does, so long after
+    // launch, what an operator does at the screen and no message can do:
+    // arraymute (array 2 muted), mutepre (the reverb's Mute Pre), otomostart
+    // (input 1's movement, with its cluster).
+    if (const char* spec = std::getenv ("WFS_TEST_PAIR_LOCAL"))
+    {
+        for (const auto& one : juce::StringArray::fromTokens (juce::String (spec), ",", ""))
+        {
+            const auto what = one.upToFirstOccurrenceOf ("@", false, false).trim();
+            const int delayMs = juce::jmax (0, one.fromFirstOccurrenceOf ("@", false, false).getIntValue());
+            juce::Timer::callAfterDelay (delayMs, [safe = juce::Component::SafePointer<MainComponent> (this), what]
+            {
+                if (safe == nullptr)
+                    return;
+                WFSLogger::getInstance().logInfo ("TEST: at the screen, " + what);
+                if (what == "arraymute")
+                    safe->parameters.getValueTreeState().getArrayMutes().setMuted (2, true);
+                else if (what == "mutepre")
+                    safe->muteReverbPre.store (true, std::memory_order_relaxed);
+                else if (what == "otomostart" && safe->automOtionProcessor != nullptr)
+                    safe->automOtionProcessor->startClusterMotion (0);
+            });
+        }
     }
 
     // Hidden diagnostic: WFS_TEST_PAIR_STALL=<ms>@<ms> holds the message thread
@@ -15067,6 +15110,328 @@ void MainComponent::applyPairTreeBatch (const char* batch, int batchSize)
     }
 }
 
+//==============================================================================
+// A main and a backup processor, stage R4: what is not in the state tree
+
+void MainComponent::PairArrayMuteListener::arrayMuteChanged (int arrayId, bool muted)
+{
+    if (Pair::isNetworkWrite() || Pair::isPeerWrite())
+        return;
+
+    owner.pairManager.sendCommand ("/pair/cmd", [arrayId, muted] (juce::OSCMessage& m)
+    {
+        m.addString ("arrayMute");
+        m.addInt32 (arrayId);
+        m.addInt32 (muted ? 1 : 0);
+    });
+}
+
+void MainComponent::pairTransportAsked (bool effects, AutomOtionProcessor::Asked what, int slot)
+{
+    if (Pair::isNetworkWrite() || Pair::isPeerWrite())
+        return;
+
+    // By the channel's number: the two shows need not hold it at the same place
+    auto& state = parameters.getValueTreeState();
+    const int number = slot < 0 ? 0 : (effects ? state.getEffectChannelNumber (slot) : state.getInputChannelNumber (slot));
+
+    pairManager.sendCommand ("/pair/cmd", [effects, what, number] (juce::OSCMessage& m)
+    {
+        m.addString ("otomo");
+        m.addInt32 (effects ? 1 : 0);
+        m.addInt32 (static_cast<int> (what));
+        m.addInt32 (number);
+    });
+}
+
+void MainComponent::pollPairFlags()
+{
+    const int now = (soloReverbs.load (std::memory_order_relaxed) ? 1 : 0)
+                  | (muteReverbPre.load (std::memory_order_relaxed) ? 2 : 0)
+                  | (muteReverbPost.load (std::memory_order_relaxed) ? 4 : 0)
+                  | (soloEffects.load (std::memory_order_relaxed) ? 8 : 0);
+
+    if (now == pairFlagsSaid)
+        return;
+
+    const bool first = pairFlagsSaid < 0;
+    pairFlagsSaid = now;
+
+    if (! first)
+        pairManager.sendCommand ("/pair/cmd", [now] (juce::OSCMessage& m)
+        {
+            m.addString ("flags");
+            m.addInt32 (now);
+        });
+}
+
+void MainComponent::pairShowFileChanged (const juce::File& file, bool removed)
+{
+    if (Pair::isPeerWrite() || ! pairManager.getStatus().linked)
+        return;
+
+    if (! juce::MessageManager::getInstance()->isThisTheMessageThread())
+    {
+        juce::MessageManager::callAsync ([safe = juce::Component::SafePointer<MainComponent> (this), file, removed]
+        {
+            if (safe != nullptr)
+                safe->pairShowFileChanged (file, removed);
+        });
+        return;
+    }
+
+    const auto folder = parameters.getFileManager().getProjectFolder();
+    if (folder == juce::File() || ! file.isAChildOf (folder))
+        return;     // an export somewhere else: not the show's
+
+    const auto path = file.getRelativePathFrom (folder).replaceCharacter ('\\', '/');
+
+    // A snapshot: its file goes whole, packed
+    if (path.startsWith ("snapshots/") && path.endsWithIgnoreCase (".xml"))
+    {
+        juce::MemoryBlock packed;
+
+        if (! removed)
+        {
+            juce::MemoryBlock bytes;
+            if (! file.loadFileAsData (bytes))
+                return;
+
+            juce::MemoryOutputStream out (packed, false);
+            {
+                juce::GZIPCompressorOutputStream gzip (out, 6);
+                gzip.write (bytes.getData(), bytes.getSize());
+            }
+            out.flush();
+
+            if (packed.getSize() > 3u * 1024u * 1024u)
+            {
+                WFSLogger::getInstance().logWarning ("Pair: " + path + " is too large to send to the other computer ("
+                                                     + juce::String (static_cast<int> (packed.getSize() >> 10)) + " kB packed)");
+                return;
+            }
+        }
+
+        pairManager.sendCommand ("/pair/file", [&] (juce::OSCMessage& m)
+        {
+            m.addString (removed ? "delete" : "put");
+            m.addString (path);
+            m.addBlob (packed);
+        });
+        return;
+    }
+
+    // One of the show's six files: the other machine stores its own, from its
+    // own state. Told once for what was stored in this turn of the message
+    // loop: Store Complete Config writes all six.
+    static const juce::StringArray sections { "system.xml", "network.xml", "inputs.xml", "outputs.xml", "reverbs.xml", "effects.xml" };
+    if (removed || path.containsChar ('/') || ! sections.contains (path))
+        return;
+
+    const bool queued = ! pairStoresPending.isEmpty();
+    pairStoresPending.addIfNotAlreadyThere (path);
+
+    if (! queued)
+        juce::MessageManager::callAsync ([safe = juce::Component::SafePointer<MainComponent> (this)]
+        {
+            if (safe == nullptr)
+                return;
+            const auto stored = safe->pairStoresPending;
+            safe->pairStoresPending.clear();
+            safe->pairManager.sendCommand ("/pair/cmd", [&stored] (juce::OSCMessage& m)
+            {
+                m.addString ("store");
+                for (const auto& name : stored)
+                    m.addString (name);
+            });
+        });
+}
+
+void MainComponent::applyPairCommand (const juce::OSCMessage& message)
+{
+    auto text = [&message] (int i) { return i < message.size() && message[i].isString() ? message[i].getString() : juce::String(); };
+    auto number = [&message] (int i) { return i < message.size() && message[i].isInt32() ? message[i].getInt32() : 0; };
+
+    // What this does is the other machine's doing: it is not told back
+    const Pair::PeerWriteScope fromPeer;
+    const auto address = message.getAddressPattern().toString();
+    auto& state = parameters.getValueTreeState();
+
+    if (address == "/pair/file")
+    {
+        applyPairFile (text (1), text (2), message.size() > 3 && message[3].isBlob() ? message[3].getBlob() : juce::MemoryBlock());
+        return;
+    }
+
+    if (address != "/pair/cmd")
+        return;
+
+    const auto name = text (1);
+
+    if (name == "arrayMute")
+    {
+        state.getArrayMutes().setMuted (number (2), number (3) != 0);
+        WFSLogger::getInstance().logInfo ("Pair: array " + juce::String (number (2)) + (number (3) != 0 ? " muted" : " unmuted")
+                                          + ", as on the other computer");
+    }
+    else if (name == "flags")
+    {
+        const int flags = number (2);
+        const bool solo = (flags & 1) != 0, pre = (flags & 2) != 0, post = (flags & 4) != 0, soloFx = (flags & 8) != 0;
+        pairFlagsSaid = flags;
+
+        soloReverbs.store (solo, std::memory_order_relaxed);
+        muteReverbPre.store (pre, std::memory_order_relaxed);
+        muteReverbPost.store (post, std::memory_order_relaxed);
+        soloEffects.store (soloFx, std::memory_order_relaxed);
+
+        // The buttons: the ones that are off first, since one that goes on
+        // puts the others off on the screen
+        if (reverbTab != nullptr)
+        {
+            if (! solo)  reverbTab->setSoloReverbsFromExternal (false);
+            if (! pre)   reverbTab->setMutePreFromExternal (false);
+            if (! post)  reverbTab->setMutePostFromExternal (false);
+            if (solo)    reverbTab->setSoloReverbsFromExternal (true);
+            if (pre)     reverbTab->setMutePreFromExternal (true);
+            if (post)    reverbTab->setMutePostFromExternal (true);
+        }
+        if (effectsTab != nullptr)
+            effectsTab->setSoloEffectsFromExternal (soloFx);
+
+        WFSLogger::getInstance().logInfo (juce::String ("Pair: as on the other computer, Solo Reverbs ") + (solo ? "on" : "off")
+                                          + ", Mute Pre " + (pre ? "on" : "off") + ", Mute Post " + (post ? "on" : "off")
+                                          + ", Solo Effects " + (soloFx ? "on" : "off"));
+    }
+    else if (name == "otomo")
+    {
+        using Asked = AutomOtionProcessor::Asked;
+        const bool effects = number (2) != 0;
+        const auto what = static_cast<Asked> (number (3));
+        const int channel = number (4);
+        auto* otomo = effects ? effectOtomoProcessor.get() : automOtionProcessor.get();
+        const int slot = channel <= 0 ? -1 : (effects ? state.getSlotForEffectNumber (channel) : state.getSlotForChannelNumber (channel));
+
+        if (otomo == nullptr)
+            return;
+
+        const bool forAll = what == Asked::stopAll || what == Asked::pauseAll || what == Asked::resumeAll;
+        if (! forAll && slot < 0)
+        {
+            WFSLogger::getInstance().logWarning ("Pair: a movement asked on the other computer names "
+                                                 + juce::String (effects ? "effect " : "input ") + juce::String (channel)
+                                                 + ", which this show does not have");
+            return;
+        }
+
+        static const char* const words[] = { "start", "stop", "pause", "resume", "start (cluster)", "stop (cluster)",
+                                             "pause (cluster)", "resume (cluster)", "stop all", "pause all", "resume all" };
+        const int w = static_cast<int> (what);
+        WFSLogger::getInstance().logInfo (juce::String ("Pair: movement ") + (w >= 0 && w < 11 ? words[w] : "?")
+                                          + (forAll ? juce::String() : juce::String (effects ? " on effect " : " on input ") + juce::String (channel))
+                                          + ", as on the other computer");
+
+        switch (what)
+        {
+            case Asked::start:          otomo->startMotion (slot); break;
+            case Asked::stop:           otomo->stopMotion (slot); break;
+            case Asked::pause:          otomo->pauseMotion (slot); break;
+            case Asked::resume:         otomo->resumeMotion (slot); break;
+            case Asked::clusterStart:   otomo->startClusterMotion (slot); break;
+            case Asked::clusterStop:    otomo->stopClusterMotion (slot); break;
+            case Asked::clusterPause:   otomo->pauseClusterMotion (slot); break;
+            case Asked::clusterResume:  otomo->resumeClusterMotion (slot); break;
+            case Asked::stopAll:        otomo->stopAllMotion(); break;
+            case Asked::pauseAll:       otomo->pauseAllMotion(); break;
+            case Asked::resumeAll:      otomo->resumeAllMotion(); break;
+            default: break;
+        }
+    }
+    else if (name == "store")
+    {
+        auto& files = parameters.getFileManager();
+        if (! files.hasValidProjectFolder())
+        {
+            WFSLogger::getInstance().logWarning ("Pair: the other computer stored its show; this one has no show folder to store into");
+            return;
+        }
+
+        juce::StringArray stored;
+        for (int i = 2; i < message.size(); ++i)
+            stored.add (text (i));
+
+        bool ok = true;
+        if (stored.size() >= 6)
+            ok = files.saveCompleteConfig();
+        else
+            for (const auto& section : stored)
+            {
+                if      (section == "system.xml")   ok = files.saveSystemConfig() && ok;
+                else if (section == "network.xml")  ok = files.saveNetworkConfig() && ok;
+                else if (section == "inputs.xml")   ok = files.saveInputConfig() && ok;
+                else if (section == "outputs.xml")  ok = files.saveOutputConfig() && ok;
+                else if (section == "reverbs.xml")  ok = files.saveReverbConfig() && ok;
+                else if (section == "effects.xml")  ok = files.saveEffectsConfig() && ok;
+            }
+
+        if (ok)
+            WFSLogger::getInstance().logInfo ("Pair: stored as the other computer did (" + stored.joinIntoString (", ") + ")");
+        else
+            WFSLogger::getInstance().logWarning ("Pair: the other computer stored its show; storing here failed: " + files.getLastError());
+    }
+    else
+    {
+        WFSLogger::getInstance().logWarning ("Pair: the other computer sent a command this version does not know (" + name + ")");
+    }
+}
+
+void MainComponent::applyPairFile (const juce::String& action, const juce::String& path, const juce::MemoryBlock& packed)
+{
+    auto& files = parameters.getFileManager();
+
+    // Only a snapshot, only inside this show's folder
+    if (! path.startsWith ("snapshots/") || ! path.endsWithIgnoreCase (".xml") || path.contains ("..")
+        || path.containsAnyOf (":\\") || ! files.hasValidProjectFolder())
+    {
+        WFSLogger::getInstance().logWarning ("Pair: a file of the other computer is not taken (" + path + ")");
+        return;
+    }
+
+    const auto target = files.getProjectFolder().getChildFile (path);
+
+    if (action == "delete")
+    {
+        target.deleteFile();
+    }
+    else if (action == "put")
+    {
+        juce::MemoryInputStream in (packed, false);
+        juce::GZIPDecompressorInputStream gunzip (in);
+        juce::MemoryBlock bytes;
+        gunzip.readIntoMemoryBlock (bytes, 64 * 1024 * 1024);
+
+        if (bytes.isEmpty() || ! target.getParentDirectory().createDirectory()
+            || ! target.replaceWithData (bytes.getData(), bytes.getSize()))
+        {
+            WFSLogger::getInstance().logWarning ("Pair: " + path + " from the other computer could not be written here");
+            return;
+        }
+    }
+    else
+    {
+        return;
+    }
+
+    WFSLogger::getInstance().logInfo ("Pair: " + path + (action == "delete" ? " removed" : " written") + ", as on the other computer");
+
+    // The snapshot lists, the MIDI notes bound to snapshots, what OSCQuery says
+    if (snapshotSession != nullptr)
+        snapshotSession->refreshList();
+    refreshMidiSnapshotBindings();
+    if (oscManager != nullptr)
+        oscManager->notifySnapshotsChanged();
+}
+
 void MainComponent::showPairStatus()
 {
     const auto& status = pairManager.getStatus();
@@ -15587,6 +15952,8 @@ MainComponent::~MainComponent()
     // side, which goes further down
     pairManager.stop();
     pairTreeMirror.reset();
+    parameters.getValueTreeState().getArrayMutes().removeListener (&pairArrayMutes);
+    parameters.getFileManager().onShowFileChanged = nullptr;
 
    #if JUCE_MAC
     // First: lifts any finger still down while the windows it was sent to
@@ -20801,6 +21168,10 @@ void MainComponent::timerCallback()
     // Inputs whose stored sampler state changed outside the Sampler tab
     // (OSC, MCP, cues, recalls): bring SamplerManager in line (re-audit A1).
     drainSamplerSync();
+
+    // The reverb and effects mute and solo switches, for the other machine of
+    // a pair: four atomics looked at here, whoever set them
+    pollPairFlags();
 
     // MIDI-triggered recall. The MIDI thread only parked a packed (ch<<8)|note;
     // the recall itself (XML read + whole-ValueTree write + handleConfigReloaded)

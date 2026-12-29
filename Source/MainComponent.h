@@ -459,6 +459,22 @@ private:
     juce::uint32 pairTreeSaidMs = 0;    // the last time a change that could not be applied, or of shape, was said
     int pairTreeUnsaid = 0;             // how many since
 
+    // What is not in the state tree and the other machine must do too
+    struct PairArrayMuteListener : ArrayMuteState::Listener
+    {
+        explicit PairArrayMuteListener (MainComponent& o) : owner (o) {}
+        void arrayMuteChanged (int arrayId, bool muted) override;
+        MainComponent& owner;
+    };
+    PairArrayMuteListener pairArrayMutes { *this };
+    void applyPairCommand (const juce::OSCMessage& message);
+    void applyPairFile (const juce::String& action, const juce::String& path, const juce::MemoryBlock& packed);
+    void pairShowFileChanged (const juce::File& file, bool removed);
+    void pairTransportAsked (bool effects, AutomOtionProcessor::Asked what, int slot);
+    void pollPairFlags();
+    int pairFlagsSaid = -1;             // the mute and solo switches as last told or heard: bit 0 Solo Reverbs, 1 Mute Pre, 2 Mute Post, 3 Solo Effects
+    juce::StringArray pairStoresPending;    // sections stored in this turn of the message loop, told together
+
     // How long past the link's timeout a following machine keeps what it holds
     // back: a leader that is there and acts on nothing (a show being opened)
     // may be gone when it stops, and what arrived meanwhile is then this

@@ -46,6 +46,11 @@
                             message the leader acted on, for the one that follows
       /pair/tree  ,ib       the mirror (stage R4, PairTreeMirror.h): local
                             edits of one machine's state, for the other; both ways
+      /pair/cmd   ,is...    the same for what is not in the state tree: counter,
+                            a name, its numbers (sendCommand)
+      /pair/file  ,issb     a show file one machine wrote or removed: counter,
+                            "put" or "delete", its path inside the show's
+                            folder, its bytes packed
 */
 namespace Pair
 {
@@ -347,10 +352,30 @@ public:
         treeBatch.reset();
     }
 
-    /** A batch of the other machine's local edits, ON THE LINK'S THREAD: the
-        whole frame, for the queue that keeps it in order with the stream.
-        Set once, before start(). */
+    /** A batch of the other machine's local edits, a command or a file of
+        its, ON THE LINK'S THREAD: the whole frame, for the queue that keeps
+        it in order with the stream. Set once, before start(). */
     std::function<void (const juce::MemoryBlock& frame)> onTreeRecord;
+
+    /** Something one machine did that is not in the state tree, for the
+        other one to do too (stage R4): `fill` adds what follows the counter.
+        In order with the local edits and the stream. Message thread; nothing
+        unless the pair is linked with one machine sending. */
+    template <typename Fill>
+    bool sendCommand (const char* address, Fill&& fill)
+    {
+        if (! mirrors())
+            return false;
+
+        flushTree();
+
+        juce::OSCMessage message (address);
+        message.addInt32 (static_cast<juce::int32> (++streamCounter));
+        fill (message);
+
+        const auto frame = spatcore::control::osc::OSCSerializer::serializeMessage (message);
+        return link.sendFrame (frame.getData(), frame.getSize(), relinking ? link.currentConnection() : announcedConnection);
+    }
 
     juce::uint64 getTreeBatchesSentTotal() const noexcept   { return treeBatchesSent; }
 
@@ -473,6 +498,27 @@ private:
                 ++streamGaps;
             else if (countRecord (counter) && takesTree.load() && onTreeRecord)
                 onTreeRecord (juce::MemoryBlock (data, static_cast<size_t> (size)));
+            return true;
+        }
+
+        // A command or a file: rare, and read as the OSC message it is
+        if ((size > 10 && std::memcmp (data, "/pair/cmd", 10) == 0) || (size > 11 && std::memcmp (data, "/pair/file", 11) == 0))
+        {
+            lastHeardMs.store (juce::Time::getMillisecondCounter());
+
+            try
+            {
+                int pos = 0;
+                const auto message = spatcore::control::osc::OSCParser::parseMessage (data, size, pos);
+
+                if (message.size() >= 1 && message[0].isInt32() && countRecord (message[0].getInt32())
+                    && takesTree.load() && onTreeRecord)
+                    onTreeRecord (juce::MemoryBlock (data, static_cast<size_t> (size)));
+            }
+            catch (const juce::OSCFormatError&)
+            {
+                ++streamGaps;
+            }
             return true;
         }
 

@@ -11,7 +11,8 @@ Approved 2026-12-28. This file is the shared reference for the four repositories
 | R3 stream of network commands | built on `feature/redundancy-stream`, on top of R2 (2026-12-28) |
 | R0 to R3 on macOS | checked on the Mac mini at `ce0e79c1` (2026-12-28): launch checks, pair self-test, `pair_check.py` |
 | A real pair | Mac mini as main, PC as backup, over the network (2026-12-29, `eeb45758` on `feature/redundancy-link-threads`): link, stream both ways, steps applied once, takeover when the main is killed, the restarted main follows |
-| R4 to R9, T2 to T4, PL1 | not started |
+| R4 stream of local edits, both ways | built on `feature/redundancy-tree-mirror`, on top of the link fix (2026-12-29); the tree's shape is left to R5 |
+| R5 to R9, T2 to T4, PL1 | not started |
 | G1 to G5 | not started; no edit in Go.dot before its 0.2.15 release |
 
 ## Context
@@ -175,7 +176,19 @@ Each stage is one PR against `main`. New code in `Source/Network/Pair/`; queue-l
   - The link trusts its other end: records skip this machine's source filter. A main that uses the source filter should name its backup's address (`pairPeers`), or anyone who reaches the link's port and says the right hello can send it control messages.
 - Checks: self-test `WFS_TEST_PAIR=1` (87 checks); `pair_check.py` cases `follow` (app as backup under a stand-in that streams), `lead` (app as main, the records it sends, 1500 large ones whole and in order) and `stall` (a backup that stops reading does not hold the main up).
 
-**R4. Stream of local edits, both ways** (W1 tree, cmd)
+**R4. Stream of local edits, both ways** (W1 tree, cmd, file) - built, as follows
+- `Source/Network/Pair/PairTreeMirror.h` listens to the state tree and hands on each local change of a property. `/pair/tree ,ib`: counter, a batch of changes (kept up to 20 ms or 32 kB, and sent before any record of the stream, so the order holds). The counter is the stream's: one order for everything a machine sends.
+- A change names its node by type and `id` at each step down from the root (the permanent number of a channel, a band, a target), or by its place among the nodes of that type when it has no id. Two shows whose channels are in another order agree on the channel.
+- Both ways: the leader's edits go down, the follower's go up, while the pair is linked with one machine sending. Two mains exchange nothing.
+- Not sent: what comes from the network (`Pair::NetworkWriteScope`, set for the whole of a dispatched message, in `ScopedIncomingProtocol` for the handlers' deferred writes, and around a fade's steps) or from the other machine (`PeerWriteScope`); tracking and AutomOtion steps (their origin tags); the computer's own rows (`TreeMirror::isOfThisComputer`, which also refuses them on arrival).
+- **The tree's shape is not mirrored**: a channel added, removed, moved or renumbered rebuilds the audio engine. The machine where it happens says in its log that the other is out of step; an edit for a node the other machine does not have is refused there and said. R5 carries the shape.
+- `/pair/cmd ,is...` for what is not in the tree: `arrayMute <array> <0/1>`; `flags <bits>` (Solo Reverbs, Mute Pre, Mute Post, Solo Effects, read from their atomics every 5 ms whoever set them); `otomo <effects> <what> <channel number>` (a transport asked at the screen or a controller, once per asking: `AutomOtionProcessor::onTransportAsked`; never a movement an audio trigger starts); `store <files>` (the other machine stores its own show, from its own state).
+- `/pair/file ,issb`: `put` or `delete`, the path inside the show's folder, the file packed (zlib). Snapshots only (`snapshots/…xml`): stored, updated, scope edited, deleted. The receiver takes nothing outside its own show's `snapshots` folder.
+- All of it goes through the follower's `pairIngestQueue` as the stream's records do, so everything is acted on in the order it was sent.
+- Not carried yet: the sampler's touches from a controller on one machine only; the Stream Deck's own picture of the mute and solo switches on the machine that is told; processing (R6).
+- Checks: self-test `WFS_TEST_PAIR=1` (99 checks); `pair_check.py` case `mirror` (four runs: properties as main and as backup, what is beside the tree as main and as backup; `WFS_TEST_PAIR_LOCAL` does at the screen what no message can); the real pair, edits made on the PC as follower and as leader.
+
+*The survey this was built from, and the plan's first wording:*
 - Surveyed 2026-12-29 (WFS-DIY `f1ba286f`), before any code. What it changes in the lines below:
   - **The origin tag cannot tell a network write from a local one.** Only sliders are tagged UI; dials, buttons, combos, text fields, joysticks, map drags and undo write with no tag, and so do the deferred writes of the OSC handlers (`callAsync`, `runInArrivalOrder`, the queued updates, fade steps). The mirror needs a marker of its own for "this write comes from a message of the stream": set around every deferred write of `OSCManager`, as `ScopedIncomingProtocol` already is for most of them.
   - A mirrored write that the follower also makes by itself is harmless (same value, set twice); a missed one is a divergence. So the filter is there for the volume, not for correctness: when in doubt, mirror.

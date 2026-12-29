@@ -161,6 +161,10 @@ public:
     /** Message thread: one batch of the other machine's local edits, to apply. */
     std::function<void (const char* batch, int batchSize)> onPairTreeBatch;
 
+    /** Message thread: a /pair/cmd or /pair/file of the other machine, in its
+        turn (the counter is its first argument). */
+    std::function<void (const juce::OSCMessage& message)> onPairCommand;
+
     /** Whether an address goes down the stream. */
     static bool isStreamedAddress (const juce::String& address)
     {

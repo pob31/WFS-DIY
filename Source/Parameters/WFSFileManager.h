@@ -47,6 +47,11 @@ public:
     /** Get the current project folder */
     juce::File getProjectFolder() const { return projectFolder; }
 
+    /** A file of the show was written, or removed, by this manager. For the
+        other processor of a pair (Network/Pair/, stage R4), which keeps its
+        own copy of the show: message thread, after the file is in place. */
+    std::function<void (const juce::File& file, bool removed)> onShowFileChanged;
+
     /** Check if project folder is set and valid */
     bool hasValidProjectFolder() const;
 

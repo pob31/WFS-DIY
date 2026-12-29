@@ -1096,6 +1096,140 @@ def main() -> int:
                 peer.close()
                 osc.close()
 
+            # As MAIN, what is not in the tree: done at the screen, told to the backup
+            ran += 1
+            peer = Peer(as_main=False)
+            snapshot_file = None
+            run = Run(exe, as_main, {"WFS_TEST_PAIR_LOCAL": "arraymute@22000,mutepre@23000,otomostart@24000"},
+                      wfs=show_with_tablet(), ai=True)
+
+            def commands(name: str) -> list[list]:
+                with peer.lock:
+                    return [args for a, args in peer.frames if a == "/pair/cmd" and len(args) > 1 and args[1] == name]
+
+            def files() -> list[list]:
+                with peer.lock:
+                    return [args for a, args in peer.frames if a == "/pair/file"]
+
+            def wait_for(got, timeout: float = 6.0):
+                deadline = time.monotonic() + timeout
+                while time.monotonic() < deadline:
+                    value = got()
+                    if value:
+                        return value
+                    time.sleep(0.1)
+                return None
+
+            try:
+                run.app.wait_for_mcp()
+                check(peer.connect(), "mirror (beside): a backup dials the main")
+                peer.wait_frame("/pair/hello")
+                peer.hello("backup", sending=0, fresh=1)
+                peer.beating = True
+                check(run.wait("Pair: Main - sending [leading] (link up)"), "mirror (beside): leads")
+                check("TEST: at the screen" not in run.text(), "mirror (beside): linked before anything is done at the screen")
+
+                got = wait_for(lambda: commands("arrayMute"), 40.0)
+                check(got is not None and got[0][2:] == [2, 1], f"mirror (beside): an array muted at the screen is told ({got})")
+                got = wait_for(lambda: commands("flags"), 10.0)
+                check(got is not None and got[-1][2] == 2, f"mirror (beside): the reverb's Mute Pre is told ({got})")
+                got = wait_for(lambda: commands("otomo"), 10.0)
+                check(got is not None and got[0][2:] == [0, 4, 1],
+                      f"mirror (beside): a movement started at the screen is told once, for its cluster, by the input's number ({got})")
+
+                run.app.tool_confirmed("session_save", {})
+                got = wait_for(lambda: commands("store"))
+                check(got is not None and sorted(got[-1][2:]) == ["effects.xml", "inputs.xml", "network.xml", "outputs.xml",
+                                                                 "reverbs.xml", "system.xml"],
+                      f"mirror (beside): Store Complete Config is told once, with the six files ({got})")
+
+                run.app.tool_confirmed("snapshot_store", {"name": "Pair Test"})
+                got = wait_for(files)
+                ok = got is not None and got[-1][1] == "put" and got[-1][2] == "snapshots/inputs/Pair Test.xml"
+                check(ok, f"mirror (beside): a snapshot stored here is sent as its file ({[f[1:3] for f in got or []]})")
+                if ok:
+                    import zlib
+                    snapshot_file = zlib.decompress(got[-1][3])
+                    check(b"<InputSnapshot" in snapshot_file, f"mirror (beside): the file itself, packed ({len(got[-1][3])} bytes for {len(snapshot_file)})")
+
+                count = len(files())
+                run.app.tool_confirmed("snapshot_delete", {"name": "Pair Test"})
+                got = wait_for(lambda: files()[count:])
+                check(got is not None and got[-1][1:3] == ["delete", "snapshots/inputs/Pair Test.xml"],
+                      "mirror (beside): and its removal")
+
+                counters = [args[0] for a, args in peer.frames if a.startswith("/pair/") and a not in ("/pair/hello",)
+                            and args and isinstance(args[0], int)]
+                check(counters == list(range(1, len(counters) + 1)), f"mirror (beside): everything sent counts as one ({counters[-5:]})")
+            finally:
+                run.end()
+                peer.close()
+
+            # As BACKUP, what is not in the tree: told by the main, done here
+            ran += 1
+            peer = None
+            tablet = MockTablet()
+            wfs = show_with_tablet()
+            run = Run(exe, as_backup, wfs=wfs, ai=True)
+            try:
+                run.app.wait_for_mcp()
+                peer = Peer(as_main=True)
+                check(peer.connect(), "mirror (told): it dials its main")
+                peer.wait_frame("/pair/hello")
+                peer.hello("main", sending=1, fresh=0)
+                peer.beating = True
+                check(run.wait("Pair: gate closed"), "mirror (told): follows")
+
+                peer.send("/pair/cmd", 1, "arrayMute", 3, 1)
+                check(run.wait("Pair: array 3 muted, as on the other computer"), "mirror (told): an array is muted as on the main")
+                peer.send("/pair/cmd", 2, "flags", 2)
+                check(run.wait("Mute Pre on, Mute Post off"), "mirror (told): the reverb's Mute Pre as on the main")
+                peer.send("/pair/cmd", 3, "otomo", 0, 4, 1)
+                check(run.wait("Pair: movement start (cluster) on input 1, as on the other computer"), "mirror (told): a movement is started as on the main")
+                peer.send("/pair/cmd", 4, "otomo", 0, 0, 99)
+                check(run.wait("names input 99, which this show does not have"), "mirror (told): one for an input this show does not have is said")
+
+                if snapshot_file is not None:
+                    import zlib
+                    peer.send("/pair/file", 5, "put", "snapshots/inputs/From Main.xml", zlib.compress(snapshot_file))
+                    target = wfs.parent / "snapshots" / "inputs" / "From Main.xml"
+                    check(run.wait("snapshots/inputs/From Main.xml written, as on the other computer") and target.is_file()
+                          and target.read_bytes() == snapshot_file,
+                          "mirror (told): a snapshot's file from the main is written into this show, byte for byte")
+                    names = run.app.tool("snapshot_list", {})
+                    check("From Main" in str(names), "mirror (told): and is in the list of snapshots")
+                    peer.send("/pair/file", 6, "put", "../outside.xml", zlib.compress(snapshot_file))
+                    peer.send("/pair/file", 7, "put", "snapshots/../../outside.xml", zlib.compress(snapshot_file))
+                    check(run.wait("is not taken (../outside.xml)") and run.wait("is not taken (snapshots/../../outside.xml)")
+                          and not (wfs.parent.parent / "outside.xml").exists() and not (wfs.parent / "outside.xml").exists(),
+                          "mirror (told): a file that is not a snapshot inside the show is not taken")
+                    peer.send("/pair/file", 8, "delete", "snapshots/inputs/From Main.xml", b"")
+                    check(run.wait("snapshots/inputs/From Main.xml removed") and not target.exists(),
+                          "mirror (told): and is removed when the main removes it")
+
+                before = (wfs.parent / "inputs.xml").stat().st_mtime
+                time.sleep(1.1)
+                peer.send("/pair/cmd", 9, "store", "system.xml", "network.xml", "inputs.xml", "outputs.xml", "reverbs.xml", "effects.xml")
+                check(run.wait("Pair: stored as the other computer did") and (wfs.parent / "inputs.xml").stat().st_mtime > before,
+                      "mirror (told): Store on the main stores this show too")
+                with peer.lock:
+                    back = [a for a, _args in peer.frames if a in ("/pair/cmd", "/pair/file")]
+                check(back == [], f"mirror (told): none of it is told back ({back})")
+
+                # What was muted is muted when this machine speaks to the tablet
+                mark = tablet.mark()
+                peer.beating = False
+                check(run.wait("[alone] (link lost)", 6.0), "mirror (told): the main gone, it takes over")
+                dump = tablet.wait_for(find_dump, 10.0, mark)
+                mutes = [args for a, _t, args in tablet.since(mark) if a == "/remote/array/mute"]
+                check(dump is not None and mutes and mutes[-1][3] == 1 and mutes[-1][1] == 0,
+                      f"mirror (told): and tells the tablet that array 3 is muted ({mutes[-1] if mutes else None})")
+            finally:
+                run.end()
+                if peer is not None:
+                    peer.close()
+                tablet.close()
+
             # As BACKUP: the main's change is applied; an edit made here goes up
             ran += 1
             peer = None

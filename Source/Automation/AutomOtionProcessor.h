@@ -162,6 +162,22 @@ class AutomOtionProcessor : private juce::ValueTree::Listener
 {
 public:
     //==========================================================================
+    // A transport asked from outside
+    //==========================================================================
+
+    /** What was asked of this processor: a movement, a cluster's, all of them. */
+    enum class Asked { start, stop, pause, resume, clusterStart, clusterStop, clusterPause, clusterResume,
+                       stopAll, pauseAll, resumeAll };
+
+    /** A transport asked from outside this processor (a screen, a controller,
+        a message), once per call and after it was done: a cluster's start is
+        one asking, not one for each of its members. Not the movements an audio
+        trigger starts, which every machine that hears the audio starts by
+        itself. The slot is the one given, -1 for all. For the other processor
+        of a pair (Network/Pair/, stage R4). Message thread. */
+    std::function<void (Asked what, int slot)> onTransportAsked;
+
+    //==========================================================================
     // State Enumeration
     //==========================================================================
     enum class State
@@ -343,6 +359,7 @@ public:
      *  @return true if a movement was actually started, false if it was blocked/no-op */
     bool startMotion (int inputIndex, int autoMotionSourceIndex = -1, bool suppressBlockedFeedback = false)
     {
+        const TransportScope asked (*this, Asked::start, inputIndex, ! suppressBlockedFeedback);
         if (inputIndex < 0 || inputIndex >= numInputChannels)
             return false;
 
@@ -575,6 +592,7 @@ public:
     /** Stop motion for a specific input channel */
     void stopMotion (int inputIndex)
     {
+        const TransportScope asked (*this, Asked::stop, inputIndex, true);
         if (inputIndex < 0 || inputIndex >= numInputChannels)
             return;
 
@@ -597,6 +615,7 @@ public:
     /** Pause motion for a specific input channel */
     void pauseMotion (int inputIndex)
     {
+        const TransportScope asked (*this, Asked::pause, inputIndex, true);
         if (inputIndex < 0 || inputIndex >= numInputChannels)
             return;
 
@@ -613,6 +632,7 @@ public:
     /** Resume motion for a specific input channel */
     void resumeMotion (int inputIndex)
     {
+        const TransportScope asked (*this, Asked::resume, inputIndex, true);
         if (inputIndex < 0 || inputIndex >= numInputChannels)
             return;
 
@@ -632,6 +652,7 @@ public:
      *  reference input's AutomOtion parameters but their own start positions. */
     void startClusterMotion (int referenceInputIndex)
     {
+        const TransportScope asked (*this, Asked::clusterStart, referenceInputIndex, true);
         if (referenceInputIndex < 0 || referenceInputIndex >= numInputChannels)
             return;
 
@@ -673,6 +694,7 @@ public:
     /** Stop motion for an input and all members of its cluster */
     void stopClusterMotion (int referenceInputIndex)
     {
+        const TransportScope asked (*this, Asked::clusterStop, referenceInputIndex, true);
         if (referenceInputIndex < 0 || referenceInputIndex >= numInputChannels)
             return;
 
@@ -705,6 +727,7 @@ public:
     /** Pause motion for an input and all members of its cluster */
     void pauseClusterMotion (int referenceInputIndex)
     {
+        const TransportScope asked (*this, Asked::clusterPause, referenceInputIndex, true);
         if (referenceInputIndex < 0 || referenceInputIndex >= numInputChannels)
             return;
 
@@ -737,6 +760,7 @@ public:
     /** Resume motion for an input and all members of its cluster */
     void resumeClusterMotion (int referenceInputIndex)
     {
+        const TransportScope asked (*this, Asked::clusterResume, referenceInputIndex, true);
         if (referenceInputIndex < 0 || referenceInputIndex >= numInputChannels)
             return;
 
@@ -773,6 +797,7 @@ public:
     /** Stop all active motions */
     void stopAllMotion()
     {
+        const TransportScope asked (*this, Asked::stopAll, -1, true);
         for (int i = 0; i < numInputChannels; ++i)
         {
             stopMotion (i);
@@ -782,6 +807,7 @@ public:
     /** Pause all active motions */
     void pauseAllMotion()
     {
+        const TransportScope asked (*this, Asked::pauseAll, -1, true);
         for (int i = 0; i < numInputChannels; ++i)
         {
             pauseMotion (i);
@@ -791,6 +817,7 @@ public:
     /** Resume all paused motions */
     void resumeAllMotion()
     {
+        const TransportScope asked (*this, Asked::resumeAll, -1, true);
         for (int i = 0; i < numInputChannels; ++i)
         {
             resumeMotion (i);
@@ -946,6 +973,30 @@ public:
     }
 
 private:
+    // Tells onTransportAsked of the outermost transport call only
+    int transportDepth = 0;
+
+    struct TransportScope
+    {
+        TransportScope (AutomOtionProcessor& owner, Asked asked, int slotAsked, bool mayTell) noexcept
+            : processor (owner), what (asked), slot (slotAsked), tells (mayTell && owner.transportDepth == 0)
+        {
+            ++processor.transportDepth;
+        }
+
+        ~TransportScope()
+        {
+            --processor.transportDepth;
+            if (tells && processor.onTransportAsked)
+                processor.onTransportAsked (what, slot);
+        }
+
+        AutomOtionProcessor& processor;
+        const Asked what;
+        const int slot;
+        const bool tells;
+    };
+
     //==========================================================================
     // Per-Input Processing
     //==========================================================================
@@ -1021,7 +1072,10 @@ private:
         // Check if tracking became active - stop if so
         if (isTrackingActive (inputIndex))
         {
+            // This processor's own doing, not a transport asked from outside
+            ++transportDepth;
             stopMotion (inputIndex);
+            --transportDepth;
             return;
         }
 

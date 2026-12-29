@@ -38,7 +38,7 @@ class Link : private juce::Thread
 public:
     static constexpr int protocolVersion = 1;
     static constexpr int defaultPort = 8002;
-    static constexpr int maxFrameBytes = 1 << 20;
+    static constexpr int maxFrameBytes = 4 << 20;      // a snapshot's file, packed, is the largest thing sent
 
     Link() : juce::Thread ("Pair link"), writer (*this)
     {

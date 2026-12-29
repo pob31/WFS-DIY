@@ -1553,7 +1553,12 @@ bool WFSFileManager::deleteInputSnapshot (const juce::String& snapshotName)
 {
     auto file = getNamedXmlFile (getInputSnapshotsFolder(), snapshotName);
     if (file.existsAsFile())
-        return file.deleteFile();
+    {
+        const bool gone = file.deleteFile();
+        if (gone && onShowFileChanged)
+            onShowFileChanged (file, true);
+        return gone;
+    }
 
     setError (LOC ("fileManager.errors.snapshotNotFound"));
     return false;
@@ -3478,6 +3483,8 @@ bool WFSFileManager::writeToXmlFile (const juce::ValueTree& tree, const juce::Fi
     switch (persistence.writeTreeToFile (tree, file))
     {
         case WriteResult::ok:
+            if (onShowFileChanged)
+                onShowFileChanged (file, false);
             return true;
 
         // setError reaches the debugger only, so a failed write left no trace

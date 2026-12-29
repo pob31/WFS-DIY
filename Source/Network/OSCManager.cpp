@@ -2227,6 +2227,24 @@ void OSCManager::dispatchIngestedItem(const juce::MemoryBlock& data,
         return;
     }
 
+    // A command or a file of the other machine's, in its turn
+    if (fromPair && data.getSize() > 6 && std::memcmp (data.getData(), "/pair/", 6) == 0)
+    {
+        try
+        {
+            int pos = 0;
+            const auto message = OSCParser::parseMessage (static_cast<const char*> (data.getData()),
+                                                          static_cast<int> (data.getSize()), pos);
+            if (onPairCommand)
+                onPairCommand (message);
+        }
+        catch (const juce::OSCFormatError&)
+        {
+            ++parseErrors;
+        }
+        return;
+    }
+
     // Everything the handlers below write, now, comes from the network: the
     // other machine of a pair makes the same writes from the same message
     const Pair::NetworkWriteScope fromNetwork;
