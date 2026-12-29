@@ -59,6 +59,13 @@ the stream's records, /pair/osc.
               is told that it did not take; with --device, as MAIN a start and
               a stop at the screen are told and are in the show it sends, and
               as BACKUP the engine starts and stops with the main's
+  step        the same show on both (stage R5): as MAIN, twice a second a
+              number for each section of its show, which changes with the
+              section and with nothing else, and the list of its media files;
+              as BACKUP, the same show is said to be the same, a difference
+              seen twice at rest is said and mended by the main's show, one
+              that the show cannot mend is asked for once, a media file it
+              lacks is said
   stall       the app as MAIN over a mock backup that stops reading: the main
               goes on with the show and gives the link up by itself
   hold        the app as MAIN with a show and a tablet: sending, an edit
@@ -1780,6 +1787,209 @@ def main() -> int:
                     run.end()
                     if peer is not None:
                         peer.close()
+
+        if wanted("step"):
+            import zlib
+
+            def of(p, address):
+                with p.lock:
+                    return [args for a, args in p.frames if a == address]
+
+            def cmd(p, name):
+                return [args for args in of(p, "/pair/cmd") if len(args) > 1 and args[1] == name]
+
+            def shows(p):
+                out, buf = [], b""
+                for _counter, part, count, _bits, _folder, blob in of(p, "/pair/seat"):
+                    buf = blob if part == 0 else buf + blob
+                    if part + 1 == count:
+                        out.append(zlib.decompress(buf).decode("utf-8"))
+                return out
+
+            def at_rest(p, least=1200, timeout=8.0):
+                """The next summary that says the show has been at rest for a while."""
+                deadline = time.monotonic() + timeout
+                seen = len(of(p, "/pair/summary"))
+                while time.monotonic() < deadline:
+                    got = of(p, "/pair/summary")
+                    if len(got) > seen and got[-1][0] >= least:
+                        return got[-1]
+                    time.sleep(0.1)
+                return None
+
+            # As MAIN: what its show comes to, twice a second
+            ran += 1
+            peer = Peer(as_main=False)
+            osc = common.OSCSender()
+            wfs_main = show_with_tablet()
+            (wfs_main.parent / "ir").mkdir(exist_ok=True)
+            (wfs_main.parent / "ir" / "Hall.wav").write_bytes(b"x" * 1234)
+            (wfs_main.parent / "samples").mkdir(exist_ok=True)
+            (wfs_main.parent / "samples" / ".DS_Store").write_bytes(b"left by a file browser")
+            run = Run(exe, as_main, {"WFS_TEST_PAIR_COUNTED": "1"}, wfs=wfs_main, ai=True)
+            summary_before = summary_after = show_after = None
+            try:
+                run.app.wait_for_mcp()
+                run.app.wait_for_oscquery()
+                check(run.wait("Configuration reloaded", 30.0), "step (main): its show is open")
+                check(peer.connect(), "step (main): a backup dials it")
+                peer.wait_frame("/pair/hello")
+                peer.hello("backup", sending=0, fresh=1)
+                peer.beating = True
+                check(run.wait("Pair: Main - sending [leading] (link up)"), "step (main): leads")
+
+                time.sleep(3.2)
+                got = of(peer, "/pair/summary")
+                check(4 <= len(got) <= 8, f"step (main): it says what its show comes to twice a second ({len(got)} in 3.2 s)")
+
+                # (a first move, which also marks the show's positions as somebody's: a value of its Config)
+                osc.send("/wfs/input/positionX", [("i", 1), ("f", 1.5)])
+                check(wait_value("/wfs/input/1/positionX", 1.5), "step (main): a first value is moved")
+                summary_before = at_rest(peer)
+                check(summary_before is not None, "step (main): and for how long the show has been at rest")
+                if summary_before is not None:
+                    names = summary_before[4::2]
+                    check("Inputs" in names and "Outputs" in names and "Config" in names and "AudioPatch" not in names
+                          and summary_before[3] == "golden-project" and len(names) == len(set(names)),
+                          f"step (main): a number for each section of the show, none for the patch, and its folder's name ({names})")
+
+                    # One value moved: its section's number and no other
+                    osc.send("/wfs/input/positionX", [("i", 1), ("f", 2.5)])
+                    check(wait_value("/wfs/input/1/positionX", 2.5), "step (main): a value is moved")
+                    time.sleep(0.7)
+                    moving = of(peer, "/pair/summary")[-1]
+                    check(moving[0] < 1200, f"step (main): the show is no longer at rest ({moving[0]} ms)")
+                    summary_after = at_rest(peer)
+                    check(summary_after is not None, "step (main): then at rest again")
+                    if summary_after is not None:
+                        before = dict(zip(summary_before[4::2], summary_before[5::2]))
+                        after = dict(zip(summary_after[4::2], summary_after[5::2]))
+                        changed = [n for n in after if after[n] != before.get(n)]
+                        counted = [l.split("Pair: counted ", 1)[1] for l in run.text().splitlines() if "Pair: counted " in l]
+                        check(changed == ["Inputs"], f"step (main): the number of its section changed, and no other ({changed}; "
+                                                     f"counted: {counted[-6:]})")
+
+                # What the backup answers is said
+                peer.send("/pair/verdict", 0, 1, "Inputs", 1, 1, "A device", 0, 12)
+                check(run.wait("Pair: the other computer's show differs from this one's: Inputs"),
+                      "step (main): the backup says its show differs, and this one says so")
+                peer.send("/pair/verdict", 1, 1, "", 1, 1, "A device", 0, 12)
+                check(run.wait("Pair: the other computer holds the same show as this one"),
+                      "step (main): the backup says it holds the same show, and this one says so")
+
+                # Its media files go with its show, by name and size
+                peer.send("/pair/cmd", 1, "realign", "the test asks")
+                deadline = time.monotonic() + 25.0
+                while not cmd(peer, "media") and time.monotonic() < deadline:
+                    time.sleep(0.2)
+                media = cmd(peer, "media")
+                check(media and media[-1][2:] == ["golden-project", "ir/Hall.wav|1234"],
+                      f"step (main): the list of its media files goes with its show, by name and size ({media[-1][2:] if media else None})")
+                deadline = time.monotonic() + 10.0
+                while not shows(peer) and time.monotonic() < deadline:
+                    time.sleep(0.2)
+                got = shows(peer)
+                if got:
+                    show_after = got[-1]
+            finally:
+                run.end()
+                peer.close()
+                osc.close()
+
+            # As BACKUP: compares, says, and asks
+            ran += 1
+            peer = None
+            run = Run(exe, as_backup, wfs=show_with_tablet(), ai=True)
+            try:
+                run.app.wait_for_mcp()
+                run.app.wait_for_oscquery()
+                check(run.wait("Configuration reloaded", 30.0), "step (backup): its show is open")
+                check(summary_before is not None and summary_after is not None and show_after is not None,
+                      "step (backup): the main's numbers and its show captured to work with")
+                peer = Peer(as_main=True)
+                check(peer.connect(), "step (backup): it dials its main")
+                peer.wait_frame("/pair/hello")
+                peer.hello("main", sending=1, fresh=0)
+                peer.beating = True
+                check(run.wait("Pair: gate closed"), "step (backup): follows")
+
+                counter = [1]
+
+                def send_show(xml):
+                    packed = zlib.compress(xml.encode("utf-8"))
+                    peer.send("/pair/seat", counter[0], 0, 1, 0, "golden-project", packed)
+                    counter[0] += 1
+
+                def say(summary, times, quiet=5000):
+                    for _ in range(times):
+                        peer.send("/pair/summary", quiet, *summary[1:])
+                        time.sleep(0.5)
+
+                def verdict():
+                    got = of(peer, "/pair/verdict")
+                    return got[-1] if got else None
+
+                def asks(why):
+                    return [a for a in cmd(peer, "realign") if a[2] == why]
+
+                if summary_before is not None and summary_after is not None and show_after is not None:
+                    # It asked for the main's show when it linked: nothing is compared before that has come
+                    say(summary_before, 6)
+                    v = verdict()
+                    check(v is not None and v[0] == -1, f"step (backup): nothing is said while the show it asked for has not come ({v})")
+
+                    # The main's show after the move: taken, one value
+                    send_show(show_after)
+                    check(run.wait("value(s) and 0 part(s) taken from the other computer's show", 10.0),
+                          "step (backup): the main's show is taken")
+                    say(summary_after, 6)
+                    v = verdict()
+                    check(v is not None and v[0] == 1 and v[1] == 1 and v[2] == "",
+                          f"step (backup): the same show as the main's: it says so ({v})")
+                    check(run.wait("Pair: this computer holds the same show as the other one"), "step (backup): and in its log")
+                    check(v is not None and len(v) == 8 and v[3] == 0 and isinstance(v[5], str),
+                          f"step (backup): with its processing, its audio device, its dropouts and its load ({v[3:] if v else None})")
+
+                    # A main that is not at rest is not compared with
+                    say(summary_before, 4, quiet=100)
+                    check(verdict()[0] == 1, "step (backup): a main whose show is changing is not compared with")
+
+                    # At rest and not the same, twice: said, and the main's show asked for
+                    say(summary_before, 5)
+                    v = verdict()
+                    check(v[0] == 0 and v[2] == "Inputs", f"step (backup): a section that differs twice in a row at rest is said ({v})")
+                    check(run.wait("Pair: this computer's show differs from the other one's: Inputs"), "step (backup): and in its log")
+                    why = "the two shows differ: Inputs"
+                    deadline = time.monotonic() + 5.0
+                    while not asks(why) and time.monotonic() < deadline:
+                        time.sleep(0.1)
+                    check(len(asks(why)) == 1, f"step (backup): it asks the main for its show ({[a[2] for a in cmd(peer, 'realign')]})")
+
+                    # The show comes and mends nothing (the main says numbers that are not its show's):
+                    # still said, and not asked for again
+                    send_show(show_after)
+                    time.sleep(1.0)
+                    say(summary_before, 8)
+                    v = verdict()
+                    check(v[0] == 0 and len(asks(why)) == 1,
+                          f"step (backup): a difference the main's show does not mend stays said, and is asked for once ({len(asks(why))})")
+
+                    # The main's true numbers again: the same
+                    say(summary_after, 5)
+                    check(verdict()[0] == 1, f"step (backup): the main's numbers are this show's again: the same ({verdict()})")
+
+                    # A media file the main has and this computer has not
+                    peer.send("/pair/cmd", counter[0], "media", "golden-project", "ir/Hall.wav|1234")
+                    counter[0] += 1
+                    check(run.wait("Pair: 1 media file(s) of the other computer's show are missing here or are not the same: ir/Hall.wav", 25.0),
+                          "step (backup): a media file of the main's show that is not here is said")
+                    say(summary_after, 3)
+                    v = verdict()
+                    check(v[0] == 0 and v[2] == "media files (1)", f"step (backup): and the verdict says so ({v})")
+            finally:
+                run.end()
+                if peer is not None:
+                    peer.close()
 
         if wanted("stall"):
             ran += 1

@@ -3388,6 +3388,10 @@
       "backupSending": "バックアップ - 送信中",
       "twoMains": "メインが2台!"
     },
+    "step": {
+      "same": "同じショー",
+      "differs": "相違: {what}"
+    },
     "buttons": {
       "takeOver": "引き継ぐ",
       "handOver": "引き渡す",

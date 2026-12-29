@@ -3388,6 +3388,10 @@
       "backupSending": "백업 - 송신 중",
       "twoMains": "메인이 두 대!"
     },
+    "step": {
+      "same": "같은 쇼",
+      "differs": "차이: {what}"
+    },
     "buttons": {
       "takeOver": "넘겨받기",
       "handOver": "넘겨주기",

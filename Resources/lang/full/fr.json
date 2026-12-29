@@ -3393,6 +3393,10 @@
       "backupSending": "Secours - envoie",
       "twoMains": "Deux principaux !"
     },
+    "step": {
+      "same": "même spectacle",
+      "differs": "diffère : {what}"
+    },
     "buttons": {
       "takeOver": "Prendre la main",
       "handOver": "Passer la main",

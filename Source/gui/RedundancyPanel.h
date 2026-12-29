@@ -44,6 +44,23 @@ namespace PairText
         return {};
     }
 
+    /** Whether the two computers hold the same show: what the one that follows
+        found, said on both. Empty while it is not known. */
+    inline juce::String step (const Pair::Status& status)
+    {
+        if (! status.linked)
+            return {};
+
+        const bool follows = status.state == Pair::State::following;
+        const int inStep = follows ? status.inStep : status.peerInStep;
+
+        if (inStep == 1)
+            return LOC ("redundancy.step.same");
+        if (inStep == 0)
+            return LOC ("redundancy.step.differs").replace ("{what}", follows ? status.differs : status.peerDiffers);
+        return {};
+    }
+
     /** The sentence for the operator, empty when there is nothing to say. */
     inline juce::String alarm (const Pair::Status& status)
     {
@@ -326,6 +343,10 @@ private:
         {
             text << "  -  " << (status.linked ? LOC ("redundancy.labels.linkedTo").replace ("{peer}", status.peer)
                                               : LOC ("redundancy.labels.notLinked"));
+
+            const auto step = PairText::step (status);
+            if (step.isNotEmpty())
+                text << "  -  " << step;
 
             const auto alarm = PairText::alarm (status);
             if (alarm.isNotEmpty())

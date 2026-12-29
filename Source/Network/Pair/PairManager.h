@@ -148,6 +148,15 @@ struct Status
     Alarm alarmKind = Alarm::none;
     juce::String alarm;             // the same in English, empty when nothing
 
+    // Whether the two hold the same show (stage R5). On the one that follows:
+    // what it found. On the one that leads: what the other one told it.
+    int inStep = -1;                // 1 yes, 0 no, -1 not known (not compared yet: one of the two is not at rest)
+    juce::String differs;           // the sections that differ, when they do
+    bool showMatch = true;          // the two show folders have the same name
+    int peerInStep = -1;
+    juce::String peerDiffers;
+    int peerProcessing = -1;        // the other machine's audio engine runs: 1, 0, -1 not known
+
     bool paired() const noexcept    { return role != Role::none; }
     bool sending() const noexcept   { return sends (state); }
 };
@@ -339,6 +348,40 @@ public:
 
     /** Whether local edits are taken now (see mirrors). Message thread. */
     bool mirrorsNow() const noexcept { return mirrors(); }
+
+    /** A frame beside the counted records: the leader's summary of its show
+        and the verdict of the one that follows (stage R5). Said twice a
+        second, each one whole: one that is lost is the next one. Message
+        thread; nothing while there is no settled link. */
+    bool sendBeside (const juce::OSCMessage& message)
+    {
+        return status.linked && ! relinking && link.send (message, announcedConnection);
+    }
+
+    /** `/pair/summary` and `/pair/verdict` of the other machine. Message thread. */
+    std::function<void (const juce::OSCMessage&)> onStepFrame;
+
+    /** What this machine found when it compared (the one that follows), and
+        what the other one said it found (the one that leads). */
+    void setStep (int inStep, const juce::String& differs, bool showMatch)
+    {
+        if (status.inStep == inStep && status.differs == differs && status.showMatch == showMatch)
+            return;
+        status.inStep = inStep;
+        status.differs = differs;
+        status.showMatch = showMatch;
+        changed();
+    }
+
+    void setPeerStep (int inStep, const juce::String& differs, int processing)
+    {
+        if (status.peerInStep == inStep && status.peerDiffers == differs && status.peerProcessing == processing)
+            return;
+        status.peerInStep = inStep;
+        status.peerDiffers = differs;
+        status.peerProcessing = processing;
+        changed();
+    }
 
     /** Sends what sendTree has kept. Also from the timer, every 20 ms, and
         before a record of the stream so that the two stay in order. */
@@ -710,6 +753,13 @@ private:
 
         if (! status.linked)
             return;     // nothing means anything before the hello
+
+        if (address == "/pair/summary" || address == "/pair/verdict")
+        {
+            if (onStepFrame)
+                onStepFrame (message);
+            return;
+        }
 
         if (address == "/pair/ask")
         {

@@ -4,6 +4,7 @@
 #include <functional>
 
 #include "../Network/OSCConnection.h"
+#include "../Network/Pair/PairDigest.h"
 #include "../Network/Pair/PairGate.h"
 #include "../Network/Pair/PairSeat.h"
 #include "../Network/Pair/PairShow.h"
@@ -745,6 +746,133 @@ inline void runShow (const Check& check)
     }
 }
 
+inline void runDigest (const Check& check)
+{
+    using namespace Pair;
+
+    // A value is what it is worth, however it is held
+    check (Digest::ofValue (1) == Digest::ofValue (1.0) && Digest::ofValue (1) == Digest::ofValue ("1")
+               && Digest::ofValue (1) == Digest::ofValue ("1.0") && Digest::ofValue (true) == Digest::ofValue (1)
+               && Digest::ofValue (static_cast<double> (0.1f)) == Digest::ofValue ("0.1")
+               && Digest::ofValue (-2.5) == Digest::ofValue ("-2.50"),
+           "a number counts the same as a whole number, as a decimal one, as a show file's text, as a slider's float");
+    check (Digest::ofValue (1) != Digest::ofValue (2) && Digest::ofValue (0.1) != Digest::ofValue (0.2)
+               && Digest::ofValue ("0,1") != Digest::ofValue ("0.1") && Digest::ofValue ("abc") != Digest::ofValue ("abd")
+               && Digest::ofValue (16777217) != Digest::ofValue (16777216) && Digest::ofValue ("1-2") != Digest::ofValue (1)
+               && Digest::ofValue ("") != Digest::ofValue (0) && Digest::ofValue ("1.2.3") != Digest::ofValue (1.2),
+           "and two values that differ count differently: a mute list is not a number, a name with digits neither");
+
+    auto build = [] (double x, int scheme)
+    {
+        juce::ValueTree show ("WFSProcessor"), config ("Config"), io ("IO"), ui ("UI"), list ("Inputs"), outputs ("Outputs"), patch ("AudioPatch");
+        io.setProperty ("inputChannels", 3, nullptr);
+        io.setProperty ("algorithmDSP", scheme, nullptr);
+        ui.setProperty ("colorScheme", scheme, nullptr);
+        config.appendChild (io, nullptr);
+        config.appendChild (ui, nullptr);
+        patch.setProperty ("patchData", scheme == 0 ? "1,0;0,1" : "0,1;1,0", nullptr);
+
+        for (int i = 1; i <= 3; ++i)
+        {
+            juce::ValueTree in ("Input"), position ("Position");
+            in.setProperty ("id", i, nullptr);
+            position.setProperty ("inputPositionX", x + i, nullptr);
+            position.setProperty ("inputPositionY", 0.5f * static_cast<float> (i), nullptr);
+            position.setProperty ("inputTrackingActive", i == 3 ? 1 : 0, nullptr);
+            position.setProperty ("inputSolo", scheme, nullptr);
+            in.appendChild (position, nullptr);
+            list.appendChild (in, nullptr);
+        }
+
+        juce::ValueTree out ("Output");
+        out.setProperty ("id", 1, nullptr);
+        out.setProperty ("outputName", "Left", nullptr);
+        outputs.appendChild (out, nullptr);
+
+        show.appendChild (config, nullptr);
+        show.appendChild (list, nullptr);
+        show.appendChild (outputs, nullptr);
+        show.appendChild (patch, nullptr);
+        return show;
+    };
+
+    const Digest::LeftOut tracked = [] (const juce::ValueTree& node, const juce::Identifier& property)
+    {
+        return property.toString().startsWith ("inputPosition") && static_cast<int> (node.getProperty ("inputTrackingActive", 0)) != 0;
+    };
+
+    auto positionOf = [] (const juce::ValueTree& show, int id)
+    {
+        return show.getChildWithName ("Inputs").getChildWithProperty ("id", id).getChildWithName ("Position");
+    };
+
+    // The same show on two computers: one made it, the other took it as text
+    auto leader = build (1.0, 0);
+    const auto packed = Show::pack (leader);
+    auto follower = Show::unpack (packed.getData(), packed.getSize());
+    follower.getChildWithName ("Config").getChildWithName ("UI").setProperty ("colorScheme", 2, nullptr);
+    follower.getChildWithName ("Config").getChildWithName ("IO").setProperty ("algorithmDSP", 2, nullptr);
+    follower.getChildWithName ("AudioPatch").setProperty ("patchData", "0,1;1,0", nullptr);
+    positionOf (follower, 1).setProperty ("inputSolo", 1, nullptr);
+    positionOf (follower, 3).setProperty ("inputPositionX", 99.0, nullptr);     // its own tracker's
+
+    ShowDigest mine (leader), theirs (follower);
+    mine.leftOut = tracked;
+    theirs.leftOut = tracked;
+
+    check (mine.get().names == juce::StringArray ({ "Config", "Inputs", "Outputs" }) && mine.get().sums.size() == 3,
+           "a show's numbers: one for each section, none for the computer's own parts");
+    check (mine.get().differingFrom (theirs.get()).isEmpty(),
+           "the same show on two computers comes to the same numbers: text or numbers, whatever is the computer's own, "
+           "wherever its own tracker puts an input");
+    check (mine.get().sums[1] == Digest::of (leader.getChildWithName ("Inputs"), tracked),
+           "a section's number is the number of the whole of it");
+
+    // One value: its section, and only the channel it is in is worked out again
+    const auto before = theirs.getItemsWorkedOut();
+    positionOf (follower, 2).setProperty ("inputPositionX", 7.25, nullptr);
+    check (mine.get().differingFrom (theirs.get()) == juce::StringArray ({ "Inputs" }) && theirs.getItemsWorkedOut() == before + 1,
+           "a value that differs is its section's, and one channel is worked out again for it");
+    positionOf (leader, 2).setProperty ("inputPositionX", "7.25", nullptr);
+    check (mine.get().differingFrom (theirs.get()).isEmpty(), "the same value on the other computer, and the two agree again");
+
+    // What does not count does not move anything, and is not a change either
+    const auto worked = theirs.getItemsWorkedOut();
+    juce::Thread::sleep (30);
+    const auto quietBefore = theirs.quietForMs();
+    positionOf (follower, 3).setProperty ("inputPositionX", -4.0, nullptr);
+    positionOf (follower, 1).setProperty ("inputSolo", 0, nullptr);
+    follower.getChildWithName ("AudioPatch").setProperty ("patchData", "1,1;1,1", nullptr);
+    follower.getChildWithName ("AudioPatch").appendChild (juce::ValueTree ("InputPatch"), nullptr);
+    check (mine.get().differingFrom (theirs.get()).isEmpty() && theirs.getItemsWorkedOut() == worked && theirs.quietForMs() >= quietBefore,
+           "a tracked input moved, a solo, the patch: nothing is worked out again, and the show is still at rest");
+
+    // An input that stops following its tracker counts where it is
+    positionOf (follower, 3).setProperty ("inputTrackingActive", 0, nullptr);
+    positionOf (leader, 3).setProperty ("inputTrackingActive", 0, nullptr);
+    check (mine.get().differingFrom (theirs.get()) == juce::StringArray ({ "Inputs" }),
+           "an input that no longer follows a tracker counts where it is");
+    positionOf (follower, 3).setProperty ("inputPositionX", 4.0, nullptr);
+    check (mine.get().differingFrom (theirs.get()).isEmpty() && theirs.quietForMs() < 1000, "and its move is a change");
+
+    // The order of the channels counts; a channel more does; a section more is named
+    follower.getChildWithName ("Inputs").moveChild (0, 2, nullptr);
+    check (mine.get().differingFrom (theirs.get()) == juce::StringArray ({ "Inputs" }), "the channels in another order are not the same show");
+    follower.getChildWithName ("Inputs").moveChild (2, 0, nullptr);
+    check (mine.get().differingFrom (theirs.get()).isEmpty(), "back in order, they are");
+
+    juce::ValueTree more ("Output");
+    more.setProperty ("id", 2, nullptr);
+    follower.getChildWithName ("Outputs").appendChild (more, nullptr);
+    check (mine.get().differingFrom (theirs.get()) == juce::StringArray ({ "Outputs" }), "a channel more is its section's");
+    follower.getChildWithName ("Outputs").removeChild (more, nullptr);
+
+    follower.appendChild (juce::ValueTree ("Clusters"), nullptr);
+    check (mine.get().differingFrom (theirs.get()) == juce::StringArray ({ "Clusters" })
+               && theirs.get().differingFrom (mine.get()) == juce::StringArray ({ "Clusters" }),
+           "a section only one of the two has is named, whichever of the two asks");
+}
+
 inline void runGate (const Check& check)
 {
     using namespace Pair;
@@ -907,6 +1035,7 @@ inline void runGate (const Check& check)
     runStream (check);
     runMirror (check);
     runShow (check);
+    runDigest (check);
 
     // What a machine that holds still says
     check (sendsWhileHolding ("/remote/ping") && sendsWhileHolding ("/remote/heartbeat") && sendsWhileHolding ("/remote/disconnect")

@@ -3403,6 +3403,7 @@ MainComponent::MainComponent()
         // movements asked at the screen, the show's files (the mute and solo
         // switches are looked at from the timer: pollPairFlags)
         oscManager->onPairCommand = [this] (const juce::OSCMessage& message) { applyPairCommand (message); };
+        pairManager.onStepFrame = [this] (const juce::OSCMessage& message) { applyPairStepFrame (message); };
         parameters.getValueTreeState().getArrayMutes().addListener (&pairArrayMutes);
         parameters.getFileManager().onShowFileChanged = [this] (const juce::File& file, bool removed)
         {
@@ -15636,12 +15637,9 @@ void MainComponent::pairSendSeat()
         return;
 
     // What is beside the tree: the ten array mutes, and the four switches above them
-    int bits = (juce::jmax (0, pairFlagsSaid) & 0xf) << 16;
+    int bits = pairBesideBits();
     if (processingEnabled.load())
         bits |= 1 << 20;        // and processing (stage R6)
-    for (int a = 1; a <= ArrayMuteState::numArrays && a <= 16; ++a)
-        if (state.getArrayMutes().isMuted (a))
-            bits |= 1 << (a - 1);
 
     static constexpr size_t partBytes = 1024 * 1024;
     const int parts = static_cast<int> ((packed.getSize() + partBytes - 1) / partBytes);
@@ -15669,6 +15667,7 @@ void MainComponent::pairSendSeat()
     WFSLogger::getInstance().logInfo ("Pair: this computer's show sent to the other one (" + juce::String (static_cast<int> (packed.getSize() >> 10))
                                       + " kB packed; " + pairSeatWhy + ")");
     pairSendSnapshotList();
+    pairMediaToSend = true;     // and the list of its media files, from pollPairStep
 }
 
 void MainComponent::applyPairSeat (const juce::OSCMessage& message)
@@ -15858,6 +15857,336 @@ void MainComponent::applyPairSeat (const juce::OSCMessage& message)
     }
 }
 
+//==============================================================================
+// Stage R5, in step: do the two computers hold the same show?
+
+int MainComponent::pairBesideBits()
+{
+    auto& state = parameters.getValueTreeState();
+    int bits = (juce::jmax (0, pairFlagsSaid) & 0xf) << 16;
+    for (int a = 1; a <= ArrayMuteState::numArrays && a <= 16; ++a)
+        if (state.getArrayMutes().isMuted (a))
+            bits |= 1 << (a - 1);
+    return bits;
+}
+
+void MainComponent::pairScanMedia()
+{
+    const auto folder = parameters.getFileManager().getProjectFolder();
+    pairMediaScannedMs = juce::Time::getMillisecondCounter();
+
+    if (folder == juce::File())
+    {
+        pairMediaScanned (folder, {});
+        return;
+    }
+
+    if (pairMediaScanning)
+        return;
+    pairMediaScanning = true;
+
+    // A folder of samples can hold thousands of files: never listed on the
+    // message thread, which runs the show
+    juce::Thread::launch ([folder, safe = juce::Component::SafePointer<MainComponent> (this)]
+    {
+        juce::StringArray entries;
+        for (const char* sub : { "ir", "samples", "sofa" })
+            for (const auto& file : folder.getChildFile (sub).findChildFiles (juce::File::findFiles, true))
+            {
+                const auto name = file.getFileName();
+                if (name.startsWithChar ('.') || name.equalsIgnoreCase ("Thumbs.db") || name.equalsIgnoreCase ("desktop.ini"))
+                    continue;       // what a file browser leaves behind
+                if (entries.size() < 4000)
+                    entries.add (file.getRelativePathFrom (folder).replaceCharacter ('\\', '/') + "|" + juce::String (file.getSize()));
+            }
+        entries.sort (false);
+
+        if (juce::MessageManager::getInstanceWithoutCreating() != nullptr)
+            juce::MessageManager::callAsync ([safe, folder, entries]
+            {
+                if (safe != nullptr)
+                    safe->pairMediaScanned (folder, entries);
+            });
+    });
+}
+
+void MainComponent::pairMediaScanned (const juce::File& folder, const juce::StringArray& entries)
+{
+    pairMediaScanning = false;
+    if (folder != parameters.getFileManager().getProjectFolder())
+        return;     // another show was opened meanwhile: looked at again in its turn
+
+    if (! pairMediaMineKnown || entries != pairMediaMine)
+    {
+        pairMediaMine = entries;
+        pairMediaCompareDue = true;
+    }
+    pairMediaMineKnown = true;
+}
+
+void MainComponent::applyPairStepFrame (const juce::OSCMessage& message)
+{
+    auto text = [&message] (int i) { return i < message.size() && message[i].isString() ? message[i].getString() : juce::String(); };
+    auto number = [&message] (int i) { return i < message.size() && message[i].isInt32() ? message[i].getInt32() : 0; };
+
+    const auto& status = pairManager.getStatus();
+    const auto address = message.getAddressPattern().toString();
+
+    if (address == "/pair/summary" && status.state == Pair::State::following)
+    {
+        // How long the leader's show has been at rest, the array mutes and
+        // the switches, its processing, its show folder; then a name and a
+        // number for each section of its show
+        pairLeaderQuietMs = number (0);
+        pairLeaderBits = number (1);
+        pairLeaderSummaryFolder = text (3);
+        pairLeaderSums.names.clear();
+        pairLeaderSums.sums.clear();
+
+        for (int i = 4; i + 1 < message.size() && pairLeaderSums.names.size() < 64; i += 2)
+        {
+            pairLeaderSums.names.add (text (i));
+            pairLeaderSums.sums.add (static_cast<juce::uint64> (text (i + 1).getHexValue64()));
+        }
+
+        pairLeaderSummaryAtMs = juce::jmax (juce::uint32 (1), juce::Time::getMillisecondCounter());
+        pairLeaderSummaryNew = true;
+    }
+    else if (address == "/pair/verdict" && status.state == Pair::State::leading)
+    {
+        const int inStep = juce::jlimit (-1, 1, number (0));
+        const auto differs = text (2).substring (0, 300);
+        pairPeerDevice = number (4) != 0 ? text (5).substring (0, 200) : juce::String();
+        pairPeerXruns = number (6);
+        pairPeerCpu = number (7);
+
+        if (inStep != pairPeerStepLogged || differs != pairPeerStepLoggedWhat)
+        {
+            pairPeerStepLogged = inStep;
+            pairPeerStepLoggedWhat = differs;
+            if (inStep == 1)
+                WFSLogger::getInstance().logInfo ("Pair: the other computer holds the same show as this one");
+            else if (inStep == 0)
+                WFSLogger::getInstance().logWarning ("Pair: the other computer's show differs from this one's: " + differs);
+        }
+
+        pairManager.setPeerStep (inStep, differs, number (3) != 0 ? 1 : 0);
+    }
+}
+
+void MainComponent::pollPairStep()
+{
+    const auto& status = pairManager.getStatus();
+    const auto now = juce::Time::getMillisecondCounter();
+    const bool leading = status.linked && status.state == Pair::State::leading;
+    const bool following = status.linked && status.state == Pair::State::following;
+
+    if (! leading && ! following)
+    {
+        // Nobody to compare with
+        pairManager.setStep (-1, {}, true);
+        pairManager.setPeerStep (-1, {}, -1);
+        pairStepState = -1;
+        pairStepDiffers.clear();
+        pairStepMisses = 0;
+        pairStepAskedFor.clear();
+        pairStepLogged = pairPeerStepLogged = -2;
+        pairLeaderSummaryAtMs = 0;
+        pairLeaderSummaryNew = false;
+        pairStepComparedMs = 0;
+        pairMediaTheirsKnown = false;
+        pairMediaMissing.clear();
+        pairMediaToSend = true;
+
+        if (! status.paired())
+            pairDigest.reset();     // a processor that is not half of a pair pays nothing
+        return;
+    }
+
+    if (pairDigest == nullptr)
+    {
+        pairDigest = std::make_unique<Pair::ShowDigest> (parameters.getValueTreeState().getState());
+
+        // An input that follows a tracker is where this computer's own tracker
+        // input puts it: each of the two has its own (the plan's "Tracking")
+        pairDigest->leftOut = [] (const juce::ValueTree& node, const juce::Identifier& property)
+        {
+            return (property == WFSParameterIDs::inputPositionX || property == WFSParameterIDs::inputPositionY
+                    || property == WFSParameterIDs::inputPositionZ)
+                && static_cast<int> (node.getProperty (WFSParameterIDs::inputTrackingActive, 0)) != 0;
+        };
+
+        // Hidden diagnostic: WFS_TEST_PAIR_COUNTED=1 logs every change that counts
+        if (std::getenv ("WFS_TEST_PAIR_COUNTED") != nullptr)
+            pairDigest->onCounted = [] (const juce::String& what) { WFSLogger::getInstance().logInfo ("Pair: counted " + what); };
+    }
+
+    if (now - pairMediaScannedMs > 15000 && ! pairMediaScanning)
+        pairScanMedia();
+
+    if (now - pairStepSaidMs < 500)
+        return;
+    pairStepSaidMs = now;
+
+    const auto& sums = pairDigest->get();
+
+    if (leading)
+    {
+        pairManager.setStep (-1, {}, true);
+        pairStepState = -1;
+
+        // At rest for that long: nothing of the show changed, and no show is
+        // about to go to the other computer
+        const int quiet = pairSeatWanted ? 0 : static_cast<int> (juce::jmin (pairDigest->quietForMs(), 600000u));
+
+        juce::OSCMessage summary ("/pair/summary");
+        summary.addInt32 (quiet);
+        summary.addInt32 (pairBesideBits());
+        summary.addInt32 (processingEnabled.load() ? 1 : 0);
+        summary.addString (pairShowFolderName());
+        for (int i = 0; i < sums.names.size(); ++i)
+        {
+            summary.addString (sums.names[i]);
+            summary.addString (Pair::Digest::asText (sums.sums[i]));
+        }
+        pairManager.sendBeside (summary);
+
+        // Its media files, by name and size: after every show sent, and when they change
+        if (pairMediaMineKnown && (pairMediaToSend || pairMediaMine != pairMediaSent))
+        {
+            const auto folderName = pairShowFolderName();
+            const bool sent = pairManager.sendCommand ("/pair/cmd", [&] (juce::OSCMessage& m)
+            {
+                m.addString ("media");
+                m.addString (folderName);
+                for (int i = 0; i < pairMediaMine.size() && i < 2000; ++i)
+                    m.addString (pairMediaMine[i]);
+            });
+
+            if (sent)
+            {
+                pairMediaSent = pairMediaMine;
+                pairMediaToSend = false;
+                if (pairMediaMine.size() > 2000)
+                    WFSLogger::getInstance().logWarning ("Pair: this show has " + juce::String (pairMediaMine.size())
+                                                         + " media files; only the first 2000 are compared with the other computer's");
+            }
+        }
+        return;
+    }
+
+    // THE ONE THAT FOLLOWS COMPARES, and only when both are at rest: a value
+    // on its way from one to the other is not a difference
+    pairManager.setPeerStep (-1, {}, -1);
+
+    const bool fresh = pairLeaderSummaryAtMs != 0 && now - pairLeaderSummaryAtMs < 2000;
+    const bool hereAtRest = pairDigest->quietForMs() >= 700 && (oscManager == nullptr || oscManager->isPairQueueEmpty())
+                            && ! pairSeatAwaited && pairSeatNextPart == 0 && pairRealignWhy.isEmpty();
+    const bool atRest = fresh && pairLeaderQuietMs >= 700 && hereAtRest;
+
+    if (pairStepComparedMs == 0)
+        pairStepComparedMs = now;
+
+    if (atRest && pairLeaderSummaryNew)
+    {
+        pairStepComparedMs = now;
+        auto differing = sums.differingFrom (pairLeaderSums);
+        if (pairLeaderBits != pairBesideBits())
+            differing.add ("mutes and solos");
+
+        if (differing.isEmpty())
+        {
+            pairStepMisses = 0;
+            pairStepState = 1;
+            pairStepDiffers.clear();
+            pairStepAskedFor.clear();
+        }
+        else if (++pairStepMisses >= 2)
+        {
+            // Twice in a row: it is not a value that was on its way
+            pairStepState = 0;
+            pairStepDiffers = differing.joinIntoString (", ");
+
+            // The leader's show mends it, when it can be mended: asked once
+            // for what differs, and again after five minutes if it still does
+            if (pairStepDiffers != pairStepAskedFor || now - pairStepAskedMs > 300000)
+            {
+                pairStepAskedFor = pairStepDiffers;
+                pairStepAskedMs = now;
+                pairAskRealign ("the two shows differ: " + pairStepDiffers);
+            }
+        }
+    }
+    else if (fresh && now - pairStepComparedMs > 30000 && now - pairStepRestlessSaidMs > 120000)
+    {
+        // Never at rest: said, with what keeps moving, since nothing is being compared
+        pairStepRestlessSaidMs = now;
+        WFSLogger::getInstance().logInfo ("Pair: the two shows have not been compared for "
+                                          + juce::String (static_cast<int> ((now - pairStepComparedMs) / 1000)) + " s: "
+                                          + (hereAtRest ? juce::String ("the other computer's show keeps changing")
+                                                        : "this computer's show keeps changing (last: " + pairDigest->lastChanged() + ")"));
+    }
+    pairLeaderSummaryNew = false;
+
+    // The media files the leader has and this computer has not, or not the same
+    if (pairMediaCompareDue && pairMediaMineKnown && pairMediaTheirsKnown)
+    {
+        pairMediaCompareDue = false;
+        const std::set<juce::String> mine (pairMediaMine.begin(), pairMediaMine.end());
+        juce::StringArray missing;
+        for (const auto& entry : pairMediaTheirs)
+            if (mine.count (entry) == 0)
+                missing.add (entry.upToLastOccurrenceOf ("|", false, false));
+
+        if (missing != pairMediaMissing)
+        {
+            pairMediaMissing = missing;
+            if (missing.isEmpty())
+                WFSLogger::getInstance().logInfo ("Pair: this computer has every media file of the other computer's show ("
+                                                  + juce::String (pairMediaTheirs.size()) + ")");
+            else
+                WFSLogger::getInstance().logWarning ("Pair: " + juce::String (missing.size()) + " media file(s) of the other computer's show are "
+                                                     "missing here or are not the same: "
+                                                     + juce::StringArray (missing.begin(), juce::jmin (5, missing.size())).joinIntoString (", ")
+                                                     + (missing.size() > 5 ? ", ..." : ""));
+        }
+    }
+
+    // What is said: the show itself, then its media files
+    int shown = pairStepState;
+    auto what = pairStepDiffers;
+    if (! pairMediaMissing.isEmpty() && shown != -1)
+    {
+        shown = 0;
+        what << (what.isEmpty() ? "" : ", ") << "media files (" << pairMediaMissing.size() << ")";
+    }
+
+    if (shown != pairStepLogged || what != pairStepLoggedWhat)
+    {
+        pairStepLogged = shown;
+        pairStepLoggedWhat = what;
+        if (shown == 1)
+            WFSLogger::getInstance().logInfo ("Pair: this computer holds the same show as the other one");
+        else if (shown == 0)
+            WFSLogger::getInstance().logWarning ("Pair: this computer's show differs from the other one's: " + what);
+    }
+
+    const bool showMatch = ! fresh || pairLeaderSummaryFolder == pairShowFolderName();
+    pairManager.setStep (shown, what, showMatch);
+
+    auto* device = deviceManager.getCurrentAudioDevice();
+    juce::OSCMessage verdict ("/pair/verdict");
+    verdict.addInt32 (shown);
+    verdict.addInt32 (showMatch ? 1 : 0);
+    verdict.addString (what);
+    verdict.addInt32 (isProcessingActive() ? 1 : 0);
+    verdict.addInt32 (device != nullptr ? 1 : 0);
+    verdict.addString (device != nullptr ? device->getName() : juce::String());
+    verdict.addInt32 (device != nullptr ? device->getXRunCount() : -1);
+    verdict.addInt32 (juce::roundToInt (deviceManager.getCpuUsage() * 100.0));
+    pairManager.sendBeside (verdict);
+}
+
 void MainComponent::pairSendSnapshotList()
 {
     const auto folder = parameters.getFileManager().getProjectFolder();
@@ -15991,6 +16320,20 @@ void MainComponent::applyPairCommand (const juce::OSCMessage& message)
     else if (name == "snapshots")
     {
         applyPairSnapshotList (message);
+    }
+    else if (name == "media")
+    {
+        // The leader's IR, sample and SOFA files, each as "path|size": compared
+        // with this computer's own, never fetched (pollPairStep says what is missing)
+        if (pairManager.getStatus().state == Pair::State::following)
+        {
+            pairMediaTheirs.clear();
+            for (int i = 3; i < message.size() && pairMediaTheirs.size() < 4000; ++i)
+                if (text (i).length() < 600)
+                    pairMediaTheirs.add (text (i));
+            pairMediaTheirsKnown = true;
+            pairMediaCompareDue = true;
+        }
     }
     else if (name == "want")
     {
@@ -16653,6 +16996,7 @@ MainComponent::~MainComponent()
     // side, which goes further down
     pairManager.stop();
     pairTreeMirror.reset();
+    pairDigest.reset();
     parameters.getValueTreeState().getArrayMutes().removeListener (&pairArrayMutes);
     parameters.getFileManager().onShowFileChanged = nullptr;
 
@@ -21879,6 +22223,7 @@ void MainComponent::timerCallback()
     pollPairFlags();
     pollPairProcessing();
     pollPairSeat();
+    pollPairStep();
 
     // MIDI-triggered recall. The MIDI thread only parked a packed (ch<<8)|note;
     // the recall itself (XML read + whole-ValueTree write + handleConfigReloaded)

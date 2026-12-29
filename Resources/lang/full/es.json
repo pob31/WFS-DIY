@@ -3379,6 +3379,10 @@
       "backupSending": "Respaldo - envía",
       "twoMains": "¡Dos principales!"
     },
+    "step": {
+      "same": "mismo espectáculo",
+      "differs": "difiere: {what}"
+    },
     "buttons": {
       "takeOver": "Tomar el control",
       "handOver": "Ceder el control",

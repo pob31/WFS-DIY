@@ -41,6 +41,7 @@
 #include "Network/Pair/PairManager.h"
 #include "Network/Pair/PairShow.h"
 #include "Network/Pair/PairTreeMirror.h"
+#include "Network/Pair/PairDigest.h"
 #include "gui/UpdateBanner.h"
 #include "gui/SystemConfigTab.h"
 #include "gui/NetworkTab.h"
@@ -483,6 +484,35 @@ private:
     int pairLeaderProcessing = -1;                      // the leader's as last heard, for the one that follows
     juce::uint32 pairProcessingCheckMs = 0;             // when a start asked by the leader is checked; 0: not due
     bool pairProcessingKeptHere = false;                // switched at this follower's own screen, against the leader's: a show taken does not undo it
+
+    // Stage R5, in step: the leader's summary of its show, the follower's verdict
+    void pollPairStep();                                    // from the timer: twice a second
+    void applyPairStepFrame (const juce::OSCMessage& message);
+    int pairBesideBits();                                   // the array mutes and the four switches, as the seat says them
+    void pairScanMedia();                                   // the show's IR, sample and SOFA files, listed on a thread of its own
+    void pairMediaScanned (const juce::File& folder, const juce::StringArray& entries);
+    std::unique_ptr<Pair::ShowDigest> pairDigest;           // made when a pair links, gone when the role is
+    juce::uint32 pairStepSaidMs = 0;
+    Pair::ShowDigest::Sums pairLeaderSums;                  // the leader's last summary, for the one that follows
+    int pairLeaderQuietMs = 0, pairLeaderBits = 0;
+    juce::String pairLeaderSummaryFolder;
+    juce::uint32 pairLeaderSummaryAtMs = 0;                 // 0: none yet
+    bool pairLeaderSummaryNew = false;
+    int pairStepState = -1;                                 // what the last comparison at rest found: 1 the same, 0 not, -1 none yet
+    juce::String pairStepDiffers;
+    int pairStepMisses = 0;                                 // comparisons in a row that did not agree
+    juce::String pairStepAskedFor;                          // the sections the show was last asked for, and when
+    juce::uint32 pairStepAskedMs = 0;
+    juce::uint32 pairStepComparedMs = 0, pairStepRestlessSaidMs = 0;
+    int pairStepLogged = -2;
+    juce::String pairStepLoggedWhat;
+    int pairPeerStepLogged = -2;
+    juce::String pairPeerStepLoggedWhat;
+    juce::String pairPeerDevice;                            // the follower's audio device, xruns and CPU as last told (for R7)
+    int pairPeerXruns = -1, pairPeerCpu = -1;
+    juce::StringArray pairMediaMine, pairMediaTheirs, pairMediaSent, pairMediaMissing;
+    bool pairMediaMineKnown = false, pairMediaTheirsKnown = false, pairMediaScanning = false, pairMediaToSend = true, pairMediaCompareDue = false;
+    juce::uint32 pairMediaScannedMs = 0;
 
     // Stage R5, the seat: the leader's whole show for the one that follows
     void pollPairSeat();                                    // from the timer: what is due

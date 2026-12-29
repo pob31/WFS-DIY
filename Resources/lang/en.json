@@ -3714,6 +3714,10 @@
       "backupSending": "Backup - sending",
       "twoMains": "Two mains!"
     },
+    "step": {
+      "same": "same show",
+      "differs": "differs: {what}"
+    },
     "buttons": {
       "takeOver": "Take over",
       "handOver": "Hand over",

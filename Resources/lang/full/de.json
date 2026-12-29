@@ -3425,6 +3425,10 @@
       "backupSending": "Backup - sendet",
       "twoMains": "Zwei Hauptrechner!"
     },
+    "step": {
+      "same": "gleiche Show",
+      "differs": "weicht ab: {what}"
+    },
     "buttons": {
       "takeOver": "Übernehmen",
       "handOver": "Übergeben",

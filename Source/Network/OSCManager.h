@@ -128,6 +128,10 @@ public:
     void setPairHoldBackMs (int ms)             { pairGate.setKeepMs (ms); }
 
     bool isPairHolding() const noexcept         { return pairHolding.load(); }
+
+    /** Whether anything the other processor of a pair sent still waits to be
+        acted on here. Message thread. */
+    bool isPairQueueEmpty() const               { return pairStreamWaitingInQueue() == 0; }
     const Pair::Gate& getPairGate() const       { return pairGate; }
 
     /** An operator asked this machine to write cues into QLab or Go.dot while

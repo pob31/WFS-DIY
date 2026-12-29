@@ -3441,6 +3441,10 @@
       "backupSending": "备机 - 发送中",
       "twoMains": "两台主机!"
     },
+    "step": {
+      "same": "演出相同",
+      "differs": "不同：{what}"
+    },
     "buttons": {
       "takeOver": "接管",
       "handOver": "移交",

@@ -3412,6 +3412,10 @@
       "backupSending": "Riserva - invia",
       "twoMains": "Due principali!"
     },
+    "step": {
+      "same": "stesso spettacolo",
+      "differs": "differisce: {what}"
+    },
     "buttons": {
       "takeOver": "Prendi il controllo",
       "handOver": "Cedi il controllo",

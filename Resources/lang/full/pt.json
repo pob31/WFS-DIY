@@ -3394,6 +3394,10 @@
       "backupSending": "Reserva - envia",
       "twoMains": "Dois principais!"
     },
+    "step": {
+      "same": "mesmo espetáculo",
+      "differs": "difere: {what}"
+    },
     "buttons": {
       "takeOver": "Assumir",
       "handOver": "Ceder",
