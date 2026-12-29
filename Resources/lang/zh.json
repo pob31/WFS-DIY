@@ -1502,6 +1502,7 @@
     },
     "messages": {
       "exportHeld": "未发送:这台电脑不是发送方。请在另一台电脑上操作。",
+      "heldElsewhere": "另一台电脑正在操作此控件，请先在那边松开。",
       "exportAsked": "已请发送方电脑写入该 cue。"
     }
   }

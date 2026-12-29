@@ -1359,6 +1359,7 @@
     },
     "messages": {
       "exportHeld": "Non envoyé : cet ordinateur n'est pas celui qui envoie. Faites-le sur l'autre ordinateur.",
+      "heldElsewhere": "Tenu sur l'autre ordinateur : à relâcher là-bas d'abord.",
       "exportAsked": "Demandé à l'ordinateur qui envoie : c'est lui qui écrit la cue."
     }
   }

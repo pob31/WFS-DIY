@@ -42,7 +42,15 @@
     window is asked of linkedControls: a drag on the Map in its own window
     shows in the Inputs tab that way.
 
-    It never takes a press itself (setInterceptsMouseClicks false), and it is
+    THE OTHER SEAT. With a main and a backup processor, each computer's screen
+    is a place to work from. What is pressed at the other one is given here
+    (setHeldElsewhere) and boxed in its own colour, and a press on it is taken
+    by the layer and goes nowhere: two people do not pull one control two
+    ways. Which control it is travels as its place in the window, never as a
+    parameter (MainComponent::pressPlaceOf).
+
+    Apart from that it never takes a press itself (setInterceptsMouseClicks
+    false, and hitTest true only over what the other seat holds), and it is
     hidden whenever there is nothing to show, so it costs nothing at rest.
 
     The main window only: the Map in its own window, dialogs and menus take
@@ -84,6 +92,91 @@ public:
     std::function<void (const std::vector<juce::Component*>& pressedOn,
                         std::vector<juce::Component*>& alsoShown)> linkedControls;
 
+    /** The colour of what the other computer of a pair holds. This one's own
+        presses are in the theme's text colour. */
+    static inline const juce::Colour otherSeatColour { 0xFFFFB300 };
+
+    /** What is pressed at the other computer of a pair, as controls of this
+        window: boxed in the other seat's colour, and not to be pressed here
+        while it lasts. Given whole each time; empty lets everything go. */
+    void setHeldElsewhere (const std::vector<juce::Component*>& controls)
+    {
+        bool changed = false;
+
+        for (auto& entry : shown)
+            if (entry.held == Held::byOther
+                && std::find (controls.begin(), controls.end(), entry.control.getComponent()) == controls.end())
+            {
+                release (entry);
+                changed = true;
+            }
+
+        for (auto* control : controls)
+        {
+            if (! canBeBoxed (control))
+                continue;
+
+            const auto known = std::any_of (shown.begin(), shown.end(), [control] (const Entry& entry)
+                                            { return entry.held == Held::byOther && entry.control == control; });
+
+            if (! known)
+            {
+                Entry entry { control, juce::Desktop::getInstance().getMainMouseSource() };
+                entry.held = Held::byOther;
+                entry.otherSeat = true;
+                entry.inUse = true;
+
+                //  A value is still to be read while somebody else moves it.
+                entry.dims = dynamic_cast<juce::TextEditor*> (control) == nullptr
+                               && dynamic_cast<juce::Label*> (control) == nullptr;
+                shown.push_back (entry);
+                changed = true;
+            }
+        }
+
+        if (changed)
+        {
+            refresh();
+
+            if (! shown.empty())
+                startTimerHz (30);
+        }
+    }
+
+    /** The controls the other computer holds, as boxed here now. */
+    std::vector<juce::Component*> heldElsewhereNow() const
+    {
+        std::vector<juce::Component*> held;
+
+        for (auto& entry : shown)
+            if (entry.held == Held::byOther && entry.control != nullptr)
+                held.push_back (entry.control.getComponent());
+
+        return held;
+    }
+
+    /** A press landed on a control the other computer holds, and went nowhere. */
+    std::function<void()> onRefused;
+
+    /** Over what the other seat holds, and nowhere else: a press there is this layer's. */
+    bool hitTest (int x, int y) override
+    {
+        for (auto& entry : shown)
+            if (entry.held == Held::byOther && entry.drawn.contains (x, y))
+                return true;
+
+        return false;
+    }
+
+    void mouseDown (const juce::MouseEvent&) override
+    {
+        if (onRefused)
+            onRefused();
+    }
+
+    //  The wheel over it changes nothing either, here or in what is under it.
+    void mouseWheelMove (const juce::MouseEvent&, const juce::MouseWheelDetails&) override {}
+
     /** Test tap: every press heard in the main window, with the component it
         landed on and the control that was boxed (nullptr for none). */
     std::function<void (juce::Component* landedOn, juce::Component* boxed)> onPressSeen;
@@ -110,8 +203,9 @@ public:
     {
         std::vector<juce::Component*> boxed;
 
+        //  This computer's own: what the other one holds is not said back to it.
         for (auto& entry : shown)
-            if (entry.control != nullptr && entry.inUse
+            if (entry.control != nullptr && entry.inUse && ! entry.otherSeat
                 && std::find (boxed.begin(), boxed.end(), entry.control.getComponent()) == boxed.end())
                 boxed.push_back (entry.control.getComponent());
 
@@ -174,11 +268,12 @@ public:
         const auto scale = juce::jmax (0.5f, (float) getHeight() / 1080.0f);
         const auto line = juce::jmax (2.0f, std::round (2.0f * scale));
         const auto corner = 3.0f * scale;
-        const auto boxColour = ColorScheme::get().textPrimary;
+        const auto ownColour = ColorScheme::get().textPrimary;
 
         for (size_t i = 0; i < shown.size(); ++i)
         {
             const auto& entry = shown[i];
+            const auto boxColour = entry.otherSeat ? otherSeatColour : ownColour;
 
             if (entry.drawn.isEmpty() || drawnEarlier (i))
                 continue;
@@ -242,7 +337,8 @@ private:
         byPress,    // until its mouse or finger lets go
         byTest,     // until releaseForTest
         byWheel,    // until a little after the wheel's last turn
-        byLink      // while linkedControls names it
+        byLink,     // while linkedControls names it
+        byOther     // while the other computer of a pair holds it (setHeldElsewhere)
     };
 
     struct Entry
@@ -254,6 +350,7 @@ private:
         juce::uint32 untilMs = 0;       // byWheel
         bool named = false;             // byLink: named at the last asking
         bool dims = true;               // not a field whose value is to be read while it moves
+        bool otherSeat = false;         // the other computer's: its colour, kept while it fades
         bool inUse = false;             // held, or its list is open, or it is being typed in
         juce::uint32 releasedMs = 0;    // when it stopped being held
         juce::uint32 idleMs = 0;        // when it stopped being in use
@@ -511,7 +608,8 @@ private:
     bool drawnEarlier (size_t index) const
     {
         for (size_t i = 0; i < index; ++i)
-            if (shown[i].control == shown[index].control && shown[i].isHeld() >= shown[index].isHeld())
+            if (shown[i].control == shown[index].control && shown[i].otherSeat == shown[index].otherSeat
+                && shown[i].isHeld() >= shown[index].isHeld())
                 return true;
 
         return false;

@@ -1255,6 +1255,18 @@ MainComponent::MainComponent()
     pressLayer = std::make_unique<PressLayer>();
     addChildComponent (*pressLayer);
 
+    // A press on what the other computer of a pair holds goes nowhere, and says why
+    pressLayer->onRefused = [this]
+    {
+        const auto now = juce::Time::getMillisecondCounter();
+
+        if (statusBar != nullptr && now - pairPressRefusedSaidMs > 1000)
+        {
+            pairPressRefusedSaidMs = now;
+            statusBar->showTemporaryMessage (LOC ("redundancy.messages.heldElsewhere"), 2500);
+        }
+    };
+
     // What a press moves in another tab or window than its own (within one
     // tab the tab answers itself, as a PressLinks): a drag on the Map, in its
     // own window too, moves the position or the offset that the Inputs tab
@@ -3462,6 +3474,19 @@ MainComponent::MainComponent()
         oscManager->onPairCommand = [this] (const juce::OSCMessage& message) { applyPairCommand (message); };
         pairManager.onStepFrame = [this] (const juce::OSCMessage& message) { applyPairStepFrame (message); };
 
+        // The second seat: what the other computer says is pressed at its screen
+        pairManager.onPressFrame = [this] (const juce::OSCMessage& message)
+        {
+            pairPressesHeard.clear();
+
+            for (int i = 0; i < juce::jmin (message.size(), 32); ++i)
+                if (message[i].isString())
+                    pairPressesHeard.add (message[i].getString().substring (0, 200));
+
+            pairPressesHeardMs = juce::Time::getMillisecondCounter();
+            pairPressesPolledMs = 0;    // shown at the next tick, not a tenth of a second on
+        };
+
         // The pair for its controllers (stage R7): /wfs/pair/* over OSCQuery, and the commands over OSC
         oscManager->pairValuesProvider = [this] { return pairValuesForControllers(); };
         oscManager->onPairCommandAsked = [this] (const juce::String& command, const juce::String& senderIP)
@@ -3657,6 +3682,42 @@ MainComponent::MainComponent()
         });
     }
 
+    // Hidden diagnostic: WFS_TEST_PAIR_PRESS=1, for the second seat's wire
+    // (pair_check.py, case `presses`). Nine seconds after launch the Inputs
+    // tab is shown; a second and a half on, its joystick is held for two and
+    // a half seconds as a finger would hold it. What the other computer says
+    // is pressed there is written to the log as it changes (pollPairPresses).
+    if (const char* pressAfter = std::getenv ("WFS_TEST_PAIR_PRESS"))
+    {
+        // Its value is the wait in milliseconds, for two computers that are to hold it one after the other; 9 s if less
+        juce::Timer::callAfterDelay (juce::jmax (9000, juce::String (pressAfter).getIntValue()),
+                                     [safe = juce::Component::SafePointer<MainComponent> (this)]
+        {
+            if (safe == nullptr || safe->inputsTab == nullptr || safe->pressLayer == nullptr)
+                return;
+
+            safe->tabbedComponent.setCurrentTabIndex (TabIndex::Inputs);
+
+            juce::Timer::callAfterDelay (1500, [safe]
+            {
+                if (safe == nullptr)
+                    return;
+
+                WFSLogger::getInstance().logInfo ("PAIR-PRESS holds the joystick");
+                safe->pressLayer->pressForTest (&safe->inputsTab->getPositionJoystickForTest(), 0);
+
+                juce::Timer::callAfterDelay (2500, [safe]
+                {
+                    if (safe != nullptr)
+                    {
+                        safe->pressLayer->releaseForTest (0);
+                        WFSLogger::getInstance().logInfo ("PAIR-PRESS lets the joystick go");
+                    }
+                });
+            });
+        });
+    }
+
     if (const char* pressDir = std::getenv("WFS_TEST_PRESS_LAYER"))
     {
         const juce::File dir (juce::String::fromUTF8 (pressDir));
@@ -3832,19 +3893,23 @@ void MainComponent::runPressLayerTest (const juce::File& dir)
         // A field just clicked keeps its box while it has the caret: take the caret away first
         state->steps.push_back ([] { juce::Component::unfocusAllComponents(); return 250; });
 
-        state->steps.push_back ([target, turnWheel]
+        //  Looked at as the wheel turns, in the same step: the box lasts half a second.
+        state->steps.push_back ([this, state, name, save, target, turnWheel]
         {
+            juce::String over = "nothing";
+
             if (target != nullptr && target->isShowing())
+            {
+                if (auto* peer = getPeer())
+                    over = nameOf (peer->getComponent().getComponentAt (
+                               peer->getComponent().getLocalPoint (target.getComponent(), target->getLocalBounds().getCentre())));
+
                 turnWheel (*target);
+            }
 
-            return 80;
-        });
-
-        state->steps.push_back ([this, state, name, save]
-        {
             const auto boxed = pressLayer->boxedNow();
             WFSLogger::getInstance().logInfo ("PRESS-LAYER " + name + " wheel: boxed "
-                                              + nameOf (boxed.empty() ? nullptr : boxed.front()));
+                                              + nameOf (boxed.empty() ? nullptr : boxed.front()) + " (over " + over + ")");
 
             if (! boxed.empty() && state->wheelPictures++ < 3)
                 save (getLocalArea (boxed.front(), boxed.front()->getLocalBounds()), name + "-wheel");
@@ -3924,6 +3989,60 @@ void MainComponent::runPressLayerTest (const juce::File& dir)
 
                 held (inputsTab->getPositionJoystickForTest(), "joystick");
                 held (inputsTab->getPositionZSliderForTest(), "z");
+
+                // THE OTHER SEAT: the joystick and a field held at the other
+                // computer of a pair. Its place is found again from its own
+                // words, it is boxed in the other colour, a press on it lands
+                // on the layer and goes nowhere, and let go there it is this
+                // computer's again.
+                state->steps.push_back ([this]
+                {
+                    auto& joystick = inputsTab->getPositionJoystickForTest();
+                    const auto place = pressPlaceOf (joystick);
+                    WFSLogger::getInstance().logInfo ("PRESS-LAYER seat place " + place + " found "
+                                                      + juce::String ((int) (pressControlAt (place) == &joystick)));
+                    pressLayer->setHeldElsewhere ({ &joystick, &inputsTab->getPositionEditorForTest (0) });
+                    return 200;
+                });
+
+                state->steps.push_back ([this, state, touch, save]
+                {
+                    auto& joystick = inputsTab->getPositionJoystickForTest();
+                    save (getLocalArea (&joystick, joystick.getLocalBounds())
+                              .getUnion (getLocalArea (&inputsTab->getPositionEditorForTest (0),
+                                                       inputsTab->getPositionEditorForTest (0).getLocalBounds())),
+                          "seat-held");
+                    state->landed = "-";
+                    touch (joystick, joystick.getLocalBounds().getCentre(), true, 0);
+                    return 150;
+                });
+
+                state->steps.push_back ([this, state, touch]
+                {
+                    auto& joystick = inputsTab->getPositionJoystickForTest();
+                    WFSLogger::getInstance().logInfo ("PRESS-LAYER seat held: " + juce::String ((int) pressLayer->heldElsewhereNow().size())
+                                                      + " boxed for the other, a press on one landed on " + state->landed
+                                                      + ", own boxes " + juce::String ((int) pressLayer->boxedNow().size()));
+                    touch (joystick, joystick.getLocalBounds().getCentre(), false, 0);
+                    pressLayer->setHeldElsewhere ({});
+                    return 450;
+                });
+
+                state->steps.push_back ([this, state, touch]
+                {
+                    auto& joystick = inputsTab->getPositionJoystickForTest();
+                    state->landed = "-";
+                    touch (joystick, joystick.getLocalBounds().getCentre(), true, 0);
+                    return 150;
+                });
+
+                state->steps.push_back ([this, state, letGo]
+                {
+                    WFSLogger::getInstance().logInfo ("PRESS-LAYER seat let go: a press lands on " + state->landed
+                                                      + ", own boxes " + juce::String ((int) pressLayer->boxedNow().size()));
+                    letGo (0);
+                    return 450;
+                });
             }
             else if (content != nullptr && content == outputsTab)
             {
@@ -16633,6 +16752,207 @@ void MainComponent::applyPairStepFrame (const juce::OSCMessage& message)
     }
 }
 
+//==============================================================================
+// The second seat: what is pressed at each computer is shown at the other
+
+int MainComponent::pressContextOfTab (int tabIndex) const
+{
+    auto* content = tabbedComponent.getTabContentComponent (tabIndex);
+
+    if (content == nullptr)                 return 0;
+    if (content == inputsTab)               return inputsTab->getCurrentChannel();
+    if (content == outputsTab)              return outputsTab->getCurrentChannel();
+    if (content == reverbTab)               return reverbTab->getCurrentChannel();
+    if (content == effectsTab)              return effectsTab->getCurrentChannel();
+    if (content == clustersTab)             return clustersTab->getSelectedCluster();
+    return 0;
+}
+
+namespace
+{
+    /** What kind of control it is, and how much is inside it: a check that the
+        way down a window led to the same thing on the other computer. */
+    juce::String pressKindOf (juce::Component& control)
+    {
+        const char kind = dynamic_cast<juce::Button*> (&control) != nullptr     ? 'b'
+                        : dynamic_cast<juce::Slider*> (&control) != nullptr     ? 's'
+                        : dynamic_cast<juce::ComboBox*> (&control) != nullptr   ? 'c'
+                        : dynamic_cast<juce::Label*> (&control) != nullptr      ? 'l'
+                        : dynamic_cast<juce::TextEditor*> (&control) != nullptr ? 'e' : 'x';
+
+        return juce::String::charToString (kind) + juce::String (control.getNumChildComponents());
+    }
+}
+
+/*  A CONTROL'S PLACE: T<tab>|C<channel shown>|P<i:n.i:n...>|K<kind>.
+
+    The way down from the tab's content, each step as "this child of that
+    many": two computers running one version lay their tabs out with the same
+    children in the same order, and where one has a control the other has not
+    (a button only macOS shows) the count differs and the place is not found,
+    which shows nothing - better than a box round the control next to it.
+
+    Only for a control of the tab that is shown. The tab bar, the status bar
+    and the Map have no place: a tab is the other computer's own choice, and
+    the Map's markers go by their input (pollPairPresses). */
+juce::String MainComponent::pressPlaceOf (juce::Component& control)
+{
+    const int tab = tabbedComponent.getCurrentTabIndex();
+    auto* content = tabbedComponent.getTabContentComponent (tab);
+
+    if (content == nullptr || content == &control || ! content->isParentOf (&control))
+        return {};
+
+    juce::StringArray steps;
+
+    for (auto* c = &control; c != content; c = c->getParentComponent())
+    {
+        auto* parent = c->getParentComponent();
+
+        if (parent == nullptr || steps.size() > 24)
+            return {};
+
+        steps.insert (0, juce::String (parent->getIndexOfChildComponent (c)) + ":" + juce::String (parent->getNumChildComponents()));
+    }
+
+    return "T" + juce::String (tab) + "|C" + juce::String (pressContextOfTab (tab)) + "|P" + steps.joinIntoString (".")
+         + "|K" + pressKindOf (control);
+}
+
+juce::Component* MainComponent::pressControlAt (const juce::String& place)
+{
+    const auto parts = juce::StringArray::fromTokens (place, "|", "");
+
+    if (parts.size() != 4 || ! parts[0].startsWith ("T") || ! parts[1].startsWith ("C")
+        || ! parts[2].startsWith ("P") || ! parts[3].startsWith ("K"))
+        return nullptr;
+
+    // The same tab, showing the same channel: else it is not on this screen
+    const int tab = parts[0].substring (1).getIntValue();
+
+    if (tab != tabbedComponent.getCurrentTabIndex() || parts[1].substring (1).getIntValue() != pressContextOfTab (tab))
+        return nullptr;
+
+    auto* at = tabbedComponent.getTabContentComponent (tab);
+
+    for (const auto& step : juce::StringArray::fromTokens (parts[2].substring (1), ".", ""))
+    {
+        const int index = step.upToFirstOccurrenceOf (":", false, false).getIntValue();
+        const int count = step.fromFirstOccurrenceOf (":", false, false).getIntValue();
+
+        if (at == nullptr || at->getNumChildComponents() != count || index < 0 || index >= count)
+            return nullptr;
+
+        at = at->getChildComponent (index);
+    }
+
+    return at != nullptr && at != tabbedComponent.getTabContentComponent (tab) && pressKindOf (*at) == parts[3].substring (1)
+               ? at : nullptr;
+}
+
+void MainComponent::pollPairPresses()
+{
+    if (pressLayer == nullptr)
+        return;
+
+    const auto now = juce::Time::getMillisecondCounter();
+
+    if (pairPressesPolledMs != 0 && now - pairPressesPolledMs < 100)
+        return;
+
+    pairPressesPolledMs = juce::jmax (juce::uint32 (1), now);
+    const bool linked = pairManager.getStatus().linked;
+
+    // WHAT IS PRESSED HERE, said to the other computer: on a change, and
+    // every 400 ms while anything is held, so that one frame lost is the next
+    // one and a computer that stops saying it has let go (1.5 s there).
+    juce::StringArray pressed;
+
+    if (linked)
+    {
+        for (auto* control : pressLayer->boxedNow())
+            if (const auto place = pressPlaceOf (*control); place.isNotEmpty())
+                pressed.addIfNotAlreadyThere (place);
+
+        // A marker moved on the Map goes by its input, and with what is moved of it
+        if (mapTab != nullptr)
+            for (const auto& [slot, what] : mapTab->inputsMovedNow())
+                pressed.addIfNotAlreadyThere ("M|" + juce::String (slot) + "|" + juce::String (what));
+
+        while (pressed.size() > 32)
+            pressed.remove (pressed.size() - 1);
+    }
+
+    if (pressed != pairPressesSent || (! pressed.isEmpty() && now - pairPressesSentMs >= 400))
+    {
+        juce::OSCMessage frame ("/pair/presses");
+
+        for (const auto& place : pressed)
+            frame.addString (place);
+
+        if (pairManager.sendBeside (frame) || pressed.isEmpty())
+        {
+            pairPressesSent = pressed;
+            pairPressesSentMs = now;
+        }
+    }
+
+    // WHAT IS PRESSED THERE, found on this screen: the controls of the tab
+    // shown here, when it is the tab and the channel shown there. Looked for
+    // again at every poll, since either may change under a held control.
+    if (! linked || now - pairPressesHeardMs > 1500)
+        pairPressesHeard.clear();
+
+    std::vector<juce::Component*> heldThere;
+    std::set<int> markersHeldThere;
+
+    for (const auto& place : pairPressesHeard)
+    {
+        if (place.startsWith ("M|"))
+        {
+            const auto parts = juce::StringArray::fromTokens (place, "|", "");
+            const int slot = parts[1].getIntValue(), what = parts[2].getIntValue();
+            markersHeldThere.insert (slot);
+
+            // And the fields of that input, where the Inputs tab shows it
+            if (inputsTab != nullptr && inputsTab->getShownInputSlot() == slot
+                && tabbedComponent.getTabContentComponent (tabbedComponent.getCurrentTabIndex()) == inputsTab)
+                inputsTab->addPositionFieldsMoved ((what & MapTab::movesXY) != 0, (what & MapTab::movesZ) != 0, heldThere);
+        }
+        else if (auto* control = pressControlAt (place))
+        {
+            heldThere.push_back (control);
+        }
+    }
+
+    // Given to the layer when it changed, and not ten times a second: what it
+    // holds for the other seat is then only this function's to take away
+    if (heldThere != pairHeldShown)
+    {
+        pairHeldShown = heldThere;
+        pressLayer->setHeldElsewhere (heldThere);
+    }
+
+    if (mapTab != nullptr)
+        mapTab->setInputsHeldElsewhere (markersHeldThere);
+
+    // For pair_check.py: what was heard and what of it is on this screen, as it changes
+    static const bool said = std::getenv ("WFS_TEST_PAIR_PRESS") != nullptr;
+
+    if (said)
+    {
+        static juce::String last;
+        const auto text = juce::String (pairPressesHeard.size()) + " heard, " + juce::String ((int) heldThere.size())
+                          + " on this screen, " + juce::String ((int) markersHeldThere.size()) + " marker(s)";
+
+        if (text != last)
+        {
+            last = text;
+            WFSLogger::getInstance().logInfo ("PAIR-PRESS " + text);
+        }
+    }
+}
+
 void MainComponent::pollPairStep()
 {
     const auto& status = pairManager.getStatus();
@@ -23213,6 +23533,7 @@ void MainComponent::timerCallback()
     pollPairProcessing();
     pollPairSeat();
     pollPairStep();
+    pollPairPresses();
 
     // MIDI-triggered recall. The MIDI thread only parked a packed (ch<<8)|note;
     // the recall itself (XML read + whole-ValueTree write + handleConfigReloaded)

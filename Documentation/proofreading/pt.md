@@ -1,6 +1,6 @@
 # Proofreading checklist — Portuguese (Português)
 
-Locale: `pt`  |  Total keys: 1222  |  Source: `Resources/lang/en.json` vs `Resources/lang/pt.json`
+Locale: `pt`  |  Total keys: 1223  |  Source: `Resources/lang/en.json` vs `Resources/lang/pt.json`
 
 ## How to use this file
 
@@ -4552,6 +4552,11 @@ Walk through each section. For every entry:
 - **`exportHeld`**
   - EN: Not sent: this computer is not the one that sends. Do it on the other computer.
   - PT: Não enviado: este computador não é o que envia. Faça-o no outro computador.
+  - [ ] OK    Fix: 
+
+- **`heldElsewhere`**
+  - EN: Held at the other computer: let go there first.
+  - PT: Em uso no outro computador: solte-o lá primeiro.
   - [ ] OK    Fix: 
 
 ## `reverbs`

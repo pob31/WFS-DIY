@@ -200,6 +200,33 @@ public:
         fields of the Inputs tab that show it. */
     enum { movesXY = 1, movesZ = 2 };
 
+    /** The inputs the mouse and the fingers now on the Map are moving, by slot,
+        with what of each (movedOfInput). For the other computer of a pair. */
+    std::vector<std::pair<int, int>> inputsMovedNow() const
+    {
+        std::vector<std::pair<int, int>> moved;
+
+        if (! isDraggingInput && ! isDraggingBarycenter && activeTouches.empty() && activeSecondaryTouches.empty())
+            return moved;
+
+        for (int i = 0; i < parameters.getNumInputChannels(); ++i)
+            if (const int what = movedOfInput (i); what != 0)
+                moved.emplace_back (i, what);
+
+        return moved;
+    }
+
+    /** The inputs moved at the other computer of a pair: each marker ringed in
+        the other seat's colour, and not to be taken here while it lasts. */
+    void setInputsHeldElsewhere (std::set<int> held)
+    {
+        if (held == inputsHeldElsewhere)
+            return;
+
+        inputsHeldElsewhere = std::move (held);
+        repaint();
+    }
+
     int movedOfInput (int inputIndex) const
     {
         if (inputIndex < 0 || inputIndex >= parameters.getNumInputChannels())
@@ -3492,6 +3519,7 @@ private:
 
     // Constants
     float markerRadius = 14.0f;
+    std::set<int> inputsHeldElsewhere;      // by slot: moved at the other computer of a pair
     static constexpr float innerRadiusRatio = 0.6f;
 
     /** Convert level in dB to color for metering visualization.
@@ -4616,6 +4644,15 @@ private:
                 continue;
 
             drawInputMarker(g, i, isInputSelected(i));
+
+            // Moved at the other computer of a pair: a ring in the other seat's colour
+            if (inputsHeldElsewhere.count (i) != 0)
+            {
+                const auto ring = juce::Rectangle<float> (markerRadius * 3.4f, markerRadius * 3.4f)
+                                      .withCentre (getInputMarkerScreenPosition (i));
+                g.setColour (juce::Colour (0xFFFFB300));
+                g.drawEllipse (ring, 2.5f);
+            }
         }
     }
 
@@ -5103,6 +5140,10 @@ private:
             auto lockedVar = parameters.getInputParam(i, "inputMapLocked");
             bool isLocked = !lockedVar.isVoid() && static_cast<int>(lockedVar) != 0;
             if (isLocked)
+                continue;
+
+            // Nor one the other computer of a pair is moving
+            if (inputsHeldElsewhere.count (i) != 0)
                 continue;
 
             // Get TARGET position from ValueTree (main marker is displayed here)

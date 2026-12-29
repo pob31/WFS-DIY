@@ -3429,6 +3429,7 @@
     },
     "messages": {
       "exportHeld": "Não enviado: este computador não é o que envia. Faça-o no outro computador.",
+      "heldElsewhere": "Em uso no outro computador: solte-o lá primeiro.",
       "exportAsked": "Pedido ao computador que envia, que é quem escreve o cue."
     }
   }

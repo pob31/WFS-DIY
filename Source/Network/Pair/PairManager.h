@@ -392,6 +392,11 @@ public:
     /** `/pair/summary` and `/pair/verdict` of the other machine. Message thread. */
     std::function<void (const juce::OSCMessage&)> onStepFrame;
 
+    /** `/pair/presses` of the other machine: what is pressed at its screen,
+        each control as its place in the window (the second seat). Beside the
+        counted records, whole each time, both ways. Message thread. */
+    std::function<void (const juce::OSCMessage&)> onPressFrame;
+
     /** What this machine found when it compared (the one that follows), and
         what the other one said it found (the one that leads). */
     void setStep (int inStep, const juce::String& differs, bool showMatch, const juce::String& showDiffers)
@@ -802,6 +807,13 @@ private:
         {
             if (onStepFrame)
                 onStepFrame (message);
+            return;
+        }
+
+        if (address == "/pair/presses")
+        {
+            if (onPressFrame)
+                onPressFrame (message);
             return;
         }
 

@@ -19,7 +19,7 @@ Approved 2026-12-28. This file is the shared reference for the four repositories
 | PL1 two processors in the plugins' Master | built on `feature/redundancy-plugins` (2026-12-29); checked against two stand-in apps (`WFSPluginLinkTest`), not in a DAW; no plugins release |
 | R8 doubled senders and matching motion | the movements' clock built on `feature/redundancy-motion` (2026-12-29); doubled senders, and the LFO phases in the seat, not started |
 | The second seat: cues asked for at the follower's screen | built on `feature/redundancy-second-seat` (2026-12-29) |
-| The second seat: what is pressed is shown | the press layer for this computer's own presses built on `feature/redundancy-press-layer` (2026-12-29), for the user to judge the look; telling the other seat is not started |
+| The second seat: what is pressed is shown | the press layer for this computer's own presses built on `feature/redundancy-press-layer` (2026-12-29); the user: "Looks good visually". What is pressed at the other computer, shown and not to be pressed here: built on `feature/redundancy-seat-presses` (2026-12-29) |
 | R9 | not started |
 | G1 to G5 | not started; no edit in Go.dot before its 0.2.15 release |
 
@@ -316,7 +316,14 @@ Each stage is one PR against `main`. New code in `Source/Network/Pair/`; queue-l
 - The EQ graphs (the user, same day): a band dragged on a graph boxes its frequency slider and its gain dial, two fingers pinching it or the wheel its Q dial. Within one tab the tab answers itself: a parent of the pressed component that is a `PressLinks` (`gui/PressLinks.h`) is asked, with nothing to register. `OutputsTab`, `ReverbTab` (both graphs) and `EffectsModulePanel` answer for their graph, `InputsTab` for its joystick and Z slider; `linkedControls` is left with what crosses windows (the Map).
 - Round controls (the user, same day) are boxed and dimmed with a circle: the property `roundControl`, set by the five dials, the joystick, the help button and the two round buttons of the channel selector.
 - Check: `tools/validation/control-replay/press_layer_check.py` (`WFS_TEST_PRESS_LAYER=<folder>`): one control of each kind pressed on every tab by a touch injected inside the app, a PNG of each. JUCE gives a press only to the window that is on top where it lands, and to none behind a locked screen: the app's window stays on top for the run, and behind a lock the layer is handed the component under the finger itself (said in the run; the way through the mouse sources is then not exercised).
-- Next, on the user's word about the look: the other seat. Each computer tells the other which control is pressed, by its place (tab, channel shown, path of the component within the tab), never by its value; the other draws the same box in another colour where it shows the same tab and channel, and takes no press on it. A marker on the Map needs its own ring, by input number. Cues from the network always pass.
+- The other seat (built 2026-12-29, `feature/redundancy-seat-presses`):
+  - `/pair/presses ,s...` beside the counted records, both ways, whole each time: on a change, every 400 ms while anything is held, and once empty. What is not said again for 1.5 s is let go, and so is everything when the link is lost.
+  - A control is its PLACE, `T<tab>|C<channel the tab shows>|P<i:n.i:n...>|K<kind>` (`MainComponent::pressPlaceOf`, `pressControlAt`): the way down from the tab's content, each step "this child of that many", then what kind of control it is and how much is in it. No table of which control edits what. Found again only where the same tab shows the same channel; where one computer has a child the other has not, the counts differ and nothing is shown, never the control beside it.
+  - A marker moved on the Map goes by its input, `M|<slot>|<what>`: ringed on the other Map and not to be taken there (`MapTab::setInputsHeldElsewhere`), with the position fields of that input boxed where the Inputs tab shows it.
+  - Shown in the other seat's colour (`PressLayer::otherSeatColour`, amber), fields not dimmed. A press on it lands on the layer (`hitTest` true over it and nowhere else) and goes nowhere; the status bar says "Held at the other computer: let go there first." (`redundancy.messages.heldElsewhere`, 17 files).
+  - Not held: what a cue, OSC, a tablet or a hardware controller changes. A hold is a matter between two screens.
+  - Not done: two people pressing one control in the same tenth of a second both get it; the tab bar and the status bar have no place; nothing for a control in another window.
+  - Checks: `press_layer_check.py` (`seat`), `pair_check.py` case `presses` (`WFS_TEST_PAIR_PRESS`).
 
 **A real pair against a real Go.dot (2026-12-29, Go.dot's branch `feature/wfs-pair`, its PR #4)**
 - Go.dot's half is built: one device with two hosts, every message to both, the one that declares leads, `mount.pair` answered `/godot/paired` (its namespace draft 208).

@@ -3414,6 +3414,7 @@
     },
     "messages": {
       "exportHeld": "No enviado: este ordenador no es el que envía. Hágalo en el otro ordenador.",
+      "heldElsewhere": "Lo tiene el otro ordenador: hay que soltarlo allí primero.",
       "exportAsked": "Pedido al ordenador que envía, que es el que escribe el cue."
     }
   }

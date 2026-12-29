@@ -1,6 +1,6 @@
 # Proofreading checklist — Korean (한국어)
 
-Locale: `ko`  |  Total keys: 1222  |  Source: `Resources/lang/en.json` vs `Resources/lang/ko.json`
+Locale: `ko`  |  Total keys: 1223  |  Source: `Resources/lang/en.json` vs `Resources/lang/ko.json`
 
 ## How to use this file
 
@@ -4552,6 +4552,11 @@ Walk through each section. For every entry:
 - **`exportHeld`**
   - EN: Not sent: this computer is not the one that sends. Do it on the other computer.
   - KO: 전송되지 않음: 이 컴퓨터는 전송하는 쪽이 아닙니다. 다른 컴퓨터에서 실행하세요.
+  - [ ] OK    Fix: 
+
+- **`heldElsewhere`**
+  - EN: Held at the other computer: let go there first.
+  - KO: 다른 컴퓨터에서 조작 중입니다. 먼저 그쪽에서 놓으세요.
   - [ ] OK    Fix: 
 
 ## `reverbs`
