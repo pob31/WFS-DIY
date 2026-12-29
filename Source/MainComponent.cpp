@@ -3374,15 +3374,16 @@ MainComponent::MainComponent()
         // here, in its turn among the stream's records.
         pairTreeMirror = std::make_unique<Pair::TreeMirror> (parameters.getValueTreeState().getState());
         pairTreeMirror->onLocalChange = [this] (const juce::MemoryBlock& change) { pairManager.sendTree (change); };
+        pairTreeMirror->isWanted = [this] { return pairManager.mirrorsNow(); };
         pairTreeMirror->onShapeChanged = [this] (const juce::String& what)
         {
             // Not sent: see PairTreeMirror.h. Said once a second at most.
             if (! pairManager.getStatus().linked)
                 return;
             const auto now = juce::Time::getMillisecondCounter();
-            if (now - pairTreeSaidMs > 1000)
+            if (now - pairShapeSaidMs > 1000)
             {
-                pairTreeSaidMs = now;
+                pairShapeSaidMs = now;
                 WFSLogger::getInstance().logWarning ("Pair: the layout of the show changed here (" + what
                                                      + "): the other computer does not follow that, and is out of step until it is realigned");
             }
@@ -15167,7 +15168,10 @@ void MainComponent::pollPairFlags()
 
 void MainComponent::pairShowFileChanged (const juce::File& file, bool removed)
 {
-    if (Pair::isPeerWrite() || ! pairManager.getStatus().linked)
+    // Not what the other machine had this one write, nor what a message of
+    // the network had both machines write (a snapshot stored by a cue: each
+    // stores its own, and sending them over would swap the two)
+    if (Pair::isPeerWrite() || Pair::isNetworkWrite() || ! pairManager.getStatus().linked)
         return;
 
     if (! juce::MessageManager::getInstance()->isThisTheMessageThread())
@@ -15389,9 +15393,11 @@ void MainComponent::applyPairFile (const juce::String& action, const juce::Strin
 {
     auto& files = parameters.getFileManager();
 
-    // Only a snapshot, only inside this show's folder
-    if (! path.startsWith ("snapshots/") || ! path.endsWithIgnoreCase (".xml") || path.contains ("..")
-        || path.containsAnyOf (":\\") || ! files.hasValidProjectFolder())
+    // Only a snapshot, only inside this show's folder: no step of the path
+    // that leads out of it ("A..B.xml" is a name like any other)
+    const auto steps = juce::StringArray::fromTokens (path, "/", "");
+    if (! path.startsWith ("snapshots/") || ! path.endsWithIgnoreCase (".xml") || steps.contains ("..") || steps.contains (".")
+        || steps.contains ("") || path.containsAnyOf (":\\") || ! files.hasValidProjectFolder())
     {
         WFSLogger::getInstance().logWarning ("Pair: a file of the other computer is not taken (" + path + ")");
         return;

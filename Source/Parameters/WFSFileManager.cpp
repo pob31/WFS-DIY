@@ -8,6 +8,7 @@
 #include "../Network/ADMOSCMapping.h"
 #include "../Network/OSCParameterBounds.h"
 #include "../Network/OSCProtocolTypes.h"
+#include "../Network/Pair/PairWriteScopes.h"
 #include "../WFSLogger.h"
 
 #include <algorithm>
@@ -531,6 +532,7 @@ bool WFSFileManager::saveCompleteConfig()
 
 bool WFSFileManager::loadCompleteConfig()
 {
+    const Pair::ShowLoadScope readingTheShow;     // not an edit: the mirror of local edits leaves it alone
     if (!hasValidProjectFolder())
     {
         setError (LOC ("fileManager.errors.noValidProjectFolder"));
@@ -646,6 +648,7 @@ bool WFSFileManager::loadCompleteConfig()
 
 bool WFSFileManager::loadCompleteConfigBackup (int backupIndex)
 {
+    const Pair::ShowLoadScope readingTheShow;     // not an edit: the mirror of local edits leaves it alone
     // Clear any previous errors
     lastError = juce::String();
 
@@ -851,6 +854,7 @@ bool WFSFileManager::exportCompleteConfig (const juce::File& file)
 
 bool WFSFileManager::importCompleteConfig (const juce::File& file)
 {
+    const Pair::ShowLoadScope readingTheShow;     // not an edit: the mirror of local edits leaves it alone
     auto loadedState = readFromXmlFile (file);
 
     if (!loadedState.isValid())
@@ -933,6 +937,7 @@ WFSFileManager::AutoSave WFSFileManager::autoSaveSystemConfig()
 
 bool WFSFileManager::loadSystemConfig()
 {
+    const Pair::ShowLoadScope readingTheShow;     // not an edit: the mirror of local edits leaves it alone
     if (!hasValidProjectFolder())
     {
         setError (LOC ("fileManager.errors.noValidProjectFolder"));
@@ -948,6 +953,7 @@ bool WFSFileManager::loadSystemConfig()
 
 bool WFSFileManager::loadSystemConfigBackup (int backupIndex)
 {
+    const Pair::ShowLoadScope readingTheShow;     // not an edit: the mirror of local edits leaves it alone
     auto backups = getBackups ("system");
     if (backupIndex >= 0 && backupIndex < backups.size())
     {
@@ -974,6 +980,7 @@ bool WFSFileManager::exportSystemConfig (const juce::File& file)
 
 bool WFSFileManager::importSystemConfig (const juce::File& file)
 {
+    const Pair::ShowLoadScope readingTheShow;     // not an edit: the mirror of local edits leaves it alone
     OriginTagScope originScope { OriginTag::Snapshot };
 
     auto loadedState = readFromXmlFile (file);
@@ -1046,6 +1053,7 @@ bool WFSFileManager::saveNetworkConfig()
 
 bool WFSFileManager::loadNetworkConfig()
 {
+    const Pair::ShowLoadScope readingTheShow;     // not an edit: the mirror of local edits leaves it alone
     if (!hasValidProjectFolder())
     {
         setError (LOC ("fileManager.errors.noValidProjectFolder"));
@@ -1058,6 +1066,7 @@ bool WFSFileManager::loadNetworkConfig()
 
 bool WFSFileManager::loadNetworkConfigBackup (int backupIndex)
 {
+    const Pair::ShowLoadScope readingTheShow;     // not an edit: the mirror of local edits leaves it alone
     auto backups = getBackups ("network");
     if (backupIndex >= 0 && backupIndex < backups.size())
         return importNetworkConfig (backups[backupIndex]);
@@ -1077,6 +1086,7 @@ bool WFSFileManager::exportNetworkConfig (const juce::File& file)
 
 bool WFSFileManager::importNetworkConfig (const juce::File& file)
 {
+    const Pair::ShowLoadScope readingTheShow;     // not an edit: the mirror of local edits leaves it alone
     OriginTagScope originScope { OriginTag::Snapshot };
 
     auto loadedState = readFromXmlFile (file);
@@ -1153,6 +1163,7 @@ bool WFSFileManager::saveInputConfig()
 
 bool WFSFileManager::loadInputConfig()
 {
+    const Pair::ShowLoadScope readingTheShow;     // not an edit: the mirror of local edits leaves it alone
     if (!hasValidProjectFolder())
     {
         setError (LOC ("fileManager.errors.noValidProjectFolder"));
@@ -1165,6 +1176,7 @@ bool WFSFileManager::loadInputConfig()
 
 bool WFSFileManager::loadInputConfigBackup (int backupIndex)
 {
+    const Pair::ShowLoadScope readingTheShow;     // not an edit: the mirror of local edits leaves it alone
     auto backups = getBackups ("inputs");
     if (backupIndex >= 0 && backupIndex < backups.size())
         return importInputConfig (backups[backupIndex]);
@@ -1191,6 +1203,7 @@ bool WFSFileManager::exportInputConfig (const juce::File& file)
 
 bool WFSFileManager::importInputConfig (const juce::File& file)
 {
+    const Pair::ShowLoadScope readingTheShow;     // not an edit: the mirror of local edits leaves it alone
     OriginTagScope originScope { OriginTag::Snapshot };
 
     auto loadedState = readFromXmlFile (file);
@@ -1249,6 +1262,7 @@ bool WFSFileManager::saveOutputConfig()
 
 bool WFSFileManager::loadOutputConfig()
 {
+    const Pair::ShowLoadScope readingTheShow;     // not an edit: the mirror of local edits leaves it alone
     if (!hasValidProjectFolder())
     {
         setError (LOC ("fileManager.errors.noValidProjectFolder"));
@@ -1261,6 +1275,7 @@ bool WFSFileManager::loadOutputConfig()
 
 bool WFSFileManager::loadOutputConfigBackup (int backupIndex)
 {
+    const Pair::ShowLoadScope readingTheShow;     // not an edit: the mirror of local edits leaves it alone
     auto backups = getBackups ("outputs");
     if (backupIndex >= 0 && backupIndex < backups.size())
         return importOutputConfig (backups[backupIndex]);
@@ -1280,6 +1295,7 @@ bool WFSFileManager::exportOutputConfig (const juce::File& file)
 
 bool WFSFileManager::importOutputConfig (const juce::File& file)
 {
+    const Pair::ShowLoadScope readingTheShow;     // not an edit: the mirror of local edits leaves it alone
     OriginTagScope originScope { OriginTag::Snapshot };
 
     auto loadedState = readFromXmlFile (file);
@@ -1331,6 +1347,7 @@ bool WFSFileManager::saveReverbConfig()
 
 bool WFSFileManager::loadReverbConfig()
 {
+    const Pair::ShowLoadScope readingTheShow;     // not an edit: the mirror of local edits leaves it alone
     if (!hasValidProjectFolder())
     {
         setError (LOC ("fileManager.errors.noValidProjectFolder"));
@@ -1343,6 +1360,7 @@ bool WFSFileManager::loadReverbConfig()
 
 bool WFSFileManager::loadReverbConfigBackup (int backupIndex)
 {
+    const Pair::ShowLoadScope readingTheShow;     // not an edit: the mirror of local edits leaves it alone
     auto backups = getBackups ("reverbs");
     if (backupIndex >= 0 && backupIndex < backups.size())
         return importReverbConfig (backups[backupIndex]);
@@ -1362,6 +1380,7 @@ bool WFSFileManager::exportReverbConfig (const juce::File& file)
 
 bool WFSFileManager::importReverbConfig (const juce::File& file)
 {
+    const Pair::ShowLoadScope readingTheShow;     // not an edit: the mirror of local edits leaves it alone
     OriginTagScope originScope { OriginTag::Snapshot };
 
     auto loadedState = readFromXmlFile (file);
@@ -1411,6 +1430,7 @@ bool WFSFileManager::saveEffectsConfig()
 
 bool WFSFileManager::loadEffectsConfig()
 {
+    const Pair::ShowLoadScope readingTheShow;     // not an edit: the mirror of local edits leaves it alone
     if (!hasValidProjectFolder())
     {
         setError (LOC ("fileManager.errors.noValidProjectFolder"));
@@ -1449,6 +1469,7 @@ bool WFSFileManager::loadEffectsConfig()
 
 bool WFSFileManager::loadEffectsConfigBackup (int backupIndex)
 {
+    const Pair::ShowLoadScope readingTheShow;     // not an edit: the mirror of local edits leaves it alone
     auto backups = getBackups ("effects");
 
     // The same rule as an absent effects.xml, against the backup set: every
@@ -1478,6 +1499,7 @@ bool WFSFileManager::exportEffectsConfig (const juce::File& file)
 
 bool WFSFileManager::importEffectsConfig (const juce::File& file)
 {
+    const Pair::ShowLoadScope readingTheShow;     // not an edit: the mirror of local edits leaves it alone
     OriginTagScope originScope { OriginTag::Snapshot };
 
     // NO exists() test here, deliberately: the caller named this file, so a

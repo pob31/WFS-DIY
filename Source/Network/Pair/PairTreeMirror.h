@@ -56,8 +56,13 @@ public:
     /** A local edit, as bytes for apply() on the other machine. */
     std::function<void (const juce::MemoryBlock& change)> onLocalChange;
 
-    /** The tree's shape changed here by a local edit: not sent (see above). */
+    /** The tree's shape changed here by a local edit, or a show's files were
+        read into it: not sent (see above). */
     std::function<void (const juce::String& what)> onShapeChanged;
+
+    /** Whether anybody takes the changes now. Asked before a change is put
+        into bytes: a processor that is not half of a pair pays nothing. */
+    std::function<bool()> isWanted;
 
     juce::uint64 getSentTotal() const noexcept       { return sentTotal; }
     juce::uint64 getAppliedTotal() const noexcept    { return appliedTotal; }
@@ -106,10 +111,27 @@ public:
             }
         }
 
-        const juce::Identifier property (in.readString());
-        if (in.isExhausted() && kind == kindSet)
+        const auto propertyName = in.readString();
+        if (propertyName.isEmpty() || (in.isExhausted() && kind == kindSet))
         {
             whyNot = "a change cut short";
+            return false;
+        }
+
+        const juce::Identifier property (propertyName);
+
+        // What names a node, or says how many there are, is the tree's shape
+        if (isOfTheShape (property))
+        {
+            whyNot = "a change of the show's shape";
+            return false;
+        }
+
+        // A plain value only: a number, a switch, a text. juce::var reads an
+        // array of as many elements as nine bytes care to announce.
+        if (kind == kindSet && ! holdsAPlainValue (in))
+        {
+            whyNot = "a value that is not a number, a switch or a text";
             return false;
         }
 
@@ -160,9 +182,35 @@ public:
         return rows.contains (property.toString());
     }
 
+    /** Whether a property is part of the tree's shape: a node's number, or
+        how many channels there are. Those follow the nodes, never by themselves. */
+    static bool isOfTheShape (const juce::Identifier& property)
+    {
+        static const juce::StringArray rows { "id", "inputChannels", "outputChannels", "reverbChannels", "effectChannels" };
+        return rows.contains (property.toString());
+    }
+
 private:
     static constexpr char formatVersion = 1;
     static constexpr char kindSet = 1, kindRemoved = 2;
+
+    static bool isPlain (const juce::var& value) noexcept
+    {
+        return value.isVoid() || value.isInt() || value.isInt64() || value.isBool() || value.isDouble() || value.isString();
+    }
+
+    /** Looks at the value a stream is about to give, without taking it:
+        juce::var's own format is a length, then a kind (1 int, 2 and 3 a
+        switch, 4 a double, 5 a text, 6 a 64-bit int; 7 is an array, 8 bytes). */
+    static bool holdsAPlainValue (juce::MemoryInputStream& in)
+    {
+        const auto at = in.getPosition();
+        const int length = in.readCompressedInt();
+        const int kind = length > 0 ? in.readByte() : 0;
+        const bool plain = length == 0 || (kind >= 1 && kind <= 6 && length <= in.getNumBytesRemaining() + 1 && length <= (1 << 20));
+        in.setPosition (at);
+        return plain;
+    }
 
     static const juce::Identifier& idProperty()
     {
@@ -232,7 +280,7 @@ private:
     /** Whether a write made now is one the other machine does not make by itself. */
     static bool isLocalEdit() noexcept
     {
-        if (isNetworkWrite() || isPeerWrite())
+        if (isNetworkWrite() || isPeerWrite() || isShowLoad())
             return false;
 
         const auto origin = spatcore::control::osc::getCurrentOriginTag();
@@ -243,14 +291,27 @@ private:
     //==========================================================================
     void valueTreePropertyChanged (juce::ValueTree& node, const juce::Identifier& property) override
     {
-        if (! onLocalChange || ! isLocalEdit() || isOfThisComputer (node, property))
+        if (! onLocalChange || (isWanted && ! isWanted()))
             return;
 
-        // A node's id is what names it: a change of it is a change of shape
-        // (channels renumbered), not of a value
-        if (property == idProperty())
+        if (duringAShowLoad())
+            return;
+
+        if (! isLocalEdit() || isOfThisComputer (node, property))
+            return;
+
+        // What names a node or counts them is the tree's shape, not a value
+        if (isOfTheShape (property))
         {
-            shapeChanged ("a " + node.getType().toString() + " was given another number");
+            shapeChanged (property == idProperty() ? "a " + node.getType().toString() + " was given another number"
+                                                    : "the number of channels changed");
+            return;
+        }
+
+        // A plain value only (see apply)
+        if (node.hasProperty (property) && ! isPlain (node.getProperty (property)))
+        {
+            ++unsentTotal;
             return;
         }
 
@@ -269,20 +330,42 @@ private:
         onLocalChange (out.getMemoryBlock());
     }
 
+    /** A show's files being read into the state: told once, at the first
+        thing the load changes, and left to the seat. */
+    bool duringAShowLoad()
+    {
+        if (! isShowLoad() || isNetworkWrite() || isPeerWrite())
+        {
+            loadTold = false;
+            return false;
+        }
+
+        if (! loadTold)
+            shapeChanged ("a show's files were opened");
+        loadTold = true;
+        return true;
+    }
+
     void valueTreeChildAdded (juce::ValueTree& parent, juce::ValueTree& child) override
     {
+        if (duringAShowLoad())
+            return;
         if (isLocalEdit() && ! isOfThisComputer (parent, {}))
             shapeChanged ("a " + child.getType().toString() + " was added");
     }
 
     void valueTreeChildRemoved (juce::ValueTree& parent, juce::ValueTree& child, int) override
     {
+        if (duringAShowLoad())
+            return;
         if (isLocalEdit() && ! isOfThisComputer (parent, {}))
             shapeChanged ("a " + child.getType().toString() + " was removed");
     }
 
     void valueTreeChildOrderChanged (juce::ValueTree& parent, int, int) override
     {
+        if (duringAShowLoad())
+            return;
         if (isLocalEdit() && ! isOfThisComputer (parent, {}))
             shapeChanged ("the " + parent.getType().toString() + " were put in another order");
     }
@@ -294,7 +377,8 @@ private:
     }
 
     juce::ValueTree root;
-    juce::uint64 sentTotal = 0, appliedTotal = 0, unplacedTotal = 0;
+    juce::uint64 sentTotal = 0, appliedTotal = 0, unplacedTotal = 0, unsentTotal = 0;
+    bool loadTold = false;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (TreeMirror)
 };

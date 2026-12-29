@@ -399,6 +399,40 @@ inline void runMirror (const Check& check)
                && static_cast<double> (input (there, 7).getChildWithName ("Position")["inputPositionX"]) == 1.4,
            "an assistant's edit and an untagged one (a dial, an undo) are sent");
 
+    // A show's files read into the state are not edits: told once, not sent
+    {
+        const int toldBefore = shapes.size();
+        const ShowLoadScope readingTheShow;
+        input (here, 7).getChildWithName ("Position").setProperty ("inputPositionX", 9.0, nullptr);
+        input (here, 12).getChildWithName ("Position").setProperty ("inputPositionX", 9.5, nullptr);
+        check (sent.empty() && shapes.size() == toldBefore + 1,
+               "a show's files opened here are not sent as edits, and it is told once");
+    }
+    shapes.clear();
+    input (here, 7).getChildWithName ("Position").setProperty ("inputPositionX", 1.4, nullptr);
+    sent.clear();
+
+    // Nobody takes the changes: none is made
+    {
+        bool wanted = false;
+        const auto sentBefore = from.getSentTotal();
+        from.isWanted = [&wanted] { return wanted; };
+        input (here, 7).getChildWithName ("Position").setProperty ("inputPositionX", 1.5, nullptr);
+        check (sent.empty() && from.getSentTotal() == sentBefore, "with nobody to take them, no change is made at all");
+        wanted = true;
+        input (here, 7).getChildWithName ("Position").setProperty ("inputPositionX", 1.4, nullptr);
+        check (sent.size() == 1, "and again when somebody does");
+        sent.clear();
+        from.isWanted = nullptr;
+    }
+
+    // How many channels there are is the tree's shape too, and a value that
+    // is not a plain one does not travel
+    here.getChildWithName ("Config").getChildWithName ("IO").setProperty ("inputChannels", 3, nullptr);
+    here.getChildWithName ("Config").getChildWithName ("Stage").setProperty ("list", juce::var (juce::Array<juce::var> { 1, 2 }), nullptr);
+    check (sent.empty() && shapes.size() == 1, "the number of channels is told as a change of shape; a list is not sent");
+    shapes.clear();
+
     // The shape of the tree is told, not sent
     juce::ValueTree extra ("Input");
     extra.setProperty ("id", 20, nullptr);
@@ -414,6 +448,38 @@ inline void runMirror (const Check& check)
                && to.getUnplacedTotal() == 1,
            "an edit for a channel the other machine does not have is refused there, and says which");
     sent.clear();
+
+    // Forged changes: a count, a node's number, no name, a list of two thousand million elements
+    {
+        auto forged = [] (const char* property, const std::function<void (juce::MemoryOutputStream&)>& value)
+        {
+            juce::MemoryOutputStream out;
+            out.writeByte (1); out.writeByte (1); out.writeByte (2);
+            out.writeString ("Config"); out.writeByte (0); out.writeInt (0);
+            out.writeString ("Stage"); out.writeByte (0); out.writeInt (0);
+            out.writeString (property);
+            value (out);
+            return out.getMemoryBlock();
+        };
+        auto number = [] (juce::MemoryOutputStream& out) { juce::var (5).writeToStream (out); };
+        auto hugeList = [] (juce::MemoryOutputStream& out)
+        {
+            out.writeCompressedInt (9);     // "nine bytes follow"
+            out.writeByte (7);              // an array
+            out.writeCompressedInt (0x7fffffff);
+        };
+        const auto stageNow = there.getChildWithName ("Config").getChildWithName ("Stage");
+        const int propertiesBefore = stageNow.getNumProperties();
+        const auto count = forged ("inputChannels", number), renumber = forged ("id", number),
+                   nameless = forged ("", number), list = forged ("stageShape", hugeList), fine = forged ("stageSteps", number);
+        juce::String w1, w2, w3, w4, w5;
+        check (! to.apply (count.getData(), count.getSize(), w1) && ! to.apply (renumber.getData(), renumber.getSize(), w2)
+                   && ! to.apply (nameless.getData(), nameless.getSize(), w3) && ! to.apply (list.getData(), list.getSize(), w4)
+                   && stageNow.getNumProperties() == propertiesBefore && stageNow["stageShape"].toString() == "dome",
+               "a forged count, number, nameless property or endless list is refused, and nothing is written");
+        check (to.apply (fine.getData(), fine.getSize(), w5) && static_cast<int> (stageNow["stageSteps"]) == 5,
+               "while the same change with a plain value is applied");
+    }
 
     // What is not a change is refused, and a row of the computer is never written from outside
     const char junk[] = { 9, 1, 0 };

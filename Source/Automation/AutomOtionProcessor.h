@@ -330,6 +330,11 @@ public:
             return;
 
         const juce::ScopedValueSetter<bool> guard (writingPauseLatches, true);
+
+        // This processor's own account of what it is doing, as its steps are:
+        // not an edit for the other processor of a pair, which keeps its own
+        // (a movement one of the two does not run would be resumed by it)
+        const spatcore::control::osc::OriginTagScope ownAccount { spatcore::control::osc::OriginTag::Move };
         for (int i = 0; i < numInputChannels; ++i)
         {
             auto section = family.otomoSection (i);

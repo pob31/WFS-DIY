@@ -456,7 +456,8 @@ private:
     // the other one's are applied here
     std::unique_ptr<Pair::TreeMirror> pairTreeMirror;
     void applyPairTreeBatch (const char* batch, int batchSize);
-    juce::uint32 pairTreeSaidMs = 0;    // the last time a change that could not be applied, or of shape, was said
+    juce::uint32 pairTreeSaidMs = 0;    // the last time a change that could not be applied was said
+    juce::uint32 pairShapeSaidMs = 0;   // and a change of shape here
     int pairTreeUnsaid = 0;             // how many since
 
     // What is not in the state tree and the other machine must do too

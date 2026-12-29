@@ -168,7 +168,19 @@ public:
     /** Whether an address goes down the stream. */
     static bool isStreamedAddress (const juce::String& address)
     {
-        return isControlAddress (address) && ! address.startsWith ("/wfs/pair/");
+        // Never an address of the link's own: on the machine that follows, the
+        // mirror's frames are told from a record's message by where they came
+        // from, and a datagram sent to this machine's OSC port must not be
+        // able to stand for one
+        return isControlAddress (address) && ! address.startsWith ("/wfs/pair/") && ! address.startsWith ("/pair/");
+    }
+
+    /** Where the mirror's frames are said to come from in the pair's queue: no
+        address a record of the stream can carry. */
+    static const juce::String& pairMirrorSender()
+    {
+        static const juce::String marker ("\x01pair");
+        return marker;
     }
 
     /** How far before the moment a machine stops following its gate opens:

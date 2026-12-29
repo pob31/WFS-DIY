@@ -334,6 +334,9 @@ public:
             flushTree();
     }
 
+    /** Whether local edits are taken now (see mirrors). Message thread. */
+    bool mirrorsNow() const noexcept { return mirrors(); }
+
     /** Sends what sendTree has kept. Also from the timer, every 20 ms, and
         before a record of the stream so that the two stay in order. */
     void flushTree()

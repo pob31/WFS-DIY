@@ -220,7 +220,15 @@ OSCManager::OSCManager(WFSValueTreeState& valueTreeState)
     };
     // /remoteInput/<param> <ch> inc|dec <step>, the tablet's nudges
     ingestClassifier.stepWords = { "inc", "dec" };
-    pairIngestQueue = std::make_unique<OSCIngestQueue>(ingestClassifier);      // the same rules, for the stream
+    {
+        // The same rules, for the stream. And the mirror's frames stand in
+        // the way as a start does: a value that came before one is acted on
+        // before it, never merged into one that came after.
+        auto pairClassifier = ingestClassifier;
+        for (const char* address : { "/pair/tree", "/pair/cmd", "/pair/file" })
+            pairClassifier.barrierAddresses.push_back (address);
+        pairIngestQueue = std::make_unique<OSCIngestQueue>(std::move (pairClassifier));
+    }
     ingestQueue = std::make_unique<OSCIngestQueue>(std::move(ingestClassifier));
 
     // A WHOLE SNAPSHOT AT ONCE (Go.dot namespace draft 88): a cue Go.dot fires
@@ -775,6 +783,12 @@ int OSCManager::pairStreamWaitingInQueue() const
 bool OSCManager::pushPairStreamItem (const juce::MemoryBlock& bytes, const juce::String& senderIP, int senderPort,
                                      int port, ConnectionMode transport)
 {
+    // A record is a message a controller sent, never one of the link's own
+    // frames: those come by pushPairTreeItem and nothing else
+    if (senderIP == pairMirrorSender()
+        || (bytes.getSize() >= 6 && std::memcmp (bytes.getData(), "/pair/", 6) == 0))
+        return false;
+
     // Under the gate's lock: the record is taken and queued, or the gate has
     // begun to open and it is not. Never half of each.
     return pairGate.stream (bytes.getData(), bytes.getSize(), senderIP, juce::Time::getMillisecondCounter(),
@@ -790,7 +804,7 @@ void OSCManager::pushPairTreeItem (const juce::MemoryBlock& frame)
     // No rule of the queue knows this address: it waits its turn among the
     // stream's records, and nothing is merged into it
     ++pairStreamPushed;
-    pairIngestQueue->push (frame, "pair", 0, ConnectionMode::TCP, 0);
+    pairIngestQueue->push (frame, pairMirrorSender(), 0, ConnectionMode::TCP, 0);
 }
 
 void OSCManager::pumpPairReplay()
@@ -2215,8 +2229,12 @@ void OSCManager::dispatchIngestedItem(const juce::MemoryBlock& data,
         && pairGate.takeBack (data, senderIP, port, transport, ingestQueue->getDispatchingSenderPort()))
         return;
 
+    // The mirror's frames are known by where they came from, not by their
+    // address alone
+    const bool ofTheMirror = fromPair && senderIP == pairMirrorSender();
+
     // A batch of the other machine's local edits, in its turn
-    if (fromPair && Pair::TreeCodec::isRecord (static_cast<const char*> (data.getData()), static_cast<int> (data.getSize())))
+    if (ofTheMirror && Pair::TreeCodec::isRecord (static_cast<const char*> (data.getData()), static_cast<int> (data.getSize())))
     {
         juce::int32 counter = 0;
         const char* batch = nullptr;
@@ -2228,7 +2246,7 @@ void OSCManager::dispatchIngestedItem(const juce::MemoryBlock& data,
     }
 
     // A command or a file of the other machine's, in its turn
-    if (fromPair && data.getSize() > 6 && std::memcmp (data.getData(), "/pair/", 6) == 0)
+    if (ofTheMirror)
     {
         try
         {
@@ -3084,7 +3102,7 @@ void OSCManager::queuePosition (int channelIndex, int axis, float value, const j
 void OSCManager::runInArrivalOrder (std::function<void()> command)
 {
     juce::MessageManager::callAsync ([this, before = closeParamBatch(), command = std::move (command)]
-    {
+    { const Pair::NetworkWriteScope fromNetwork;
         applyParamBatch (*before);
         command();
     });
@@ -3152,6 +3170,10 @@ void OSCManager::drainPendingParamUpdates()
 
 void OSCManager::applyParamBatch (ParamBatch& batch)
 {
+    // Every update in a batch came with a message of the network: the other
+    // machine of a pair makes the same writes from the same messages
+    const Pair::NetworkWriteScope fromNetwork;
+
     std::map<juce::String, PendingParamUpdate> updates;
     std::map<int, ParamBatch::Position> positions;
     {
@@ -3901,7 +3923,7 @@ void OSCManager::handleStandardOSCMessage(const juce::OSCMessage& message,
 
             juce::MessageManager::callAsync([this, parsed, origin = originOf (senderIP), domain,
                                              transactionName, isCountWrite]()
-            {
+            { const Pair::NetworkWriteScope fromNetwork;
                 // THE GUARD IS RE-READ HERE, WHERE THE WRITE ACTUALLY HAPPENS.
                 // The test above runs on the ingest thread and this lambda runs
                 // later on the message thread, so an operator who pressed Start
@@ -4048,7 +4070,7 @@ void OSCManager::handleRemoteInputMessage(const juce::OSCMessage& message,
         {
             // Channel selection from Android app - send all params back
             juce::MessageManager::callAsync([this, channelId = parsed.channelId, tablet = fromTablet]()
-            {
+            { const Pair::NetworkWriteScope fromNetwork;
                 // The tablet addressed this channel by number and the dump we send
                 // back is keyed by it, so the numbering is now externally observed.
                 state.markChannelNumbersUserOwned("Remote channel select");
@@ -4487,7 +4509,7 @@ void OSCManager::handleArrayAdjustMessage(const juce::OSCMessage& message)
         }
 
         juce::MessageManager::callAsync([this, mute]()
-        {
+        { const Pair::NetworkWriteScope fromNetwork;
             state.getArrayMutes().setMuted(mute.arrayId, mute.muted);
         });
         return;
@@ -4565,7 +4587,7 @@ void OSCManager::handleClusterMoveMessage(const juce::OSCMessage& message)
     // Coalesce: one callAsync in flight, for all the clusters
     if (! std::exchange(clusterMoveAsyncPending, true))
         juce::MessageManager::callAsync([this]()
-        {
+        { const Pair::NetworkWriteScope fromNetwork;
             for (const auto& [clusterId, move] : std::exchange(pendingClusterMoves, {}))
                 applyClusterMove(clusterId, move);
 
@@ -4901,7 +4923,7 @@ void OSCManager::handleClusterCumulativeScaleRotationMessage(const juce::OSCMess
     // Coalesce: one callAsync in flight, for all the clusters
     if (! std::exchange(clusterGestureAsyncPending, true))
         juce::MessageManager::callAsync([this]()
-        {
+        { const Pair::NetworkWriteScope fromNetwork;
             clusterGestureAsyncPending = false;
             for (int id = 1; id <= 10; ++id)
                 applyClusterGesture(id);
@@ -5069,7 +5091,7 @@ void OSCManager::handleClusterLFOMessage(const juce::OSCMessage& message)
     if (address.endsWith ("lfoStopAll"))
     {
         juce::MessageManager::callAsync([this]()
-        {
+        { const Pair::NetworkWriteScope fromNetwork;
             for (int c = 1; c <= 10; ++c)
             {
                 auto lfoSection = state.getClusterLFOSection(c);
@@ -5098,7 +5120,7 @@ void OSCManager::handleClusterLFOMessage(const juce::OSCMessage& message)
         }
 
         juce::MessageManager::callAsync ([this, clusterId = shortFormCluster, presetIndex = presetNumber - 1]()
-        {
+        { const Pair::NetworkWriteScope fromNetwork;
             state.recallClusterLFOPreset (clusterId, presetIndex);
         });
         return;
@@ -5142,7 +5164,7 @@ void OSCManager::handleClusterLFOMessage(const juce::OSCMessage& message)
         if (presetNumber >= 1 && presetNumber <= 16)
         {
             juce::MessageManager::callAsync([this, clusterId, presetIndex = presetNumber - 1]()
-            {
+            { const Pair::NetworkWriteScope fromNetwork;
                 state.recallClusterLFOPreset(clusterId, presetIndex);
             });
         }
@@ -5211,7 +5233,7 @@ void OSCManager::handleClusterLFOMessage(const juce::OSCMessage& message)
     }
 
     juce::MessageManager::callAsync([this, clusterId, paramId = it->second, value]()
-    {
+    { const Pair::NetworkWriteScope fromNetwork;
         state.setClusterLFOParameter (clusterId, paramId, value);
     });
 }
@@ -7818,7 +7840,7 @@ void OSCManager::handleADMOSCMessage (const juce::OSCMessage& message)
     // callback: a message that moves one axis takes the other two from the tree,
     // and an /x and a /y that arrive together must each see what the other did.
     juce::MessageManager::callAsync ([this, channelIndex, parsed]
-    {
+    { const Pair::NetworkWriteScope fromNetwork;
         applyADMOSCPosition (channelIndex, parsed);
     });
 }

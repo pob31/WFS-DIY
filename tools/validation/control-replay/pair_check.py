@@ -75,6 +75,7 @@ import re
 import shutil
 import socket
 import struct
+import subprocess
 import sys
 import tempfile
 import threading
@@ -1091,6 +1092,32 @@ def main() -> int:
                 counters = [args[0] for a, args in peer.frames if a in ("/pair/osc", "/pair/tree")]
                 check(counters == sorted(counters) and len(set(counters)) == len(counters) and counters[-1] == len(counters),
                       f"mirror (main): the stream and the mirror count as one ({counters[-6:]})")
+
+                # A datagram that claims to be one of the link's own frames is
+                # not streamed: on the backup it would stand for the main's word
+                records = len(peer.records())
+                osc.send_raw(encode("/pair/cmd", 1, "arrayMute", 5, 1))
+                osc.send_raw(encode("/pair/file", 1, "delete", "snapshots/inputs/x.xml", b""))
+                osc.send("/wfs/input/positionX", [("i", 1), ("f", 2.75)])
+                check(wait_value("/wfs/input/1/positionX", 2.75), "mirror (main): it goes on acting on the network")
+                time.sleep(0.4)
+                inner = [r[5].split(b"\0", 1)[0] for r in peer.records()[records:]]
+                check(inner == [b"/wfs/input/positionX"], f"mirror (main): a datagram with an address of the link's own is not streamed ({inner})")
+
+                # A snapshot recalled by a message: each machine recalls its own.
+                # Sent over as edits too, it would land after the values the
+                # same cue sets next, and put them back.
+                run.app.tool_confirmed("snapshot_store", {"name": "Pair Recall"})
+                run.app.tool("output_position_set_x", {"output_id": 1, "value": 3.25})
+                osc.send("/wfs/input/positionX", [("i", 1), ("f", -1.5)])
+                check(wait_value("/wfs/input/1/positionX", -1.5), "mirror (main): a value moved away from the snapshot's")
+                time.sleep(0.5)
+                before = len(tree_changes(peer))
+                osc.send("/wfs/input/snapshot/load", [("s", "Pair Recall")])
+                check(wait_value("/wfs/input/1/positionX", 2.75, 6.0), "mirror (main): a snapshot recalled by a message is recalled")
+                time.sleep(1.0)
+                later = tree_changes(peer)[before:]
+                check(later == [], f"mirror (main): and none of what it wrote is sent as an edit ({len(later)} change(s))")
             finally:
                 run.end()
                 peer.close()
@@ -1189,31 +1216,39 @@ def main() -> int:
                 peer.send("/pair/cmd", 4, "otomo", 0, 0, 99)
                 check(run.wait("names input 99, which this show does not have"), "mirror (told): one for an input this show does not have is said")
 
+                # The same words inside a record of the stream are a controller's
+                # datagram, not the main's word: not acted on
+                peer.record(40, encode("/pair/cmd", 41, "arrayMute", 5, 1))
+                peer.send("/pair/cmd", 42, "arrayMute", 6, 1)
+                check(run.wait("Pair: array 6 muted, as on the other computer"), "mirror (told): the stream goes on")
+                check("Pair: array 5 muted" not in run.text(), "mirror (told): a record that carries one of the link's own addresses is not taken for the main's word")
+
+                check(snapshot_file is not None, "mirror (told): a snapshot's file captured from the main to work with")
                 if snapshot_file is not None:
                     import zlib
-                    peer.send("/pair/file", 5, "put", "snapshots/inputs/From Main.xml", zlib.compress(snapshot_file))
+                    peer.send("/pair/file", 45, "put", "snapshots/inputs/From Main.xml", zlib.compress(snapshot_file))
                     target = wfs.parent / "snapshots" / "inputs" / "From Main.xml"
                     check(run.wait("snapshots/inputs/From Main.xml written, as on the other computer") and target.is_file()
                           and target.read_bytes() == snapshot_file,
                           "mirror (told): a snapshot's file from the main is written into this show, byte for byte")
                     names = run.app.tool("snapshot_list", {})
                     check("From Main" in str(names), "mirror (told): and is in the list of snapshots")
-                    peer.send("/pair/file", 6, "put", "../outside.xml", zlib.compress(snapshot_file))
-                    peer.send("/pair/file", 7, "put", "snapshots/../../outside.xml", zlib.compress(snapshot_file))
+                    peer.send("/pair/file", 46, "put", "../outside.xml", zlib.compress(snapshot_file))
+                    peer.send("/pair/file", 47, "put", "snapshots/../../outside.xml", zlib.compress(snapshot_file))
                     check(run.wait("is not taken (../outside.xml)") and run.wait("is not taken (snapshots/../../outside.xml)")
                           and not (wfs.parent.parent / "outside.xml").exists() and not (wfs.parent / "outside.xml").exists(),
                           "mirror (told): a file that is not a snapshot inside the show is not taken")
-                    peer.send("/pair/file", 8, "delete", "snapshots/inputs/From Main.xml", b"")
+                    peer.send("/pair/file", 48, "delete", "snapshots/inputs/From Main.xml", b"")
                     check(run.wait("snapshots/inputs/From Main.xml removed") and not target.exists(),
                           "mirror (told): and is removed when the main removes it")
 
                 before = (wfs.parent / "inputs.xml").stat().st_mtime
                 time.sleep(1.1)
-                peer.send("/pair/cmd", 9, "store", "system.xml", "network.xml", "inputs.xml", "outputs.xml", "reverbs.xml", "effects.xml")
+                peer.send("/pair/cmd", 49, "store", "system.xml", "network.xml", "inputs.xml", "outputs.xml", "reverbs.xml", "effects.xml")
                 check(run.wait("Pair: stored as the other computer did") and (wfs.parent / "inputs.xml").stat().st_mtime > before,
                       "mirror (told): Store on the main stores this show too")
                 with peer.lock:
-                    back = [a for a, _args in peer.frames if a in ("/pair/cmd", "/pair/file")]
+                    back = [a for a, _args in peer.frames if a in ("/pair/cmd", "/pair/file", "/pair/tree")]
                 check(back == [], f"mirror (told): none of it is told back ({back})")
 
                 # What was muted is muted when this machine speaks to the tablet
@@ -1244,6 +1279,7 @@ def main() -> int:
                 peer.beating = True
                 check(run.wait("Pair: gate closed"), "mirror (backup): follows")
 
+                check(captured is not None, "mirror (backup): a change captured from the main to work with")
                 if captured is not None:
                     change = captured.replace(struct.pack("<d", 4.25), struct.pack("<d", 3.75))
                     peer.send("/pair/tree", 1, struct.pack(">I", len(change)) + change)
@@ -1261,6 +1297,25 @@ def main() -> int:
                 run.app.tool("output_position_set_x", {"output_id": 1, "value": 2.25})
                 check(wait_value(ox, 2.25), "mirror (backup): an edit made here is applied here")
                 check(change_of(peer, "outputPositionX", 2.25) is not None, "mirror (backup): and goes up to the main")
+
+                # Another show opened here (a second launch hands it to this
+                # one): its saved values are not edits, and none goes up
+                other = show_with_tablet()
+                outputs = other.parent / "outputs.xml"
+                text = outputs.read_text(encoding="utf-8")
+                marked = re.sub(r'outputPositionX="[^"]*"', 'outputPositionX="-7.5"', text, count=1)
+                assert marked != text, "the fixture's outputs.xml has no outputPositionX to change"
+                outputs.write_text(marked, encoding="utf-8")
+                time.sleep(0.5)
+                before = len(tree_changes(peer))
+                subprocess.Popen([str(exe), str(other)], cwd=str(exe.parent)).wait(timeout=30)
+                check(run.wait("Opening project from: " + str(other.parent), 15.0), "mirror (backup): another show is opened here")
+                check(wait_value(ox, -7.5, 10.0), f"mirror (backup): and is in this machine's state ({value_of(ox)})")
+                time.sleep(1.0)
+                later = tree_changes(peer)[before:]
+                check(later == [], f"mirror (backup): none of what the show's files hold goes up to the main ({len(later)} change(s))")
+                check(run.wait("Pair: the layout of the show changed here (a show's files were opened)", 3.0),
+                      "mirror (backup): and it says that the two are out of step")
             finally:
                 run.end()
                 if peer is not None:
