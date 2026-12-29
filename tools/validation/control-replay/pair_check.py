@@ -880,12 +880,18 @@ def main() -> int:
                 check(wait_value(x, 2.5), "lead: it acts on a message")
                 time.sleep(0.3)
                 got = peer.records()
-                with peer.lock:
-                    sent_before = len([1 for adr, _args in peer.frames if adr in ("/pair/seat", "/pair/cmd", "/pair/file", "/pair/tree")])
-                check(len(got) == 1 and got[0][0] == sent_before + 1 and got[0][1] == "127.0.0.1" and got[0][3] == common.OSC_UDP_PORT
-                      and got[0][4] == 0 and got[0][5] == a,
-                      f"lead: and sends one record of it: the next counter (the show went first), the sender, the port, UDP, "
-                      f"the bytes ({[r[:5] for r in got]})")
+
+                def counted():
+                    # Everything that counts, in the order it came: records of the stream, and
+                    # whatever else the main sends of its own accord (the list of its media files)
+                    with peer.lock:
+                        return [args[0] for adr, args in peer.frames
+                                if adr in ("/pair/osc", "/pair/seat", "/pair/cmd", "/pair/file", "/pair/tree")]
+
+                check(len(got) == 1 and counted() == list(range(1, len(counted()) + 1)) and got[0][1] == "127.0.0.1"
+                      and got[0][3] == common.OSC_UDP_PORT and got[0][4] == 0 and got[0][5] == a,
+                      f"lead: and sends one record of it: the next counter, the sender, the port, UDP, "
+                      f"the bytes ({[r[:5] for r in got]}; counters {counted()})")
                 check(got and got[0][2] == osc.sock.getsockname()[1],
                       f"lead: with the port it was sent from ({got[0][2] if got else None})")
 
@@ -898,7 +904,7 @@ def main() -> int:
                 check(wait_value(x, 1.75), "lead: it acts on a bundle")
                 time.sleep(0.3)
                 got = peer.records()
-                check(len(got) == 2 and got[1][0] == got[0][0] + 1 and got[1][5] == bundle, "lead: and sends it whole, as one record")
+                check(len(got) == 2 and got[1][0] > got[0][0] and got[1][5] == bundle, "lead: and sends it whole, as one record")
 
                 # A burst on one value: merged before it is acted on, so fewer
                 # records than messages, and the last value last
@@ -912,8 +918,7 @@ def main() -> int:
                 got = peer.records()
                 check(2 < len(got) < 302 and got[-1][5] == last,
                       f"lead: a burst on one value goes down merged, its last value last ({len(got) - 2} records for 300 messages)")
-                counters = [r[0] for r in got]
-                check(counters == list(range(counters[0], counters[0] + len(got))), "lead: the counter goes up by one")
+                check(counted() == list(range(1, len(counted()) + 1)), f"lead: the counter goes up by one ({len(counted())} counted)")
 
                 # Records larger than the link's send buffer takes at once: none
                 # lost, none out of order, each one whole
