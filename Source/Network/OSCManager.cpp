@@ -1897,6 +1897,15 @@ void OSCManager::timerCallback()
 
     auto now = juce::Time::currentTimeMillis();
 
+    // W4: where the other processor of the pair is, every ten seconds (a Go.dot
+    // started after this one, or one that lost it, has it again by then)
+    if (! holding && goDotPairRole.isNotEmpty() && goDotPairHost.isNotEmpty() && hasGoDotTarget()
+        && now - goDotPairSentRepeatMs > 10000)
+    {
+        goDotPairSentRepeatMs = now;
+        sendGoDotPair();
+    }
+
     // Once per change of the channel list, which arrives a channel at a time
     if (! holding && goDotChannelsChangedMs > 0 && now - goDotChannelsChangedMs > 300)
     {
@@ -6026,6 +6035,39 @@ void OSCManager::sendRemotePing(int targetIndex)
     msg.addInt32(seqNum);
     msg.addInt32(kRemoteProtocolVersion);
     sendMessage(targetIndex, msg);
+    sendRemotePair(targetIndex);
+}
+
+void OSCManager::sendRemotePair(int targetIndex)
+{
+    // Only a processor that is half of a pair says it: a tablet that hears
+    // nothing of the kind has one processor, as before
+    if (pairForRemotes.role.isEmpty() || targetIndex < 0 || targetIndex >= MAX_TARGETS)
+        return;
+
+    juce::OSCMessage msg("/remote/pair");
+    msg.addString(pairForRemotes.role);
+    msg.addString(pairForRemotes.state);
+    msg.addInt32(pairForRemotes.linked ? 1 : 0);
+    msg.addInt32(pairForRemotes.inStep);
+    msg.addString(pairForRemotes.alarm);
+    sendMessage(targetIndex, msg);
+}
+
+void OSCManager::setPairForRemotes(const juce::String& role, const juce::String& state, bool linked, int inStep,
+                                   const juce::String& alarm)
+{
+    const PairForRemotes now { role, state, alarm.substring (0, 300), linked, juce::jlimit (-1, 1, inStep) };
+    if (now == pairForRemotes)
+        return;
+
+    pairForRemotes = now;
+
+    // On a change, to every tablet that is there (the others get it with their next ping)
+    for (int i = 0; i < MAX_TARGETS; ++i)
+        if (targetConfigs[static_cast<size_t>(i)].protocol == Protocol::Remote
+            && remoteStates[static_cast<size_t>(i)].phase == RemoteConnectionState::Phase::Connected)
+            sendRemotePair(i);
 }
 
 void OSCManager::sendRemoteHeartbeat(int targetIndex)
@@ -6040,6 +6082,7 @@ void OSCManager::sendRemoteHeartbeat(int targetIndex)
     juce::OSCMessage msg("/remote/heartbeat");
     msg.addInt32(seqNum);
     sendMessage(targetIndex, msg);
+    sendRemotePair(targetIndex);
 }
 
 void OSCManager::handleRemotePong(int targetIndex, int sequenceNumber, int remoteVersion)
@@ -7683,6 +7726,62 @@ void OSCManager::declareToGoDot()
         goDotLastDeclareMs = juce::Time::currentTimeMillis();
         goDotDeclareAnswered = false;
     }
+
+    // And where the other processor of the pair is, after the declare it
+    // belongs to (W4)
+    sendGoDotPair();
+}
+
+void OSCManager::setPairForGoDot (const juce::String& role, const juce::String& peerHost, int peerPort, int peerQueryPort)
+{
+    if (role == goDotPairRole && peerHost == goDotPairHost && peerPort == goDotPairPort && peerQueryPort == goDotPairQueryPort)
+        return;
+
+    goDotPairRole = role;
+    goDotPairHost = peerHost;
+    goDotPairPort = peerPort;
+    goDotPairQueryPort = peerQueryPort;
+    sendGoDotPair();
+}
+
+void OSCManager::sendGoDotPair()
+{
+    // The machine that sends is the one Go.dot talks to; and there is nothing
+    // to say before the other one is known
+    if (pairHolding.load() || goDotPairRole.isEmpty() || goDotPairHost.isEmpty())
+        return;
+
+    const auto message = GoDot::pairMessage (goDotPairRole, goDotPairHost, goDotPairPort, goDotPairQueryPort);
+    bool sent = false;
+
+    for (int i = 0; i < MAX_TARGETS; ++i)
+    {
+        const auto& config = targetConfigs[static_cast<size_t>(i)];
+        if (config.protocol == Protocol::GoDot && config.txEnabled)
+        {
+            sendMessageDirect (i, message);
+            sent = true;
+        }
+    }
+
+    if (! sent)
+        return;
+
+    goDotPairSentRepeatMs = juce::Time::currentTimeMillis();    // ten seconds from the last one, whatever sent it
+
+    // Never answered, three times over: a Go.dot that does not know of pairs.
+    // Said once; it works on with the processor that declares.
+    if (goDotPairSentMs != 0 && ! goDotPairAnswered && ! goDotPairUnknownSaid
+        && juce::Time::currentTimeMillis() - goDotPairSentMs > 3 * GoDot::answerTimeoutMs)
+    {
+        goDotPairUnknownSaid = true;
+        logger.logText ("Go.dot does not answer about the pair of processors: an older Go.dot, which works with the one that declares");
+        WFSLogger::getInstance().logWarning ("Pair: Go.dot does not answer about the pair of processors (an older version): "
+                                             "it works with the processor that declares, and must be pointed at the other one by hand after a takeover");
+    }
+
+    if (goDotPairSentMs == 0 || goDotPairAnswered)
+        goDotPairSentMs = juce::Time::currentTimeMillis();
 }
 
 void OSCManager::notifySnapshotsChanged()
@@ -7770,6 +7869,17 @@ void OSCManager::sendToGoDot (const GoDot::Cue& cue, std::function<void (const G
 void OSCManager::handleGoDotAnswer (const juce::OSCMessage& message, const juce::String& senderIP)
 {
     const auto answer = GoDot::readAnswer (message);
+
+    if (answer.isPaired())
+    {
+        // W4: Go.dot knows both processors of the pair
+        if (! goDotPairAnswered)
+            WFSLogger::getInstance().logInfo ("Pair: Go.dot at " + senderIP + " knows both processors (" + answer.outcome + ")");
+        goDotPairAnswered = true;
+        goDotPairUnknownSaid = false;
+        logger.logText ("Go.dot at " + senderIP + ": " + answer.address + " " + answer.id + " " + answer.outcome);
+        return;
+    }
 
     if (! answer.isCaptured())
     {

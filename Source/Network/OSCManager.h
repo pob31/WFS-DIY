@@ -139,6 +139,17 @@ public:
         not what they were; `onPairCommandAsked` gets /wfs/pair/takeOver,
         handOver, keep and realign as they arrive, past the source filter,
         with the sender's address. Message thread. */
+    /** W3: what this machine is in its pair, for the tablets (`/remote/pair`).
+        Sent to every connected tablet when it changes, and after every ping
+        and heartbeat; nothing with an empty role. Message thread. */
+    void setPairForRemotes (const juce::String& role, const juce::String& state, bool linked, int inStep, const juce::String& alarm);
+
+    /** W4: where the other processor of this machine's pair takes its control
+        messages, for Go.dot (`/godot/cmd/mount/pair`). Said by the machine
+        that sends, after each declare, every ten seconds and when it changes;
+        nothing with an empty role or host. Message thread. */
+    void setPairForGoDot (const juce::String& role, const juce::String& peerHost, int peerPort, int peerQueryPort);
+
     std::function<std::vector<std::pair<juce::String, juce::var>>()> pairValuesProvider;
     std::function<void (const juce::String& command, const juce::String& senderIP)> onPairCommandAsked;
     void pairValuesChanged();
@@ -1184,6 +1195,27 @@ private:
     // its own, with the same rules, drained on the message thread as the other
     std::unique_ptr<OSCIngestQueue> pairIngestQueue;
     std::map<juce::String, juce::var> pairValuesPushed;     // /wfs/pair/<name> as OSCQuery's listeners last had them
+
+    struct PairForRemotes
+    {
+        juce::String role, state, alarm;
+        bool linked = false;
+        int inStep = -1;
+        bool operator== (const PairForRemotes& o) const
+        {
+            return role == o.role && state == o.state && alarm == o.alarm && linked == o.linked && inStep == o.inStep;
+        }
+    };
+    PairForRemotes pairForRemotes;
+    void sendRemotePair (int targetIndex);
+
+    juce::String goDotPairRole, goDotPairHost;
+    int goDotPairPort = 0, goDotPairQueryPort = 0;
+    juce::int64 goDotPairSentMs = 0;        // when the pair was last told to Go.dot; 0: not yet
+    bool goDotPairAnswered = false;         // Go.dot answered /godot/paired at least once
+    bool goDotPairUnknownSaid = false;      // that it never did, said once
+    juce::int64 goDotPairSentRepeatMs = 0;
+    void sendGoDotPair();
     std::atomic<juce::uint64> pairStreamPushed { 0 };
     int pairStreamWaitingInQueue() const;
 

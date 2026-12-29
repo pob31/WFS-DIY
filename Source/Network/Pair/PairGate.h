@@ -43,7 +43,9 @@ namespace Pair
     operator's own "find device". */
 inline bool sendsWhileHolding (const juce::String& address)
 {
-    return address == "/remote/ping" || address == "/remote/heartbeat"
+    // (/remote/pair: what this machine is in its pair, for a tablet that
+    // listens to both and shows the one that sends)
+    return address == "/remote/ping" || address == "/remote/heartbeat" || address == "/remote/pair"
         || address == "/remote/disconnect" || address == "/findDevice";
 }
 

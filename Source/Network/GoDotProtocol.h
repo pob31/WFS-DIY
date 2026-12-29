@@ -38,11 +38,14 @@ namespace WFSNetwork::GoDot
     inline constexpr const char* declaredAddress  = "/godot/declared";
     inline constexpr const char* describedAddress = "/godot/described";
     inline constexpr const char* capturedAddress  = "/godot/captured";
+    inline constexpr const char* pairAddress      = "/godot/cmd/mount/pair";
+    inline constexpr const char* pairedAddress    = "/godot/paired";
 
     /** Go.dot's answers all live under /godot/; nothing else WFS-DIY receives does. */
     inline bool isAnswer (const juce::String& address)
     {
-        return address == declaredAddress || address == describedAddress || address == capturedAddress;
+        return address == declaredAddress || address == describedAddress || address == capturedAddress
+            || address == pairedAddress;
     }
 
     /** A datagram never grows past this: the family's ceiling (WFS-DIY's own
@@ -232,6 +235,26 @@ namespace WFSNetwork::GoDot
         return message;
     }
 
+    /** /godot/cmd/mount/pair "/wfs" <role> <peerHost> <peerPort> <peerQueryPort>
+
+        A main and a backup processor (Network/Pair/, the plan's wire W4):
+        the processor that sends tells Go.dot where the other one of its pair
+        takes its control messages, right after each declare and every ten
+        seconds. Go.dot keeps both hosts on the one device, sends every
+        datagram to both and reads from the one that declares. It answers
+        /godot/paired <id> <outcome>. A Go.dot that does not know the command
+        answers nothing, and goes on with the one processor that declares. */
+    inline juce::OSCMessage pairMessage (const juce::String& role, const juce::String& peerHost, int peerPort, int peerQueryPort)
+    {
+        juce::OSCMessage message (pairAddress);
+        message.addString (prefix);
+        message.addString (role);
+        message.addString (peerHost);
+        message.addInt32 (peerPort);
+        message.addInt32 (peerQueryPort);
+        return message;
+    }
+
     /** The bytes an OSC string takes on the wire: its UTF-8, a terminator, padded to four. */
     inline int oscStringBytes (const juce::String& text)
     {
@@ -318,6 +341,7 @@ namespace WFSNetwork::GoDot
         bool isCaptured()  const { return address == capturedAddress; }
         bool isDeclared()  const { return address == declaredAddress; }
         bool isDescribed() const { return address == describedAddress; }
+        bool isPaired()    const { return address == pairedAddress; }
 
         /** Created, updated or appended: anything else is a refusal's reason. */
         bool landed() const

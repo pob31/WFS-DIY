@@ -16600,7 +16600,20 @@ void MainComponent::showPairStatus()
         networkTab->getRedundancyPanel().setStatus (status);
 
     if (oscManager != nullptr)
+    {
         oscManager->pairValuesChanged();
+
+        // W3, for the tablets: what this machine is, whether it holds the same
+        // show as the other (as the one that follows found it), what to know
+        const bool follows = status.state == Pair::State::following;
+        oscManager->setPairForRemotes (status.paired() ? juce::String (Pair::toString (status.role)) : juce::String(),
+                                       Pair::toString (status.state), status.linked,
+                                       ! status.linked ? -1 : follows ? status.inStep : status.peerInStep, status.alarm);
+
+        // W4, for Go.dot: where the other processor is, once it is known
+        oscManager->setPairForGoDot (status.paired() ? juce::String (Pair::toString (status.role)) : juce::String(),
+                                     status.linked ? status.peerHost : juce::String(), status.peerUdpPort, status.peerQueryPort);
+    }
 }
 
 //==============================================================================

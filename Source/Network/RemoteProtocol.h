@@ -82,6 +82,16 @@ namespace WFSNetwork
 //         ",ii" (speakersRev, shapesRev) repeats every 2 s, and a tablet
 //         holding another revision asks with /remote/map/request ",i" mask
 //         (1 speakers, 2 shapes), answered to it alone, at most every 250 ms.
+//       - a main and a backup processor (Network/Pair/): /remote/pair ",ssiis"
+//         role ("main" | "backup"), state ("alone" | "leading" | "following" |
+//         "waiting" | "bothSending"), linked (0/1), in step (1, 0, -1 not
+//         known), alarm (one sentence, empty when nothing). Sent by each
+//         processor of a pair after every /remote/ping and /remote/heartbeat
+//         and when any of it changes; a processor with no role never sends it.
+//         The one that follows or waits keeps the handshake with each tablet
+//         and sends nothing else: no dump, no visualisation, no echo. A tablet
+//         set for two processors shows the one whose state is alone, leading
+//         or bothSending, and is dumped to by the one that takes over.
 constexpr int kRemoteProtocolVersion = 4;
 
 } // namespace WFSNetwork

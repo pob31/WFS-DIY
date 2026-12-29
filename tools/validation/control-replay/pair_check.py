@@ -72,6 +72,15 @@ the stream's records, /pair/osc.
               takes its control messages; /wfs/pair/takeOver, handOver and
               realign over OSC do what the buttons do, and are refused where
               the buttons would be; a computer with no role says so
+  w3          the pair for the tablets (stage R7): /remote/pair after every
+              ping and heartbeat and on a change, from a backup that waits,
+              follows and takes over, with what it is and its alarm; never
+              from a computer with no role
+  w4          the pair for Go.dot (stage R7): the processor that sends tells
+              Go.dot where the other one takes its control messages, after its
+              declare and every ten seconds, and takes Go.dot's answer; one
+              that follows says nothing to Go.dot; a Go.dot that never answers
+              is said to be an older one
   stall       the app as MAIN over a mock backup that stops reading: the main
               goes on with the show and gives the link up by itself
   hold        the app as MAIN with a show and a tablet: sending, an edit
@@ -346,7 +355,7 @@ class Run:
         time.sleep(1.5)
 
 
-HANDSHAKE = {"/remote/ping", "/remote/heartbeat", "/remote/disconnect"}
+HANDSHAKE = {"/remote/ping", "/remote/heartbeat", "/remote/disconnect", "/remote/pair"}
 
 
 def tree_changes(peer: "Peer") -> list[bytes]:
@@ -641,7 +650,8 @@ def main() -> int:
                 mark = tablet.mark()
                 time.sleep(7.5)
                 kept = {a for a, _t, _a in tablet.since(mark)}
-                check(kept == {"/remote/heartbeat"}, f"gate: the tablet's answers pass the gate, the handshake holds ({sorted(kept)})")
+                check(kept == {"/remote/heartbeat", "/remote/pair"},
+                      f"gate: the tablet's answers pass the gate, the handshake holds ({sorted(kept)})")
 
                 # The main falls silent. Sent well before its last frame and
                 # never in its stream (z): the main's to act on, left out.
@@ -2117,6 +2127,211 @@ def main() -> int:
             finally:
                 run.end()
                 osc.close()
+
+        if wanted("w3"):
+            def pairs(t, mark=0):
+                return [(tt, args) for a, tt, args in t.since(mark) if a == "/remote/pair"]
+
+            def wait_pair(t, wanted_state, mark=0, timeout=8.0):
+                deadline = time.monotonic() + timeout
+                while time.monotonic() < deadline:
+                    got = [args for _tt, args in pairs(t, mark) if args[1] == wanted_state]
+                    if got:
+                        return got[-1]
+                    time.sleep(0.1)
+                return None
+
+            # As BACKUP: waiting, following, taking over
+            ran += 1
+            tablet = MockTablet()
+            peer = None
+            run = Run(exe, as_backup, wfs=show_with_tablet())
+            try:
+                run.app.wait_for_oscquery()
+                check(tablet.wait_for(lambda msgs: any(a == "/remote/heartbeat" for a, _t, _a in msgs), 30.0) is not None,
+                      "w3 (backup): waiting, it shakes hands with the tablet")
+                said = wait_pair(tablet, "waiting")
+                check(said is not None and said[0] == "backup" and said[2] == 0 and said[3] == -1 and "main" in said[4].lower(),
+                      f"w3 (backup): and tells it that it is a backup that waits, with what to know ({said})")
+                check(pairs(tablet) and pairs(tablet)[-1][0].lstrip(",") == "ssiis", f"w3 (backup): as two texts, two numbers and a text ({pairs(tablet)[-1][0]})")
+
+                # After every ping and heartbeat
+                mark = tablet.mark()
+                time.sleep(4.5)
+                later = [a for a, _tt, _args in tablet.since(mark)]
+                beats = len([a for a in later if a in ("/remote/heartbeat", "/remote/ping")])
+                check(beats >= 1 and later.count("/remote/pair") == beats,
+                      f"w3 (backup): once after every ping and heartbeat ({beats} of them, {later.count('/remote/pair')} of it)")
+                check(said_beyond_handshake(tablet, 0) == [], f"w3 (backup): and still nothing else ({said_beyond_handshake(tablet, 0)[:5]})")
+
+                # A change is said at once
+                peer = Peer(as_main=True)
+                check(peer.connect(), "w3 (backup): it dials its main")
+                peer.wait_frame("/pair/hello")
+                peer.hello("main", sending=1, fresh=0)
+                peer.beating = True
+                mark = tablet.mark()
+                t0 = time.monotonic()
+                said = wait_pair(tablet, "following", mark, 6.0)
+                check(said is not None and said[0] == "backup" and said[2] == 1 and said[4] == "",
+                      f"w3 (backup): linked, it tells the tablet at once that it follows ({said}, {time.monotonic() - t0:.1f} s)")
+
+                # The main dies: it sends, and the tablet gets its state
+                peer.beating = False
+                peer.drop()
+                mark = tablet.mark()
+                said = wait_pair(tablet, "alone", mark, 8.0)
+                check(said is not None and said[2] == 0 and said[4] != "",
+                      f"w3 (backup): its main lost, it tells the tablet that it is the one that sends, and why ({said})")
+                check(tablet.wait_for(find_dump, 10.0) is not None, "w3 (backup): and gives it its whole state")
+            finally:
+                run.end()
+                if peer is not None:
+                    peer.close()
+                tablet.close()
+
+            # With no role: never
+            ran += 1
+            tablet = MockTablet()
+            run = Run(exe, [], wfs=show_with_tablet())
+            try:
+                run.app.wait_for_oscquery()
+                check(tablet.wait_for(find_dump, 30.0) is not None, "w3 (none): a tablet connects and gets its dump")
+                time.sleep(3.0)
+                check(pairs(tablet) == [], f"w3 (none): a computer with no role says nothing of a pair ({len(pairs(tablet))})")
+            finally:
+                run.end()
+                tablet.close()
+
+        if wanted("w4"):
+            from godot_mock import osc_message, parse_message
+
+            class MockGoDot:
+                """Go.dot's authoring port: answers a declare, and the pair when it knows of pairs."""
+
+                def __init__(self, knows_pairs: bool):
+                    self.knows_pairs = knows_pairs
+                    self.sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+                    self.sock.bind(("127.0.0.1", 8010))
+                    self.sock.settimeout(0.3)
+                    self.got = []           # (time, address, args)
+                    self.lock = threading.Lock()
+                    self.stop = False
+                    self.thread = threading.Thread(target=self._run, daemon=True)
+                    self.thread.start()
+
+                def _run(self):
+                    while not self.stop:
+                        try:
+                            data, (host, _port) = self.sock.recvfrom(65536)
+                            address, a = parse_message(data)
+                        except socket.timeout:
+                            continue
+                        except Exception:
+                            continue
+                        with self.lock:
+                            self.got.append((time.monotonic(), address, a))
+                        if address == "/godot/cmd/mount/declare" and len(a) >= 2:
+                            self.sock.sendto(osc_message("/godot/declared", "MCK00001", "updated"), (host, a[1]))
+                        elif address == "/godot/cmd/mount/pair" and self.knows_pairs:
+                            self.sock.sendto(osc_message("/godot/paired", "MCK00001", "updated"), (host, common.OSC_UDP_PORT))
+
+                def of(self, address):
+                    with self.lock:
+                        return [(t, a) for t, adr, a in self.got if adr == address]
+
+                def close(self):
+                    self.stop = True
+                    self.thread.join(timeout=2.0)
+                    self.sock.close()
+
+            def show_with_godot() -> Path:
+                wfs = show_with_tablet()
+                net = wfs.parent / "network.xml"
+                text = net.read_text(encoding="utf-8")
+                mine = ('<Target id="1" networkTSname="mock-tablet"', '<Target id="2" networkTSname="mock-godot" networkTSdataMode="0" '
+                        'networkTSip="127.0.0.1" networkTSport="8010" networkTSrxEnable="1" networkTStxEnable="1" '
+                        'networkTSProtocol="10" networkTSqlabPatch="1"/>\n      ')
+                assert mine[0] in text, "the fixture's network.xml is not laid out as expected"
+                net.write_text(text.replace(mine[0], mine[1] + mine[0], 1), encoding="utf-8")
+                return wfs
+
+            def wait_count(g, address, count, timeout):
+                deadline = time.monotonic() + timeout
+                while len(g.of(address)) < count and time.monotonic() < deadline:
+                    time.sleep(0.2)
+                return g.of(address)
+
+            # As MAIN, with a Go.dot that knows of pairs
+            ran += 1
+            godot = MockGoDot(knows_pairs=True)
+            peer = Peer(as_main=False)
+            run = Run(exe, as_main, wfs=show_with_godot())
+            try:
+                run.app.wait_for_oscquery()
+                check(len(wait_count(godot, "/godot/cmd/mount/declare", 1, 30.0)) >= 1, "w4 (main): it declares itself to Go.dot")
+                time.sleep(1.5)
+                check(godot.of("/godot/cmd/mount/pair") == [], "w4 (main): alone, it says nothing of a pair: there is no other one to name")
+
+                check(peer.connect(), "w4 (main): a backup dials it")
+                peer.wait_frame("/pair/hello")
+                peer.hello("backup", sending=0, fresh=1)
+                peer.beating = True
+                check(run.wait("Pair: Main - sending [leading] (link up)"), "w4 (main): leads")
+                peer.send("/pair/ports", "10.0.0.7", 8001, 5006)
+                deadline = time.monotonic() + 8.0
+                got = godot.of("/godot/cmd/mount/pair")
+                while not (got and got[-1][1][2] == "10.0.0.7") and time.monotonic() < deadline:
+                    time.sleep(0.2)
+                    got = godot.of("/godot/cmd/mount/pair")
+                check(got and got[-1][1] == ["/wfs", "main", "10.0.0.7", 8001, 5006],
+                      f"w4 (main): it tells Go.dot where the backup takes its control messages ({[a for _t, a in got][-2:]})")
+                check(run.wait("Pair: Go.dot at 127.0.0.1 knows both processors (updated)"), "w4 (main): and takes Go.dot's answer")
+
+                # Every ten seconds
+                count = len(godot.of("/godot/cmd/mount/pair"))
+                t0 = time.monotonic()
+                got = wait_count(godot, "/godot/cmd/mount/pair", count + 1, 14.0)
+                check(len(got) > count and 8.0 < got[-1][0] - got[count - 1][0] < 12.5,
+                      f"w4 (main): and says it again every ten seconds ({got[-1][0] - got[count - 1][0]:.1f} s)")
+
+                # It hands over: the one that follows says nothing to Go.dot
+                osc = common.OSCSender()
+                osc.send("/wfs/pair/handOver", [])
+                osc.close()
+                check(run.wait("Pair: Main - following [following] (handOver)"), "w4 (main): handed over, it follows")
+                time.sleep(1.0)
+                count = len(godot.of("/godot/cmd/mount/pair")) + len(godot.of("/godot/cmd/mount/declare"))
+                time.sleep(12.0)
+                after = len(godot.of("/godot/cmd/mount/pair")) + len(godot.of("/godot/cmd/mount/declare"))
+                check(after == count, f"w4 (main): following, it says nothing to Go.dot ({after - count} message(s) in 12 s)")
+            finally:
+                run.end()
+                peer.close()
+                godot.close()
+
+            # As MAIN, with a Go.dot that has never heard of pairs
+            ran += 1
+            godot = MockGoDot(knows_pairs=False)
+            peer = Peer(as_main=False)
+            run = Run(exe, as_main, wfs=show_with_godot())
+            try:
+                run.app.wait_for_oscquery()
+                check(len(wait_count(godot, "/godot/cmd/mount/declare", 1, 30.0)) >= 1, "w4 (older Go.dot): it declares itself")
+                check(peer.connect(), "w4 (older Go.dot): a backup dials it")
+                peer.wait_frame("/pair/hello")
+                peer.hello("backup", sending=0, fresh=1)
+                peer.beating = True
+                check(run.wait("Pair: Main - sending [leading] (link up)"), "w4 (older Go.dot): leads")
+                check(len(wait_count(godot, "/godot/cmd/mount/pair", 1, 8.0)) >= 1, "w4 (older Go.dot): it tells Go.dot of the pair")
+                check(run.wait("Pair: Go.dot does not answer about the pair of processors (an older version)", 25.0),
+                      "w4 (older Go.dot): no answer: it says that this Go.dot works with one processor")
+                time.sleep(11.0)
+                check(run.text().count("Go.dot does not answer about the pair") == 1, "w4 (older Go.dot): said once")
+            finally:
+                run.end()
+                peer.close()
+                godot.close()
 
         if wanted("stall"):
             ran += 1

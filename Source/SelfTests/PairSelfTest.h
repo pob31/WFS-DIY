@@ -1092,6 +1092,7 @@ inline void runGate (const Check& check)
 
     // What a machine that holds still says
     check (sendsWhileHolding ("/remote/ping") && sendsWhileHolding ("/remote/heartbeat") && sendsWhileHolding ("/remote/disconnect")
+               && sendsWhileHolding ("/remote/pair")
                && sendsWhileHolding ("/findDevice")
                && ! sendsWhileHolding ("/remote/dumpBegin") && ! sendsWhileHolding ("/wfs/input/positionX")
                && ! sendsWhileHolding ("/godot/cmd/mount/declare"),
