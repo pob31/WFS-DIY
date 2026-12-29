@@ -54,6 +54,11 @@ the stream's records, /pair/osc.
               channels change; as BACKUP, a show in step writes nothing, one
               that differs is taken value by value, one with other channels
               whole, and what could not be followed is asked for again
+  processing  processing runs with the leader's (stage R6): as BACKUP with no
+              audio device, a start asked by the main is tried, and the main
+              is told that it did not take; with --device, as MAIN a start and
+              a stop at the screen are told and are in the show it sends, and
+              as BACKUP the engine starts and stops with the main's
   stall       the app as MAIN over a mock backup that stops reading: the main
               goes on with the show and gives the link up by itself
   hold        the app as MAIN with a show and a tablet: sending, an edit
@@ -1554,6 +1559,113 @@ def main() -> int:
                 run.end()
                 if peer is not None:
                     peer.close()
+
+        if wanted("processing"):
+            def cmds(p, name):
+                with p.lock:
+                    return [args for a, args in p.frames if a == "/pair/cmd" and len(args) > 1 and args[1] == name]
+
+            def wait_cmd(p, name, count=1, timeout=8.0):
+                deadline = time.monotonic() + timeout
+                while len(cmds(p, name)) < count and time.monotonic() < deadline:
+                    time.sleep(0.1)
+                return cmds(p, name)
+
+            # As BACKUP with no audio device: asked to start, it tries, and says that it could not
+            ran += 1
+            peer = None
+            write_settings(base, NO_DEVICE, None, open_last=False)
+            run = Run(exe, as_backup, wfs=show_with_tablet())
+            try:
+                run.app.wait_for_oscquery()
+                check(run.wait("Configuration reloaded", 30.0), "processing (no device): its show is open")
+                peer = Peer(as_main=True)
+                check(peer.connect(), "processing (no device): it dials its main")
+                peer.wait_frame("/pair/hello")
+                peer.hello("main", sending=1, fresh=0)
+                peer.beating = True
+                check(run.wait("Pair: gate closed"), "processing (no device): follows")
+                peer.send("/pair/cmd", 1, "processing", 1)
+                check(run.wait("Pair: processing switched on, as on the other computer"), "processing (no device): the main starts, and it is asked to")
+                refused = wait_cmd(peer, "processingRefused")
+                check(refused and refused[0][2] == "no audio device is open",
+                      f"processing (no device): it tells the main that it did not start, and why ({refused})")
+                peer.send("/pair/cmd", 2, "processing", 0)
+                check(run.wait("Pair: processing switched off, as on the other computer"), "processing (no device): the main stops, and so does it")
+                check(cmds(peer, "processing") == [], "processing (no device): what it is asked is not told back")
+            finally:
+                run.end()
+                if peer is not None:
+                    peer.close()
+                write_settings(base, device, None, open_last=False)
+
+            if args.device is None:
+                print("SKIP processing with an engine: needs --device, an audio device that opens here", flush=True)
+            else:
+                # As MAIN: a start and a stop at the screen are told
+                ran += 1
+                peer = Peer(as_main=False)
+                run = Run(exe, as_main, {"WFS_TEST_PAIR_LOCAL": "processingon@24000,processingoff@30000"}, wfs=show_with_tablet())
+                try:
+                    run.app.wait_for_oscquery()
+                    check(peer.connect(), "processing (main): a backup dials it")
+                    peer.wait_frame("/pair/hello")
+                    peer.hello("backup", sending=0, fresh=1)
+                    peer.beating = True
+                    check(run.wait("Pair: Main - sending [leading] (link up)"), "processing (main): leads")
+                    check("TEST: at the screen" not in run.text(), "processing (main): linked before processing is started")
+
+                    got = wait_cmd(peer, "processing", 1, 40.0)
+                    check(got and got[0][2] == 1, f"processing (main): started at the screen, and the backup is told ({got})")
+                    check(run.wait("Starting audio engine:", 10.0), "processing (main): its engine runs")
+
+                    # The show it sends says so
+                    with peer.lock:
+                        before = len([1 for a, _args in peer.frames if a == "/pair/seat"])
+                    peer.send("/pair/cmd", 1, "realign", "the test asks")
+                    deadline = time.monotonic() + 6.0
+                    bits = None
+                    while bits is None and time.monotonic() < deadline:
+                        with peer.lock:
+                            shows = [args for a, args in peer.frames if a == "/pair/seat"]
+                        if len(shows) > before:
+                            bits = shows[-1][3]
+                        time.sleep(0.1)
+                    check(bits is not None and bits & (1 << 20), f"processing (main): the show it sends says that it is processing ({bits})")
+
+                    got = wait_cmd(peer, "processing", 2, 20.0)
+                    check(len(got) == 2 and got[1][2] == 0, f"processing (main): stopped at the screen, and the backup is told ({got})")
+                finally:
+                    run.end()
+                    peer.close()
+
+                # As BACKUP: the engine starts and stops with the main's
+                ran += 1
+                peer = None
+                run = Run(exe, as_backup, wfs=show_with_tablet())
+                try:
+                    run.app.wait_for_oscquery()
+                    check(run.wait("Audio device changed:", 30.0), "processing (backup): its audio device is open")
+                    peer = Peer(as_main=True)
+                    check(peer.connect(), "processing (backup): it dials its main")
+                    peer.wait_frame("/pair/hello")
+                    peer.hello("main", sending=1, fresh=0)
+                    peer.beating = True
+                    check(run.wait("Pair: gate closed"), "processing (backup): follows")
+                    check("Starting audio engine:" not in run.text(), "processing (backup): silent until the main says")
+
+                    peer.send("/pair/cmd", 1, "processing", 1)
+                    check(run.wait("Pair: processing switched on, as on the other computer") and run.wait("Starting audio engine:", 10.0),
+                          "processing (backup): the main starts, and its engine starts")
+                    time.sleep(3.5)
+                    check(cmds(peer, "processingRefused") == [], "processing (backup): nothing is refused")
+                    peer.send("/pair/cmd", 2, "processing", 0)
+                    check(run.wait("Pair: processing switched off, as on the other computer") and run.wait("Processing disabled", 6.0),
+                          "processing (backup): the main stops, and it stops")
+                finally:
+                    run.end()
+                    if peer is not None:
+                        peer.close()
 
         if wanted("stall"):
             ran += 1

@@ -3484,6 +3484,10 @@ MainComponent::MainComponent()
                     safe->muteReverbPre.store (true, std::memory_order_relaxed);
                 else if (what == "otomostart" && safe->automOtionProcessor != nullptr)
                     safe->automOtionProcessor->startClusterMotion (0);
+                else if (what == "processingon" && safe->systemConfigTab != nullptr)
+                    safe->systemConfigTab->requestStartProcessing();
+                else if (what == "processingoff" && safe->systemConfigTab != nullptr)
+                    safe->systemConfigTab->requestStopProcessing();
             });
         }
     }
@@ -15362,6 +15366,86 @@ void MainComponent::applyPairSwitches (int flags)
 }
 
 //==============================================================================
+// Stage R6: the follower's processing runs with the leader's
+
+void MainComponent::pollPairProcessing()
+{
+    const auto& status = pairManager.getStatus();
+    const int now = processingEnabled.load() ? 1 : 0;
+
+    if (now != pairProcessingSaid)
+    {
+        const bool first = pairProcessingSaid < 0;
+        pairProcessingSaid = now;
+
+        if (! first && status.linked && status.state == Pair::State::leading)
+        {
+            // The leader's processing, whoever switched it: the button, a
+            // controller, a change of the channel counts that stops it
+            pairManager.sendCommand ("/pair/cmd", [now] (juce::OSCMessage& m)
+            {
+                m.addString ("processing");
+                m.addInt32 (now);
+            });
+        }
+        else if (! first && status.linked && status.state == Pair::State::following
+                 && pairLeaderProcessing >= 0 && now != pairLeaderProcessing)
+        {
+            // Switched at this machine's own screen: not sent up (the backup's
+            // button must not be able to stop the main), and said
+            WFSLogger::getInstance().logWarning (juce::String ("Pair: processing was switched ") + (now ? "on" : "off")
+                                                 + " at this computer; on the one it follows it is " + (pairLeaderProcessing ? "on" : "off"));
+        }
+    }
+
+    // A start the leader asked for: did the engine start? If not, the leader is told
+    if (pairProcessingCheckMs != 0
+        && static_cast<juce::int32> (juce::Time::getMillisecondCounter() - pairProcessingCheckMs) >= 0)
+    {
+        pairProcessingCheckMs = 0;
+
+        if (status.state == Pair::State::following && pairLeaderProcessing == 1 && ! isProcessingActive())
+        {
+            const juce::String why = deviceManager.getCurrentAudioDevice() == nullptr ? "no audio device is open"
+                                                                                       : "the audio engine did not start";
+            WFSLogger::getInstance().logWarning ("Pair: processing is on on the other computer and did not start here: " + why);
+            pairManager.sendCommand ("/pair/cmd", [&why] (juce::OSCMessage& m)
+            {
+                m.addString ("processingRefused");
+                m.addString (why);
+            });
+        }
+    }
+}
+
+void MainComponent::applyPairProcessing (bool on)
+{
+    pairLeaderProcessing = on ? 1 : 0;
+
+    if (processingEnabled.load() == on || systemConfigTab == nullptr)
+    {
+        // As asked already. A start that never took is still checked.
+        if (on && ! isProcessingActive() && pairProcessingCheckMs == 0)
+            pairProcessingCheckMs = juce::jmax (juce::uint32 (1), juce::Time::getMillisecondCounter() + 2500u);
+        return;
+    }
+
+    // The same request the Start button makes, and its Stop
+    pairProcessingSaid = on ? 1 : 0;       // the other machine's doing: not this one's to tell
+    WFSLogger::getInstance().logInfo (juce::String ("Pair: processing switched ") + (on ? "on" : "off") + ", as on the other computer");
+
+    if (on)
+    {
+        systemConfigTab->requestStartProcessing();
+        pairProcessingCheckMs = juce::jmax (juce::uint32 (1), juce::Time::getMillisecondCounter() + 2500u);
+    }
+    else
+    {
+        systemConfigTab->requestStopProcessing();
+    }
+}
+
+//==============================================================================
 // Stage R5: the seat
 
 juce::String MainComponent::pairShowFolderName() const
@@ -15472,6 +15556,8 @@ void MainComponent::pairSendSeat()
 
     // What is beside the tree: the ten array mutes, and the four switches above them
     int bits = (juce::jmax (0, pairFlagsSaid) & 0xf) << 16;
+    if (processingEnabled.load())
+        bits |= 1 << 20;        // and processing (stage R6)
     for (int a = 1; a <= ArrayMuteState::numArrays && a <= 16; ++a)
         if (state.getArrayMutes().isMuted (a))
             bits |= 1 << (a - 1);
@@ -15616,6 +15702,11 @@ void MainComponent::applyPairSeat (const juce::OSCMessage& message)
             }
         }
         applyPairSwitches ((bits >> 16) & 0xf);
+
+        // Processing runs with the leader's (stage R6). After everything
+        // else: a show taken whole has stopped it, as any change of the
+        // channel counts does.
+        applyPairProcessing ((bits & (1 << 20)) != 0);
     }
 
     if (pairLeaderFolder != pairShowFolderName() && ! pairFolderSaid)
@@ -15743,6 +15834,16 @@ void MainComponent::applyPairCommand (const juce::OSCMessage& message)
     else if (name == "flags")
     {
         applyPairSwitches (number (2));
+    }
+    else if (name == "processing")
+    {
+        // Only the one that follows runs with the other's processing
+        if (pairManager.getStatus().state == Pair::State::following)
+            applyPairProcessing (number (2) != 0);
+    }
+    else if (name == "processingRefused")
+    {
+        WFSLogger::getInstance().logWarning ("Pair: processing did not start on the other computer: " + text (2));
     }
     else if (name == "realign")
     {
@@ -21635,6 +21736,7 @@ void MainComponent::timerCallback()
     // The reverb and effects mute and solo switches, for the other machine of
     // a pair: four atomics looked at here, whoever set them
     pollPairFlags();
+    pollPairProcessing();
     pollPairSeat();
 
     // MIDI-triggered recall. The MIDI thread only parked a packed (ch<<8)|note;

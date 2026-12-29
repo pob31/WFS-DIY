@@ -476,6 +476,13 @@ private:
     void pollPairFlags();
     void applyPairSwitches (int flags);
 
+    // Stage R6: the follower's processing runs with the leader's
+    void pollPairProcessing();                          // from the timer
+    void applyPairProcessing (bool on);                 // the leader's, taken by the one that follows
+    int pairProcessingSaid = -1;                        // this machine's processing as last told or taken; -1 not looked at yet
+    int pairLeaderProcessing = -1;                      // the leader's as last heard, for the one that follows
+    juce::uint32 pairProcessingCheckMs = 0;             // when a start asked by the leader is checked; 0: not due
+
     // Stage R5, the seat: the leader's whole show for the one that follows
     void pollPairSeat();                                    // from the timer: what is due
     void pairWantSeat (int delayMs, const juce::String& why);       // the leader's: send the show, a moment from now
