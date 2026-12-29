@@ -161,7 +161,6 @@ namespace wfs::plugin
         struct Destination { juce::String address; int httpPort = 0; };
         Destination destinations[2];                // 0 the main, 1 the backup; set by connectToApp
         std::atomic<int> feedbackFrom { 0 };
-        std::atomic<bool> wantsOscQuery { false };
         bool sendsAt (int which);                   // whether that processor says it sends (the watcher's thread)
         void moveFeedbackTo (int which);            // the watcher's thread
         void resubscribeAll();

@@ -351,6 +351,9 @@ namespace
         check (eventually ([&] { return master.getFeedbackSource() == 1; }, 9000), "the backup sends now: values are taken from it");
         check (eventually ([&] { return std::abs (getParam (track, "attenuation") + 12.0f) < 0.01f; }), "and they are the backup's");
         check (eventually ([&] { return backup.isListening ("/wfs/input/1/attenuation"); }), "which is subscribed to");
+        check (eventually ([&] { return backup.sourcePort.load() > 0; }) && backup.sourcePort.load() == main->sourcePort.load(),
+               "and told the same port as the main was: the moves leave from one port for both ("
+                   + juce::String (main->sourcePort.load()) + ", " + juce::String (backup.sourcePort.load()) + ")");
         backup.change ("/wfs/input/1/attenuation", -20.0f);
         check (eventually ([&] { return std::abs (getParam (track, "attenuation") + 20.0f) < 0.05f; }), "its changes arrive");
         main->change ("/wfs/input/1/attenuation", -30.0f);
@@ -361,10 +364,28 @@ namespace
                                      && std::abs (backup.last ("/wfs/input/positionX 1") - 6.0f) < 0.01f; }),
                "moves still go to both");
 
+        // Both say they send (two mains): the values stay where they come from
+        main->set ("/wfs/pair/sending", 1);
+        pump (5000);
+        check (master.getFeedbackSource() == 1, "two that both send: nothing moves");
+
         // And back
         backup.set ("/wfs/pair/sending", 0);
-        main->set ("/wfs/pair/sending", 1);
         check (eventually ([&] { return master.getFeedbackSource() == 0; }, 9000), "handed back: values are the main's again");
+
+        // A reply nested far deeper than any of ours (the host typed in may be any
+        // HTTP server): not read, nothing breaks, and that host counts as one that
+        // says nothing of a pair
+        juce::var nested = 1;
+        for (int depth = 0; depth < 1500; ++depth)
+            nested = juce::Array<juce::var> { nested };
+        main->set ("/wfs/pair/sending", 0);
+        backup.set ("/wfs/pair/sending", nested);
+        check (eventually ([&] { return master.getFeedbackSource() == 1; }, 9000),
+               "a reply nested far too deep is not read, and its host counts as a plain processor");
+        backup.set ("/wfs/pair/sending", 0);
+        main->set ("/wfs/pair/sending", 1);
+        check (eventually ([&] { return master.getFeedbackSource() == 0; }, 9000), "then the main sends again");
 
         // The main dies; the backup takes over
         backup.set ("/wfs/pair/sending", 1);
@@ -383,6 +404,13 @@ namespace
         check (master.connectToApp ("127.0.0.1", FakeApp::oscPort, FakeApp::httpPort, 45643, backupAt), "connects to two that say nothing of a pair");
         pump (5000);
         check (master.getFeedbackSource() == 0, "and stays with the first one");
+        const int again = millisecondsFor ([&] { master.disconnectFromApp(); });
+        check (again < 2500, "disconnects at once (" + juce::String (again) + " ms)");
+
+        // A backup host that is the main's own, or does not read: the main alone, and it says so
+        check (master.connectToApp ("127.0.0.1", FakeApp::oscPort, FakeApp::httpPort, 45643, "127.0.0.1"), "connects with its own address as the backup's");
+        check (eventually ([&] { return master.getConnectionStatus() == "Connected"; }),
+               "which is used once (" + master.getConnectionStatus() + ")");
         master.disconnectFromApp();
     }
 

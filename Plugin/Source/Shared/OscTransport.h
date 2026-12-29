@@ -17,6 +17,13 @@ namespace wfs::plugin
         /** False when the port cannot be had or nobody knows the name. A name is
             looked up here, which can take seconds when it is not known. */
         bool connect (const juce::String& host, int udpPort);
+        /** A second destination for the same messages, FROM THE PORT `first`
+            sends from. The app knows whose moves they are by that port, and of
+            two processors that mirror each other either may be the one that
+            reports them back. `first` must stay connected for as long as this
+            one is: disconnect this one first. */
+        bool connectSharing (OscTransport& first, const juce::String& host, int udpPort);
+
         void disconnect();
         bool isConnected() const { return connected.load(); }
 

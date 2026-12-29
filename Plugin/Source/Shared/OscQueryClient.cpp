@@ -81,14 +81,23 @@ namespace wfs::plugin
     }
 
     bool OscQueryClient::fetchValueFrom (const juce::String& host, int httpPort, const juce::String& oscPath,
-                                         juce::var& outValue, int connectMs, int readMs, const std::atomic<bool>* cancel)
+                                         juce::var& outValue, int connectMs, int readMs, const std::atomic<bool>* cancel,
+                                         bool* outAnswered)
     {
+        // `outAnswered`: whether the host answered at all, with this node or
+        // without (a 404, a 204). No answer in time is not "no such node".
         juce::String body;
-        if (! httpGetFrom (host, httpPort, oscPath + "?VALUE", body, cancel, connectMs, readMs))
+        int status = 0;
+        const bool got = httpGetFrom (host, httpPort, oscPath + "?VALUE", body, cancel, connectMs, readMs, &status);
+        if (outAnswered != nullptr)
+            *outAnswered = status > 0;
+        if (! got)
             return false;
 
-        // {"VALUE":[x]} or the bare [x]
-        const auto json = juce::JSON::parse (body);
+        // {"VALUE":[x]} or the bare [x]. Read as every other reply from the
+        // network is: a reply nested without end must not take the DAW down
+        // (the host typed in may be any HTTP server at all).
+        const auto json = spatcore::control::osc::parseNetworkJson (body);
         const auto* values = json.isArray() ? json.getArray() : json["VALUE"].getArray();
         if (values == nullptr || values->isEmpty())
             return false;
@@ -105,8 +114,11 @@ namespace wfs::plugin
     }
 
     bool OscQueryClient::httpGetFrom (const juce::String& host, int port, const juce::String& pathAndQuery,
-                                      juce::String& outBody, const std::atomic<bool>* cancel, int connectMs, int readMs)
+                                      juce::String& outBody, const std::atomic<bool>* cancel, int connectMs, int readMs,
+                                      int* outStatus)
     {
+        if (outStatus != nullptr)
+            *outStatus = 0;
         const auto isCancelled = [cancel] { return cancel != nullptr && cancel->load(); };
 
         juce::StreamingSocket socket;
@@ -168,6 +180,8 @@ namespace wfs::plugin
         const int statusCode = statusLine.fromFirstOccurrenceOf (" ", false, false)
                                          .upToFirstOccurrenceOf (" ", false, false)
                                          .getIntValue();
+        if (outStatus != nullptr)
+            *outStatus = statusCode;
         if (statusCode < 200 || statusCode >= 300)
             return false;
 

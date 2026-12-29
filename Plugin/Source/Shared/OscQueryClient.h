@@ -61,7 +61,7 @@ namespace wfs::plugin
             given, makes it return early. */
         static bool fetchValueFrom (const juce::String& host, int httpPort, const juce::String& oscPath,
                                     juce::var& outValue, int connectMs, int readMs,
-                                    const std::atomic<bool>* cancel = nullptr);
+                                    const std::atomic<bool>* cancel = nullptr, bool* outAnswered = nullptr);
 
         /** Whether an OSCQuery server answers at `host` at all (its HOST_INFO). */
         static bool answersAt (const juce::String& host, int httpPort, int connectMs, int readMs,
@@ -89,7 +89,8 @@ namespace wfs::plugin
 
         bool httpGet (const juce::String& pathAndQuery, juce::String& outBody);
         static bool httpGetFrom (const juce::String& host, int port, const juce::String& pathAndQuery,
-                                 juce::String& outBody, const std::atomic<bool>* cancel, int connectMs, int readMs);
+                                 juce::String& outBody, const std::atomic<bool>* cancel, int connectMs, int readMs,
+                                 int* outStatus = nullptr);
         void sendCommand (const juce::String& command, const juce::String& path);
         bool decodeOscPacket (const juce::MemoryBlock& data,
                               juce::String& outPath,

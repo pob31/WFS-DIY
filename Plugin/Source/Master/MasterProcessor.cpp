@@ -305,6 +305,9 @@ namespace wfs::plugin
     bool MasterProcessor::connectToApp (const juce::String& host, int udpPort, int httpPort, int admRxPort,
                                         const juce::String& backupHost)
     {
+        // (it borrows the main one's socket: gone before that one is made anew)
+        backupTransport.disconnect();
+
         if (! transport.connect (host, udpPort))
         {
             diagLog.add ("Cannot send to " + host + ":" + juce::String (udpPort) + " - is the host name right?");
@@ -317,20 +320,35 @@ namespace wfs::plugin
         feedbackFrom.store (0);
         destinations[0] = { transport.getAddress(), httpPort };
         destinations[1] = {};
-        if (const auto parts = juce::StringArray::fromTokens (backupHost.trim(), ":", ""); parts[0].isNotEmpty())
+        if (backupHost.trim().isNotEmpty())
         {
-            const int backupUdp  = parts.size() > 1 && parts[1].getIntValue() > 0 ? parts[1].getIntValue() : udpPort;
-            const int backupHttp = parts.size() > 2 && parts[2].getIntValue() > 0 ? parts[2].getIntValue() : httpPort;
+            const auto parts = juce::StringArray::fromTokens (backupHost.trim(), ":", "");
+            const auto portOr = [&parts] (int index, int otherwise)
+            {
+                const int port = parts.size() > index ? parts[index].getIntValue() : 0;
+                return port > 0 && port <= 65535 ? port : otherwise;
+            };
+            const int backupUdp = portOr (1, udpPort), backupHttp = portOr (2, httpPort);
 
-            if (backupTransport.connect (parts[0], backupUdp))
+            // From the port the main's moves leave from: whichever of the two
+            // reports them back knows them for this plugin's own
+            const bool reachable = parts[0].isNotEmpty() && parts.size() <= 3
+                                   && backupTransport.connectSharing (transport, parts[0], backupUdp);
+
+            if (reachable && backupTransport.getAddress() == transport.getAddress() && backupUdp == udpPort)
+            {
+                backupTransport.disconnect();
+                diagLog.add ("The backup host is the main one: it is used once");
+            }
+            else if (reachable)
             {
                 destinations[1] = { backupTransport.getAddress(), backupHttp };
                 diagLog.add ("Backup processor at " + parts[0] + ":" + juce::String (backupUdp) + ": every move goes to both");
             }
             else
             {
-                diagLog.add ("Cannot send to the backup processor at " + parts[0] + ":" + juce::String (backupUdp)
-                             + " - is the host name right? The main one alone is used.");
+                diagLog.add ("Cannot send to the backup processor at \"" + backupHost.trim()
+                             + "\" - a name or an IPv4 address is expected. The main one alone is used.");
             }
         }
 
@@ -354,15 +372,12 @@ namespace wfs::plugin
                 // to listen to
                 bool onBackup = false;
                 if (backupTransport.isConnected())
-                {
-                    query.setOscSourcePort (backupTransport.getSourcePort());
                     onBackup = query.connect (destinations[1].address, destinations[1].httpPort);
-                }
 
                 if (! onBackup)
                 {
-                    transport.disconnect();
                     backupTransport.disconnect();
+                    transport.disconnect();
                     return false;
                 }
 
@@ -420,7 +435,6 @@ namespace wfs::plugin
         }
 
         // Two processors: which one sends is asked of both from now on
-        wantsOscQuery.store (wantOscQuery);
         if (wantOscQuery && backupTransport.isConnected())
         {
             pairWatcher.cancel.store (false);
@@ -439,28 +453,38 @@ namespace wfs::plugin
             return false;
 
         juce::var value;
-        if (OscQueryClient::fetchValueFrom (where.address, where.httpPort, "/wfs/pair/sending", value, 500, 1000, &pairWatcher.cancel))
+        bool answered = false;
+        if (OscQueryClient::fetchValueFrom (where.address, where.httpPort, "/wfs/pair/sending", value, 500, 1000,
+                                            &pairWatcher.cancel, &answered))
             return static_cast<int> (value) != 0;
 
-        if (pairWatcher.cancel.load())
-            return false;
-
-        // Not said: is it there at all?
-        return OscQueryClient::answersAt (where.address, where.httpPort, 500, 1000, &pairWatcher.cancel);
+        // It answered that it has no such node: it sends. No answer in time
+        // is not that: a processor that is busy for a second has not become
+        // one with no role.
+        return answered && ! pairWatcher.cancel.load();
     }
 
     void MasterProcessor::resubscribeAll()
     {
+        // A copy, and the list left as it is: a Track that leaves or changes
+        // its variant meanwhile must find itself in it
         std::map<int, juce::String> knownTracks;
         {
             std::lock_guard<std::mutex> sl (lock);
             knownTracks = subscribedInputs;
-            subscribedInputs.clear();
             lastHeard.clear();
             lastSent.clear();
         }
         for (auto& [inputId, tag] : knownTracks)
+        {
+            {
+                std::lock_guard<std::mutex> sl (lock);
+                const auto still = subscribedInputs.find (inputId);
+                if (still == subscribedInputs.end() || still->second != tag)
+                    continue;       // gone, or another variant by now: its own call sees to it
+            }
             subscribeInput (inputId, tag);
+        }
     }
 
     void MasterProcessor::moveFeedbackTo (int which)
@@ -468,12 +492,25 @@ namespace wfs::plugin
         diagLog.add (juce::String ("The ") + (which == 1 ? "backup" : "main")
                      + " processor is the one that sends now: values are taken from it");
 
+        if (pairWatcher.cancel.load())
+            return;     // the plugin is disconnecting: nothing is connected again
+
         // A fetch in flight is for the other one: it fails, and is tried again
         // on the new connection
         query.cancelRequests();
-        query.setOscSourcePort ((which == 1 ? backupTransport : transport).getSourcePort());
+        query.setOscSourcePort (transport.getSourcePort());
 
-        if (! query.connect (destinations[which].address, destinations[which].httpPort))
+        const bool connected = query.connect (destinations[which].address, destinations[which].httpPort);
+
+        // connect() lets requests through again: not if the plugin began to
+        // disconnect meanwhile, which would then wait for them
+        if (pairWatcher.cancel.load())
+        {
+            query.cancelRequests();
+            return;
+        }
+
+        if (! connected)
         {
             diagLog.add ("...but it does not take the connection; tried again in a moment");
             return;
@@ -496,18 +533,27 @@ namespace wfs::plugin
             const int current = owner.feedbackFrom.load();
             const int other = 1 - current;
 
-            // The one listened to still sends: nothing to do, and the other
-            // one is not even asked
-            if (owner.query.getState() == OscQueryClient::State::Ready && owner.sendsAt (current))
+            // A connection that is being made is not one that was lost
+            const auto state = owner.query.getState();
+            if (state == OscQueryClient::State::Connecting || state == OscQueryClient::State::Handshaking)
                 continue;
 
+            // The one listened to is asked first, and the other one only when
+            // it no longer sends: two that both say they send, or a backup
+            // that says nothing of a pair, leave the values where they come from
+            const bool currentSends = owner.sendsAt (current);
             if (threadShouldExit() || cancel.load())
                 break;
 
-            if (owner.sendsAt (other))
+            if (currentSends)
+            {
+                if (state != OscQueryClient::State::Ready)
+                    owner.moveFeedbackTo (current);     // it sends, and the connection to it was lost: made again
+            }
+            else if (owner.sendsAt (other) && ! cancel.load())
+            {
                 owner.moveFeedbackTo (other);
-            else if (owner.query.getState() != OscQueryClient::State::Ready && owner.sendsAt (current))
-                owner.moveFeedbackTo (current);     // it is back, and the connection to it was lost meanwhile
+            }
         }
     }
 
@@ -528,11 +574,12 @@ namespace wfs::plugin
         pairWatcher.notify();
         query.cancelRequests();
         pairWatcher.stopThread (-1);
+        query.cancelRequests();     // again: a connection the watcher was making let requests through
         inventoryWorker.stopThread (-1);
 
         query.disconnect();
+        backupTransport.disconnect();   // first: it sends through the main one's socket
         transport.disconnect();
-        backupTransport.disconnect();
         feedbackFrom.store (0);
 
         // Forget the inventory rather than let it go stale: reconnecting may be to
