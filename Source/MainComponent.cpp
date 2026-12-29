@@ -3661,6 +3661,22 @@ MainComponent::MainComponent()
     {
         const juce::File dir (juce::String::fromUTF8 (pressDir));
         MainComponent* const self = this;
+
+        // A press is given only to the window that is on top where it lands:
+        // on top first, and time for the system to make it so before the run
+        // asks whether a press can be injected.
+        juce::Timer::callAfterDelay (7000, [safe = juce::Component::SafePointer<MainComponent> (self)]
+        {
+            if (safe != nullptr)
+            {
+                if (auto* top = safe->getTopLevelComponent())
+                {
+                    top->setAlwaysOnTop (true);
+                    top->toFront (false);
+                }
+            }
+        });
+
         juce::Timer::callAfterDelay (8000, [safe = juce::Component::SafePointer<MainComponent> (self), dir]
         {
             if (safe != nullptr)
@@ -4197,10 +4213,6 @@ void MainComponent::runPressLayerTest (const juce::File& dir)
             later (400);
         });
     };
-
-    // A press is given only to the window that is on top where it lands
-    if (auto* top = getTopLevelComponent())
-        top->setAlwaysOnTop (true);
 
     WFSLogger::getInstance().logInfo ("PRESS-LAYER window " + juce::String (getWidth()) + " " + juce::String (getHeight())
                                       + (direct ? ", presses handed to the layer (no press reaches a window: locked screen?)"
