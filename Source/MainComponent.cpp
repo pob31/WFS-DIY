@@ -16028,7 +16028,9 @@ void MainComponent::pollPairStep()
         return;
     pairStepSaidMs = now;
 
-    const auto& sums = pairDigest->get();
+    // Nothing is worked out while the show moves: the other computer does not
+    // compare then, and a fader in motion costs nothing more here
+    static constexpr juce::uint32 restMs = 700;
 
     if (leading)
     {
@@ -16038,6 +16040,7 @@ void MainComponent::pollPairStep()
         // At rest for that long: nothing of the show changed, and no show is
         // about to go to the other computer
         const int quiet = pairSeatWanted ? 0 : static_cast<int> (juce::jmin (pairDigest->quietForMs(), 600000u));
+        const auto& sums = quiet >= static_cast<int> (restMs) ? pairDigest->get() : pairDigest->last();
 
         juce::OSCMessage summary ("/pair/summary");
         summary.addInt32 (quiet);
@@ -16080,9 +16083,9 @@ void MainComponent::pollPairStep()
     pairManager.setPeerStep (-1, {}, -1);
 
     const bool fresh = pairLeaderSummaryAtMs != 0 && now - pairLeaderSummaryAtMs < 2000;
-    const bool hereAtRest = pairDigest->quietForMs() >= 700 && (oscManager == nullptr || oscManager->isPairQueueEmpty())
+    const bool hereAtRest = pairDigest->quietForMs() >= restMs && (oscManager == nullptr || oscManager->isPairQueueEmpty())
                             && ! pairSeatAwaited && pairSeatNextPart == 0 && pairRealignWhy.isEmpty();
-    const bool atRest = fresh && pairLeaderQuietMs >= 700 && hereAtRest;
+    const bool atRest = fresh && pairLeaderQuietMs >= static_cast<int> (restMs) && hereAtRest;
 
     if (pairStepComparedMs == 0)
         pairStepComparedMs = now;
@@ -16090,7 +16093,7 @@ void MainComponent::pollPairStep()
     if (atRest && pairLeaderSummaryNew)
     {
         pairStepComparedMs = now;
-        auto differing = sums.differingFrom (pairLeaderSums);
+        auto differing = pairDigest->get().differingFrom (pairLeaderSums);
         if (pairLeaderBits != pairBesideBits())
             differing.add ("mutes and solos");
 

@@ -12,7 +12,7 @@ Approved 2026-12-28. This file is the shared reference for the four repositories
 | R0 to R3 on macOS | checked on the Mac mini at `ce0e79c1` (2026-12-28): launch checks, pair self-test, `pair_check.py` |
 | A real pair | Mac mini as main, PC as backup, over the network (2026-12-29, `eeb45758` on `feature/redundancy-link-threads`): link, stream both ways, steps applied once, takeover when the main is killed, the restarted main follows |
 | R4 stream of local edits, both ways | built on `feature/redundancy-tree-mirror`, on top of the link fix (2026-12-29); the tree's shape is left to R5 |
-| R5 seat, show check, in step | the seat and the snapshot files built on `feature/redundancy-seat` (2026-12-29); the summary and verdict, and the media files, still to do |
+| R5 seat, show check, in step | the seat and the snapshot files built on `feature/redundancy-seat`; the summary, the verdict and the media files' comparison on `feature/redundancy-in-step` (2026-12-29) |
 | R6 processing follows the main | built on `feature/redundancy-processing` (2026-12-29) |
 | R7 to R9, T2 to T4, PL1 | not started |
 | G1 to G5 | not started; no edit in Go.dot before its 0.2.15 release |
@@ -231,7 +231,17 @@ Each stage is one PR against `main`. New code in `Source/Network/Pair/`; queue-l
 - A replaced part, and a channel this computer did not have, never carry the other computer's own rows.
 - `/pair/file` says the sender's show folder too (`,isssb`), so the check holds for a follower's files going up as well.
 - The leader keeps each snapshot file's fingerprint while the file is what it was, sends the files asked for one per timer tick, and the follower looks at its lists once for the files that come together.
-- Not done: the summary every 0.5 s and the verdict back (`/wfs/pair/inStep`, `differs`); the media files (IR, samples, SOFA); the follower's files are not stored at a seat (they are when the leader stores).
+- **In step: the summary and the verdict** (`Source/Network/Pair/PairDigest.h`, `MainComponent::pollPairStep`), on `feature/redundancy-in-step`.
+  - `/pair/summary ,iiis` + pairs: for how long the leader's show has been at rest (ms), the array mutes and the four switches (the seat's bits), its processing, its show folder's name, then a name and a number (hex text) for each section of its show. Every 0.5 s, beside the counted records: one that is lost is the next one.
+  - `/pair/verdict ,iisiisii`: in step (1, 0, -1 not known), the show folders have the same name, what differs, the follower's audio engine runs, its device is open, the device's name, its dropouts, its load in percent. Every 0.5 s.
+  - The numbers: one for each child of the tree's root. A node's own values count whatever their order, its children in order (the order of the channels). **A value counts as what it is worth**: whole numbers exactly, the others as a float, so that 1, 1.0, the text `1.0` of a show file and a slider's `0.100000001` are one value on both computers. A Mac and a PC come to the same numbers (the real pair).
+  - Left out: the computer's own rows and parts (as for the mirror and the seat), and the position of an input whose `inputTrackingActive` is on (each computer has its own tracker input). A change to one of those is not a change either: it does not end the show's rest.
+  - One number is kept for each channel; only the channel a value changed in is worked out again, and nothing while the show moves.
+  - **Compared only at rest**: the leader's show for 700 ms, the follower's for 700 ms, nothing waiting in the follower's queue, no show asked for and not yet come. A difference seen twice in a row is said (`Pair: this computer's show differs from the other one's: Inputs`) and the leader's show is asked for, once for the sections that differ, and again after five minutes if they still do. The show mends what it can; what it cannot stays said.
+  - A show that never comes to rest is said after 30 s, with the last value that moved. `WFS_TEST_PAIR_COUNTED=1` logs every change that counts.
+  - The media files (`ir/`, `samples/`, `sofa/`): the leader lists them by name and size (`/pair/cmd media <folder> <path|size>...`) after every show it sends and when they change; each computer lists its own on a thread of its own, every 15 s while linked. The follower says which of the leader's it lacks or holds at another size; they are not fetched (R9). A missing media file makes the verdict "differs: media files (n)".
+  - On screen: the Redundancy line says "same show" or "differs: ..." after "linked to", on both computers (`PairText::step`; `redundancy.step.*` in English and the eight full-tier files). `Pair::Status` carries `inStep`, `differs`, `showMatch`, `peerInStep`, `peerDiffers`, `peerProcessing` for R7's nodes.
+- Not done: the follower's files are not stored at a seat (they are when the leader stores); a banner for a difference that stays (with R7's alarm for a leader that acts on nothing).
 - A snapshot path is refused when a step of it is a name Windows reads as a device (`COM1.xml`), and is told with `snapshots/` as the app writes it, whatever the folder's capitals on disk.
 - Checks: self-test `WFS_TEST_PAIR=1` (122 checks); `pair_check.py` case `seat` (five runs: as main, as backup, as a backup that keeps its own patch, as a backup stopped at its own screen); the real pair, with a value moved on the main before the backup is started, and a main restarted while the backup carries the show.
 

@@ -245,6 +245,10 @@ public:
         return sums;
     }
 
+    /** The numbers as last worked out, which may be behind the show: for a
+        summary that says in the same breath that the show is not at rest. */
+    const Sums& last() const noexcept                    { return sums; }
+
     /** How long ago anything that counts last changed. */
     juce::uint32 quietForMs() const noexcept
     {
