@@ -189,6 +189,12 @@ public:
             const auto area = entry.drawn.toFloat();
             auto* control = entry.control.getComponent();
 
+            // The box goes round the control, outside its bounds, so that it
+            // never covers a value; a label is often no taller than its text,
+            // and gets a little air as well.
+            const bool isText = dynamic_cast<juce::Label*> (control) != nullptr;
+            const auto boxArea = area.expanded (line * 0.5f + (isText ? std::round (2.0f * scale) : 0.0f));
+
             if (control != nullptr && static_cast<bool> (control->getProperties().getWithDefault (roundControl, false)))
             {
                 // The circle of the whole control, cut to what shows of it
@@ -197,7 +203,7 @@ public:
                 const auto circle = juce::Rectangle<float> (side, side).withCentre (whole.getCentre());
 
                 juce::Graphics::ScopedSaveState saved (g);
-                g.reduceClipRegion (entry.drawn);
+                g.reduceClipRegion (entry.drawn.expanded (boxMargin));
 
                 if (dimStrength > 0.0f)
                 {
@@ -208,7 +214,7 @@ public:
                 if (boxStrength > 0.0f)
                 {
                     g.setColour (boxColour.withAlpha (boxAlpha * boxStrength));
-                    g.drawEllipse (circle.reduced (line * 0.5f), line);
+                    g.drawEllipse (circle.expanded (line * 0.5f), line);
                 }
 
                 continue;
@@ -223,7 +229,7 @@ public:
             if (boxStrength > 0.0f)
             {
                 g.setColour (boxColour.withAlpha (boxAlpha * boxStrength));
-                g.drawRoundedRectangle (area.reduced (line * 0.5f), corner, line);
+                g.drawRoundedRectangle (boxArea, corner, line);
             }
         }
     }
@@ -634,8 +640,8 @@ private:
 
             if (place != entry.drawn || fadingOut)
             {
-                repaint (entry.drawn.expanded (2));
-                repaint (place.expanded (2));
+                repaint (entry.drawn.expanded (boxMargin));
+                repaint (place.expanded (boxMargin));
                 entry.drawn = place;
             }
         }
@@ -660,6 +666,7 @@ private:
     static constexpr int typingFollowsWithinMs = 300;
     static constexpr int smallestSide = 8;
     static constexpr double largestShare = 0.08;        // of the window: larger is a surface
+    static constexpr int boxMargin = 12;                // the box is drawn outside the control: repainted this far out
     static constexpr float dimAlpha = 0.28f;
     static constexpr float boxAlpha = 0.9f;
 
