@@ -108,6 +108,10 @@ public:
     /** Get number of send errors since connection */
     int64_t getSendErrors() const { return sendErrors; }
 
+    /** The system's reason for the last UDP send that failed (errno), 0 when
+        none was given or the last send went. macOS and Linux; 0 on Windows. */
+    int getLastSendError() const noexcept { return lastSendError.load(); }
+
     /** Reset statistics */
     void resetStats();
 
@@ -140,6 +144,7 @@ private:
     // Statistics
     std::atomic<int64_t> messagesSent { 0 };
     std::atomic<int64_t> sendErrors { 0 };
+    std::atomic<int> lastSendError { 0 };
     std::atomic<bool> held { false };
 
     //==========================================================================

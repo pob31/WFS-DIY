@@ -4,6 +4,7 @@
 #include "Pair/PairGate.h"
 #include "../../spatcore/control/osc/OSCSerializer.h"
 #include <thread>
+#include <cerrno>
 
 namespace WFSNetwork
 {
@@ -161,7 +162,17 @@ bool OSCConnection::send(const juce::OSCMessage& message)
     }
     else
     {
+       #if ! JUCE_WINDOWS
+        errno = 0;
+       #endif
         success = sender->send(message);
+
+        // Why the system refused it, for whoever reads the session log: a
+        // datagram to a computer that is there fails only for a reason worth
+        // knowing (on macOS, an app not allowed on the local network)
+       #if ! JUCE_WINDOWS
+        lastSendError.store (success ? 0 : errno);
+       #endif
     }
 
     if (success)

@@ -11,6 +11,8 @@
 #include "OSCParameterBounds.h"
 #include <thread>
 #include <chrono>
+#include <cerrno>
+#include <cstring>
 
 namespace WFSNetwork
 {
@@ -669,6 +671,7 @@ void OSCManager::sendMessageDirect (int targetIndex, const juce::OSCMessage& mes
         if (connections[static_cast<size_t> (targetIndex)]->send (message))
         {
             ++messagesSent;
+            sendFailureSaid[static_cast<size_t> (targetIndex)] = 0;
             const auto& config = targetConfigs[static_cast<size_t> (targetIndex)];
             logger.logSentWithDetails (targetIndex, message, config.protocol,
                                        config.ipAddress, config.port, config.mode);
@@ -681,6 +684,27 @@ void OSCManager::sendMessageDirect (int targetIndex, const juce::OSCMessage& mes
             logger.logText ("Send failed: target " + juce::String (targetIndex + 1)
                 + " (" + config.ipAddress + ":" + juce::String (config.port)
                 + ") " + message.getAddressPattern().toString());
+
+            // IN THE SESSION LOG TOO, once for each reason the system gives.
+            // The line above is in the network log, which nobody has open
+            // when a target has been silent all evening. Found with a main on
+            // a Mac whose every send to Go.dot failed "No route to host" while
+            // the two computers were talking: macOS had not been told to let
+            // the app on the local network.
+            const int reason = connections[static_cast<size_t> (targetIndex)]->getLastSendError();
+
+            if (reason != 0 && sendFailureSaid[static_cast<size_t> (targetIndex)] != reason)
+            {
+                sendFailureSaid[static_cast<size_t> (targetIndex)] = reason;
+                juce::String text = "Network: target " + juce::String (targetIndex + 1) + " (" + config.ipAddress + ":"
+                                    + juce::String (config.port) + ") cannot be sent to: " + juce::String (std::strerror (reason));
+               #if JUCE_MAC
+                if (reason == EHOSTUNREACH)
+                    text += ". On macOS, a computer that is there and cannot be sent to is WFS-DIY not allowed on the local network:"
+                            " System Settings > Privacy & Security > Local Network";
+               #endif
+                WFSLogger::getInstance().logWarning (text);
+            }
         }
     }
     else
@@ -7785,12 +7809,29 @@ void OSCManager::sendGoDotPair()
         if (config.protocol == Protocol::GoDot && config.txEnabled)
         {
             sendMessageDirect (i, message);
-            sent = true;
+
+            // Told, unless the system refused the datagram (sendMessageDirect says why)
+            const auto& connection = connections[static_cast<size_t>(i)];
+            sent = sent || connection == nullptr || connection->getLastSendError() == 0;
         }
     }
 
     if (! sent)
         return;
+
+    // Said in the session log once for each thing told: whether Go.dot was
+    // ever told of the other processor is the first question after a takeover
+    // that Go.dot did not follow
+    const auto toldAs = goDotPairRole + " " + goDotPairHost + ":" + juce::String (goDotPairPort) + " " + juce::String (goDotPairQueryPort);
+
+    if (toldAs != goDotPairToldAs)
+    {
+        goDotPairToldAs = toldAs;
+        WFSLogger::getInstance().logInfo ("Pair: Go.dot is told this processor is the " + goDotPairRole + " of two, the other one at "
+                                          + goDotPairHost + ", UDP port " + juce::String (goDotPairPort)
+                                          + (goDotPairQueryPort > 0 ? ", OSCQuery port " + juce::String (goDotPairQueryPort)
+                                                                    : juce::String (", no OSCQuery")));
+    }
 
     const auto now = juce::Time::currentTimeMillis();
     goDotPairSentRepeatMs = now;    // ten seconds from the last one, whatever sent it
