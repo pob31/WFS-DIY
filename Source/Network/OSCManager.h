@@ -10,6 +10,8 @@
 #include "RemoteMapGeometry.h"
 #include "OSCConnection.h"
 #include "Pair/PairGate.h"
+#include "Pair/PairStream.h"
+#include "Pair/PairWriteScopes.h"
 #include "../../spatcore/control/osc/OSCRateLimiter.h"
 #include "OSCLogger.h"
 #include "OSCMessageBuilder.h"
@@ -148,6 +150,16 @@ public:
         was taken. */
     bool pushPairStreamItem (const juce::MemoryBlock& bytes, const juce::String& senderIP, int senderPort,
                              int port, ConnectionMode transport);
+
+    /** The mirror (stage R4): a batch of the other machine's local edits,
+        from the link's thread: the whole /pair/tree frame. It goes through the
+        same queue as the stream's records, so that the two are acted on in
+        the order they were sent, and comes out on the message thread through
+        onPairTreeBatch. */
+    void pushPairTreeItem (const juce::MemoryBlock& frame);
+
+    /** Message thread: one batch of the other machine's local edits, to apply. */
+    std::function<void (const char* batch, int batchSize)> onPairTreeBatch;
 
     /** Whether an address goes down the stream. */
     static bool isStreamedAddress (const juce::String& address)
@@ -1469,6 +1481,12 @@ private:
             if (! released)
                 manager.incomingProtocol = Protocol::Disabled;
         }
+
+        // What is written under this guard comes from a message of the
+        // network: the other machine of a pair makes the same write from the
+        // same message, and the mirror of local edits leaves it alone
+        // (Pair/PairWriteScopes.h). To the end of the guard, released or not.
+        const Pair::NetworkWriteScope fromNetwork;
 
         void release() noexcept
         {

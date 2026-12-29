@@ -39,6 +39,7 @@
 #include "Accessibility/TTSManager.h"
 #include "gui/StatusBar.h"
 #include "Network/Pair/PairManager.h"
+#include "Network/Pair/PairTreeMirror.h"
 #include "gui/UpdateBanner.h"
 #include "gui/SystemConfigTab.h"
 #include "gui/NetworkTab.h"
@@ -450,6 +451,13 @@ private:
     // This computer's part in a main + backup pair; idle with no role set
     Pair::Manager pairManager;
     bool pairBannerPending = false;     // showPairStatus: the banner follows a moment later
+
+    // Stage R4: local edits of this machine's state go to the other one, and
+    // the other one's are applied here
+    std::unique_ptr<Pair::TreeMirror> pairTreeMirror;
+    void applyPairTreeBatch (const char* batch, int batchSize);
+    juce::uint32 pairTreeSaidMs = 0;    // the last time a change that could not be applied, or of shape, was said
+    int pairTreeUnsaid = 0;             // how many since
 
     // How long past the link's timeout a following machine keeps what it holds
     // back: a leader that is there and acts on nothing (a show being opened)

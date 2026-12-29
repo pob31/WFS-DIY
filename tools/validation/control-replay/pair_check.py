@@ -45,6 +45,10 @@ the stream's records, /pair/osc.
               meanwhile, and what arrived since the main last acted is acted on
   mend        the app as a MAIN that follows: a break mended at once leaves it
               following, and it says records may be missing
+  mirror      local edits (stage R4), made here through the assistant's
+              interface: as MAIN, an edit goes to the backup as a change of
+              the tree, a message from the network does not; as BACKUP, a
+              change the main sends is applied, and an edit made here goes up
   stall       the app as MAIN over a mock backup that stops reading: the main
               goes on with the show and gives the link up by itself
   hold        the app as MAIN with a show and a tablet: sending, an edit
@@ -319,6 +323,32 @@ class Run:
 
 
 HANDSHAKE = {"/remote/ping", "/remote/heartbeat", "/remote/disconnect"}
+
+
+def tree_changes(peer: "Peer") -> list[bytes]:
+    """Every change of every /pair/tree batch received so far."""
+    out = []
+    with peer.lock:
+        batches = [args[1] for a, args in peer.frames if a == "/pair/tree"]
+    for batch in batches:
+        pos = 0
+        while pos + 4 <= len(batch):
+            size = struct.unpack(">I", batch[pos:pos + 4])[0]
+            out.append(batch[pos + 4:pos + 4 + size])
+            pos += 4 + size
+    return out
+
+
+def change_of(peer: "Peer", prop: str, value: float, timeout: float = 4.0) -> bytes | None:
+    """The change that sets that property to that value, once it has come."""
+    name = prop.encode() + b"\0"
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        for change in tree_changes(peer):
+            if name in change and (struct.pack("<d", value) in change or struct.pack("<f", value) in change):
+                return change
+        time.sleep(0.1)
+    return None
 
 
 def show_with_tablet() -> Path:
@@ -1021,6 +1051,86 @@ def main() -> int:
             finally:
                 run.end()
                 peer.close()
+
+        if wanted("mirror"):
+            # As MAIN: what is edited here goes to the backup, what the network brings does not
+            ran += 1
+            peer = Peer(as_main=False)
+            osc = common.OSCSender()
+            run = Run(exe, as_main, wfs=show_with_tablet(), ai=True)
+            captured = None
+            ox = "/wfs/output/1/positionX"
+            try:
+                run.app.wait_for_mcp()
+                run.app.wait_for_oscquery()
+                run.app.tool("output_position_set_x", {"output_id": 1, "value": 1.25})
+                check(peer.connect(), "mirror (main): a backup dials it")
+                peer.wait_frame("/pair/hello")
+                peer.hello("backup", sending=0, fresh=1)
+                peer.beating = True
+                check(run.wait("Pair: Main - sending [leading] (link up)"), "mirror (main): leads")
+                time.sleep(0.5)
+                check(tree_changes(peer) == [], "mirror (main): nothing edited before the link goes down it")
+
+                run.app.tool("output_position_set_x", {"output_id": 1, "value": 4.25})
+                captured = change_of(peer, "outputPositionX", 4.25)
+                check(captured is not None, "mirror (main): an edit made here goes to the backup as a change of the tree")
+                check(captured is not None and b"Outputs\0" in captured and b"Output\0" in captured,
+                      "mirror (main): naming the output it is on")
+
+                before = len(tree_changes(peer))
+                records = len(peer.records())
+                osc.send("/wfs/input/positionX", [("i", 1), ("f", 2.5)])
+                check(wait_value("/wfs/input/1/positionX", 2.5), "mirror (main): it acts on a message from the network")
+                time.sleep(0.6)
+                later = tree_changes(peer)[before:]
+                check(len(peer.records()) == records + 1 and not any(b"inputPositionX\0" in c for c in later),
+                      f"mirror (main): that goes down as a record of the stream, not as a change of the tree "
+                      f"({len(peer.records()) - records} record(s), {len(later)} change(s) since)")
+
+                counters = [args[0] for a, args in peer.frames if a in ("/pair/osc", "/pair/tree")]
+                check(counters == sorted(counters) and len(set(counters)) == len(counters) and counters[-1] == len(counters),
+                      f"mirror (main): the stream and the mirror count as one ({counters[-6:]})")
+            finally:
+                run.end()
+                peer.close()
+                osc.close()
+
+            # As BACKUP: the main's change is applied; an edit made here goes up
+            ran += 1
+            peer = None
+            run = Run(exe, as_backup, wfs=show_with_tablet(), ai=True)
+            try:
+                run.app.wait_for_mcp()
+                run.app.wait_for_oscquery()
+                peer = Peer(as_main=True)
+                check(peer.connect(), "mirror (backup): it dials its main")
+                peer.wait_frame("/pair/hello")
+                peer.hello("main", sending=1, fresh=0)
+                peer.beating = True
+                check(run.wait("Pair: gate closed"), "mirror (backup): follows")
+
+                if captured is not None:
+                    change = captured.replace(struct.pack("<d", 4.25), struct.pack("<d", 3.75))
+                    peer.send("/pair/tree", 1, struct.pack(">I", len(change)) + change)
+                    check(wait_value(ox, 3.75), f"mirror (backup): a change of the tree from the main is applied ({value_of(ox)})")
+                    time.sleep(0.5)
+                    check(change_of(peer, "outputPositionX", 3.75, 0.3) is None, "mirror (backup): and not sent back")
+
+                    # For an output this show does not have: refused, and said
+                    odd = captured.replace(b"Output\0\x01" + b"1\0", b"Output\0\x01" + b"99\0")
+                    if odd != captured:
+                        peer.send("/pair/tree", 2, struct.pack(">I", len(odd)) + odd)
+                        check(run.wait("of the other computer's edits could not be applied here", 5.0),
+                              "mirror (backup): a change for an output this show does not have is said, not applied")
+
+                run.app.tool("output_position_set_x", {"output_id": 1, "value": 2.25})
+                check(wait_value(ox, 2.25), "mirror (backup): an edit made here is applied here")
+                check(change_of(peer, "outputPositionX", 2.25) is not None, "mirror (backup): and goes up to the main")
+            finally:
+                run.end()
+                if peer is not None:
+                    peer.close()
 
         if wanted("stall"):
             ran += 1

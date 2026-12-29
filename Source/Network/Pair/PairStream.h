@@ -134,4 +134,83 @@ namespace StreamCodec
     }
 }
 
+/** The mirror's records (stage R4, PairTreeMirror.h):
+
+      /pair/tree ,ib   counter (the same count as /pair/osc: one order for
+                       both), a batch of changes, each a 4-byte length (big
+                       end first) and the bytes TreeMirror::apply reads
+*/
+namespace TreeCodec
+{
+    inline constexpr char address[] = "/pair/tree";
+    inline constexpr char typeTags[] = ",ib";
+
+    inline bool isRecord (const char* data, int size) noexcept
+    {
+        const int length = static_cast<int> (sizeof (address));     // with its zero
+        return size >= length && std::memcmp (data, address, static_cast<size_t> (length)) == 0;
+    }
+
+    inline juce::MemoryBlock encode (juce::int32 counter, const void* batch, size_t batchSize)
+    {
+        const int addressSize = StreamCodec::padded (static_cast<int> (sizeof (address)) - 1);
+        const int tagsSize = StreamCodec::padded (static_cast<int> (sizeof (typeTags)) - 1);
+        const int total = addressSize + tagsSize + 4 + 4 + StreamCodec::padded4 (static_cast<int> (batchSize));
+
+        juce::MemoryBlock out (static_cast<size_t> (total), true);
+        auto* at = static_cast<char*> (out.getData());
+        std::memcpy (at, address, sizeof (address) - 1);            at += addressSize;
+        std::memcpy (at, typeTags, sizeof (typeTags) - 1);          at += tagsSize;
+        StreamCodec::putInt (at, counter);                          at += 4;
+        StreamCodec::putInt (at, static_cast<juce::int32> (batchSize)); at += 4;
+        if (batchSize > 0)
+            std::memcpy (at, batch, batchSize);
+        return out;
+    }
+
+    /** The counter and where the batch is inside the frame. False for anything else. */
+    inline bool decode (const char* data, int size, juce::int32& counter, const char*& batch, int& batchSize) noexcept
+    {
+        if (! isRecord (data, size))
+            return false;
+
+        int pos = StreamCodec::padded (static_cast<int> (sizeof (address)) - 1);
+        const int tagsLength = static_cast<int> (sizeof (typeTags)) - 1;
+
+        if (size < pos + StreamCodec::padded (tagsLength) + 8
+            || std::memcmp (data + pos, typeTags, static_cast<size_t> (tagsLength) + 1) != 0)
+            return false;
+        pos += StreamCodec::padded (tagsLength);
+
+        counter = StreamCodec::getInt (data + pos);
+        batchSize = StreamCodec::getInt (data + pos + 4);
+        pos += 8;
+
+        if (batchSize <= 0 || batchSize > size - pos)
+            return false;
+
+        batch = data + pos;
+        return true;
+    }
+
+    /** Calls `each (bytes, size)` for every change of a batch; false when the batch is cut short. */
+    template <typename Each>
+    bool forEachChange (const char* batch, int batchSize, Each&& each)
+    {
+        int pos = 0;
+        while (pos < batchSize)
+        {
+            if (batchSize - pos < 4)
+                return false;
+            const int length = StreamCodec::getInt (batch + pos);
+            pos += 4;
+            if (length <= 0 || length > batchSize - pos)
+                return false;
+            each (batch + pos, static_cast<size_t> (length));
+            pos += length;
+        }
+        return true;
+    }
+}
+
 } // namespace Pair

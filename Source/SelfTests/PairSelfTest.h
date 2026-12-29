@@ -7,6 +7,7 @@
 #include "../Network/Pair/PairGate.h"
 #include "../Network/Pair/PairSeat.h"
 #include "../Network/Pair/PairStream.h"
+#include "../Network/Pair/PairTreeMirror.h"
 
 /** The seat rules of a main and a backup processor (Network/Pair/PairSeat.h),
     pure: what each machine concludes, and that the two always conclude things
@@ -263,6 +264,198 @@ inline void runStream (const Check& check)
     }
 }
 
+/** The mirror of local edits: what one tree's listener hands on, applied to
+    another tree that was built the same way, or nearly. */
+inline void runMirror (const Check& check)
+{
+    using namespace Pair;
+    using spatcore::control::osc::OriginTag;
+    using spatcore::control::osc::OriginTagScope;
+
+    // A show in small: two inputs with an id each (not in the same order on
+    // the two machines), a band with an id, sections without, and parts of
+    // the tree that are the computer's
+    auto build = [] (bool swapped)
+    {
+        juce::ValueTree show ("WFSProcessor");
+        juce::ValueTree config ("Config"), io ("IO"), stage ("Stage"), ui ("UI"), inputs ("Inputs"), patch ("AudioPatch");
+        io.setProperty ("algorithmDSP", 0, nullptr);
+        stage.setProperty ("stageWidth", 10.0, nullptr);
+        ui.setProperty ("colorScheme", 0, nullptr);
+        config.appendChild (io, nullptr);
+        config.appendChild (stage, nullptr);
+        config.appendChild (ui, nullptr);
+        patch.setProperty ("patchData", "1,0;0,1", nullptr);
+
+        auto input = [] (int id)
+        {
+            juce::ValueTree in ("Input"), position ("Position"), eq ("EQ");
+            in.setProperty ("id", id, nullptr);
+            position.setProperty ("inputPositionX", 0.0, nullptr);
+            position.setProperty ("inputSolo", 0, nullptr);
+            for (int band = 1; band <= 2; ++band)
+            {
+                juce::ValueTree b ("Band");
+                b.setProperty ("id", band, nullptr);
+                b.setProperty ("gain", 0.0, nullptr);
+                eq.appendChild (b, nullptr);
+            }
+            in.appendChild (position, nullptr);
+            in.appendChild (eq, nullptr);
+            return in;
+        };
+
+        inputs.appendChild (input (swapped ? 12 : 7), nullptr);
+        inputs.appendChild (input (swapped ? 7 : 12), nullptr);
+        show.appendChild (config, nullptr);
+        show.appendChild (inputs, nullptr);
+        show.appendChild (patch, nullptr);
+        return show;
+    };
+
+    auto here = build (false), there = build (true);
+    TreeMirror from (here), to (there);
+
+    std::vector<juce::MemoryBlock> sent;
+    juce::StringArray shapes;
+    from.onLocalChange = [&sent] (const juce::MemoryBlock& change) { sent.push_back (change); };
+    from.onShapeChanged = [&shapes] (const juce::String& what) { shapes.add (what); };
+
+    int echoed = 0;
+    to.onLocalChange = [&echoed] (const juce::MemoryBlock&) { ++echoed; };
+
+    auto input = [] (juce::ValueTree show, int id)
+    {
+        return show.getChildWithName ("Inputs").getChildWithProperty ("id", id);
+    };
+    auto applyAll = [&] ()
+    {
+        int failed = 0;
+        for (const auto& change : sent)
+        {
+            juce::String why;
+            if (! to.apply (change.getData(), change.getSize(), why))
+                ++failed;
+        }
+        sent.clear();
+        return failed;
+    };
+
+    // A value on a channel: by its number, wherever the channel is in the list
+    input (here, 12).getChildWithName ("Position").setProperty ("inputPositionX", 2.5, nullptr);
+    check (sent.size() == 1 && applyAll() == 0
+               && static_cast<double> (input (there, 12).getChildWithName ("Position")["inputPositionX"]) == 2.5
+               && static_cast<double> (input (there, 7).getChildWithName ("Position")["inputPositionX"]) == 0.0,
+           "a local edit reaches the channel of that number on the other machine, wherever it is in its list");
+    check (echoed == 0, "and what is applied there is not sent back");
+
+    // A node with an id inside a node with an id; a section without one
+    input (here, 7).getChildWithName ("EQ").getChildWithProperty ("id", 2).setProperty ("gain", -3.0, nullptr);
+    here.getChildWithName ("Config").getChildWithName ("Stage").setProperty ("stageWidth", 14.0, nullptr);
+    check (sent.size() == 2 && applyAll() == 0
+               && static_cast<double> (input (there, 7).getChildWithName ("EQ").getChildWithProperty ("id", 2)["gain"]) == -3.0
+               && static_cast<double> (input (there, 7).getChildWithName ("EQ").getChildWithProperty ("id", 1)["gain"]) == 0.0
+               && static_cast<double> (there.getChildWithName ("Config").getChildWithName ("Stage")["stageWidth"]) == 14.0,
+           "a band by its number, a section by its name");
+
+    // The kind of value travels as it is; a property taken away is taken away
+    auto stage = here.getChildWithName ("Config").getChildWithName ("Stage");
+    stage.setProperty ("stageShape", "dome", nullptr);
+    stage.setProperty ("stageSteps", 3, nullptr);
+    stage.removeProperty ("stageWidth", nullptr);
+    const auto stageThere = there.getChildWithName ("Config").getChildWithName ("Stage");
+    check (applyAll() == 0 && stageThere["stageShape"].isString() && stageThere["stageShape"].toString() == "dome"
+               && stageThere["stageSteps"].isInt() && static_cast<int> (stageThere["stageSteps"]) == 3
+               && ! stageThere.hasProperty ("stageWidth"),
+           "text stays text, a whole number stays one, a property taken away is taken away");
+
+    // Not the computer's own
+    here.getChildWithName ("Config").getChildWithName ("UI").setProperty ("colorScheme", 2, nullptr);
+    here.getChildWithName ("Config").getChildWithName ("IO").setProperty ("algorithmDSP", 1, nullptr);
+    here.getChildWithName ("AudioPatch").setProperty ("patchData", "0,1;1,0", nullptr);
+    input (here, 7).getChildWithName ("Position").setProperty ("inputSolo", 1, nullptr);
+    check (sent.empty(), "what belongs to the computer is not sent: its screen, its engine, its patch, its monitoring");
+
+    // Not what comes from the network, nor what each machine works out for itself
+    {
+        const NetworkWriteScope fromNetwork;
+        input (here, 7).getChildWithName ("Position").setProperty ("inputPositionX", 1.0, nullptr);
+    }
+    {
+        const OriginTagScope tracking { OriginTag::Tracking };
+        input (here, 7).getChildWithName ("Position").setProperty ("inputPositionX", 1.1, nullptr);
+    }
+    {
+        const OriginTagScope moving { OriginTag::Move };
+        input (here, 7).getChildWithName ("Position").setProperty ("inputPositionX", 1.2, nullptr);
+    }
+    check (sent.empty(), "nor a write that comes from the network, a tracker or a movement under way");
+    {
+        const OriginTagScope assistant { OriginTag::MCP };
+        input (here, 7).getChildWithName ("Position").setProperty ("inputPositionX", 1.3, nullptr);
+    }
+    input (here, 7).getChildWithName ("Position").setProperty ("inputPositionX", 1.4, nullptr);     // no tag: a dial, an undo
+    check (sent.size() == 2 && applyAll() == 0
+               && static_cast<double> (input (there, 7).getChildWithName ("Position")["inputPositionX"]) == 1.4,
+           "an assistant's edit and an untagged one (a dial, an undo) are sent");
+
+    // The shape of the tree is told, not sent
+    juce::ValueTree extra ("Input");
+    extra.setProperty ("id", 20, nullptr);
+    here.getChildWithName ("Inputs").appendChild (extra, nullptr);
+    here.getChildWithName ("Inputs").moveChild (0, 1, nullptr);
+    input (here, 12).setProperty ("id", 13, nullptr);
+    check (sent.empty() && shapes.size() == 3, "a channel added, moved or renumbered is told, and not sent");
+
+    // An edit for a node the other machine does not have
+    extra.setProperty ("inputName", "new", nullptr);
+    juce::String why;
+    check (sent.size() == 1 && ! to.apply (sent[0].getData(), sent[0].getSize(), why) && why.contains ("Input#20")
+               && to.getUnplacedTotal() == 1,
+           "an edit for a channel the other machine does not have is refused there, and says which");
+    sent.clear();
+
+    // What is not a change is refused, and a row of the computer is never written from outside
+    const char junk[] = { 9, 1, 0 };
+    check (! to.apply (junk, sizeof (junk), why) && ! to.apply (junk, 0, why), "bytes that are not a change are refused");
+    {
+        juce::MemoryOutputStream forged;
+        forged.writeByte (1); forged.writeByte (1); forged.writeByte (2);
+        forged.writeString ("Config"); forged.writeByte (0); forged.writeInt (0);
+        forged.writeString ("IO"); forged.writeByte (0); forged.writeInt (0);
+        forged.writeString ("algorithmDSP");
+        juce::var (5).writeToStream (forged);
+        check (! to.apply (forged.getData(), forged.getDataSize(), why)
+                   && static_cast<int> (there.getChildWithName ("Config").getChildWithName ("IO")["algorithmDSP"]) == 0,
+               "a change that names a row of this computer is not applied, whoever sent it");
+    }
+
+    // The record on the wire: a batch of changes there and back
+    {
+        juce::MemoryOutputStream batch;
+        for (const char* text : { "first", "second change" })
+        {
+            const auto length = static_cast<juce::uint32> (std::strlen (text));
+            const char size[4] = { 0, 0, 0, static_cast<char> (length) };
+            batch.write (size, 4);
+            batch.write (text, length);
+        }
+        const auto frame = TreeCodec::encode (77, batch.getData(), batch.getDataSize());
+        juce::int32 counter = 0;
+        const char* inside = nullptr;
+        int insideSize = 0;
+        juce::StringArray read;
+        const bool ok = TreeCodec::decode (static_cast<const char*> (frame.getData()), static_cast<int> (frame.getSize()),
+                                           counter, inside, insideSize)
+                        && TreeCodec::forEachChange (inside, insideSize, [&read] (const char* bytes, size_t size)
+                                                     { read.add (juce::String (juce::CharPointer_UTF8 (bytes), size)); });
+        check (ok && counter == 77 && read == juce::StringArray { "first", "second change" }
+                   && ! StreamCodec::isRecord (static_cast<const char*> (frame.getData()), static_cast<int> (frame.getSize()))
+                   && ! TreeCodec::forEachChange (inside, insideSize - 3, [] (const char*, size_t) {}),
+               "a batch of changes reads back in order; one cut short says so");
+    }
+}
+
 inline void runGate (const Check& check)
 {
     using namespace Pair;
@@ -423,6 +616,7 @@ inline void runGate (const Check& check)
 
     runHold (check);
     runStream (check);
+    runMirror (check);
 
     // What a machine that holds still says
     check (sendsWhileHolding ("/remote/ping") && sendsWhileHolding ("/remote/heartbeat") && sendsWhileHolding ("/remote/disconnect")

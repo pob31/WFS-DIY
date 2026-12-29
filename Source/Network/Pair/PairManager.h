@@ -44,6 +44,8 @@
                             machine, for this one
       /pair/osc   ,isiiib   the stream (stage R3, PairStream.h): one control
                             message the leader acted on, for the one that follows
+      /pair/tree  ,ib       the mirror (stage R4, PairTreeMirror.h): local
+                            edits of one machine's state, for the other; both ways
 */
 namespace Pair
 {
@@ -297,6 +299,9 @@ public:
         if (status.state != State::leading || ! (status.linked || relinking))
             return;
 
+        // The local edits made before this message go before it
+        flushTree();
+
         // While a break is being mended the records go on the connection
         // there is: the other machine still follows, and takes them
         const auto frame = StreamCodec::encode (static_cast<juce::int32> (++streamCounter), senderIP, senderPort, port, tcp,
@@ -304,6 +309,50 @@ public:
         if (link.sendFrame (frame.getData(), frame.getSize(), relinking ? link.currentConnection() : announcedConnection))
             ++streamedTotal;
     }
+
+    /** The mirror (stage R4): a local edit of this machine's state, for the
+        other one. Message thread. Kept for a moment and sent in batches (a
+        snapshot recalled at the screen is thousands of them); nothing unless
+        the pair is linked with one machine sending. */
+    void sendTree (const juce::MemoryBlock& change)
+    {
+        if (! mirrors())
+            return;
+
+        const auto size = static_cast<juce::uint32> (change.getSize());
+        const char length[4] = { static_cast<char> (size >> 24), static_cast<char> (size >> 16),
+                                 static_cast<char> (size >> 8), static_cast<char> (size) };
+        treeBatch.write (length, 4);
+        treeBatch.write (change.getData(), change.getSize());
+
+        if (treeBatch.getDataSize() >= treeBatchBytes)
+            flushTree();
+    }
+
+    /** Sends what sendTree has kept. Also from the timer, every 20 ms, and
+        before a record of the stream so that the two stay in order. */
+    void flushTree()
+    {
+        if (treeBatch.getDataSize() == 0)
+            return;
+
+        if (mirrors())
+        {
+            const auto frame = TreeCodec::encode (static_cast<juce::int32> (++streamCounter),
+                                                  treeBatch.getData(), treeBatch.getDataSize());
+            if (link.sendFrame (frame.getData(), frame.getSize(), relinking ? link.currentConnection() : announcedConnection))
+                ++treeBatchesSent;
+        }
+
+        treeBatch.reset();
+    }
+
+    /** A batch of the other machine's local edits, ON THE LINK'S THREAD: the
+        whole frame, for the queue that keeps it in order with the stream.
+        Set once, before start(). */
+    std::function<void (const juce::MemoryBlock& frame)> onTreeRecord;
+
+    juce::uint64 getTreeBatchesSentTotal() const noexcept   { return treeBatchesSent; }
 
     /** The follower's half: a record of the leader's stream, ON THE LINK'S
         THREAD. Set once, before start(). Returns whether it was taken (it is
@@ -335,12 +384,21 @@ private:
 
     bool isFresh() const noexcept { return ! everLinked && ! acted; }
 
+    /** Local edits travel while the two are a pair with one that sends: from
+        the leader down and from the follower up. Not between two mains, each
+        of which keeps its own. */
+    bool mirrors() const noexcept
+    {
+        return (status.linked || relinking) && (status.state == State::leading || status.state == State::following);
+    }
+
     /** What the hello and the beats say of this machine, for the threads that
         say it. After anything it is made of has changed. */
     void publishSaid() noexcept
     {
         sendingNow.store (sends (status.state));
         freshNow.store (isFresh());
+        takesTree.store (status.state == State::leading || status.state == State::following);
     }
 
     //==========================================================================
@@ -381,8 +439,43 @@ private:
 
     //==========================================================================
     // The link's own thread: the stream's records end here, read from their bytes
+    /** The counter of the records goes up by one, for the stream and the
+        mirror together. False for one seen already; a jump is records that
+        never came, which only the show check can mend (R5). */
+    bool countRecord (juce::int32 counter)
+    {
+        if (streamCounterKnown)
+        {
+            const auto step = static_cast<juce::int32> (static_cast<juce::uint32> (counter)
+                                                        - static_cast<juce::uint32> (lastStreamCounter));
+            if (step <= 0)
+                return false;
+            if (step > 1)
+                streamGaps += static_cast<juce::uint64> (step - 1);
+        }
+
+        streamCounterKnown = true;
+        lastStreamCounter = counter;
+        return true;
+    }
+
     bool rawFrameOnLinkThread (const char* data, int size)
     {
+        if (TreeCodec::isRecord (data, size))
+        {
+            lastHeardMs.store (juce::Time::getMillisecondCounter());
+
+            juce::int32 counter = 0;
+            const char* batch = nullptr;
+            int batchSize = 0;
+
+            if (! TreeCodec::decode (data, size, counter, batch, batchSize))
+                ++streamGaps;
+            else if (countRecord (counter) && takesTree.load() && onTreeRecord)
+                onTreeRecord (juce::MemoryBlock (data, static_cast<size_t> (size)));
+            return true;
+        }
+
         if (! StreamCodec::isRecord (data, size))
             return false;
 
@@ -395,20 +488,8 @@ private:
             return true;    // a record that does not read: dropped, and counted as one missing
         }
 
-        // The counter goes up by one. One seen already is dropped; a jump is
-        // records that never came, which only the show check can mend (R5).
-        if (streamCounterKnown)
-        {
-            const auto step = static_cast<juce::int32> (static_cast<juce::uint32> (record.counter)
-                                                        - static_cast<juce::uint32> (lastStreamCounter));
-            if (step <= 0)
-                return true;
-            if (step > 1)
-                streamGaps += static_cast<juce::uint64> (step - 1);
-        }
-
-        streamCounterKnown = true;
-        lastStreamCounter = record.counter;
+        if (! countRecord (record.counter))
+            return true;
 
         // A controller on the leader's own computer: the leader saw it under
         // a loopback address, this machine sees it under the leader's
@@ -604,6 +685,8 @@ private:
     {
         // This thread ran: the beats say so
         messageThreadRanMs.store (juce::Time::getMillisecondCounter());
+
+        flushTree();
 
         // Only a connection this thread has been told of
         if (! link.isConnected() || ! connectionAnnounced)
@@ -815,6 +898,12 @@ private:
     bool streamCounterKnown = false;                // link's thread
     juce::int32 lastStreamCounter = 0;              // link's thread
     std::atomic<juce::uint64> streamTaken { 0 }, streamGaps { 0 };
+
+    // The mirror: local edits kept for a moment, then sent as one record
+    static constexpr size_t treeBatchBytes = 32 * 1024;
+    juce::MemoryOutputStream treeBatch;
+    juce::uint64 treeBatchesSent = 0;
+    std::atomic<bool> takesTree { false };
     juce::uint64 streamGapsLogged = 0;
     juce::uint32 streamGapsLoggedMs = 0;
 

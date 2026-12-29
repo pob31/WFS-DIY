@@ -242,7 +242,7 @@ OSCManager::OSCManager(WFSValueTreeState& valueTreeState)
     // What the leader's stream brings to a machine that follows. Twice the
     // room: a leader under a flood sends what it dispatched, already merged,
     // and a record lost here is this machine out of step.
-    pairIngestQueue->setFifoCap(8192);
+    pairIngestQueue->setFifoCap(16384);
     pairIngestQueue->setMaxItemsPerTick(512);
     pairIngestQueue->setDrainBudgetMs(6.0);
     pairIngestQueue->setDispatch([this] (const juce::MemoryBlock& data,
@@ -783,6 +783,14 @@ bool OSCManager::pushPairStreamItem (const juce::MemoryBlock& bytes, const juce:
                                 ++pairStreamPushed;
                                 pairIngestQueue->push (bytes, senderIP, port, transport, senderPort);
                             });
+}
+
+void OSCManager::pushPairTreeItem (const juce::MemoryBlock& frame)
+{
+    // No rule of the queue knows this address: it waits its turn among the
+    // stream's records, and nothing is merged into it
+    ++pairStreamPushed;
+    pairIngestQueue->push (frame, "pair", 0, ConnectionMode::TCP, 0);
 }
 
 void OSCManager::pumpPairReplay()
@@ -2206,6 +2214,22 @@ void OSCManager::dispatchIngestedItem(const juce::MemoryBlock& data,
     if (! fromPair && pairGate.isClosed()
         && pairGate.takeBack (data, senderIP, port, transport, ingestQueue->getDispatchingSenderPort()))
         return;
+
+    // A batch of the other machine's local edits, in its turn
+    if (fromPair && Pair::TreeCodec::isRecord (static_cast<const char*> (data.getData()), static_cast<int> (data.getSize())))
+    {
+        juce::int32 counter = 0;
+        const char* batch = nullptr;
+        int batchSize = 0;
+        if (onPairTreeBatch && Pair::TreeCodec::decode (static_cast<const char*> (data.getData()),
+                                                        static_cast<int> (data.getSize()), counter, batch, batchSize))
+            onPairTreeBatch (batch, batchSize);
+        return;
+    }
+
+    // Everything the handlers below write, now, comes from the network: the
+    // other machine of a pair makes the same writes from the same message
+    const Pair::NetworkWriteScope fromNetwork;
 
     dispatchingBytes = &data;
     dispatchingFromPair = fromPair;

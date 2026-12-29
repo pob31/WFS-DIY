@@ -3363,6 +3363,29 @@ MainComponent::MainComponent()
             return osc->pushPairStreamItem (record.bytes, record.senderIP, record.senderPort, record.port,
                                             record.tcp ? WFSNetwork::ConnectionMode::TCP : WFSNetwork::ConnectionMode::UDP);
         };
+
+        // The mirror of local edits (stage R4). What is changed at this
+        // machine's own screen, by a controller, by MIDI or by an assistant
+        // goes to the other machine; what the other one sends is applied
+        // here, in its turn among the stream's records.
+        pairTreeMirror = std::make_unique<Pair::TreeMirror> (parameters.getValueTreeState().getState());
+        pairTreeMirror->onLocalChange = [this] (const juce::MemoryBlock& change) { pairManager.sendTree (change); };
+        pairTreeMirror->onShapeChanged = [this] (const juce::String& what)
+        {
+            // Not sent: see PairTreeMirror.h. Said once a second at most.
+            if (! pairManager.getStatus().linked)
+                return;
+            const auto now = juce::Time::getMillisecondCounter();
+            if (now - pairTreeSaidMs > 1000)
+            {
+                pairTreeSaidMs = now;
+                WFSLogger::getInstance().logWarning ("Pair: the layout of the show changed here (" + what
+                                                     + "): the other computer does not follow that, and is out of step until it is realigned");
+            }
+        };
+
+        pairManager.onTreeRecord = [osc = oscManager.get()] (const juce::MemoryBlock& frame) { osc->pushPairTreeItem (frame); };
+        oscManager->onPairTreeBatch = [this] (const char* batch, int batchSize) { applyPairTreeBatch (batch, batchSize); };
     }
 
     pairManager.start (Pair::Settings::load());
@@ -15009,6 +15032,41 @@ void MainComponent::runLaunchOptionsSelfTest()
                           : "SELF-TEST RESULT: FAIL (" + juce::String(failures) + ")");
 }
 
+void MainComponent::applyPairTreeBatch (const char* batch, int batchSize)
+{
+    if (pairTreeMirror == nullptr)
+        return;
+
+    juce::String firstWhy;
+    int failed = 0;
+
+    const bool whole = Pair::TreeCodec::forEachChange (batch, batchSize, [&] (const char* change, size_t size)
+    {
+        juce::String why;
+        if (! pairTreeMirror->apply (change, size, why))
+        {
+            if (failed++ == 0)
+                firstWhy = why;
+        }
+    });
+
+    if (! whole && failed++ == 0)
+        firstWhy = "a batch cut short";
+
+    // A change that finds no place here is the two shows differing in shape:
+    // said, once a second at most, and left to the seat (R5)
+    pairTreeUnsaid += failed;
+    const auto now = juce::Time::getMillisecondCounter();
+    if (pairTreeUnsaid > 0 && now - pairTreeSaidMs > 1000)
+    {
+        pairTreeSaidMs = now;
+        WFSLogger::getInstance().logWarning ("Pair: " + juce::String (pairTreeUnsaid)
+                                             + " of the other computer's edits could not be applied here ("
+                                             + (firstWhy.isNotEmpty() ? firstWhy : juce::String ("see above")) + ")");
+        pairTreeUnsaid = 0;
+    }
+}
+
 void MainComponent::showPairStatus()
 {
     const auto& status = pairManager.getStatus();
@@ -15528,6 +15586,7 @@ MainComponent::~MainComponent()
     // The pair's link first: its thread hands the leader's stream to the OSC
     // side, which goes further down
     pairManager.stop();
+    pairTreeMirror.reset();
 
    #if JUCE_MAC
     // First: lifts any finger still down while the windows it was sent to
