@@ -175,6 +175,9 @@ def main() -> int:
     free = re.search(r"PRESS-LAYER seat let go: a press lands on (\S+), own boxes (\d+)", text)
     check(seat is not None and seat.group(2) == "1" and seat.group(1).startswith("T"),
           f"seat: the joystick's place is found again from its words ({seat.group(1) if seat else None})")
+    order = re.search(r"PRESS-LAYER seat order: with another child brought to the front, the same place (\d), found (\d)", text)
+    check(order is not None and order.group(1) == "1" and order.group(2) == "1",
+          "seat: a child of the tab brought to the front (a help card opening) does not move the joystick's place")
     check(held is not None and held.group(1) == "2" and "PressLayer" in held.group(2) and held.group(3) == "0",
           f"seat: held at the other computer, two are boxed here and a press on one goes to the layer ({held.group(0)[18:] if held else None})")
     check(free is not None and "Joystick" in free.group(1) and int(free.group(2)) >= 1,

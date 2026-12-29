@@ -158,12 +158,31 @@ public:
     /** A press landed on a control the other computer holds, and went nowhere. */
     std::function<void()> onRefused;
 
-    /** Over what the other seat holds, and nowhere else: a press there is this layer's. */
+    /** Over what the other seat holds, and nowhere else: a press there is this
+        layer's. Not where something else lies over the held control (a help
+        card opened across it): what is on top is asked of the window itself,
+        with this layer standing aside for the asking. */
     bool hitTest (int x, int y) override
     {
+        if (probing)
+            return false;
+
+        auto* window = getParentComponent();
+
         for (auto& entry : shown)
-            if (entry.held == Held::byOther && entry.drawn.contains (x, y))
+        {
+            auto* control = entry.control.getComponent();
+
+            if (entry.held != Held::byOther || control == nullptr || window == nullptr || ! entry.drawn.contains (x, y))
+                continue;
+
+            probing = true;
+            auto* under = window->getComponentAt (window->getLocalPoint (this, juce::Point<int> (x, y)));
+            probing = false;
+
+            if (under == control || (under != nullptr && control->isParentOf (under)))
                 return true;
+        }
 
         return false;
     }
@@ -197,6 +216,24 @@ public:
     /** For the test: as if the wheel had turned over this component. Returns
         the control boxed for it, or nullptr. */
     juce::Component* wheelForTest (juce::Component* over)   { return wheelTurned (over); }
+
+    /** What this computer says it holds to the other one of a pair: what is
+        pressed, turned or moved, and a field while it is typed in - for eight
+        seconds after its last change, not for as long as the caret is left in
+        it: somebody who typed a name and walked away is not holding it. */
+    std::vector<juce::Component*> heldForTheOtherSeat() const
+    {
+        const auto now = juce::Time::getMillisecondCounter();
+        std::vector<juce::Component*> held;
+
+        for (auto& entry : shown)
+            if (entry.control != nullptr && ! entry.otherSeat
+                && (entry.isHeld() || (entry.inUse && now - entry.activeMs < (juce::uint32) typingHeldMs))
+                && std::find (held.begin(), held.end(), entry.control.getComponent()) == held.end())
+                held.push_back (entry.control.getComponent());
+
+        return held;
+    }
 
     /** The controls boxed now, for the test. */
     std::vector<juce::Component*> boxedNow() const
@@ -351,6 +388,8 @@ private:
         bool named = false;             // byLink: named at the last asking
         bool dims = true;               // not a field whose value is to be read while it moves
         bool otherSeat = false;         // the other computer's: its colour, kept while it fades
+        juce::uint32 activeMs = juce::Time::getMillisecondCounter();    // last held, or last typed in
+        juce::String typed;             // what its field read when last looked at
         bool inUse = false;             // held, or its list is open, or it is being typed in
         juce::uint32 releasedMs = 0;    // when it stopped being held
         juce::uint32 idleMs = 0;        // when it stopped being in use
@@ -721,7 +760,20 @@ private:
             const bool typing = control != nullptr && isBeingTypedIn (*control);
 
             if (typing)
+            {
                 typingSeenMs = now;
+
+                //  Typed in, as far as the other seat is told, while its text moves.
+                if (auto* field = dynamic_cast<juce::TextEditor*> (juce::Component::getCurrentlyFocusedComponent()))
+                    if (const auto text = field->getText(); text != entry.typed)
+                    {
+                        entry.typed = text;
+                        entry.activeMs = now;
+                    }
+            }
+
+            if (entry.isHeld())
+                entry.activeMs = now;
 
             const bool inUse = control != nullptr && (entry.isHeld() || isInUseOnceLetGo (*control));
 
@@ -761,6 +813,7 @@ private:
 
     static constexpr int lingerMs = 180;                // a click stays long enough to be seen
     static constexpr int wheelHoldMs = 500;             // after the wheel's last turn
+    static constexpr int typingHeldMs = 8000;           // a field is the typist's that long after its last change
     static constexpr int typingFollowsWithinMs = 300;
     static constexpr int smallestSide = 8;
     static constexpr double largestShare = 0.08;        // of the window: larger is a surface
@@ -769,6 +822,7 @@ private:
     static constexpr float boxAlpha = 0.9f;
 
     Presses presses { *this };
+    bool probing = false;       // hitTest is asking the window what lies under the pointer
     std::vector<Entry> shown;
     std::vector<Down> downs;
     juce::uint32 typingSeenMs = 0;

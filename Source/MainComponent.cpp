@@ -1255,6 +1255,22 @@ MainComponent::MainComponent()
     pressLayer = std::make_unique<PressLayer>();
     addChildComponent (*pressLayer);
 
+    // Every tab's children numbered as they were made, before anything comes
+    // to the front: what a control's place is counted in (stampSeatOrder)
+    {
+        std::function<void (juce::Component&)> stampAll = [&stampAll] (juce::Component& parent)
+        {
+            stampSeatOrder (parent);
+
+            for (auto* child : parent.getChildren())
+                stampAll (*child);
+        };
+
+        for (int i = 0; i < tabbedComponent.getNumTabs(); ++i)
+            if (auto* content = tabbedComponent.getTabContentComponent (i))
+                stampAll (*content);
+    }
+
     // A press on what the other computer of a pair holds goes nowhere, and says why
     pressLayer->onRefused = [this]
     {
@@ -4004,8 +4020,22 @@ void MainComponent::runPressLayerTest (const juce::File& dir)
                     const auto place = pressPlaceOf (joystick);
                     WFSLogger::getInstance().logInfo ("PRESS-LAYER seat place " + place + " found "
                                                       + juce::String ((int) (pressControlAt (place) == &joystick)));
-                    pressLayer->setHeldElsewhere ({ &joystick, &inputsTab->getPositionEditorForTest (0) });
-                    return 200;
+
+                    // Something made before it comes to the front, as a help card
+                    // does when it opens: the joystick's place is the same place
+                    if (auto* first = inputsTab->getChildComponent (0))
+                        first->toFront (false);
+
+                    WFSLogger::getInstance().logInfo ("PRESS-LAYER seat order: with another child brought to the front, the same place "
+                                                      + juce::String ((int) (pressPlaceOf (joystick) == place)) + ", found "
+                                                      + juce::String ((int) (pressControlAt (place) == &joystick)));
+
+                    // As a frame from the other computer would put them, with no pair
+                    pairPressesForTest = true;
+                    pairPressesHeard = juce::StringArray { place, pressPlaceOf (inputsTab->getPositionEditorForTest (0)) };
+                    pairPressesHeardMs = juce::Time::getMillisecondCounter();
+                    pairPressesPolledMs = 0;
+                    return 300;
                 });
 
                 state->steps.push_back ([this, state, touch, save]
@@ -4027,8 +4057,10 @@ void MainComponent::runPressLayerTest (const juce::File& dir)
                                                       + " boxed for the other, a press on one landed on " + state->landed
                                                       + ", own boxes " + juce::String ((int) pressLayer->boxedNow().size()));
                     touch (joystick, joystick.getLocalBounds().getCentre(), false, 0);
-                    pressLayer->setHeldElsewhere ({});
-                    return 450;
+                    pairPressesHeard.clear();
+                    pairPressesForTest = false;
+                    pairPressesPolledMs = 0;
+                    return 550;
                 });
 
                 state->steps.push_back ([this, state, touch]
@@ -16783,17 +16815,66 @@ namespace
                         : dynamic_cast<juce::Label*> (&control) != nullptr      ? 'l'
                         : dynamic_cast<juce::TextEditor*> (&control) != nullptr ? 'e' : 'x';
 
-        return juce::String::charToString (kind) + juce::String (control.getNumChildComponents());
+        // What is in it counts for the app's own controls only: a label has its
+        // field inside while it is typed in and not before, a combo box its list
+        return kind == 'x' ? juce::String::charToString (kind) + juce::String (control.getNumChildComponents())
+                           : juce::String::charToString (kind);
+    }
+
+    const juce::Identifier seatOrder { "seatOrder" };
+}
+
+/*  EACH CHILD'S PLACE AMONG ITS SIBLINGS, kept on the child. The order of a
+    component's children is no such thing: toFront moves one to the end, and a
+    help card opened on one computer only would shift every control made after
+    it by one there, so that the other computer boxed - and took the presses
+    of - the control beside the one held. Every tab is stamped whole when the
+    window is built, before anything has come to the front; a child made later
+    takes the lowest number its siblings have free, in the order it is first
+    met, which two computers showing one show come to alike. */
+void MainComponent::stampSeatOrder (juce::Component& parent)
+{
+    std::vector<int> taken;
+    bool anyNew = false;
+
+    for (auto* child : parent.getChildren())
+    {
+        if (const auto stamp = static_cast<int> (child->getProperties().getWithDefault (seatOrder, 0)); stamp > 0)
+            taken.push_back (stamp);
+        else
+            anyNew = true;
+    }
+
+    if (! anyNew)
+        return;
+
+    std::sort (taken.begin(), taken.end());
+    int next = 1;
+    size_t at = 0;
+
+    for (auto* child : parent.getChildren())
+    {
+        if (static_cast<int> (child->getProperties().getWithDefault (seatOrder, 0)) > 0)
+            continue;
+
+        while (at < taken.size() && taken[at] <= next)
+        {
+            next = taken[at] == next ? next + 1 : next;
+            ++at;
+        }
+
+        child->getProperties().set (seatOrder, next++);
     }
 }
 
 /*  A CONTROL'S PLACE: T<tab>|C<channel shown>|P<i:n.i:n...>|K<kind>.
 
-    The way down from the tab's content, each step as "this child of that
-    many": two computers running one version lay their tabs out with the same
-    children in the same order, and where one has a control the other has not
-    (a button only macOS shows) the count differs and the place is not found,
-    which shows nothing - better than a box round the control next to it.
+    The way down from the tab's content, each step as "the child stamped i,
+    of n" (stampSeatOrder): two computers running one version build their
+    tabs with the same children in the same order, and where one has a control
+    the other has not (a button only macOS shows) the count differs and the
+    place is not found, which shows nothing - better than a box round the
+    control next to it.
 
     Only for a control of the tab that is shown. The tab bar, the status bar
     and the Map have no place: a tab is the other computer's own choice, and
@@ -16815,7 +16896,8 @@ juce::String MainComponent::pressPlaceOf (juce::Component& control)
         if (parent == nullptr || steps.size() > 24)
             return {};
 
-        steps.insert (0, juce::String (parent->getIndexOfChildComponent (c)) + ":" + juce::String (parent->getNumChildComponents()));
+        stampSeatOrder (*parent);
+        steps.insert (0, c->getProperties()[seatOrder].toString() + ":" + juce::String (parent->getNumChildComponents()));
     }
 
     return "T" + juce::String (tab) + "|C" + juce::String (pressContextOfTab (tab)) + "|P" + steps.joinIntoString (".")
@@ -16843,10 +16925,18 @@ juce::Component* MainComponent::pressControlAt (const juce::String& place)
         const int index = step.upToFirstOccurrenceOf (":", false, false).getIntValue();
         const int count = step.fromFirstOccurrenceOf (":", false, false).getIntValue();
 
-        if (at == nullptr || at->getNumChildComponents() != count || index < 0 || index >= count)
+        if (at == nullptr || at->getNumChildComponents() != count || index < 1)
             return nullptr;
 
-        at = at->getChildComponent (index);
+        // The child stamped with that number, wherever it now is among the others
+        stampSeatOrder (*at);
+        juce::Component* found = nullptr;
+
+        for (auto* child : at->getChildren())
+            if (static_cast<int> (child->getProperties()[seatOrder]) == index)
+                found = child;
+
+        at = found;
     }
 
     return at != nullptr && at != tabbedComponent.getTabContentComponent (tab) && pressKindOf (*at) == parts[3].substring (1)
@@ -16873,7 +16963,7 @@ void MainComponent::pollPairPresses()
 
     if (linked)
     {
-        for (auto* control : pressLayer->boxedNow())
+        for (auto* control : pressLayer->heldForTheOtherSeat())
             if (const auto place = pressPlaceOf (*control); place.isNotEmpty())
                 pressed.addIfNotAlreadyThere (place);
 
@@ -16903,7 +16993,7 @@ void MainComponent::pollPairPresses()
     // WHAT IS PRESSED THERE, found on this screen: the controls of the tab
     // shown here, when it is the tab and the channel shown there. Looked for
     // again at every poll, since either may change under a held control.
-    if (! linked || now - pairPressesHeardMs > 1500)
+    if ((! linked && ! pairPressesForTest) || now - pairPressesHeardMs > 1500)
         pairPressesHeard.clear();
 
     std::vector<juce::Component*> heldThere;
@@ -16913,7 +17003,14 @@ void MainComponent::pollPairPresses()
     {
         if (place.startsWith ("M|"))
         {
+            // "M|<slot>|<what>", each a number, the slot one this show has
             const auto parts = juce::StringArray::fromTokens (place, "|", "");
+
+            if (parts.size() != 3 || ! parts[1].containsOnly ("0123456789") || parts[1].isEmpty()
+                || ! parts[2].containsOnly ("0123456789") || parts[2].isEmpty()
+                || parts[1].getIntValue() >= parameters.getNumInputChannels())
+                continue;
+
             const int slot = parts[1].getIntValue(), what = parts[2].getIntValue();
             markersHeldThere.insert (slot);
 
@@ -16928,9 +17025,16 @@ void MainComponent::pollPairPresses()
         }
     }
 
-    // Given to the layer when it changed, and not ten times a second: what it
-    // holds for the other seat is then only this function's to take away
-    if (heldThere != pairHeldShown)
+    // What can be boxed now: a control switched off here is not, and is asked
+    // about again at every poll, for the moment it is switched on
+    heldThere.erase (std::remove_if (heldThere.begin(), heldThere.end(),
+                                     [] (juce::Component* control) { return control == nullptr || ! control->isEnabled(); }),
+                     heldThere.end());
+
+    // Given to the layer when it changed, and not ten times a second; and
+    // again when the layer does not hold as many as it was given, which is a
+    // control taken down and built again where the old one was
+    if (heldThere != pairHeldShown || pressLayer->heldElsewhereNow().size() != heldThere.size())
     {
         pairHeldShown = heldThere;
         pressLayer->setHeldElsewhere (heldThere);

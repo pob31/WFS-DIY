@@ -503,6 +503,8 @@ private:
     juce::uint32 pairPressesSentMs = 0, pairPressesHeardMs = 0, pairPressesPolledMs = 0;
     juce::uint32 pairPressRefusedSaidMs = 0;
     std::vector<juce::Component*> pairHeldShown;    // compared, never used: what the layer was last given for the other seat
+    bool pairPressesForTest = false;                // what is "heard" was put there by runPressLayerTest, with no pair
+    static void stampSeatOrder (juce::Component& parent);   // each child's place among its siblings, whatever comes to the front later
     void applyPairStepFrame (const juce::OSCMessage& message);
     std::vector<std::pair<juce::String, juce::var>> pairValuesForControllers();    // /wfs/pair/<name> (stage R7, W2)
     void pairCommandFromNetwork (const juce::String& command, const juce::String& senderIP);
