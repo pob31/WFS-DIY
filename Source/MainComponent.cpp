@@ -1250,6 +1250,10 @@ MainComponent::MainComponent()
     addAndMakeVisible(*mcpUndoOverlay);
     mcpUndoOverlay->toFront(false);
 
+    // Shows itself only while something is pressed
+    pressLayer = std::make_unique<PressLayer>();
+    addChildComponent (*pressLayer);
+
    #if JUCE_MAC
     // USB multitouch panels. "WFS-DIY" names the per-panel settings store, as
     // the retired Linux reader did.
@@ -3637,6 +3641,296 @@ MainComponent::MainComponent()
                 safe->renderUiSnapshots (dir);
         });
     }
+
+    if (const char* pressDir = std::getenv("WFS_TEST_PRESS_LAYER"))
+    {
+        const juce::File dir (juce::String::fromUTF8 (pressDir));
+        MainComponent* const self = this;
+        juce::Timer::callAfterDelay (8000, [safe = juce::Component::SafePointer<MainComponent> (self), dir]
+        {
+            if (safe != nullptr)
+                safe->runPressLayerTest (dir);
+        });
+    }
+}
+
+void MainComponent::runPressLayerTest (const juce::File& dir)
+{
+    dir.createDirectory();
+    const juce::Component::SafePointer<MainComponent> safeThis (this);
+
+    if (getPeer() == nullptr || pressLayer == nullptr)
+    {
+        WFSLogger::getInstance().logInfo ("PRESS-LAYER no window");
+        return;
+    }
+
+    struct State
+    {
+        juce::File dir;
+        int tab = -1;
+        std::vector<juce::Component::SafePointer<juce::Component>> targets, boxedOnes;
+        juce::StringArray kinds;
+        size_t next = 0;
+        juce::String landed { "-" }, boxed { "-" };
+        juce::Rectangle<int> boxedArea;
+        int pressesSeen = 0;
+    };
+
+    auto state = std::make_shared<State>();
+    state->dir = dir;
+
+    static const auto nameOf = [] (juce::Component* c)
+    {
+        if (c == nullptr)
+            return juce::String ("nothing");
+
+        return juce::String (typeid (*c).name()).replace ("class ", "").replace ("struct ", "");
+    };
+
+    static const auto isWidget = [] (juce::Component& c)
+    {
+        return dynamic_cast<juce::Button*> (&c) != nullptr || dynamic_cast<juce::Slider*> (&c) != nullptr
+            || dynamic_cast<juce::ComboBox*> (&c) != nullptr || dynamic_cast<juce::Label*> (&c) != nullptr
+            || dynamic_cast<juce::TextEditor*> (&c) != nullptr;
+    };
+
+    pressLayer->onPressSeen = [this, state] (juce::Component* landedOn, juce::Component* boxed)
+    {
+        ++state->pressesSeen;
+        state->landed = nameOf (landedOn);
+        state->boxed = nameOf (boxed);
+        state->boxedArea = boxed != nullptr ? getLocalArea (boxed, boxed->getLocalBounds()) : juce::Rectangle<int>();
+    };
+
+    // Behind a locked screen JUCE gives a press to no window. Then the layer is
+    // handed the component under the finger itself: what it boxes and how it
+    // looks is still shown, but the press does not go through the mouse sources.
+    const auto centre = getPeer()->getComponent().getLocalPoint (this, getLocalBounds().getCentre());
+    const bool direct = ! getPeer()->contains (centre, true);
+
+    const auto touch = [this, direct] (juce::Component& on, juce::Point<int> within, bool down, int finger)
+    {
+        auto* peer = getPeer();
+
+        if (peer == nullptr)
+            return;
+
+        const auto at = peer->getComponent().getLocalPoint (&on, within);
+
+        if (! direct)
+            peer->handleMouseEvent (juce::MouseInputSource::InputSourceType::touch, at.toFloat(),
+                                    down ? juce::ModifierKeys (juce::ModifierKeys::leftButtonModifier) : juce::ModifierKeys(),
+                                    juce::MouseInputSource::defaultPressure, juce::MouseInputSource::defaultOrientation,
+                                    juce::Time::currentTimeMillis(), {}, finger);
+        else if (down)
+            pressLayer->pressForTest (peer->getComponent().getComponentAt (at), finger);
+        else
+            pressLayer->releaseForTest (finger);
+    };
+
+    const auto letGo = [this, touch, direct] (int finger)
+    {
+        // Away from the control first, so a button does not fire
+        const juce::Point<int> away (getWidth() / 2, getHeight() - 3);
+
+        if (! direct)
+            touch (*this, away, true, finger);
+
+        touch (*this, away, false, finger);
+        juce::PopupMenu::dismissAllActiveMenus();
+    };
+
+    const auto save = [this, state] (juce::Rectangle<int> around, const juce::String& name)
+    {
+        const auto area = around.expanded (70).getIntersection (getLocalBounds());
+
+        if (area.isEmpty())
+            return;
+
+        auto image = createComponentSnapshot (area, true, 2.0f);
+        auto file = state->dir.getChildFile (juce::File::createLegalFileName (name) + ".png");
+        file.deleteFile();
+        juce::FileOutputStream out (file);
+
+        if (out.openedOk())
+            juce::PNGImageFormat().writeImageToStream (image, out);
+    };
+
+    const auto later = [safeThis] (int ms)
+    {
+        juce::Timer::callAfterDelay (ms, [safe = safeThis]
+        {
+            if (safe != nullptr && safe->pressLayerTestStep)
+                safe->pressLayerTestStep();
+        });
+    };
+
+    pressLayerTestStep = [this, state, touch, letGo, save, later, safeThis, direct]
+    {
+        if (state->next >= state->targets.size())
+        {
+            // Two fingers on two controls of the tab just done, then the next tab
+            if (state->boxedOnes.size() >= 2 && state->boxedOnes[0] != nullptr && state->boxedOnes[1] != nullptr)
+            {
+                auto& a = *state->boxedOnes[0];
+                auto& b = *state->boxedOnes[1];
+                touch (a, a.getLocalBounds().getCentre(), true, 0);
+                touch (b, b.getLocalBounds().getCentre(), true, 1);
+                pressLayer->repaint();
+                save (getLocalBounds().reduced (70), "t" + juce::String (state->tab) + "-two-fingers");
+                letGo (0);
+                letGo (1);
+            }
+
+            state->boxedOnes.clear();
+            state->targets.clear();
+            state->kinds.clear();
+            state->next = 0;
+
+            if (++state->tab >= tabbedComponent.getNumTabs())
+            {
+                // Nothing pressed any more: the layer must have gone
+                juce::Timer::callAfterDelay (700, [state, safe = safeThis]
+                {
+                    if (safe == nullptr)
+                        return;
+
+                    WFSLogger::getInstance().logInfo ("PRESS-LAYER done, " + juce::String (state->pressesSeen) + " presses seen, layer "
+                                                      + juce::String (safe->pressLayer->isVisible() ? "showing" : "hidden"));
+                    safe->pressLayer->onPressSeen = nullptr;
+                    safe->pressLayerTestStep = nullptr;
+
+                    if (auto* top = safe->getTopLevelComponent())
+                        top->setAlwaysOnTop (false);
+                });
+                return;
+            }
+
+            tabbedComponent.setCurrentTabIndex (state->tab);
+
+            juce::Timer::callAfterDelay (500, [this, state, later, safe = safeThis]
+            {
+                if (safe == nullptr)
+                    return;
+
+                // One of each kind on this tab: the first seen of every class
+                auto& kinds = state->kinds;
+                std::function<void (juce::Component&)> walk = [&] (juce::Component& c)
+                {
+                    if (! c.isVisible() || state->targets.size() >= 14)
+                        return;
+
+                    int inside = 0;
+                    for (auto* child : c.getChildren())
+                        inside += child->isVisible() ? 1 : 0;
+
+                    const bool widget = isWidget (c);
+
+                    if ((widget || inside == 0) && c.isShowing() && c.isEnabled() && c.getWidth() >= 8 && c.getHeight() >= 8)
+                    {
+                        auto kind = nameOf (&c);
+
+                        if (auto* label = dynamic_cast<juce::Label*> (&c))
+                            kind += label->isEditable() ? " (typed in)" : " (text)";
+
+                        if (kinds.addIfNotAlreadyThere (kind))
+                            state->targets.push_back (&c);
+                    }
+
+                    if (! widget)
+                        for (auto* child : c.getChildren())
+                            walk (*child);
+                };
+
+                if (auto* content = tabbedComponent.getTabContentComponent (state->tab))
+                    walk (*content);
+
+                WFSLogger::getInstance().logInfo ("PRESS-LAYER tab " + juce::String (state->tab) + " "
+                                                  + tabbedComponent.getTabNames()[state->tab] + ": "
+                                                  + juce::String ((int) state->targets.size()) + " kinds");
+                later (1);
+            });
+
+            return;
+        }
+
+        const auto index = (int) state->next;
+        juce::Component::SafePointer<juce::Component> target = state->targets[state->next++];
+
+        if (target == nullptr || ! target->isShowing())
+        {
+            later (1);
+            return;
+        }
+
+        state->landed = "-";
+        state->boxed = "-";
+        state->boxedArea = {};
+        touch (*target, target->getLocalBounds().getCentre(), true, 0);
+
+        juce::Timer::callAfterDelay (120, [this, state, target, index, touch, letGo, save, later, safeThis, direct,
+                                           safe = safeThis]
+        {
+            if (safe == nullptr)
+                return;
+
+            const auto targetArea = target != nullptr ? getLocalArea (target, target->getLocalBounds()) : juce::Rectangle<int>();
+            const auto name = "t" + juce::String (state->tab) + "-" + juce::String (index).paddedLeft ('0', 2) + "-" + state->kinds[index];
+
+            WFSLogger::getInstance().logInfo ("PRESS-LAYER " + name + " at " + targetArea.toString()
+                                              + ": landed on " + state->landed + ", boxed " + state->boxed
+                                              + (state->boxedArea.isEmpty() ? juce::String() : " " + state->boxedArea.toString()));
+
+            save (state->boxedArea.isEmpty() ? targetArea : state->boxedArea, name);
+
+            if (state->boxed != "nothing" && state->boxed != "-" && target != nullptr)
+                state->boxedOnes.push_back (target);
+
+            // A label that is typed in: let go on it, so that its field opens
+            auto* label = dynamic_cast<juce::Label*> (target.getComponent());
+
+            if (label != nullptr && label->isEditable() && state->boxed != "nothing")
+            {
+                touch (*label, label->getLocalBounds().getCentre(), false, 0);
+
+                if (direct)
+                    label->showEditor();
+
+                juce::Timer::callAfterDelay (450, [this, state, target, name, save, later,
+                                                   safe2 = safeThis]
+                {
+                    if (safe2 == nullptr)
+                        return;
+
+                    if (auto* typedIn = dynamic_cast<juce::Label*> (target.getComponent()))
+                    {
+                        WFSLogger::getInstance().logInfo ("PRESS-LAYER " + name + " typing: field "
+                                                          + juce::String (typedIn->isBeingEdited() ? "open" : "closed")
+                                                          + ", layer " + juce::String (pressLayer->isVisible() ? "showing" : "hidden"));
+                        save (getLocalArea (typedIn, typedIn->getLocalBounds()), name + "-typing");
+                        typedIn->hideEditor (true);
+                    }
+
+                    later (400);
+                });
+
+                return;
+            }
+
+            letGo (0);
+            later (400);
+        });
+    };
+
+    // A press is given only to the window that is on top where it lands
+    if (auto* top = getTopLevelComponent())
+        top->setAlwaysOnTop (true);
+
+    WFSLogger::getInstance().logInfo ("PRESS-LAYER window " + juce::String (getWidth()) + " " + juce::String (getHeight())
+                                      + (direct ? ", presses handed to the layer (no press reaches a window: locked screen?)"
+                                                : ", presses injected as touches"));
+    pressLayerTestStep();
 }
 
 void MainComponent::renderUiSnapshots (const juce::File& dir)
@@ -22575,6 +22869,9 @@ void MainComponent::resized()
     // when empty.
     if (mcpUndoOverlay != nullptr)
         mcpUndoOverlay->positionInParent (getLocalBounds());
+
+    if (pressLayer != nullptr)
+        pressLayer->setBounds (getLocalBounds());
 }
 
 //==============================================================================

@@ -19,6 +19,7 @@ Approved 2026-12-28. This file is the shared reference for the four repositories
 | PL1 two processors in the plugins' Master | built on `feature/redundancy-plugins` (2026-12-29); checked against two stand-in apps (`WFSPluginLinkTest`), not in a DAW; no plugins release |
 | R8 doubled senders and matching motion | the movements' clock built on `feature/redundancy-motion` (2026-12-29); doubled senders, and the LFO phases in the seat, not started |
 | The second seat: cues asked for at the follower's screen | built on `feature/redundancy-second-seat` (2026-12-29) |
+| The second seat: what is pressed is shown | the press layer for this computer's own presses built on `feature/redundancy-press-layer` (2026-12-29), for the user to judge the look; telling the other seat is not started |
 | R9 | not started |
 | G1 to G5 | not started; no edit in Go.dot before its 0.2.15 release |
 
@@ -304,6 +305,13 @@ Each stage is one PR against `main`. New code in `Source/Network/Pair/`; queue-l
 - A backup that waits for a main it has never seen has nobody to ask, and still says "do it on the other computer".
 - Check: `pair_check.py` case `export` (a stand-in Go.dot; as main and as backup).
 - QLab itself needs nothing for a pair: one network patch there takes both processors as targets (the user).
+
+**The press layer (2026-12-29, the user): what is pressed is dimmed and boxed, at this computer first**
+- The user's idea for two seats: a control held at one seat is not available at the other, and shows there with a box. Then: do it for the local user too, as the confirmation of a press or a touch. That makes one mechanism of it: a layer over the window that knows which control is pressed, by the component, with nothing asked of the tabs.
+- Built: `Source/gui/PressLayer.h`, a child of `MainComponent` over everything, which takes no press itself. It hears every press through `Desktop::addGlobalMouseListener` (one box per mouse or finger), finds the control (a JUCE widget, whole, from any of its parts; or a component with nothing inside it and smaller than 8 % of the window, so the Map, the EQ curves and the patch matrix take none), dims it and boxes it until the press ends, then lets it fade over 180 ms. The box stays while a combo box has its list open and while a field is typed in, and follows Tab from field to field. A control that is switched off, a label that only shows text and a scroll bar take none. Hidden, and its timer stopped, when nothing is pressed.
+- The main window only: not the Map in its own window, dialogs, menus. Not shown: a change by a hardware controller, the keyboard or the mouse wheel.
+- Check: `tools/validation/control-replay/press_layer_check.py` (`WFS_TEST_PRESS_LAYER=<folder>`): one control of each kind pressed on every tab by a touch injected inside the app, a PNG of each. JUCE gives a press only to the window that is on top where it lands, and to none behind a locked screen: the app's window stays on top for the run, and behind a lock the layer is handed the component under the finger itself (said in the run; the way through the mouse sources is then not exercised).
+- Next, on the user's word about the look: the other seat. Each computer tells the other which control is pressed, by its place (tab, channel shown, path of the component within the tab), never by its value; the other draws the same box in another colour where it shows the same tab and channel, and takes no press on it. A marker on the Map needs its own ring, by input number. Cues from the network always pass.
 
 **Found on the way (2026-12-29): a good connection dropped for "no hello"** (`Pair::Manager::timerCallback`, on `feature/redundancy-motion`)
 - A connection that says no hello within two seconds is not the other computer and is dropped. The check asked whether the message thread had ACTED on a hello. A computer held for two seconds just as the link was made (the update check and the audio devices being listed at launch; a show being opened) had the hello waiting in its queue, and JUCE calls the timers that became due during a hold before the messages that arrived during it: the good connection was dropped, and the backup linked a second or two late. Seen as one run in three of the `mirror` case failing. Now the link's thread notes the hello as it arrives (`helloArrivedOn`).

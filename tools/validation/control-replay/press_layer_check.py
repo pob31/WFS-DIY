@@ -1,0 +1,155 @@
+"""The press layer: what is pressed is dimmed and boxed.
+
+The app is launched once on a temp copy of the golden fixture with
+WFS_TEST_PRESS_LAYER=<folder>. On every main tab it presses one control of each
+kind with a touch injected inside the app (the mouse is never moved), renders
+the window around it to a PNG while the press lasts, and writes what was boxed
+to the session log. This driver reads the log. The app's window stays on top
+of the others for the minute the run lasts: JUCE gives a press only to the
+window that is on top where it lands.
+
+Behind a locked screen JUCE gives a press to no window at all. The app then
+hands the layer the component under the finger itself: every check below still
+runs, but the way through JUCE's mouse sources is not exercised, and the run
+says so (and the pressed controls are not drawn pressed in the pictures).
+
+What must hold:
+
+  heard      every injected press was heard by the layer
+  buttons    a press on a button boxes that button
+  parts      a press on a part of a widget (the label inside a combo box)
+             boxes the whole widget
+  text       a label that only shows text takes no box
+  typing     a label that is typed in keeps its box while its field is open
+  surfaces   nothing larger than 8 % of the window is ever boxed (the Map,
+             the EQ curves and the patch matrix are surfaces, not controls)
+  pictures   one PNG per press
+  gone       once nothing is pressed the layer is hidden again
+
+The pictures stay in %TEMP%/wfs-control-replay/press-layer/pictures for a look
+by eye. Launch through a neutral audio device, as for the other drivers.
+
+Usage:
+  python press_layer_check.py --exe path
+"""
+
+from __future__ import annotations
+
+import argparse
+import os
+import re
+import shutil
+import sys
+import time
+from pathlib import Path
+
+import common
+
+APPDATA = Path(os.environ["APPDATA"]) / "WFS-DIY"
+LOG_DIR = APPDATA / "logs"
+WORK_ROOT = Path(os.environ.get("TEMP", ".")) / "wfs-control-replay" / "press-layer"
+
+LINE = re.compile(r"PRESS-LAYER (t(\d+)-(\d+)-(.+?)) at (\d+) (\d+) (\d+) (\d+): "
+                  r"landed on (.+?), boxed (.+?)(?: (\d+) (\d+) (\d+) (\d+))?\s*$")
+
+
+def main() -> int:
+    p = argparse.ArgumentParser()
+    p.add_argument("--exe", default=None)
+    args = p.parse_args()
+    exe = common.find_exe(args.exe)
+
+    common.kill_stale_instances()
+    project = common.copy_fixture_to_temp(WORK_ROOT / "show")
+    pictures = WORK_ROOT / "pictures"
+    shutil.rmtree(pictures, ignore_errors=True)
+
+    logs_before = set(LOG_DIR.glob("WFS-DIY_*.log"))
+    os.environ["WFS_TEST_PRESS_LAYER"] = str(pictures)
+    app = common.App(exe, common.fixture_wfs(project))
+    os.environ.pop("WFS_TEST_PRESS_LAYER", None)
+
+    text = ""
+    deadline = time.monotonic() + 240.0
+    try:
+        while time.monotonic() < deadline and app.alive():
+            fresh = [f for f in LOG_DIR.glob("WFS-DIY_*.log") if f not in logs_before]
+            if fresh:
+                log = min(fresh, key=lambda f: f.stat().st_ctime)
+                text = log.read_text(encoding="utf-8", errors="replace")
+                if "PRESS-LAYER done" in text:
+                    break
+            time.sleep(1.0)
+    finally:
+        if not app.close():
+            print("the app did not close by itself")
+
+    failures: list[str] = []
+    checks = 0
+
+    def check(ok: bool, what: str) -> None:
+        nonlocal checks
+        checks += 1
+        print(("  ok    " if ok else "  FAIL  ") + what)
+        if not ok:
+            failures.append(what)
+
+    window = re.search(r"PRESS-LAYER window (\d+) (\d+), presses (injected|handed)", text)
+    done = re.search(r"PRESS-LAYER done, (\d+) presses seen, layer (\w+)", text)
+    presses = [m for m in (LINE.search(line) for line in text.splitlines()) if m]
+    typing = re.findall(r"PRESS-LAYER (\S.*?) typing: field (\w+), layer (\w+)", text)
+    tabs = re.findall(r"PRESS-LAYER tab (\d+) (.*?): (\d+) kinds", text)
+
+    check(window is not None and done is not None, "the run reached its end")
+    if window is None or done is None:
+        print(text[-3000:])
+        return 1
+
+    whole = int(window.group(1)) * int(window.group(2))
+    injected = window.group(3) == "injected"
+    print("  presses injected as touches" if injected
+          else "  SCREEN LOCKED: presses handed to the layer, JUCE's mouse sources not exercised")
+    for tab, name, kinds in tabs:
+        print(f"  tab {tab} {name}: {kinds} kinds")
+    for m in presses:
+        box = f" {m.group(13)}x{m.group(14)}" if m.group(11) else ""
+        print(f"    {m.group(1)}: landed on {m.group(9)}, boxed {m.group(10)}{box}")
+
+    # heard: every press made a line that names what it landed on
+    unheard = [m.group(1) for m in presses if m.group(9) == "-"]
+    check(len(presses) >= 20 and not unheard, f"heard: {len(presses)} presses, all heard {unheard or ''}")
+    check(int(done.group(1)) >= len(presses), "heard: the layer counted as many presses as were made")
+
+    def boxed(m) -> bool:
+        return m.group(10) not in ("nothing", "-")
+
+    buttons = [m for m in presses if "Button" in m.group(4) and m.group(9) == m.group(4)]
+    check(bool(buttons) and all(m.group(10) == m.group(4) for m in buttons),
+          f"buttons: {len(buttons)} kinds of button pressed, each boxed")
+
+    parts = [m for m in presses if boxed(m) and m.group(9) != m.group(10)]
+    check(bool(parts), f"parts: {len(parts)} presses on a part boxed the whole widget "
+                       f"({', '.join(sorted({m.group(9) + ' -> ' + m.group(10) for m in parts}))})")
+
+    plain = [m for m in presses if m.group(4).endswith("(text)") and "Label" in m.group(9)]
+    check(bool(plain) and not any(boxed(m) for m in plain), f"text: {len(plain)} plain labels pressed, none boxed")
+
+    check(bool(typing) and all(field == "open" and layer == "showing" for _, field, layer in typing),
+          f"typing: {len(typing)} typed-in labels, field open and still boxed")
+
+    large = [m.group(1) for m in presses if m.group(11) and int(m.group(13)) * int(m.group(14)) > 0.08 * whole]
+    check(not large, f"surfaces: nothing large boxed {large or ''}")
+    unboxed = sorted({m.group(4) for m in presses if not boxed(m)})
+    print("    not boxed: " + ", ".join(unboxed))
+
+    made = len(list(pictures.glob("*.png"))) if pictures.exists() else 0
+    check(made >= len(presses), f"pictures: {made} PNG for {len(presses)} presses in {pictures}")
+    check(done.group(2) == "hidden", "gone: the layer is hidden once nothing is pressed")
+
+    print(f"\n{checks - len(failures)} of {checks} checks pass"
+          + ("" if injected else " (screen locked: run again unlocked for the way through the mouse sources)"))
+    return 1 if failures else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

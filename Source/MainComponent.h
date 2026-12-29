@@ -59,6 +59,7 @@
 #include "gui/MapTabPlaceholder.h"
 #include "gui/NetworkLogWindow.h"
 #include "gui/MCPUndoOverlay.h"
+#include "gui/PressLayer.h"
 #include "gui/MCPHistoryWindow.h"
 #include "gui/LevelMeterWindow.h"
 #include "gui/ColorScheme.h"
@@ -587,6 +588,10 @@ private:
     // resized().
     std::unique_ptr<MCPUndoOverlay> mcpUndoOverlay;
 
+    // What is being pressed, dimmed and boxed: one layer over the whole window
+    std::unique_ptr<PressLayer> pressLayer;
+    std::function<void()> pressLayerTestStep;
+
     // Stream Deck+ physical controller
     std::unique_ptr<StreamDeckManager> streamDeckManager;
     std::weak_ptr<bool> effectsEditOnMapDeckState;   // what its Edit on Map button shows
@@ -1015,6 +1020,15 @@ private:
     /** WFS_TEST_RENDER_UI=<folder>: every main tab and the Snapshot Scope window
         (both family grids) rendered offscreen to PNG files. */
     void renderUiSnapshots (const juce::File& dir);
+
+    /** WFS_TEST_PRESS_LAYER=<folder>: on every main tab, one control of each
+        kind pressed by an injected touch (ComponentPeer::handleMouseEvent, the
+        mouse is not moved), the window around it rendered to a
+        PNG while the press lasts, and what was boxed written to the log. The
+        touch is let go away from the control, so no button fires. The window
+        stays on top of the others for the run: JUCE gives a press only to the
+        window that is on top where it lands. */
+    void runPressLayerTest (const juce::File& dir);
 
     /** WFS_TEST_TOUCH_INJECT=1 — the gate for the macOS touch panel backend:
         two fingers injected through ComponentPeer::handleMouseEvent as JUCE
