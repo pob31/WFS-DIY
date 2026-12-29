@@ -54,6 +54,19 @@ namespace wfs::plugin
             a worker thread. */
         bool fetchNamespace (const juce::String& oscPath, juce::var& outJson);
 
+        /** One node's VALUE from the OSCQuery server at `host`, whichever host
+            this client is connected to, if any: "GET <oscPath>?VALUE". False
+            when the host does not answer in time or has no such node. Blocks
+            for at most connectMs + readMs; for a worker thread. `cancel`, when
+            given, makes it return early. */
+        static bool fetchValueFrom (const juce::String& host, int httpPort, const juce::String& oscPath,
+                                    juce::var& outValue, int connectMs, int readMs,
+                                    const std::atomic<bool>* cancel = nullptr, bool* outAnswered = nullptr);
+
+        /** Whether an OSCQuery server answers at `host` at all (its HOST_INFO). */
+        static bool answersAt (const juce::String& host, int httpPort, int connectMs, int readMs,
+                               const std::atomic<bool>* cancel = nullptr);
+
         /** A node's VALUE as a number. False for a node without one, and for
             text that is not a number. An app that has loaded a project may
             publish its numbers as text. */
@@ -75,6 +88,9 @@ namespace wfs::plugin
         void connectionError  (int status, const juce::String& message) override;
 
         bool httpGet (const juce::String& pathAndQuery, juce::String& outBody);
+        static bool httpGetFrom (const juce::String& host, int port, const juce::String& pathAndQuery,
+                                 juce::String& outBody, const std::atomic<bool>* cancel, int connectMs, int readMs,
+                                 int* outStatus = nullptr);
         void sendCommand (const juce::String& command, const juce::String& path);
         bool decodeOscPacket (const juce::MemoryBlock& data,
                               juce::String& outPath,

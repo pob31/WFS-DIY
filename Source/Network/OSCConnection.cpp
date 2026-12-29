@@ -1,6 +1,7 @@
 #include "../../spatcore/control/osc/HostLookup.h"     // first
 
 #include "OSCConnection.h"
+#include "Pair/PairGate.h"
 #include "../../spatcore/control/osc/OSCSerializer.h"
 #include <thread>
 
@@ -144,6 +145,9 @@ juce::String OSCConnection::getStatusString() const
 
 bool OSCConnection::send(const juce::OSCMessage& message)
 {
+    if (held.load() && ! Pair::sendsWhileHolding(message.getAddressPattern().toString()))
+        return false;
+
     const juce::ScopedLock sl(sendLock);
 
     if (!isConnected() || !config.txEnabled)
@@ -174,6 +178,9 @@ bool OSCConnection::send(const juce::OSCMessage& message)
 
 bool OSCConnection::send(const juce::OSCBundle& bundle)
 {
+    if (held.load())
+        return false;   // nothing a holding machine says goes in a bundle
+
     const juce::ScopedLock sl(sendLock);
 
     if (!isConnected() || !config.txEnabled)

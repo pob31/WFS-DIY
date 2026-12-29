@@ -8,6 +8,7 @@
 #include "../Network/ADMOSCMapping.h"
 #include "../Network/OSCParameterBounds.h"
 #include "../Network/OSCProtocolTypes.h"
+#include "../Network/Pair/PairWriteScopes.h"
 #include "../WFSLogger.h"
 
 #include <algorithm>
@@ -410,6 +411,11 @@ juce::File WFSFileManager::getNamedXmlFile (const juce::File& folder, const juce
     return file.getParentDirectory() == folder ? file : juce::File();
 }
 
+bool WFSFileManager::isReservedFileName (const juce::String& name)
+{
+    return isUnwritableOnWindows (name);
+}
+
 juce::String WFSFileManager::describeUnusableName (const juce::String& itemName)
 {
     return LOC (isUnwritableOnWindows (itemName) ? "fileManager.errors.reservedSnapshotName"
@@ -531,6 +537,7 @@ bool WFSFileManager::saveCompleteConfig()
 
 bool WFSFileManager::loadCompleteConfig()
 {
+    const Pair::ShowLoadScope readingTheShow;     // not an edit: the mirror of local edits leaves it alone
     if (!hasValidProjectFolder())
     {
         setError (LOC ("fileManager.errors.noValidProjectFolder"));
@@ -644,8 +651,23 @@ bool WFSFileManager::loadCompleteConfig()
     return success;
 }
 
+bool WFSFileManager::loadCompleteConfigFromFolder (const juce::File& folder, bool withAudioPatch)
+{
+    // The project folder for the time of the load, and nothing else of it:
+    // whether memory matches the project's own files is what it was
+    const juce::ScopedValueSetter<juce::File> elsewhere (projectFolder, folder);
+    const juce::ScopedValueSetter<bool> asItWas (systemConfigSynced, systemConfigSynced);
+    const juce::ScopedValueSetter<bool> patchOut (leavingAudioPatchOut, ! withAudioPatch);
+
+    // The six files were written together, from one state, a moment ago:
+    // there is no pair of them to check against each other
+    ScopedChannelIdentityBypass writtenTogether (*this);
+    return loadCompleteConfig();
+}
+
 bool WFSFileManager::loadCompleteConfigBackup (int backupIndex)
 {
+    const Pair::ShowLoadScope readingTheShow;     // not an edit: the mirror of local edits leaves it alone
     // Clear any previous errors
     lastError = juce::String();
 
@@ -851,6 +873,7 @@ bool WFSFileManager::exportCompleteConfig (const juce::File& file)
 
 bool WFSFileManager::importCompleteConfig (const juce::File& file)
 {
+    const Pair::ShowLoadScope readingTheShow;     // not an edit: the mirror of local edits leaves it alone
     auto loadedState = readFromXmlFile (file);
 
     if (!loadedState.isValid())
@@ -933,6 +956,7 @@ WFSFileManager::AutoSave WFSFileManager::autoSaveSystemConfig()
 
 bool WFSFileManager::loadSystemConfig()
 {
+    const Pair::ShowLoadScope readingTheShow;     // not an edit: the mirror of local edits leaves it alone
     if (!hasValidProjectFolder())
     {
         setError (LOC ("fileManager.errors.noValidProjectFolder"));
@@ -948,6 +972,7 @@ bool WFSFileManager::loadSystemConfig()
 
 bool WFSFileManager::loadSystemConfigBackup (int backupIndex)
 {
+    const Pair::ShowLoadScope readingTheShow;     // not an edit: the mirror of local edits leaves it alone
     auto backups = getBackups ("system");
     if (backupIndex >= 0 && backupIndex < backups.size())
     {
@@ -974,6 +999,7 @@ bool WFSFileManager::exportSystemConfig (const juce::File& file)
 
 bool WFSFileManager::importSystemConfig (const juce::File& file)
 {
+    const Pair::ShowLoadScope readingTheShow;     // not an edit: the mirror of local edits leaves it alone
     OriginTagScope originScope { OriginTag::Snapshot };
 
     auto loadedState = readFromXmlFile (file);
@@ -998,8 +1024,10 @@ bool WFSFileManager::importSystemConfig (const juce::File& file)
         appliedSomething = true;
     }
 
+    // (left out for a show taken from the other processor of a pair that keeps
+    // its own patch: applyConfigSection has carried each row with its channel)
     auto audioPatchTree = loadedState.getChildWithName (AudioPatch);
-    if (audioPatchTree.isValid())
+    if (audioPatchTree.isValid() && ! leavingAudioPatchOut)
     {
         applyAudioPatchSection (audioPatchTree);
         appliedSomething = true;
@@ -1046,6 +1074,7 @@ bool WFSFileManager::saveNetworkConfig()
 
 bool WFSFileManager::loadNetworkConfig()
 {
+    const Pair::ShowLoadScope readingTheShow;     // not an edit: the mirror of local edits leaves it alone
     if (!hasValidProjectFolder())
     {
         setError (LOC ("fileManager.errors.noValidProjectFolder"));
@@ -1058,6 +1087,7 @@ bool WFSFileManager::loadNetworkConfig()
 
 bool WFSFileManager::loadNetworkConfigBackup (int backupIndex)
 {
+    const Pair::ShowLoadScope readingTheShow;     // not an edit: the mirror of local edits leaves it alone
     auto backups = getBackups ("network");
     if (backupIndex >= 0 && backupIndex < backups.size())
         return importNetworkConfig (backups[backupIndex]);
@@ -1077,6 +1107,7 @@ bool WFSFileManager::exportNetworkConfig (const juce::File& file)
 
 bool WFSFileManager::importNetworkConfig (const juce::File& file)
 {
+    const Pair::ShowLoadScope readingTheShow;     // not an edit: the mirror of local edits leaves it alone
     OriginTagScope originScope { OriginTag::Snapshot };
 
     auto loadedState = readFromXmlFile (file);
@@ -1153,6 +1184,7 @@ bool WFSFileManager::saveInputConfig()
 
 bool WFSFileManager::loadInputConfig()
 {
+    const Pair::ShowLoadScope readingTheShow;     // not an edit: the mirror of local edits leaves it alone
     if (!hasValidProjectFolder())
     {
         setError (LOC ("fileManager.errors.noValidProjectFolder"));
@@ -1165,6 +1197,7 @@ bool WFSFileManager::loadInputConfig()
 
 bool WFSFileManager::loadInputConfigBackup (int backupIndex)
 {
+    const Pair::ShowLoadScope readingTheShow;     // not an edit: the mirror of local edits leaves it alone
     auto backups = getBackups ("inputs");
     if (backupIndex >= 0 && backupIndex < backups.size())
         return importInputConfig (backups[backupIndex]);
@@ -1191,6 +1224,7 @@ bool WFSFileManager::exportInputConfig (const juce::File& file)
 
 bool WFSFileManager::importInputConfig (const juce::File& file)
 {
+    const Pair::ShowLoadScope readingTheShow;     // not an edit: the mirror of local edits leaves it alone
     OriginTagScope originScope { OriginTag::Snapshot };
 
     auto loadedState = readFromXmlFile (file);
@@ -1249,6 +1283,7 @@ bool WFSFileManager::saveOutputConfig()
 
 bool WFSFileManager::loadOutputConfig()
 {
+    const Pair::ShowLoadScope readingTheShow;     // not an edit: the mirror of local edits leaves it alone
     if (!hasValidProjectFolder())
     {
         setError (LOC ("fileManager.errors.noValidProjectFolder"));
@@ -1261,6 +1296,7 @@ bool WFSFileManager::loadOutputConfig()
 
 bool WFSFileManager::loadOutputConfigBackup (int backupIndex)
 {
+    const Pair::ShowLoadScope readingTheShow;     // not an edit: the mirror of local edits leaves it alone
     auto backups = getBackups ("outputs");
     if (backupIndex >= 0 && backupIndex < backups.size())
         return importOutputConfig (backups[backupIndex]);
@@ -1280,6 +1316,7 @@ bool WFSFileManager::exportOutputConfig (const juce::File& file)
 
 bool WFSFileManager::importOutputConfig (const juce::File& file)
 {
+    const Pair::ShowLoadScope readingTheShow;     // not an edit: the mirror of local edits leaves it alone
     OriginTagScope originScope { OriginTag::Snapshot };
 
     auto loadedState = readFromXmlFile (file);
@@ -1331,6 +1368,7 @@ bool WFSFileManager::saveReverbConfig()
 
 bool WFSFileManager::loadReverbConfig()
 {
+    const Pair::ShowLoadScope readingTheShow;     // not an edit: the mirror of local edits leaves it alone
     if (!hasValidProjectFolder())
     {
         setError (LOC ("fileManager.errors.noValidProjectFolder"));
@@ -1343,6 +1381,7 @@ bool WFSFileManager::loadReverbConfig()
 
 bool WFSFileManager::loadReverbConfigBackup (int backupIndex)
 {
+    const Pair::ShowLoadScope readingTheShow;     // not an edit: the mirror of local edits leaves it alone
     auto backups = getBackups ("reverbs");
     if (backupIndex >= 0 && backupIndex < backups.size())
         return importReverbConfig (backups[backupIndex]);
@@ -1362,6 +1401,7 @@ bool WFSFileManager::exportReverbConfig (const juce::File& file)
 
 bool WFSFileManager::importReverbConfig (const juce::File& file)
 {
+    const Pair::ShowLoadScope readingTheShow;     // not an edit: the mirror of local edits leaves it alone
     OriginTagScope originScope { OriginTag::Snapshot };
 
     auto loadedState = readFromXmlFile (file);
@@ -1411,6 +1451,7 @@ bool WFSFileManager::saveEffectsConfig()
 
 bool WFSFileManager::loadEffectsConfig()
 {
+    const Pair::ShowLoadScope readingTheShow;     // not an edit: the mirror of local edits leaves it alone
     if (!hasValidProjectFolder())
     {
         setError (LOC ("fileManager.errors.noValidProjectFolder"));
@@ -1449,6 +1490,7 @@ bool WFSFileManager::loadEffectsConfig()
 
 bool WFSFileManager::loadEffectsConfigBackup (int backupIndex)
 {
+    const Pair::ShowLoadScope readingTheShow;     // not an edit: the mirror of local edits leaves it alone
     auto backups = getBackups ("effects");
 
     // The same rule as an absent effects.xml, against the backup set: every
@@ -1478,6 +1520,7 @@ bool WFSFileManager::exportEffectsConfig (const juce::File& file)
 
 bool WFSFileManager::importEffectsConfig (const juce::File& file)
 {
+    const Pair::ShowLoadScope readingTheShow;     // not an edit: the mirror of local edits leaves it alone
     OriginTagScope originScope { OriginTag::Snapshot };
 
     // NO exists() test here, deliberately: the caller named this file, so a
@@ -1553,7 +1596,12 @@ bool WFSFileManager::deleteInputSnapshot (const juce::String& snapshotName)
 {
     auto file = getNamedXmlFile (getInputSnapshotsFolder(), snapshotName);
     if (file.existsAsFile())
-        return file.deleteFile();
+    {
+        const bool gone = file.deleteFile();
+        if (gone && onShowFileChanged)
+            onShowFileChanged (file, true);
+        return gone;
+    }
 
     setError (LOC ("fileManager.errors.snapshotNotFound"));
     return false;
@@ -3478,6 +3526,8 @@ bool WFSFileManager::writeToXmlFile (const juce::ValueTree& tree, const juce::Fi
     switch (persistence.writeTreeToFile (tree, file))
     {
         case WriteResult::ok:
+            if (onShowFileChanged)
+                onShowFileChanged (file, false);
             return true;
 
         // setError reaches the debugger only, so a failed write left no trace

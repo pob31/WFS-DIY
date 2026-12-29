@@ -2,6 +2,7 @@
 
 #include <JuceHeader.h>
 #include "../Parameters/WFSValueTreeState.h"
+#include "Pair/PairWriteScopes.h"
 
 #include <functional>
 #include <map>
@@ -142,6 +143,10 @@ public:
                 }
             }
         }
+
+        // A fade's steps come from the message that asked for the fade: the
+        // other machine of a pair fades by itself from the same message
+        const Pair::NetworkWriteScope fromNetwork;
 
         // Apply writes outside the lock to avoid holding it during ValueTree
         // listener notification chains. Each write is bracketed with the

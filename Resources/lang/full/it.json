@@ -3383,5 +3383,71 @@
     "noDisplay": "Nessun display: scegline uno o identifica gli schermi",
     "reading": "In funzione",
     "empty": "Nessuno schermo touch collegato."
+  },
+  "redundancy": {
+    "section": "Ridondanza",
+    "thisComputer": "Impostazione di questo computer, non dello spettacolo",
+    "labels": {
+      "role": "Ruolo:",
+      "roleNone": "Nessuno",
+      "roleMain": "Principale",
+      "roleBackup": "Riserva",
+      "peers": "Indirizzo del principale:",
+      "peersOfBackup": "Indirizzo della riserva:",
+      "port": "Porta del collegamento:",
+      "timeout": "Collegamento perso dopo:",
+      "seconds": "s",
+      "patchTaken": "Patch audio: quello del principale",
+      "patchOwn": "Patch audio: quello di questo computer",
+      "linkedTo": "collegato a {peer}",
+      "notLinked": "non collegato"
+    },
+    "seat": {
+      "notPaired": "Non abbinato",
+      "mainSending": "Principale - invia",
+      "mainAlone": "Principale - solo",
+      "mainFollowing": "Principale - segue",
+      "backupFollowing": "Riserva - segue",
+      "backupWaiting": "Riserva - attende",
+      "backupSending": "Riserva - invia",
+      "twoMains": "Due principali!"
+    },
+    "step": {
+      "same": "stesso spettacolo",
+      "differs": "differisce: {what}"
+    },
+    "buttons": {
+      "takeOver": "Prendi il controllo",
+      "handOver": "Cedi il controllo",
+      "keep": "Rendi questo il principale",
+      "realign": "Riallinea"
+    },
+    "alarm": {
+      "twoMains": "Entrambi i computer inviano. Scegliere quello che tiene lo spettacolo.",
+      "waiting": "In attesa del computer principale. Questo non invia nulla.",
+      "peerLost": "L'altro computer è perso. Questo invia.",
+      "sameRole": "L'altro computer ha lo stesso ruolo di questo. Uno deve essere il computer principale, l'altro il computer di riserva.",
+      "version": "L'altro computer usa un'altra versione del collegamento. Installare la stessa versione di WFS-DIY su entrambi.",
+      "noPeer": "Il computer di riserva ha bisogno dell'indirizzo del computer principale.",
+      "peerStalled": "L'altro computer c'è ma non reagisce.",
+      "differs": "I due computer non hanno lo stesso spettacolo: {what}"
+    },
+    "help": {
+      "role": "Il ruolo di questo computer in una coppia di processori. Il computer principale invia; il computer di riserva lo segue e prende il controllo quando tace. Conservato su questo computer, mai nello spettacolo.",
+      "peers": "Indirizzo IP del computer principale, come questo lo raggiunge. Due indirizzi separati da uno spazio per due percorsi di rete.",
+      "peersOfBackup": "Indirizzo IP del computer di riserva. Con un indirizzo qui, solo quel computer può collegarsi a questo; senza, qualunque computer lo chieda.",
+      "port": "Porta TCP del collegamento tra i due computer. La stessa su entrambi.",
+      "timeout": "Silenzio dell'altro computer, in secondi, dopo il quale il collegamento è considerato perso. Il computer di riserva prende allora il controllo.",
+      "takePatch": "Se il computer di riserva prende il patch audio del computer principale (due interfacce audio identiche) o tiene il proprio (interfacce diverse).",
+      "seat": "Che cosa è questo computer nella coppia e che cosa sta facendo.",
+      "takeOver": "Pressione lunga: da ora questo computer invia e l'altro lo segue.",
+      "handOver": "Pressione lunga: da ora l'altro computer invia e questo lo segue.",
+      "keep": "Pressione lunga: questo computer tiene lo spettacolo e l'altro lo segue.",
+      "realign": "Lo spettacolo del computer che invia passa per intero a quello che lo segue, che ha così lo stesso."
+    },
+    "messages": {
+      "exportHeld": "Non inviato: questo computer non è quello che invia. Fallo sull'altro computer.",
+      "exportAsked": "Richiesto al computer che invia, che scrive il cue."
+    }
   }
 }

@@ -8,6 +8,7 @@
 
 #include <JuceHeader.h>
 #include "MainComponent.h"
+#include "Helpers/LaunchOptions.h"
 #include "Helpers/ShowHandover.h"
 #include "Parameters/WFSFileManager.h"
 #include "gui/WindowUtils.h"
@@ -16,6 +17,8 @@
 #include "WFSLogger.h"
 #include "UpdateChecker.h"
 #include "AppSettings.h"
+
+#include <iterator>
 
 #if ! JUCE_WINDOWS
  #include <csignal>
@@ -88,9 +91,14 @@ public:
         // empty on Linux), so that one leaves it in a file for the first.
         if (! handover.isFirst())
         {
-            // As a full path: the first instance has a current folder of its own
-            const auto path = getCommandLineParameters().trim().unquoted().trim();
-            handover.leave (path.isEmpty() ? path : juce::File::getCurrentWorkingDirectory().getChildFile (path).getFullPathName());
+            // As a full path: the first instance has a current folder of its own.
+            // In quotes, since that one reads the line again and the path may
+            // hold a space. Of the options, only that nobody is there to answer.
+            const auto options = LaunchOptions::parse (getCommandLineParameters());
+            const auto path = options.showPath;
+            handover.leave (path.isEmpty() ? path
+                                           : juce::String (options.unattended ? "--unattended " : "")
+                                                 + juce::File::getCurrentWorkingDirectory().getChildFile (path).getFullPathName().quoted());
         }
        #endif
         return false;
@@ -120,8 +128,48 @@ public:
             WFSLogger::getInstance().logWarning ("Could not take the current folder out of the DLL and program search");
        #endif
 
-        // Parse command-line for .wfs project file
-        auto pendingProjectFolder = parseWfsCommandLine (commandLine);
+        // The show to open and what else the launch asks for. MainComponent
+        // reads the options while it is built, so they are set before the window.
+        auto& launch = LaunchOptions::ofThisLaunch();
+        launch = LaunchOptions::parse (commandLine);
+
+        for (const auto& option : launch.unknown)
+            WFSLogger::getInstance().logWarning ("Launch option " + option + " is not known to this version, ignored");
+
+        // The show this launch opens by itself: the one it names or, with none
+        // named, the one that was open last (asked for on the command line, or
+        // by this computer's setting). A computer told to open its last show
+        // starts by itself: that launch is unattended.
+        launchUnattendedAsked = launch.unattended;
+
+        if (launch.showPath.isNotEmpty())
+        {
+            // As a full path, whether it was given whole or from the current folder
+            launchShowPath = juce::File::getCurrentWorkingDirectory().getChildFile (launch.showPath).getFullPathName();
+            launchShowFolder = juce::File (launchShowPath).getParentDirectory();
+            launchShowPending = true;
+        }
+        else if (launch.openLast || AppSettings::getOpenLastShowAtLaunch())
+        {
+            launchOpensLastShow = true;
+            launch.unattended = true;
+
+            // As it is stored, there or not: a disk or a share may mount after the login
+            const auto lastPath = AppSettings::getLastFolderPath ("lastProjectFolder");
+
+            if (lastPath.isNotEmpty())
+            {
+                launchShowFolder = juce::File (lastPath);
+                launchShowPending = true;
+            }
+            else
+            {
+                WFSLogger::getInstance().logWarning ("Open last show at launch: there is no last show to open");
+            }
+        }
+
+        if (launch.unattended)
+            WFSLogger::getInstance().logInfo ("Unattended launch: no question will wait for an answer");
 
         // Idle until System Config's Screen Rendering is set to Compatible
         screenShareWatcher = std::make_unique<ScreenShareRendering::Watcher>();
@@ -171,15 +219,8 @@ public:
 
         // Deferred project open: MainComponent constructor has finished but we need
         // the message loop running before loading configs
-        if (pendingProjectFolder.isDirectory())
-        {
-            auto folder = pendingProjectFolder;
-            juce::MessageManager::callAsync ([this, folder]()
-            {
-                if (auto* mainComp = dynamic_cast<MainComponent*> (mainWindow->getContentComponent()))
-                    mainComp->openProjectFromFile (folder);
-            });
-        }
+        if (launchShowPending)
+            juce::MessageManager::callAsync ([this] { openLaunchShow (0); });
 
         // Check for updates on GitHub (non-blocking background thread)
         updateChecker = std::make_unique<UpdateChecker> (
@@ -249,16 +290,41 @@ public:
         // A second launch brings the app forward, with or without a show to open
         mainWindow->toFront (true);
 
-        auto folder = parseWfsCommandLine (commandLine);
+        // The show, and whether somebody is there to answer for it. The other
+        // options of a launch are for the instance it starts.
+        const auto options = LaunchOptions::parse (commandLine);
+        auto folder = projectFolderOf (options.showPath);
         if (! folder.isDirectory())
             return;
 
-        auto open = [folder]
+        // macOS also hands the show of the command line here (AppKit takes an
+        // argument that is a file for a document to open), ahead of the open
+        // initialise has queued: that one opens it, once, with what the launch
+        // asked for. The same show named by hand while it waits (a second
+        // launch, the Finder) makes it somebody's: it is then opened as theirs,
+        // unless the launch itself said that nobody is there.
+        if (isSameFolder (folder, launchShowFolder))
+        {
+            if (launchShowPending)
+            {
+                if (! options.unattended && ! launchUnattendedAsked)
+                    launchShowByHand = true;
+                return;
+            }
+
+            // Its copy, late: the show was opened, or declined, a moment ago
+            if (launchShowOpenedMs != 0 && juce::Time::getMillisecondCounter() - launchShowOpenedMs < 10000)
+                return;
+        }
+
+        const bool unattended = options.unattended;
+
+        auto open = [folder, unattended]
         {
             auto* app = dynamic_cast<WFSDIYApplication*> (JUCEApplication::getInstance());
             if (app != nullptr && app->mainWindow != nullptr)
                 if (auto* mainComp = dynamic_cast<MainComponent*> (app->mainWindow->getContentComponent()))
-                    mainComp->openProjectFromFile (folder);
+                    mainComp->openProjectFromFile (folder, unattended);
         };
 
         // A double-click in a file browser must not take a running show down
@@ -266,6 +332,14 @@ public:
         if (mainComp == nullptr || ! mainComp->isProcessingActive())
         {
             open();
+            return;
+        }
+
+        // Nobody to ask whether the show that is playing may go: it stays
+        if (unattended)
+        {
+            WFSLogger::getInstance().logWarning ("Launch: \"" + folder.getFileName()
+                                                 + "\" not opened, audio processing is running and nobody is there to confirm (unattended)");
             return;
         }
 
@@ -335,14 +409,102 @@ private:
     std::unique_ptr<UpdateChecker> updateChecker;
     std::unique_ptr<ScreenShareRendering::Watcher> screenShareWatcher;
 
-    /** Parse a .wfs file path from command-line arguments and resolve to project folder */
-    static juce::File parseWfsCommandLine (const juce::String& commandLine)
+    // The show this launch opens by itself (see initialise): named on its
+    // command line (launchShowPath, the .wfs) or the last one, in launchShowFolder
+    juce::String launchShowPath;
+    juce::File launchShowFolder;
+    bool launchOpensLastShow = false;
+    bool launchUnattendedAsked = false;     // --unattended on its command line
+    bool launchShowPending = false;         // its open has not run yet
+    bool launchShowByHand = false;          // somebody named that same show meanwhile
+    juce::uint32 launchShowOpenedMs = 0;    // when its open ran
+
+    /** Opens the show of this launch, or leaves it out when somebody's show is
+        open by then. Unattended, a show that is not there yet (a disk or a
+        share that mounts after the login) is looked for again after 3, 6, 12,
+        24, 48 and 96 s; attended, once, as before. */
+    void openLaunchShow (int tries)
     {
-        auto path = commandLine.trim().unquoted().trim();
-        if (path.isEmpty())
+        static constexpr int retryDelaysSeconds[] = { 3, 6, 12, 24, 48, 96 };
+        const int numRetries = (int) std::size (retryDelaysSeconds);
+
+        auto* mainComp = mainWindow != nullptr ? dynamic_cast<MainComponent*> (mainWindow->getContentComponent()) : nullptr;
+        if (mainComp == nullptr)
+        {
+            launchShowPending = false;
+            return;
+        }
+
+        // A show is open by now: a later launch or the Finder named one (macOS
+        // hands a show opened from the Finder to anotherInstanceStarted, with
+        // the app closed too, and ahead of this), or the operator opened one
+        // while this waited for its folder. Theirs stays.
+        if (mainComp->isShowOpen())
+        {
+            launchShowPending = false;
+            WFSLogger::getInstance().logInfo ("Launch: its own show is left out, a show was opened meanwhile");
+            if (launchOpensLastShow)
+                LaunchOptions::ofThisLaunch().unattended = launchUnattendedAsked;
+            return;
+        }
+
+        const auto what = launchOpensLastShow ? launchShowFolder.getFullPathName() : launchShowPath;
+        const auto folder = launchOpensLastShow
+                                ? (launchShowFolder.isDirectory() && WFSFileManager::hasSectionFiles (launchShowFolder)
+                                       ? launchShowFolder : juce::File())
+                                : projectFolderOf (launchShowPath);
+
+        if (! folder.isDirectory())
+        {
+            // What a launcher adds to a command line (macOS's -psn, Xcode's own
+            // arguments) names no show: nothing to look for, nothing to say
+            const bool namesAShow = launchOpensLastShow || what.endsWithIgnoreCase (".wfs");
+
+            if (namesAShow && LaunchOptions::ofThisLaunch().unattended && tries < numRetries)
+            {
+                WFSLogger::getInstance().logWarning ("Launch: no show at " + what + " yet, next look in "
+                                                     + juce::String (retryDelaysSeconds[tries]) + " s");
+                juce::Timer::callAfterDelay (retryDelaysSeconds[tries] * 1000, [this, tries] { openLaunchShow (tries + 1); });
+                return;
+            }
+
+            launchShowPending = false;
+            if (namesAShow)
+                WFSLogger::getInstance().logWarning ((launchOpensLastShow ? "Open last show at launch: no show at "
+                                                                          : "Launch: no show file at ") + what);
+            return;
+        }
+
+        launchShowPending = false;
+        launchShowFolder = folder;
+        launchShowOpenedMs = juce::Time::getMillisecondCounter();
+
+        const bool byHand = launchShowByHand && ! launchUnattendedAsked;
+        if (byHand && launchOpensLastShow)
+            LaunchOptions::ofThisLaunch().unattended = false;
+
+        mainComp->openProjectFromFile (folder, LaunchOptions::ofThisLaunch().unattended && ! byHand);
+    }
+
+    /** The same folder, also when one path goes through a link (/tmp and
+        /private/tmp on macOS, where the Finder names the second). */
+    static bool isSameFolder (const juce::File& a, const juce::File& b)
+    {
+        if (a == b)
+            return true;
+
+        const auto idA = a.getFileIdentifier();
+        return idA != 0 && idA == b.getFileIdentifier()
+               && a.getVolumeSerialNumber() == b.getVolumeSerialNumber();
+    }
+
+    /** The project folder of a .wfs file named on a command line; none for no path */
+    static juce::File projectFolderOf (const juce::String& showPath)
+    {
+        if (showPath.isEmpty())
             return {};
 
-        juce::File wfsFile (path);
+        juce::File wfsFile (showPath);
         return WFSFileManager::getProjectFolderFromManifest (wfsFile);
     }
 };

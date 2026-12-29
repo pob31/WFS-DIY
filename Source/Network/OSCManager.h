@@ -9,6 +9,9 @@
 #include "RemoteProtocol.h"
 #include "RemoteMapGeometry.h"
 #include "OSCConnection.h"
+#include "Pair/PairGate.h"
+#include "Pair/PairStream.h"
+#include "Pair/PairWriteScopes.h"
 #include "../../spatcore/control/osc/OSCRateLimiter.h"
 #include "OSCLogger.h"
 #include "OSCMessageBuilder.h"
@@ -84,6 +87,137 @@ public:
     /** A port of ours that another program holds: what it is for, and its number.
         Message thread. */
     std::function<void(const juce::String& what, int port)> onPortUnavailable;
+
+    /** A message that controls the show passed the filters and is about to be
+        applied (message thread). A main or a backup processor that applied
+        something of its own is no longer fresh: Network/Pair/PairManager.h. */
+    std::function<void()> onControlMessageDispatched;
+
+    /** Whether an address controls the show. The tablets' handshake, their
+        requests for data and Go.dot's answers do not; a pad touch does. */
+    static bool isControlAddress (const juce::String& address)
+    {
+        if (address.startsWith ("/godot/") || address == "/findDevice")
+            return false;
+
+        return ! address.startsWith ("/remote/") || address.startsWith ("/remote/pad/");
+    }
+
+    //==========================================================================
+    // A main and a backup processor (Network/Pair/, stage R2 of
+    // Documentation/redundancy-plan.md)
+    //==========================================================================
+
+    /** What this machine's seat asks of the network side. Message thread.
+
+        holds: this machine does not send. Nothing goes to its targets but the
+        tablets' handshake (Pair::sendsWhileHolding), whichever path it would
+        have taken. When the hold ends the targets are started again: every
+        tablet that answers gets the whole state, Go.dot is declared to.
+
+        follows: this machine acts on the other one's stream only. What the
+        controllers send it directly is held back (Pair::Gate), except a
+        tablet's answers to the handshake and the commands of wire W2.
+
+        replaySinceMs: when the gate opens, what was held back since then
+        (juce::Time::getMillisecondCounter) is acted on after all, in the order
+        it arrived: the last the other machine was heard. */
+    void setPairSeat (bool holds, bool follows, juce::uint32 replaySinceMs);
+
+    /** How long what is held back is kept: the silence that loses the link, and some more. */
+    void setPairHoldBackMs (int ms)             { pairGate.setKeepMs (ms); }
+
+    bool isPairHolding() const noexcept         { return pairHolding.load(); }
+
+    /** Whether anything the other processor of a pair sent still waits to be
+        acted on here. Message thread. */
+    bool isPairQueueEmpty() const               { return pairStreamWaitingInQueue() == 0; }
+
+    /** W2, the pair for its controllers (stage R7). `pairValuesProvider`
+        gives the values of the read-only nodes /wfs/pair/<name>;
+        pairValuesChanged() tells OSCQuery's listeners of the ones that are
+        not what they were; `onPairCommandAsked` gets /wfs/pair/takeOver,
+        handOver, keep and realign as they arrive, past the source filter,
+        with the sender's address. Message thread. */
+    /** W3: what this machine is in its pair, for the tablets (`/remote/pair`).
+        Sent to every connected tablet when it changes, and after every ping
+        and heartbeat; nothing with an empty role. Message thread. */
+    void setPairForRemotes (const juce::String& role, const juce::String& state, bool linked, int inStep, const juce::String& alarm);
+
+    /** W4: where the other processor of this machine's pair takes its control
+        messages, for Go.dot (`/godot/cmd/mount/pair`). Said by the machine
+        that sends, after each declare, every ten seconds and when it changes;
+        nothing with an empty role or host. Message thread. */
+    void setPairForGoDot (const juce::String& role, const juce::String& peerHost, int peerPort, int peerQueryPort);
+
+    std::function<std::vector<std::pair<juce::String, juce::var>>()> pairValuesProvider;
+    std::function<void (const juce::String& command, const juce::String& senderIP)> onPairCommandAsked;
+
+    /** A /wfs/pair/ command as it arrived, alone or in a bundle. A surface
+        that says 1 on a press and 0 on its release has pressed once: the 0
+        is nothing. */
+    void pairCommandArrived (const juce::OSCMessage& message, const juce::String& senderIP, int port, ConnectionMode transport);
+    void pairValuesChanged();
+    const Pair::Gate& getPairGate() const       { return pairGate; }
+
+    /** An operator asked this machine to write cues into QLab or Go.dot while
+        it holds: not done, and said. Message thread, after the caller's own
+        "started" text. */
+    std::function<void()> onExportHeld;
+
+    /** The leader's half of the stream (stage R3). A message, or a bundle,
+        that controls the show has passed this machine's filters and is about
+        to be acted on: its bytes as they came, for the machine that follows.
+        Message thread. Never the tablets' handshake and requests, Go.dot's
+        answers, nor the commands of wire W2: those are each machine's own. */
+    std::function<void (const juce::MemoryBlock& bytes, const juce::String& senderIP, int senderPort,
+                        int port, ConnectionMode transport)> onPairStream;
+
+    /** The follower's half: a record of the leader's stream, from the link's
+        thread. Taken only while this machine follows (its gate closed); acted
+        on in the order given, through a queue of its own, without this
+        machine's source filter: the leader's passed it. Returns whether it
+        was taken. */
+    bool pushPairStreamItem (const juce::MemoryBlock& bytes, const juce::String& senderIP, int senderPort,
+                             int port, ConnectionMode transport);
+
+    /** The mirror (stage R4): a batch of the other machine's local edits,
+        from the link's thread: the whole /pair/tree frame. It goes through the
+        same queue as the stream's records, so that the two are acted on in
+        the order they were sent, and comes out on the message thread through
+        onPairTreeBatch. */
+    void pushPairTreeItem (const juce::MemoryBlock& frame);
+
+    /** Message thread: one batch of the other machine's local edits, to apply. */
+    std::function<void (const char* batch, int batchSize)> onPairTreeBatch;
+
+    /** Message thread: a /pair/cmd or /pair/file of the other machine, in its
+        turn (the counter is its first argument). */
+    std::function<void (const juce::OSCMessage& message)> onPairCommand;
+
+    /** Whether an address goes down the stream. */
+    static bool isStreamedAddress (const juce::String& address)
+    {
+        // Never an address of the link's own: on the machine that follows, the
+        // mirror's frames are told from a record's message by where they came
+        // from, and a datagram sent to this machine's OSC port must not be
+        // able to stand for one
+        return isControlAddress (address) && ! address.startsWith ("/wfs/pair/") && ! address.startsWith ("/pair/");
+    }
+
+    /** Where the mirror's frames are said to come from in the pair's queue: no
+        address a record of the stream can carry. */
+    static const juce::String& pairMirrorSender()
+    {
+        static const juce::String marker ("\x01pair");
+        return marker;
+    }
+
+    /** How far before the moment a machine stops following its gate opens:
+        the leader acts on a message up to a few drain ticks after it arrived,
+        so one that came just before the leader was last heard may never have
+        been acted on. What the stream brought is out of the ring by then. */
+    static constexpr juce::uint32 pairReplayAllowanceMs = 500;
 
     /**
      * Start listening on configured ports.
@@ -832,7 +966,41 @@ private:
     void dispatchIngestedItem(const juce::MemoryBlock& data,
                               const juce::String& senderIP,
                               int port,
-                              ConnectionMode transport);
+                              ConnectionMode transport,
+                              bool fromPair = false,
+                              int senderPortIfKnown = -1);
+
+    // AN ITEM OF THE PAIR'S QUEUE, IN ITS TURN. A record of the stream is
+    // dispatched as it comes, and its handler may put its write off (a queued
+    // update, a callAsync). One of the mirror's frames (the other machine's
+    // edits, a command, the whole show) must be applied after every write the
+    // records before it have put off, and before the records after it are
+    // even looked at: a show taken whole moves the channels, and a record
+    // works out which channel it means when it is dispatched. So a mirror
+    // frame is applied a turn of the message loop later, and what comes out
+    // of the queue meanwhile waits behind it.
+    struct PairItem
+    {
+        juce::MemoryBlock data;
+        juce::String senderIP;
+        int port = 0;
+        int senderPort = 0;
+        ConnectionMode transport = ConnectionMode::UDP;
+    };
+    void dispatchPairItem (PairItem item);
+    void runPairMirrorFrame (const PairItem& item);
+    void resumePairItems();
+    std::deque<PairItem> pairItemsWaiting;      // behind a mirror frame that is being applied
+    bool pairMirrorFramePending = false;
+
+    // The item being dispatched (message thread): its bytes for the stream,
+    // the port it was sent from, and whether the leader's stream brought it
+    const juce::MemoryBlock* dispatchingBytes = nullptr;
+    int dispatchingSenderPort = 0;
+    bool dispatchingFromPair = false;
+    bool dispatchingStreamed = false;
+    void streamDispatchingItem (const juce::String& senderIP, int port, ConnectionMode transport);
+    static bool holdsAStreamedMessage (const juce::OSCBundle& bundle);
     void handleStandardOSCMessage(const juce::OSCMessage& message,
                                   const juce::String& senderIP = juce::String(),
                                   int port = 0,
@@ -1027,6 +1195,68 @@ private:
     // Inbound coalesce + bounded FIFO. UDP and TCP receivers push raw
     // bytes here; the queue posts a single drain callAsync per tick.
     std::unique_ptr<OSCIngestQueue> ingestQueue;
+
+    // What the leader's stream brings while this machine follows: a queue of
+    // its own, with the same rules, drained on the message thread as the other
+    std::unique_ptr<OSCIngestQueue> pairIngestQueue;
+    std::map<juce::String, juce::var> pairValuesPushed;     // /wfs/pair/<name> as OSCQuery's listeners last had them
+
+    struct PairForRemotes
+    {
+        juce::String role, state, alarm;
+        bool linked = false;
+        int inStep = -1;
+        bool operator== (const PairForRemotes& o) const
+        {
+            return role == o.role && state == o.state && alarm == o.alarm && linked == o.linked && inStep == o.inStep;
+        }
+    };
+    PairForRemotes pairForRemotes;
+    void sendRemotePair (int targetIndex);
+
+    juce::String goDotPairRole, goDotPairHost;
+    int goDotPairPort = 0, goDotPairQueryPort = 0;
+    juce::int64 goDotPairSentMs = 0;        // when the pair was last told to Go.dot; 0: not yet
+    bool goDotPairAnswered = false;         // Go.dot answered /godot/paired at least once
+    bool goDotPairUnknownSaid = false;      // that it never did, said once
+    juce::int64 goDotPairSentRepeatMs = 0;
+    juce::String goDotPairOutcome;              // Go.dot's last answer about the pair
+    juce::int64 goDotPairWaitingSinceMs = 0;    // the first telling Go.dot could have answered (it answers declares) and has not
+    void sendGoDotPair();
+    std::atomic<juce::uint64> pairStreamPushed { 0 };
+    int pairStreamWaitingInQueue() const;
+
+    // A main and a backup processor: the gate in front of that queue, and the
+    // hold on the way out (setPairSeat)
+    Pair::Gate pairGate;
+    std::atomic<bool> pairHolding { false };
+    juce::uint32 pairTargetsStartMs = 0;        // when the tablets get the whole state after a hold; 0: not waiting
+    void startTargetsAfterHold();
+
+    // What the gate held goes by as fast as the ingest queue takes it, never
+    // faster: its FIFO drops what arrives when it is full, the newest first
+    static constexpr int pairReplayMostWaiting = 2048;      // of the queue's 4096
+    juce::uint64 pairReplayPumped = 0;          // handed to the queue since the gate began to open
+    juce::uint64 pairReplayBaseline = 0;        // what the queue had dealt with by then
+    juce::uint64 ingestDealtWith() const;
+    int pairReplayWaitingInQueue() const;
+    void pumpPairReplay();
+
+    class PairReplayTimer : public juce::Timer
+    {
+    public:
+        explicit PairReplayTimer (OSCManager& o) : owner (o) {}
+        void timerCallback() override { owner.pumpPairReplay(); }
+    private:
+        OSCManager& owner;
+    };
+    PairReplayTimer pairReplayTimer { *this };
+    void dumpToRemote (int targetIndex);
+    bool refuseExportWhileHolding (const char* what);
+    bool heldBack (const juce::OSCMessage& message) const
+    {
+        return pairHolding.load() && ! Pair::sendsWhileHolding (message.getAddressPattern().toString());
+    }
 
     // Connections (one per target)
     std::array<std::unique_ptr<OSCConnection>, MAX_TARGETS> connections;
@@ -1345,6 +1575,12 @@ private:
             if (! released)
                 manager.incomingProtocol = Protocol::Disabled;
         }
+
+        // What is written under this guard comes from a message of the
+        // network: the other machine of a pair makes the same write from the
+        // same message, and the mirror of local edits leaves it alone
+        // (Pair/PairWriteScopes.h). To the end of the guard, released or not.
+        const Pair::NetworkWriteScope fromNetwork;
 
         void release() noexcept
         {

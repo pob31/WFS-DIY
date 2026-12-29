@@ -18,8 +18,11 @@
 #include "Network/GoDotCueBuilder.h"
 #include "Network/OSCMessageRouter.h"
 #include "Helpers/OutputAutoPatch.h"
+#include "Helpers/LaunchOptions.h"
 #include "SelfTests/ChannelOrderSelfTest.h"
+#include "SelfTests/PairSelfTest.h"
 #include <numeric>
+#include <deque>
 #include "Helpers/CoordinateConverter.h"
 #include "Helpers/ArrayGeometryCalculator.h"
 #include "MapShapes/MapShapeData.h"
@@ -213,6 +216,9 @@ MainComponent::MainComponent()
     juce::String savedDeviceStateXml = props.getValue("audioDeviceState");
     juce::String savedDeviceType = props.getValue("audioDeviceType");
     juce::String savedDeviceName = props.getValue("audioDeviceName");
+    launchDeviceStateXml = savedDeviceStateXml;
+    launchDeviceType = savedDeviceType;
+    launchDeviceName = savedDeviceName;
 
     // Audio device selector moved to AudioInterfaceWindow
     // Accessible via "Audio Interface and Patching Window" button in System Config tab
@@ -348,6 +354,12 @@ MainComponent::MainComponent()
     updateBanner = std::make_unique<UpdateBanner>();
     updateBanner->onDismiss = [this]() { resized(); };
     addChildComponent (updateBanner.get());
+
+    pairBanner = std::make_unique<PairBanner>();
+    pairBanner->onVisibilityWanted = [this]() { if (statusBar != nullptr) statusBar->layOutAgain(); };
+    pairBanner->onCommand = [this] (Pair::Command command) { pairManager.command (command); };
+    pairBanner->onRealign = [this] { pairRealignFromScreen(); };
+    statusBar->setPairStrip (pairBanner.get());     // in the status bar: nothing above moves when it comes
 
     // A different project means a different snapshot folder, so every armed
     // MIDI note belongs to the previous project. Wired before the restore below
@@ -615,6 +627,11 @@ MainComponent::MainComponent()
     // network cues, to Go.dot as one cue carrying every message, or both.
     snapshotSession->onQLabExportRequested = [this](const juce::String& snapshotName,
                                                      const WFSFileManager::ExtendedSnapshotScope& scope) {
+        // At the screen of the computer that follows: the one that sends writes it,
+        // from the snapshot's file, which went to it when it was stored here
+        if (pairPassExportUp ("snapshot", [&snapshotName] (juce::OSCMessage& m) { m.addString (snapshotName); }))
+            return;
+
         const bool toQLab  = oscManager && oscManager->hasQLabTarget();
         const bool toGoDot = oscManager && oscManager->hasGoDotTarget();
 
@@ -718,6 +735,9 @@ MainComponent::MainComponent()
 
     // Snapshot load cue callback: QLab and/or Go.dot
     snapshotSession->onQLabSnapshotLoadCueRequested = [this](const juce::String& snapshotName) {
+        if (pairPassExportUp ("loadCue", [&snapshotName] (juce::OSCMessage& m) { m.addString (snapshotName); }))
+            return;
+
         if (oscManager && oscManager->hasGoDotTarget())
         {
             auto cue = WFSNetwork::GoDotCueBuilder::buildSnapshotLoadCue (snapshotName);
@@ -848,6 +868,9 @@ MainComponent::MainComponent()
     };
 
     inputsTab->getSamplerSubTab().onQLabSetCueRequested = [this] (int channelId, int setNumber, const juce::String& setName) {
+        if (pairPassExportUp ("samplerSet", [&] (juce::OSCMessage& m) { m.addInt32 (channelId); m.addInt32 (setNumber); m.addString (setName); }))
+            return;
+
         // A new Go.dot cue on each press, as QLab gets one: the same set may be
         // wanted at two places in a show.
         if (oscManager && oscManager->hasGoDotTarget())
@@ -1011,6 +1034,7 @@ MainComponent::MainComponent()
     // Initialize OSC Manager for network communication
     oscManager = std::make_unique<WFSNetwork::OSCManager>(parameters.getValueTreeState());
     oscManager->setDirtyTracker(&parameters.getDirtyTracker());
+    oscManager->onControlMessageDispatched = [this] { pairManager.noteActed(); };
 
     // Initialize MCP server (AI control surface). Phase 2 Block 1: also
     // loads the auto-generated tool surface from generated_tools.json.
@@ -1162,6 +1186,7 @@ MainComponent::MainComponent()
     }
 
     // patch_set: the same reload a project load runs on the patch.
+    mcpServer->setPairStatusProvider ([this] { return pairValuesForControllers(); });
     mcpServer->setPatchChangedCallback ([this]
     {
         repairInputPatchAfterLoad();
@@ -1225,6 +1250,24 @@ MainComponent::MainComponent()
                                                        mcpServer->getChangeRecords());
     addAndMakeVisible(*mcpUndoOverlay);
     mcpUndoOverlay->toFront(false);
+
+    // Shows itself only while something is pressed
+    pressLayer = std::make_unique<PressLayer>();
+    addChildComponent (*pressLayer);
+
+    // What a press moves in another tab or window than its own (within one
+    // tab the tab answers itself, as a PressLinks): a drag on the Map, in its
+    // own window too, moves the position or the offset that the Inputs tab
+    // shows in its fields.
+    pressLayer->linkedControls = [this] (const std::vector<juce::Component*>&,
+                                         std::vector<juce::Component*>& alsoShown)
+    {
+        if (inputsTab != nullptr && mapTab != nullptr)
+        {
+            const int moved = mapTab->movedOfInput (inputsTab->getShownInputSlot());
+            inputsTab->addPositionFieldsMoved ((moved & MapTab::movesXY) != 0, (moved & MapTab::movesZ) != 0, alsoShown);
+        }
+    };
 
    #if JUCE_MAC
     // USB multitouch panels. "WFS-DIY" names the per-panel settings store, as
@@ -1792,6 +1835,9 @@ MainComponent::MainComponent()
         };
 
         clustersTab->onQLabPresetCueRequested = [this] (int clusterId, int presetNumber, const juce::String& presetName) {
+            if (pairPassExportUp ("lfoPreset", [&] (juce::OSCMessage& m) { m.addInt32 (clusterId); m.addInt32 (presetNumber); m.addString (presetName); }))
+                return;
+
             if (oscManager && oscManager->hasGoDotTarget())
             {
                 auto cue = WFSNetwork::GoDotCueBuilder::buildClusterLFOPresetCue (clusterId, presetNumber, presetName);
@@ -2955,6 +3001,10 @@ MainComponent::MainComponent()
     oscManager->onOtomoTransport = [this] (bool effects, WFSNetwork::OSCManager::OtomoTransport action,
                                            int slot, int value)
     {
+        // Asked by a message of the network: the other machine of a pair got
+        // the same message, and is not told again (pairTransportAsked)
+        const Pair::NetworkWriteScope fromNetwork;
+
         using T = WFSNetwork::OSCManager::OtomoTransport;
         auto* otomo = effects ? effectOtomoProcessor.get() : automOtionProcessor.get();
         if (otomo == nullptr)
@@ -3228,7 +3278,12 @@ MainComponent::MainComponent()
     // Only displays wider than 16:9 are affected — on 16:9 and 16:10 the min() never
     // binds, so their default size is unchanged. The window stays freely resizable, so
     // anyone who does want the full width can still drag to it.
-    auto displayArea = juce::Desktop::getInstance().getDisplays().getPrimaryDisplay()->userBounds.toNearestInt();
+    // A computer started with no screen attached (a backup behind a KVM switch
+    // that is on the other machine, a headless rig) can report no display at
+    // all: size the window as for a 1080p one.
+    const auto* primaryDisplay = juce::Desktop::getInstance().getDisplays().getPrimaryDisplay();
+    const auto displayArea = primaryDisplay != nullptr ? primaryDisplay->userBounds.toNearestInt()
+                                                       : juce::Rectangle<int> (0, 0, 1920, 1080);
     constexpr float maxAspectRatio = 16.0f / 9.0f;
     int windowHeight = juce::jmax(720, (int)(displayArea.getHeight() * 0.9f));
     int windowWidth  = juce::jmax(1280, juce::jmin((int)(displayArea.getWidth() * 0.9f),
@@ -3250,66 +3305,10 @@ MainComponent::MainComponent()
 
     // Restore saved device asynchronously (like DAWs do)
     // This happens after the window is shown for faster perceived startup
-    juce::MessageManager::callAsync([this, savedDeviceStateXml, savedDeviceType, savedDeviceName]()
+    juce::MessageManager::callAsync ([safe = juce::Component::SafePointer<MainComponent> (this)]
     {
-        bool deviceRestored = false;
-
-        // FAST PATH: Try to restore from saved XML state (skips device enumeration)
-        if (savedDeviceStateXml.isNotEmpty())
-        {
-            // Parse saved XML state
-            auto savedStateXml = juce::XmlDocument::parse(savedDeviceStateXml);
-            if (savedStateXml != nullptr)
-            {
-                // Restore from the saved state (faster than manual setup), then
-                // open every channel the device actually has.
-                // selectDefaultDeviceOnFailure=false avoids a full rescan when
-                // the saved device is unavailable.
-                auto error = deviceHost.restoreFromXml(savedStateXml.get(), false);
-
-                if (error.isEmpty() && deviceManager.getCurrentAudioDevice() != nullptr)
-                {
-                    deviceRestored = true;
-                    auto* device = deviceManager.getCurrentAudioDevice();
-                    lastSavedDeviceType = deviceManager.getCurrentAudioDeviceType();
-                    lastSavedDeviceName = device->getName();
-                }
-                else
-                {
-                    DBG("Fast restore failed: " + (error.isEmpty() ? "No device available" : error));
-                }
-            }
-        }
-
-        // FALLBACK: If no XML state or XML restore failed, try manual setup
-        if (!deviceRestored && savedDeviceType.isNotEmpty() && savedDeviceName.isNotEmpty())
-        {
-            // This path is slower as it triggers device enumeration
-            auto error = deviceHost.openNamedDevice(savedDeviceType, savedDeviceName);
-            deviceRestored = error.isEmpty();
-
-            if (deviceRestored)
-            {
-                lastSavedDeviceType = savedDeviceType;
-                lastSavedDeviceName = savedDeviceName;
-            }
-            else
-            {
-                DBG("Fallback restore failed: " + error);
-            }
-        }
-
-        if (deviceRestored)
-        {
-            deviceRestoreComplete = true;
-        }
-        else
-        {
-            DBG("No audio device restored - please configure in Audio Interface window");
-            // Keep deviceRestoreComplete = false to prevent saving until user selects device
-        }
-
-        attachAudioCallbacksIfNeeded();
+        if (safe != nullptr)
+            safe->openSavedAudioDevice();
     });
 
     // Log startup configuration
@@ -3356,6 +3355,231 @@ MainComponent::MainComponent()
     // Hidden diagnostic: WFS_TEST_MAP_SHAPES=1 - the Map's drawn shapes, pure.
     if (std::getenv("WFS_TEST_MAP_SHAPES") != nullptr)
         runMapShapesSelfTest();
+
+    // Hidden diagnostic: WFS_TEST_LAUNCH_OPTIONS=1 - how a command line is read, pure.
+    if (std::getenv("WFS_TEST_LAUNCH_OPTIONS") != nullptr)
+        runLaunchOptionsSelfTest();
+
+    // Hidden diagnostic: WFS_TEST_PAIR=1 - the seat rules of a pair, pure.
+    if (std::getenv("WFS_TEST_PAIR") != nullptr)
+        runPairSelfTest();
+
+    // A main or a backup processor: find the other computer. Idle with no role.
+    pairManager.onChanged = [this] { showPairStatus(); };
+
+    // What the seat asks of the network side: a machine that does not send
+    // says nothing to its targets, one that follows acts on the other's stream
+    // only (Network/Pair/PairGate.h)
+    pairManager.onSeat = [this] (bool holds, bool follows, juce::uint32 replaySinceMs)
+    {
+        if (oscManager != nullptr)
+        {
+            oscManager->setPairHoldBackMs (pairManager.getSettings().timeoutMs + pairHoldBackExtraMs);
+            oscManager->setPairSeat (holds, follows, replaySinceMs);
+        }
+    };
+
+    if (oscManager != nullptr)
+    {
+        oscManager->onExportHeld = [this]
+        {
+            if (statusBar != nullptr)
+                statusBar->showTemporaryMessage (LOC ("redundancy.messages.exportHeld"), 5000);
+        };
+
+        // While a cue asked for at the other computer's screen is written here,
+        // what this one says of it (started, done, refused) is said there too
+        if (statusBar != nullptr)
+            statusBar->onTemporaryMessage = [this] (const juce::String& message)
+            {
+                if (pairSayingForTheOther || pairExportRelayUntilMs == 0)
+                    return;
+
+                if (static_cast<juce::int32> (juce::Time::getMillisecondCounter() - pairExportRelayUntilMs) > 0
+                    || pairManager.getStatus().state != Pair::State::leading)
+                {
+                    pairExportRelayUntilMs = 0;
+                    return;
+                }
+
+                pairManager.sendCommand ("/pair/cmd", [&message] (juce::OSCMessage& m)
+                {
+                    m.addString ("say");
+                    m.addString (message.substring (0, 400));
+                });
+            };
+
+        // The stream: what this machine acts on while it leads goes to the one
+        // that follows; what the leader sends while this one follows is acted
+        // on here. The second runs on the link's thread, and the manager is
+        // stopped before the OSC side goes (the destructor).
+        oscManager->onPairStream = [this] (const juce::MemoryBlock& bytes, const juce::String& senderIP, int senderPort,
+                                           int port, WFSNetwork::ConnectionMode transport)
+        {
+            pairManager.stream (bytes, senderIP, senderPort, port, transport == WFSNetwork::ConnectionMode::TCP);
+        };
+
+        pairManager.onStreamRecord = [osc = oscManager.get()] (const Pair::StreamRecord& record)
+        {
+            return osc->pushPairStreamItem (record.bytes, record.senderIP, record.senderPort, record.port,
+                                            record.tcp ? WFSNetwork::ConnectionMode::TCP : WFSNetwork::ConnectionMode::UDP);
+        };
+
+        // The mirror of local edits (stage R4). What is changed at this
+        // machine's own screen, by a controller, by MIDI or by an assistant
+        // goes to the other machine; what the other one sends is applied
+        // here, in its turn among the stream's records.
+        pairTreeMirror = std::make_unique<Pair::TreeMirror> (parameters.getValueTreeState().getState());
+        pairTreeMirror->onLocalChange = [this] (const juce::MemoryBlock& change) { pairManager.sendTree (change); };
+        pairTreeMirror->isWanted = [this] { return pairManager.mirrorsNow(); };
+        pairTreeMirror->onShapeChanged = [this] (const juce::String& what)
+        {
+            // Not sent: see PairTreeMirror.h. Said once a second at most.
+            if (! pairManager.getStatus().linked)
+                return;
+            const auto now = juce::Time::getMillisecondCounter();
+            if (now - pairShapeSaidMs > 1000)
+            {
+                pairShapeSaidMs = now;
+                WFSLogger::getInstance().logInfo ("Pair: the layout of the show changed here (" + what
+                                                  + "): the two computers are out of step until the show is sent whole");
+            }
+
+            // The seat mends it (stage R5): the leader sends its show, the
+            // follower asks for the leader's
+            if (pairManager.getStatus().state == Pair::State::leading)
+                pairWantSeat (500, what);
+            else if (pairManager.getStatus().state == Pair::State::following)
+                pairAskRealign (what);
+        };
+
+        pairManager.onTreeRecord = [osc = oscManager.get()] (const juce::MemoryBlock& frame) { osc->pushPairTreeItem (frame); };
+        oscManager->onPairTreeBatch = [this] (const char* batch, int batchSize) { applyPairTreeBatch (batch, batchSize); };
+
+        // And what is not in the tree: array mutes, the transport of
+        // movements asked at the screen, the show's files (the mute and solo
+        // switches are looked at from the timer: pollPairFlags)
+        oscManager->onPairCommand = [this] (const juce::OSCMessage& message) { applyPairCommand (message); };
+        pairManager.onStepFrame = [this] (const juce::OSCMessage& message) { applyPairStepFrame (message); };
+
+        // The pair for its controllers (stage R7): /wfs/pair/* over OSCQuery, and the commands over OSC
+        oscManager->pairValuesProvider = [this] { return pairValuesForControllers(); };
+        oscManager->onPairCommandAsked = [this] (const juce::String& command, const juce::String& senderIP)
+        {
+            pairCommandFromNetwork (command, senderIP);
+        };
+        parameters.getValueTreeState().getArrayMutes().addListener (&pairArrayMutes);
+        parameters.getFileManager().onShowFileChanged = [this] (const juce::File& file, bool removed)
+        {
+            pairShowFileChanged (file, removed);
+        };
+        if (automOtionProcessor != nullptr)
+            automOtionProcessor->onTransportAsked = [this] (AutomOtionProcessor::Asked what, int slot) { pairTransportAsked (false, what, slot); };
+        if (effectOtomoProcessor != nullptr)
+            effectOtomoProcessor->onTransportAsked = [this] (AutomOtionProcessor::Asked what, int slot) { pairTransportAsked (true, what, slot); };
+    }
+
+    pairManager.start (Pair::Settings::load());
+
+    if (networkTab != nullptr)
+    {
+        auto& panel = networkTab->getRedundancyPanel();
+        panel.onCommand = [this] (Pair::Command command) { pairManager.command (command); };
+        panel.onRealign = [this] { pairRealignFromScreen(); };
+        panel.onSettingsChanged = [this]
+        {
+            pairManager.applySettings (Pair::Settings::load());
+            if (oscManager != nullptr)
+                oscManager->setPairHoldBackMs (pairManager.getSettings().timeoutMs + pairHoldBackExtraMs);
+            networkTab->getRedundancyPanel().setPair (pairManager.getSettings(), pairManager.getStatus());
+            showPairStatus();
+        };
+        panel.setPair (pairManager.getSettings(), pairManager.getStatus());
+
+        // Not on a computer that was never set up as part of a pair: see
+        // AppSettings::getPairShowPanel
+        panel.setVisible (pairManager.getSettings().role != Pair::Role::none || AppSettings::getPairShowPanel());
+    }
+
+    showPairStatus();
+
+    // Hidden diagnostic: WFS_TEST_PAIR_COMMAND=<takeOver|handOver|keep>@<ms>
+    // gives the pair that command so long after launch, as its button will.
+    if (const char* spec = std::getenv ("WFS_TEST_PAIR_COMMAND"))
+    {
+        const auto text = juce::String (spec);
+        const auto name = text.upToFirstOccurrenceOf ("@", false, false).trim();
+        const int delayMs = juce::jmax (0, text.fromFirstOccurrenceOf ("@", false, false).getIntValue());
+        const auto command = name == "handOver" ? Pair::Command::handOver
+                           : name == "keep"     ? Pair::Command::keep
+                                                : Pair::Command::takeOver;
+        MainComponent* const self = this;
+        juce::Timer::callAfterDelay (delayMs, [safe = juce::Component::SafePointer<MainComponent> (self), command, name]
+        {
+            if (safe == nullptr)
+                return;
+
+            // "realign": the show whole, sent by the leader or asked by the follower
+            if (name != "realign")
+                safe->pairManager.command (command);
+            else if (safe->pairManager.getStatus().state == Pair::State::leading)
+                safe->pairWantSeat (0, "asked at this computer");
+            else
+                safe->pairAskRealign ("asked at this computer");
+        });
+    }
+
+    // Hidden diagnostic: WFS_TEST_PAIR_LOCAL=<what>@<ms> does, so long after
+    // launch, what an operator does at the screen and no message can do:
+    // arraymute (array 2 muted), mutepre (the reverb's Mute Pre), otomostart
+    // (input 1's movement, with its cluster).
+    if (const char* spec = std::getenv ("WFS_TEST_PAIR_LOCAL"))
+    {
+        for (const auto& one : juce::StringArray::fromTokens (juce::String (spec), ",", ""))
+        {
+            const auto what = one.upToFirstOccurrenceOf ("@", false, false).trim();
+            const int delayMs = juce::jmax (0, one.fromFirstOccurrenceOf ("@", false, false).getIntValue());
+            juce::Timer::callAfterDelay (delayMs, [safe = juce::Component::SafePointer<MainComponent> (this), what]
+            {
+                if (safe == nullptr)
+                    return;
+                WFSLogger::getInstance().logInfo ("TEST: at the screen, " + what);
+                if (what == "arraymute")
+                    safe->parameters.getValueTreeState().getArrayMutes().setMuted (2, true);
+                else if (what == "mutepre")
+                    safe->muteReverbPre.store (true, std::memory_order_relaxed);
+                else if (what == "otomostart" && safe->automOtionProcessor != nullptr)
+                    safe->automOtionProcessor->startClusterMotion (0);
+                else if (what == "processingon" && safe->systemConfigTab != nullptr)
+                    safe->systemConfigTab->requestStartProcessing();
+                else if (what == "processingoff" && safe->systemConfigTab != nullptr)
+                    safe->systemConfigTab->requestStopProcessing();
+            });
+        }
+    }
+
+    // Hidden diagnostic: WFS_TEST_PAIR_STALL=<ms>@<ms> holds the message thread
+    // for so long, so long after launch: a show being opened, a window laid
+    // out. The pair's link must hold through it.
+    if (const char* spec = std::getenv ("WFS_TEST_PAIR_STALL"))
+    {
+        const auto text = juce::String (spec);
+        const int holdMs = juce::jlimit (0, 60000, text.upToFirstOccurrenceOf ("@", false, false).getIntValue());
+        const int delayMs = juce::jmax (0, text.fromFirstOccurrenceOf ("@", false, false).getIntValue());
+        juce::Timer::callAfterDelay (delayMs, [holdMs]
+        {
+            // Held in a message of its own, not inside this timer's callback: what
+            // holds this thread in a show is a message like any other (a show's files
+            // being read, a device opening), and the timers that became due meanwhile
+            // are then called before anything that arrived during the hold
+            juce::MessageManager::callAsync ([holdMs]
+            {
+                WFSLogger::getInstance().logInfo ("TEST: the message thread is held for " + juce::String (holdMs) + " ms");
+                juce::Thread::sleep (holdMs);
+                WFSLogger::getInstance().logInfo ("TEST: the message thread runs again");
+            });
+        });
+    }
 
     // Hidden diagnostic: WFS_TEST_MCP_SURFACE=1 checks the generated MCP tool
     // manifest against what this state can actually write. Independent of the two
@@ -3432,6 +3656,568 @@ MainComponent::MainComponent()
                 safe->renderUiSnapshots (dir);
         });
     }
+
+    if (const char* pressDir = std::getenv("WFS_TEST_PRESS_LAYER"))
+    {
+        const juce::File dir (juce::String::fromUTF8 (pressDir));
+        MainComponent* const self = this;
+
+        // A press is given only to the window that is on top where it lands:
+        // on top first, and time for the system to make it so before the run
+        // asks whether a press can be injected.
+        juce::Timer::callAfterDelay (7000, [safe = juce::Component::SafePointer<MainComponent> (self)]
+        {
+            if (safe != nullptr)
+            {
+                if (auto* top = safe->getTopLevelComponent())
+                {
+                    top->setAlwaysOnTop (true);
+                    top->toFront (false);
+                }
+            }
+        });
+
+        juce::Timer::callAfterDelay (8000, [safe = juce::Component::SafePointer<MainComponent> (self), dir]
+        {
+            if (safe != nullptr)
+                safe->runPressLayerTest (dir);
+        });
+    }
+}
+
+void MainComponent::runPressLayerTest (const juce::File& dir)
+{
+    dir.createDirectory();
+    const juce::Component::SafePointer<MainComponent> safeThis (this);
+
+    if (getPeer() == nullptr || pressLayer == nullptr)
+    {
+        WFSLogger::getInstance().logInfo ("PRESS-LAYER no window");
+        return;
+    }
+
+    struct State
+    {
+        juce::File dir;
+        int tab = -1;
+        std::vector<juce::Component::SafePointer<juce::Component>> targets, boxedOnes;
+        juce::StringArray kinds;
+        size_t next = 0;
+        juce::String landed { "-" }, boxed { "-" };
+        juce::Rectangle<int> boxedArea;
+        int pressesSeen = 0;
+        std::deque<std::function<int()>> steps;     // done before anything else; each gives the wait after it
+        bool extrasDone = false;
+        int wheelPictures = 0;
+    };
+
+    auto state = std::make_shared<State>();
+    state->dir = dir;
+
+    static const auto nameOf = [] (juce::Component* c)
+    {
+        if (c == nullptr)
+            return juce::String ("nothing");
+
+        return juce::String (typeid (*c).name()).replace ("class ", "").replace ("struct ", "");
+    };
+
+    static const auto isWidget = [] (juce::Component& c)
+    {
+        return dynamic_cast<juce::Button*> (&c) != nullptr || dynamic_cast<juce::Slider*> (&c) != nullptr
+            || dynamic_cast<juce::ComboBox*> (&c) != nullptr || dynamic_cast<juce::Label*> (&c) != nullptr
+            || dynamic_cast<juce::TextEditor*> (&c) != nullptr;
+    };
+
+    pressLayer->onPressSeen = [this, state] (juce::Component* landedOn, juce::Component* boxed)
+    {
+        ++state->pressesSeen;
+        state->landed = nameOf (landedOn);
+        state->boxed = nameOf (boxed);
+        state->boxedArea = boxed != nullptr ? getLocalArea (boxed, boxed->getLocalBounds()) : juce::Rectangle<int>();
+    };
+
+    // Behind a locked screen JUCE gives a press to no window. Then the layer is
+    // handed the component under the finger itself: what it boxes and how it
+    // looks is still shown, but the press does not go through the mouse sources.
+    const auto centre = getPeer()->getComponent().getLocalPoint (this, getLocalBounds().getCentre());
+    const bool direct = ! getPeer()->contains (centre, true);
+
+    const auto touch = [this, direct] (juce::Component& on, juce::Point<int> within, bool down, int finger)
+    {
+        auto* peer = getPeer();
+
+        if (peer == nullptr)
+            return;
+
+        const auto at = peer->getComponent().getLocalPoint (&on, within);
+
+        if (! direct)
+            peer->handleMouseEvent (juce::MouseInputSource::InputSourceType::touch, at.toFloat(),
+                                    down ? juce::ModifierKeys (juce::ModifierKeys::leftButtonModifier) : juce::ModifierKeys(),
+                                    juce::MouseInputSource::defaultPressure, juce::MouseInputSource::defaultOrientation,
+                                    juce::Time::currentTimeMillis(), {}, finger);
+        else if (down)
+            pressLayer->pressForTest (peer->getComponent().getComponentAt (at), finger);
+        else
+            pressLayer->releaseForTest (finger);
+    };
+
+    const auto letGo = [this, touch, direct] (int finger)
+    {
+        // Away from the control first, so a button does not fire
+        const juce::Point<int> away (getWidth() / 2, getHeight() - 3);
+
+        if (! direct)
+            touch (*this, away, true, finger);
+
+        touch (*this, away, false, finger);
+        juce::PopupMenu::dismissAllActiveMenus();
+    };
+
+    const auto turnWheel = [this, direct] (juce::Component& over)
+    {
+        auto* peer = getPeer();
+
+        if (peer == nullptr)
+            return;
+
+        const auto at = peer->getComponent().getLocalPoint (&over, over.getLocalBounds().getCentre());
+
+        if (direct)
+        {
+            pressLayer->wheelForTest (peer->getComponent().getComponentAt (at));
+            return;
+        }
+
+        juce::MouseWheelDetails wheel;
+        wheel.deltaX = 0.0f;
+        wheel.deltaY = 0.1f;
+        wheel.isReversed = false;
+        wheel.isSmooth = false;
+        wheel.isInertial = false;
+        peer->handleMouseWheel (juce::MouseInputSource::InputSourceType::mouse, at.toFloat(),
+                                juce::Time::currentTimeMillis(), wheel);
+    };
+
+    const auto save = [this, state] (juce::Rectangle<int> around, const juce::String& name)
+    {
+        const auto area = around.expanded (70).getIntersection (getLocalBounds());
+
+        if (area.isEmpty())
+            return;
+
+        auto image = createComponentSnapshot (area, true, 2.0f);
+        auto file = state->dir.getChildFile (juce::File::createLegalFileName (name) + ".png");
+        file.deleteFile();
+        juce::FileOutputStream out (file);
+
+        if (out.openedOk())
+            juce::PNGImageFormat().writeImageToStream (image, out);
+    };
+
+    const auto later = [safeThis] (int ms)
+    {
+        juce::Timer::callAfterDelay (ms, [safe = safeThis]
+        {
+            if (safe != nullptr && safe->pressLayerTestStep)
+                safe->pressLayerTestStep();
+        });
+    };
+
+    // The wheel over a control just pressed: boxed only if the wheel changes it
+    const auto thenTheWheel = [this, state, turnWheel, save] (juce::Component::SafePointer<juce::Component> target,
+                                                              const juce::String& name)
+    {
+        // A field just clicked keeps its box while it has the caret: take the caret away first
+        state->steps.push_back ([] { juce::Component::unfocusAllComponents(); return 250; });
+
+        state->steps.push_back ([target, turnWheel]
+        {
+            if (target != nullptr && target->isShowing())
+                turnWheel (*target);
+
+            return 80;
+        });
+
+        state->steps.push_back ([this, state, name, save]
+        {
+            const auto boxed = pressLayer->boxedNow();
+            WFSLogger::getInstance().logInfo ("PRESS-LAYER " + name + " wheel: boxed "
+                                              + nameOf (boxed.empty() ? nullptr : boxed.front()));
+
+            if (! boxed.empty() && state->wheelPictures++ < 3)
+                save (getLocalArea (boxed.front(), boxed.front()->getLocalBounds()), name + "-wheel");
+
+            return boxed.empty() ? 1 : 800;     // until its box has gone
+        });
+    };
+
+    // What moves the shown input's position: which fields of the Inputs tab are boxed with it
+    const auto linkedFields = [this, state, save] (const juce::String& what, juce::Rectangle<int> pictureAround)
+    {
+        const auto boxed = pressLayer->boxedNow();
+        const auto has = [&boxed] (juce::Component& c)
+        {
+            return juce::String (std::find (boxed.begin(), boxed.end(), &c) != boxed.end() ? 1 : 0);
+        };
+
+        int offsets = 0;
+        for (int axis = 0; axis < 3; ++axis)
+            offsets += has (inputsTab->getOffsetEditorForTest (axis)).getIntValue();
+
+        WFSLogger::getInstance().logInfo ("PRESS-LAYER linked " + what
+                                          + ": X " + has (inputsTab->getPositionEditorForTest (0))
+                                          + " Y " + has (inputsTab->getPositionEditorForTest (1))
+                                          + " Z " + has (inputsTab->getPositionEditorForTest (2))
+                                          + " offset " + juce::String (offsets));
+
+        if (! pictureAround.isEmpty())
+            save (pictureAround, "linked-" + what);
+    };
+
+    pressLayerTestStep = [this, state, touch, letGo, save, later, safeThis, direct, thenTheWheel, linkedFields]
+    {
+        if (! state->steps.empty())
+        {
+            const auto step = std::move (state->steps.front());
+            state->steps.pop_front();
+            later (step());
+            return;
+        }
+
+        if (state->next >= state->targets.size() && ! state->extrasDone)
+        {
+            state->extrasDone = true;
+            auto* content = tabbedComponent.getTabContentComponent (state->tab);
+
+            if (content != nullptr && content == inputsTab)
+            {
+                // The joystick and the Z slider of the input shown, with the fields they move
+                const auto held = [this, state, touch, letGo, linkedFields] (juce::Component& control, const juce::String& what)
+                {
+                    juce::Component::SafePointer<juce::Component> safeControl (&control);
+
+                    state->steps.push_back ([safeControl, touch]
+                    {
+                        if (safeControl != nullptr && safeControl->isShowing())
+                            touch (*safeControl, safeControl->getLocalBounds().getCentre(), true, 0);
+
+                        return 150;
+                    });
+
+                    state->steps.push_back ([this, safeControl, what, letGo, linkedFields]
+                    {
+                        auto around = getLocalArea (&inputsTab->getPositionEditorForTest (0),
+                                                    inputsTab->getPositionEditorForTest (0).getLocalBounds())
+                                          .getUnion (getLocalArea (&inputsTab->getOffsetEditorForTest (2),
+                                                                   inputsTab->getOffsetEditorForTest (2).getLocalBounds()));
+
+                        if (safeControl != nullptr)
+                            around = around.getUnion (getLocalArea (safeControl, safeControl->getLocalBounds()));
+
+                        linkedFields (what, around);
+                        letGo (0);
+                        return 450;
+                    });
+                };
+
+                held (inputsTab->getPositionJoystickForTest(), "joystick");
+                held (inputsTab->getPositionZSliderForTest(), "z");
+            }
+            else if (content != nullptr && content == outputsTab)
+            {
+                // A band held on the EQ graph, then the wheel over it. The band is
+                // selected here and the layer handed the graph: no press is aimed
+                // at a band's handle, whose place the graph does not tell.
+                const auto eqControls = [this] (const juce::String& what)
+                {
+                    const auto boxed = pressLayer->boxedNow();
+                    const auto has = [&boxed] (juce::Component& c)
+                    {
+                        return juce::String (std::find (boxed.begin(), boxed.end(), &c) != boxed.end() ? 1 : 0);
+                    };
+
+                    WFSLogger::getInstance().logInfo ("PRESS-LAYER linked " + what
+                                                      + ": freq " + has (outputsTab->getEqBandControlForTest (1, 0))
+                                                      + " gain " + has (outputsTab->getEqBandControlForTest (1, 1))
+                                                      + " q " + has (outputsTab->getEqBandControlForTest (1, 2)));
+                };
+
+                state->steps.push_back ([this] { outputsTab->setSubTabIndex (1); return 400; });
+
+                state->steps.push_back ([this]
+                {
+                    if (auto* graph = outputsTab->getEqDisplayForTest())
+                    {
+                        graph->setSelectedBand (1);
+                        pressLayer->pressForTest (graph, 0);
+                    }
+                    else
+                    {
+                        WFSLogger::getInstance().logInfo ("PRESS-LAYER linked eq: not run (no graph)");
+                    }
+
+                    return 150;
+                });
+
+                state->steps.push_back ([this, eqControls, save]
+                {
+                    if (auto* graph = outputsTab->getEqDisplayForTest())
+                    {
+                        eqControls ("eq");
+                        save (getLocalArea (graph, graph->getLocalBounds())
+                                  .getUnion (getLocalArea (&outputsTab->getEqBandControlForTest (1, 2),
+                                                           outputsTab->getEqBandControlForTest (1, 2).getLocalBounds())),
+                              "linked-eq");
+                        pressLayer->releaseForTest (0);
+                    }
+
+                    return 450;
+                });
+
+                state->steps.push_back ([this]
+                {
+                    if (auto* graph = outputsTab->getEqDisplayForTest())
+                        pressLayer->wheelForTest (graph);
+
+                    return 100;
+                });
+
+                state->steps.push_back ([this, eqControls]
+                {
+                    if (auto* graph = outputsTab->getEqDisplayForTest())
+                    {
+                        eqControls ("eqwheel");
+                        graph->setSelectedBand (-1);
+                    }
+
+                    outputsTab->setSubTabIndex (0);
+                    return 800;
+                });
+            }
+            else if (content != nullptr && content == mapTab.get() && inputsTab != nullptr)
+            {
+                // The shown input's marker held on the Map. The Map is given the
+                // press itself, and is put in its own window: as a tab it has the
+                // Inputs tab out of the window, and nothing of it to box.
+                if (direct)
+                {
+                    WFSLogger::getInstance().logInfo ("PRESS-LAYER linked map: not run (no press can be injected)");
+                }
+                else
+                {
+                    const auto onMarker = [this] (bool down)
+                    {
+                        auto* mapPeer = mapTab->getPeer();
+
+                        if (mapPeer == nullptr)
+                            return;
+
+                        const auto marker = mapTab->getInputMarkerScreenPosition (inputsTab->getShownInputSlot());
+                        mapPeer->handleMouseEvent (juce::MouseInputSource::InputSourceType::touch,
+                                                   mapPeer->getComponent().getLocalPoint (mapTab.get(), marker),
+                                                   down ? juce::ModifierKeys (juce::ModifierKeys::leftButtonModifier) : juce::ModifierKeys(),
+                                                   juce::MouseInputSource::defaultPressure, juce::MouseInputSource::defaultOrientation,
+                                                   juce::Time::currentTimeMillis(), {}, 0);
+                    };
+
+                    state->steps.push_back ([this]
+                    {
+                        detachMapTab();
+                        tabbedComponent.setCurrentTabIndex (TabIndex::Inputs);
+
+                        if (mapTabWindow != nullptr)
+                        {
+                            mapTabWindow->setAlwaysOnTop (true);    // over the main window, which is kept on top too
+                            mapTabWindow->toFront (false);
+                        }
+
+                        return 900;
+                    });
+
+                    state->steps.push_back ([onMarker] { onMarker (true); return 200; });
+
+                    state->steps.push_back ([this, onMarker, linkedFields]
+                    {
+                        linkedFields ("map", getLocalArea (&inputsTab->getPositionEditorForTest (0),
+                                                           inputsTab->getPositionEditorForTest (0).getLocalBounds())
+                                                 .getUnion (getLocalArea (&inputsTab->getOffsetEditorForTest (2),
+                                                                          inputsTab->getOffsetEditorForTest (2).getLocalBounds())));
+                        onMarker (false);       // let go where it is: the marker stays
+                        return 450;
+                    });
+
+                    state->steps.push_back ([this] { attachMapTab(); return 600; });
+                }
+            }
+
+            later (1);
+            return;
+        }
+
+        if (state->next >= state->targets.size())
+        {
+            // Two fingers on two controls of the tab just done, then the next tab
+            if (state->boxedOnes.size() >= 2 && state->boxedOnes[0] != nullptr && state->boxedOnes[1] != nullptr)
+            {
+                auto& a = *state->boxedOnes[0];
+                auto& b = *state->boxedOnes[1];
+                touch (a, a.getLocalBounds().getCentre(), true, 0);
+                touch (b, b.getLocalBounds().getCentre(), true, 1);
+                pressLayer->repaint();
+                save (getLocalBounds().reduced (70), "t" + juce::String (state->tab) + "-two-fingers");
+                letGo (0);
+                letGo (1);
+            }
+
+            state->boxedOnes.clear();
+            state->targets.clear();
+            state->kinds.clear();
+            state->next = 0;
+            state->extrasDone = false;
+
+            if (++state->tab >= tabbedComponent.getNumTabs())
+            {
+                // Nothing pressed any more: the layer must have gone
+                juce::Timer::callAfterDelay (700, [state, safe = safeThis]
+                {
+                    if (safe == nullptr)
+                        return;
+
+                    WFSLogger::getInstance().logInfo ("PRESS-LAYER done, " + juce::String (state->pressesSeen) + " presses seen, layer "
+                                                      + juce::String (safe->pressLayer->isVisible() ? "showing" : "hidden"));
+                    safe->pressLayer->onPressSeen = nullptr;
+                    safe->pressLayerTestStep = nullptr;
+
+                    if (auto* top = safe->getTopLevelComponent())
+                        top->setAlwaysOnTop (false);
+                });
+                return;
+            }
+
+            tabbedComponent.setCurrentTabIndex (state->tab);
+
+            juce::Timer::callAfterDelay (500, [this, state, later, safe = safeThis]
+            {
+                if (safe == nullptr)
+                    return;
+
+                // One of each kind on this tab: the first seen of every class
+                auto& kinds = state->kinds;
+                std::function<void (juce::Component&)> walk = [&] (juce::Component& c)
+                {
+                    if (! c.isVisible() || state->targets.size() >= 14)
+                        return;
+
+                    int inside = 0;
+                    for (auto* child : c.getChildren())
+                        inside += child->isVisible() ? 1 : 0;
+
+                    const bool widget = isWidget (c);
+
+                    if ((widget || inside == 0) && c.isShowing() && c.isEnabled() && c.getWidth() >= 8 && c.getHeight() >= 8)
+                    {
+                        auto kind = nameOf (&c);
+
+                        if (auto* label = dynamic_cast<juce::Label*> (&c))
+                            kind += label->isEditable() ? " (typed in)" : " (text)";
+
+                        if (kinds.addIfNotAlreadyThere (kind))
+                            state->targets.push_back (&c);
+                    }
+
+                    if (! widget)
+                        for (auto* child : c.getChildren())
+                            walk (*child);
+                };
+
+                if (auto* content = tabbedComponent.getTabContentComponent (state->tab))
+                    walk (*content);
+
+                WFSLogger::getInstance().logInfo ("PRESS-LAYER tab " + juce::String (state->tab) + " "
+                                                  + tabbedComponent.getTabNames()[state->tab] + ": "
+                                                  + juce::String ((int) state->targets.size()) + " kinds");
+                later (1);
+            });
+
+            return;
+        }
+
+        const auto index = (int) state->next;
+        juce::Component::SafePointer<juce::Component> target = state->targets[state->next++];
+
+        if (target == nullptr || ! target->isShowing())
+        {
+            later (1);
+            return;
+        }
+
+        state->landed = "-";
+        state->boxed = "-";
+        state->boxedArea = {};
+        touch (*target, target->getLocalBounds().getCentre(), true, 0);
+
+        juce::Timer::callAfterDelay (120, [this, state, target, index, touch, letGo, save, later, safeThis, direct, thenTheWheel,
+                                           safe = safeThis]
+        {
+            if (safe == nullptr)
+                return;
+
+            const auto targetArea = target != nullptr ? getLocalArea (target, target->getLocalBounds()) : juce::Rectangle<int>();
+            const auto name = "t" + juce::String (state->tab) + "-" + juce::String (index).paddedLeft ('0', 2) + "-" + state->kinds[index];
+
+            WFSLogger::getInstance().logInfo ("PRESS-LAYER " + name + " at " + targetArea.toString()
+                                              + ": landed on " + state->landed + ", boxed " + state->boxed
+                                              + (state->boxedArea.isEmpty() ? juce::String() : " " + state->boxedArea.toString()));
+
+            save (state->boxedArea.isEmpty() ? targetArea : state->boxedArea, name);
+
+            if (state->boxed != "nothing" && state->boxed != "-" && target != nullptr)
+                state->boxedOnes.push_back (target);
+
+            // A label that is typed in: let go on it, so that its field opens
+            auto* label = dynamic_cast<juce::Label*> (target.getComponent());
+
+            if (label != nullptr && label->isEditable() && state->boxed != "nothing")
+            {
+                touch (*label, label->getLocalBounds().getCentre(), false, 0);
+
+                if (direct)
+                    label->showEditor();
+
+                juce::Timer::callAfterDelay (450, [this, state, target, name, save, later, thenTheWheel,
+                                                   safe2 = safeThis]
+                {
+                    if (safe2 == nullptr)
+                        return;
+
+                    if (auto* typedIn = dynamic_cast<juce::Label*> (target.getComponent()))
+                    {
+                        WFSLogger::getInstance().logInfo ("PRESS-LAYER " + name + " typing: field "
+                                                          + juce::String (typedIn->isBeingEdited() ? "open" : "closed")
+                                                          + ", layer " + juce::String (pressLayer->isVisible() ? "showing" : "hidden"));
+                        save (getLocalArea (typedIn, typedIn->getLocalBounds()), name + "-typing");
+                        typedIn->hideEditor (true);
+                    }
+
+                    thenTheWheel (target, name);
+                    later (400);
+                });
+
+                return;
+            }
+
+            letGo (0);
+            thenTheWheel (target, name);
+            later (400);
+        });
+    };
+
+    WFSLogger::getInstance().logInfo ("PRESS-LAYER window " + juce::String (getWidth()) + " " + juce::String (getHeight())
+                                      + (direct ? ", presses handed to the layer (no press reaches a window: locked screen?)"
+                                                : ", presses injected as touches"));
+    pressLayerTestStep();
 }
 
 void MainComponent::renderUiSnapshots (const juce::File& dir)
@@ -3457,6 +4243,9 @@ void MainComponent::renderUiSnapshots (const juce::File& dir)
     for (int i = 0; i < tabbedComponent.getNumTabs(); ++i)
         if (auto* content = tabbedComponent.getTabContentComponent (i))
             save (*content, "tab-" + juce::String (i) + "-" + tabbedComponent.getTabNames()[i]);
+
+    // The whole window as it stands: the tab bar, the status bar and what a pair says in it
+    save (*this, "window");
 
     // The Arrange windows, with two rows selected, on the colour their dialog has
     struct Backdrop : juce::Component
@@ -14854,6 +15643,1874 @@ void MainComponent::runStereoGeometrySelfTest()
                           : "SELF-TEST RESULT: " + juce::String(failures) + " FAILURES");
 }
 
+void MainComponent::runLaunchOptionsSelfTest()
+{
+    int failures = 0;
+    auto logLine = [](const juce::String& s) { WFSLogger::getInstance().logInfo(s); };
+    auto check = [&](bool ok, const juce::String& what)
+    {
+        if (! ok) ++failures;
+        logLine(juce::String("SELF-TEST ") + (ok ? "PASS " : "FAIL ") + what);
+    };
+
+    logLine("SELF-TEST begin (launch options)");
+
+    struct Case
+    {
+        const char* line;
+        const char* show;
+        bool openLast, unattended;
+        const char* unknown;    // joined with a space
+        const char* values = "";    // name=value of the options with a value, joined with |
+    };
+
+    const Case cases[] = {
+        // What a launch looked like before there were options: the line is the path
+        { "",                                             "",                       false, false, "" },
+        { "   ",                                          "",                       false, false, "" },
+        { "C:\\Shows\\Hall\\Hall.wfs",                    "C:\\Shows\\Hall\\Hall.wfs", false, false, "" },
+        { "\"C:\\My Shows\\Hall\\Hall.wfs\"",             "C:\\My Shows\\Hall\\Hall.wfs", false, false, "" },
+        { "C:\\My Shows\\Big  Hall\\Hall.wfs",            "C:\\My Shows\\Big  Hall\\Hall.wfs", false, false, "" },
+        { "  /Users/me/My Shows/Hall/Hall.wfs  ",         "/Users/me/My Shows/Hall/Hall.wfs", false, false, "" },
+        { "-NSDocumentRevisionsDebugMode YES",            "-NSDocumentRevisionsDebugMode YES", false, false, "" },
+        // Options, before the show, after it and alone
+        { "--open-last",                                  "",                       true,  false, "" },
+        { "--unattended",                                 "",                       false, true,  "" },
+        { "--unattended --open-last",                     "",                       true,  true,  "" },
+        { "--unattended \"C:\\My Shows\\Hall\\Hall.wfs\"", "C:\\My Shows\\Hall\\Hall.wfs", false, true, "" },
+        { "\"C:\\My Shows\\Hall\\Hall.wfs\" --unattended", "C:\\My Shows\\Hall\\Hall.wfs", false, true, "" },
+        { "--unattended C:\\My Shows\\Hall\\Hall.wfs",    "C:\\My Shows\\Hall\\Hall.wfs", false, true, "" },
+        { "C:\\My Shows\\Hall\\Hall.wfs --UNATTENDED",    "C:\\My Shows\\Hall\\Hall.wfs", false, true, "" },
+        // One this version does not know never becomes part of the path
+        { "--role=backup --peer=\"10.0.0.2 10.0.1.2\" Hall.wfs", "Hall.wfs",        false, false, "", "role=backup|peer=10.0.0.2 10.0.1.2" },
+        { "--frame=3 --hold Hall.wfs",                    "Hall.wfs",               false, false, "--frame --hold" },
+        { "--link-port=8010 --link-timeout=1.5 --role=MAIN", "",                    false, false, "", "link-port=8010|link-timeout=1.5|role=MAIN" },
+        { "--role Hall.wfs",                              "Hall.wfs",               false, false, "--role" },
+        { "--hold Hall.wfs",                              "Hall.wfs",               false, false, "--hold" },
+        { "--open-last=yes",                              "",                       false, false, "--open-last" },
+        // An option quoted whole, as JUCE (macOS, Linux), Python and PowerShell
+        // rebuild an argument that holds a space
+        { "\"--unattended\" Hall.wfs",                    "Hall.wfs",               false, true,  "" },
+        { "\"--peer=10.0.0.2 10.0.1.2\" \"My Shows/Hall.wfs\"", "My Shows/Hall.wfs", false, false, "", "peer=10.0.0.2 10.0.1.2" },
+        // Two dashes that are not an option stay in the path
+        { "C:\\Shows\\a -- b\\x.wfs",                     "C:\\Shows\\a -- b\\x.wfs", false, false, "" },
+        { "C:\\Shows\\--1\\x.wfs",                        "C:\\Shows\\--1\\x.wfs",   false, false, "" },
+        { "/home/me/Shows/Hall --tour/Hall.wfs",          "/home/me/Shows/Hall --tour/Hall.wfs", false, false, "" },
+        { "\"/home/me/Shows/Hall --tour/Hall.wfs\"",      "/home/me/Shows/Hall --tour/Hall.wfs", false, false, "" },
+        { "--tour/Hall.wfs",                              "--tour/Hall.wfs",        false, false, "" },
+        { "--unattended \"/home/me/Shows/Hall --tour/Hall.wfs\"", "/home/me/Shows/Hall --tour/Hall.wfs", false, true, "" },
+        // Options stand at the ends: a word between two words of the path is the path's
+        { "C:\\Shows\\Tour --final mix\\Hall.wfs",        "C:\\Shows\\Tour --final mix\\Hall.wfs", false, false, "" },
+        { "--unattended C:\\Shows\\Tour --final mix\\Hall.wfs --open-last", "C:\\Shows\\Tour --final mix\\Hall.wfs", true, true, "" },
+        { "Hall.wfs --hold --unattended",                 "Hall.wfs",               false, true,  "--hold" },
+    };
+
+    auto valuesOf = [] (const LaunchOptions& o)
+    {
+        juce::StringArray pairs;
+        for (const auto& key : o.values.getAllKeys())
+            pairs.add (key + "=" + o.values[key]);
+        return pairs.joinIntoString ("|");
+    };
+
+    for (const auto& c : cases)
+    {
+        const auto o = LaunchOptions::parse (c.line);
+        const bool ok = o.showPath == juce::String (c.show)
+                        && o.openLast == c.openLast
+                        && o.unattended == c.unattended
+                        && o.unknown.joinIntoString (" ") == juce::String (c.unknown)
+                        && valuesOf (o) == juce::String (c.values);
+
+        check (ok, "launch line [" + juce::String (c.line) + "] -> show [" + o.showPath + "]"
+                       + (o.openLast ? " open-last" : "") + (o.unattended ? " unattended" : "")
+                       + (o.unknown.isEmpty() ? juce::String() : " unknown [" + o.unknown.joinIntoString (" ") + "]")
+                       + (o.values.size() == 0 ? juce::String() : " values [" + valuesOf (o) + "]"));
+    }
+
+    logLine("SELF-TEST end");
+    logLine(failures == 0 ? "SELF-TEST RESULT: ALL PASS"
+                          : "SELF-TEST RESULT: FAIL (" + juce::String(failures) + ")");
+}
+
+void MainComponent::applyPairTreeBatch (const char* batch, int batchSize)
+{
+    if (pairTreeMirror == nullptr)
+        return;
+
+    juce::String firstWhy;
+    int failed = 0;
+
+    const bool whole = Pair::TreeCodec::forEachChange (batch, batchSize, [&] (const char* change, size_t size)
+    {
+        juce::String why;
+        if (! pairTreeMirror->apply (change, size, why))
+        {
+            if (failed++ == 0)
+                firstWhy = why;
+        }
+    });
+
+    if (! whole && failed++ == 0)
+        firstWhy = "a batch cut short";
+
+    // A change that finds no place here is the two shows differing in shape:
+    // said, once a second at most, and left to the seat (R5)
+    pairTreeUnsaid += failed;
+    const auto now = juce::Time::getMillisecondCounter();
+    if (pairTreeUnsaid > 0 && now - pairTreeSaidMs > 1000)
+    {
+        pairTreeSaidMs = now;
+        WFSLogger::getInstance().logWarning ("Pair: " + juce::String (pairTreeUnsaid)
+                                             + " of the other computer's edits could not be applied here ("
+                                             + (firstWhy.isNotEmpty() ? firstWhy : juce::String ("see above")) + ")");
+        pairTreeUnsaid = 0;
+    }
+
+    if (failed > 0)
+        pairAskRealign ("edits that found no place here");
+}
+
+//==============================================================================
+// A main and a backup processor, stage R4: what is not in the state tree
+
+void MainComponent::PairArrayMuteListener::arrayMuteChanged (int arrayId, bool muted)
+{
+    if (Pair::isNetworkWrite() || Pair::isPeerWrite())
+        return;
+
+    owner.pairManager.sendCommand ("/pair/cmd", [arrayId, muted] (juce::OSCMessage& m)
+    {
+        m.addString ("arrayMute");
+        m.addInt32 (arrayId);
+        m.addInt32 (muted ? 1 : 0);
+    });
+}
+
+void MainComponent::pairTransportAsked (bool effects, AutomOtionProcessor::Asked what, int slot)
+{
+    if (Pair::isNetworkWrite() || Pair::isPeerWrite())
+        return;
+
+    // By the channel's number: the two shows need not hold it at the same place
+    auto& state = parameters.getValueTreeState();
+    const int number = slot < 0 ? 0 : (effects ? state.getEffectChannelNumber (slot) : state.getInputChannelNumber (slot));
+
+    pairManager.sendCommand ("/pair/cmd", [effects, what, number] (juce::OSCMessage& m)
+    {
+        m.addString ("otomo");
+        m.addInt32 (effects ? 1 : 0);
+        m.addInt32 (static_cast<int> (what));
+        m.addInt32 (number);
+    });
+}
+
+void MainComponent::pollPairFlags()
+{
+    const int now = (soloReverbs.load (std::memory_order_relaxed) ? 1 : 0)
+                  | (muteReverbPre.load (std::memory_order_relaxed) ? 2 : 0)
+                  | (muteReverbPost.load (std::memory_order_relaxed) ? 4 : 0)
+                  | (soloEffects.load (std::memory_order_relaxed) ? 8 : 0);
+
+    if (now == pairFlagsSaid)
+        return;
+
+    const bool first = pairFlagsSaid < 0;
+    pairFlagsSaid = now;
+
+    if (! first)
+        pairManager.sendCommand ("/pair/cmd", [now] (juce::OSCMessage& m)
+        {
+            m.addString ("flags");
+            m.addInt32 (now);
+        });
+}
+
+void MainComponent::pairShowFileChanged (const juce::File& file, bool removed)
+{
+    // Not what the other machine had this one write, nor what a message of
+    // the network had both machines write (a snapshot stored by a cue: each
+    // stores its own, and sending them over would swap the two)
+    if (Pair::isPeerWrite() || Pair::isNetworkWrite() || ! pairManager.getStatus().linked)
+        return;
+
+    if (! juce::MessageManager::getInstance()->isThisTheMessageThread())
+    {
+        juce::MessageManager::callAsync ([safe = juce::Component::SafePointer<MainComponent> (this), file, removed]
+        {
+            if (safe != nullptr)
+                safe->pairShowFileChanged (file, removed);
+        });
+        return;
+    }
+
+    const auto folder = parameters.getFileManager().getProjectFolder();
+    if (folder == juce::File() || ! file.isAChildOf (folder))
+        return;     // an export somewhere else: not the show's
+
+    const auto path = pairPathIn (file, folder);
+
+    // A snapshot: its file goes whole, packed
+    if (path.startsWith ("snapshots/") && path.endsWithIgnoreCase (".xml"))
+    {
+        pairSendSnapshotFile (file, removed);
+        return;
+    }
+
+    // One of the show's six files: the other machine stores its own, from its
+    // own state. Told once for what was stored in this turn of the message
+    // loop: Store Complete Config writes all six.
+    static const juce::StringArray sections { "system.xml", "network.xml", "inputs.xml", "outputs.xml", "reverbs.xml", "effects.xml" };
+    if (removed || path.containsChar ('/') || ! sections.contains (path))
+        return;
+
+    const bool queued = ! pairStoresPending.isEmpty();
+    pairStoresPending.addIfNotAlreadyThere (path);
+
+    if (! queued)
+        juce::MessageManager::callAsync ([safe = juce::Component::SafePointer<MainComponent> (this)]
+        {
+            if (safe == nullptr)
+                return;
+            const auto stored = safe->pairStoresPending;
+            safe->pairStoresPending.clear();
+            const auto folderName = safe->pairShowFolderName();
+            safe->pairManager.sendCommand ("/pair/cmd", [&stored, &folderName] (juce::OSCMessage& m)
+            {
+                m.addString ("store");
+                m.addString (folderName);
+                for (const auto& name : stored)
+                    m.addString (name);
+            });
+        });
+}
+
+void MainComponent::pairSendSnapshotFile (const juce::File& file, bool removed)
+{
+    const auto path = pairPathIn (file, parameters.getFileManager().getProjectFolder());
+    juce::MemoryBlock packed;
+
+    if (! removed)
+    {
+        juce::MemoryBlock bytes;
+        if (! file.loadFileAsData (bytes))
+            return;
+
+        juce::MemoryOutputStream out (packed, false);
+        {
+            juce::GZIPCompressorOutputStream zip (out, 6);
+            zip.write (bytes.getData(), bytes.getSize());
+        }
+        out.flush();
+
+        if (packed.getSize() > 3u * 1024u * 1024u)
+        {
+            WFSLogger::getInstance().logWarning ("Pair: " + path + " is too large to send to the other computer ("
+                                                 + juce::String (static_cast<int> (packed.getSize() >> 10)) + " kB packed)");
+            return;
+        }
+    }
+
+    const auto folderName = pairShowFolderName();
+    pairManager.sendCommand ("/pair/file", [&] (juce::OSCMessage& m)
+    {
+        m.addString (removed ? "delete" : "put");
+        m.addString (folderName);
+        m.addString (path);
+        m.addBlob (packed);
+    });
+}
+
+juce::String MainComponent::pairPathIn (const juce::File& file, const juce::File& folder)
+{
+    // As both computers name it: forward slashes, and "snapshots" as the app
+    // writes it (a folder renamed "Snapshots" is the same one on Windows and
+    // on a Mac, and its files were never listed)
+    auto path = file.getRelativePathFrom (folder).replaceCharacter ('\\', '/');
+    if (path.startsWithIgnoreCase ("snapshots/"))
+        path = "snapshots/" + path.substring (10);
+    return path;
+}
+
+bool MainComponent::isAPairSnapshotPath (const juce::String& path)
+{
+    // A snapshot's file, inside the show's folder: no step of the path that
+    // leads out of it ("A..B.xml" is a name like any other), and none that
+    // Windows reads as a device (on Windows 10 "COM1.xml" opens the port)
+    const auto steps = juce::StringArray::fromTokens (path, "/", "");
+    for (const auto& step : steps)
+        if (WFSFileManager::isReservedFileName (step))
+            return false;
+
+    return path.startsWith ("snapshots/") && path.endsWithIgnoreCase (".xml") && path.length() < 512
+        && ! steps.contains ("..") && ! steps.contains (".") && ! steps.contains ("") && ! path.containsAnyOf (":\\");
+}
+
+juce::String MainComponent::pairPrintOf (const juce::File& file)
+{
+    // Read again only when the file is not what it was
+    const auto key = file.getFullPathName();
+    if (! file.existsAsFile())
+    {
+        pairPrints.erase (key);     // a name the other computer has and this one has not: nothing to keep
+        return {};
+    }
+
+    const auto size = file.getSize();
+    const auto modified = file.getLastModificationTime().toMilliseconds();
+    auto& kept = pairPrints[key];
+
+    if (kept.print.isEmpty() || kept.size != size || kept.modified != modified)
+    {
+        kept.size = size;
+        kept.modified = modified;
+        kept.print = Pair::Show::fingerprintOf (file);
+    }
+
+    return kept.print;
+}
+
+MainComponent::PairTake MainComponent::pairTakeShowWhole (juce::ValueTree incoming, bool takePatch)
+{
+    // THE APP'S OWN WAY OF OPENING A SHOW, and no other: the six section
+    // files, merged into the state one by one, which keeps every node of the
+    // tree where it is. The tabs took hold of those nodes when they were made
+    // and never look for them again: a tree replaced from the root would leave
+    // the Map drawing the old show's stage. So the show is first written as
+    // its six files by the app's own save, from a state of its own that
+    // nothing listens to, into a folder that is then read and removed.
+    WFSValueTreeState scratchState;
+    WFSFileManager scratchFiles (scratchState);
+    scratchState.replaceState (incoming);
+
+    PairTake take;
+    const auto folder = juce::File::getSpecialLocation (juce::File::tempDirectory)
+                            .getChildFile ("wfs-pair-show-" + juce::String::toHexString (juce::Random::getSystemRandom().nextInt64()));
+    if (! folder.createDirectory())
+    {
+        take.why = "no room to write it down in " + folder.getParentDirectory().getFullPathName();
+        return take;
+    }
+
+    scratchFiles.setProjectFolder (folder);
+
+    if (! scratchFiles.saveCompleteConfig())
+    {
+        take.why = scratchFiles.getLastError();
+    }
+    else
+    {
+        // From here on the state may hold a part of it, whatever comes back.
+        // A computer that keeps its own patch takes none from the files: the
+        // channel lists carry each row with its channel, by number, and the
+        // file's rows would then land on them by position.
+        take.applied = true;
+        take.ok = parameters.getFileManager().loadCompleteConfigFromFolder (folder, takePatch);
+        if (! take.ok)
+            take.why = parameters.getFileManager().getLastError();
+    }
+
+    folder.deleteRecursively();
+    return take;
+}
+
+void MainComponent::applyPairSwitches (int flags)
+{
+    const bool solo = (flags & 1) != 0, pre = (flags & 2) != 0, post = (flags & 4) != 0, soloFx = (flags & 8) != 0;
+    const int before = pairFlagsSaid;
+    pairFlagsSaid = flags;
+
+    soloReverbs.store (solo, std::memory_order_relaxed);
+    muteReverbPre.store (pre, std::memory_order_relaxed);
+    muteReverbPost.store (post, std::memory_order_relaxed);
+    soloEffects.store (soloFx, std::memory_order_relaxed);
+
+    // The buttons: the ones that are off first, since one that goes on puts
+    // the others off on the screen
+    if (reverbTab != nullptr)
+    {
+        if (! solo)  reverbTab->setSoloReverbsFromExternal (false);
+        if (! pre)   reverbTab->setMutePreFromExternal (false);
+        if (! post)  reverbTab->setMutePostFromExternal (false);
+        if (solo)    reverbTab->setSoloReverbsFromExternal (true);
+        if (pre)     reverbTab->setMutePreFromExternal (true);
+        if (post)    reverbTab->setMutePostFromExternal (true);
+    }
+    if (effectsTab != nullptr)
+        effectsTab->setSoloEffectsFromExternal (soloFx);
+
+    if (flags != before)
+        WFSLogger::getInstance().logInfo (juce::String ("Pair: as on the other computer, Solo Reverbs ") + (solo ? "on" : "off")
+                                          + ", Mute Pre " + (pre ? "on" : "off") + ", Mute Post " + (post ? "on" : "off")
+                                          + ", Solo Effects " + (soloFx ? "on" : "off"));
+}
+
+//==============================================================================
+// Stage R6: the follower's processing runs with the leader's
+
+void MainComponent::pollPairProcessing()
+{
+    const auto& status = pairManager.getStatus();
+    const int now = processingEnabled.load() ? 1 : 0;
+
+    if (now != pairProcessingSaid)
+    {
+        const bool first = pairProcessingSaid < 0;
+        pairProcessingSaid = now;
+
+        if (! first && status.linked && status.state == Pair::State::leading)
+        {
+            // The leader's processing, whoever switched it: the button, a
+            // controller, a change of the channel counts that stops it
+            pairManager.sendCommand ("/pair/cmd", [now] (juce::OSCMessage& m)
+            {
+                m.addString ("processing");
+                m.addInt32 (now);
+            });
+        }
+        else if (! first && status.linked && status.state == Pair::State::following
+                 && pairLeaderProcessing >= 0 && now != pairLeaderProcessing)
+        {
+            // Switched at this machine's own screen: not sent up (the backup's
+            // button must not be able to stop the main), and said. It stays
+            // so through the shows this machine takes (an operator who stopped
+            // it to patch is not started again, the patch window closed under
+            // the hand), until the leader's own processing changes.
+            pairProcessingKeptHere = true;
+            WFSLogger::getInstance().logWarning (juce::String ("Pair: processing was switched ") + (now ? "on" : "off")
+                                                 + " at this computer; on the one it follows it is " + (pairLeaderProcessing ? "on" : "off")
+                                                 + ". It stays so here until the other computer's processing changes");
+        }
+        else if (! first && now == pairLeaderProcessing)
+        {
+            pairProcessingKeptHere = false;     // as the leader's again
+        }
+    }
+
+    // A start the leader asked for: did the engine start? If not, the leader is told
+    if (pairProcessingCheckMs != 0
+        && static_cast<juce::int32> (juce::Time::getMillisecondCounter() - pairProcessingCheckMs) >= 0)
+    {
+        pairProcessingCheckMs = 0;
+
+        if (status.state == Pair::State::following && pairLeaderProcessing == 1 && ! isProcessingActive() && ! pairProcessingKeptHere)
+        {
+            const juce::String why = deviceManager.getCurrentAudioDevice() == nullptr ? "no audio device is open"
+                                                                                       : "the audio engine did not start";
+            WFSLogger::getInstance().logWarning ("Pair: processing is on on the other computer and did not start here: " + why);
+            pairManager.sendCommand ("/pair/cmd", [&why] (juce::OSCMessage& m)
+            {
+                m.addString ("processingRefused");
+                m.addString (why);
+            });
+        }
+    }
+}
+
+void MainComponent::applyPairProcessing (bool on, bool withAShow)
+{
+    const bool leaderChanged = pairLeaderProcessing != (on ? 1 : 0);
+    pairLeaderProcessing = on ? 1 : 0;
+
+    // What the operator switched at this machine stands against a show that
+    // only says what the leader's processing already was
+    if (withAShow && pairProcessingKeptHere && ! leaderChanged && processingEnabled.load() != on)
+    {
+        WFSLogger::getInstance().logInfo (juce::String ("Pair: processing is kept ") + (on ? "off" : "on")
+                                          + " here, as switched at this computer; on the other one it is " + (on ? "on" : "off"));
+        return;
+    }
+    pairProcessingKeptHere = false;
+
+    if (processingEnabled.load() == on || systemConfigTab == nullptr)
+    {
+        // As asked already. A start that never took is still checked.
+        if (on && ! isProcessingActive() && pairProcessingCheckMs == 0)
+            pairProcessingCheckMs = juce::jmax (juce::uint32 (1), juce::Time::getMillisecondCounter() + 2500u);
+        return;
+    }
+
+    // The same request the Start button makes, and its Stop
+    pairProcessingSaid = on ? 1 : 0;       // the other machine's doing: not this one's to tell
+    WFSLogger::getInstance().logInfo (juce::String ("Pair: processing switched ") + (on ? "on" : "off") + ", as on the other computer");
+
+    if (on)
+    {
+        systemConfigTab->requestStartProcessing();
+        pairProcessingCheckMs = juce::jmax (juce::uint32 (1), juce::Time::getMillisecondCounter() + 2500u);
+    }
+    else
+    {
+        systemConfigTab->requestStopProcessing();
+    }
+}
+
+//==============================================================================
+// Stage R5: the seat
+
+juce::String MainComponent::pairShowFolderName() const
+{
+    const auto folder = parameters.getFileManager().getProjectFolder();
+    return folder == juce::File() ? juce::String() : folder.getFileName();
+}
+
+void MainComponent::pairWantSeat (int delayMs, const juce::String& why)
+{
+    // Once for everything asked in that time: a show being opened is asked for many times over
+    const auto due = juce::Time::getMillisecondCounter() + static_cast<juce::uint32> (delayMs);
+    if (! pairSeatWanted)
+        pairSeatWhy = why;
+    pairSeatWanted = true;
+    pairSeatDueMs = due;
+}
+
+void MainComponent::pairAskRealign (const juce::String& why)
+{
+    if (pairRealignWhy.isEmpty())
+        pairRealignWhy = why;       // asked from pollPairSeat, two seconds apart at most
+}
+
+void MainComponent::pollPairSeat()
+{
+    const auto& status = pairManager.getStatus();
+    const auto now = juce::Time::getMillisecondCounter();
+
+    const bool leading = status.linked && status.state == Pair::State::leading;
+    const bool following = status.linked && status.state == Pair::State::following;
+
+    // THE ONE THAT FOLLOWS ASKS, the moment it finds itself following a
+    // linked leader. Not the leader of its own accord: this machine may be
+    // slow to get to the leader's hello (it is opening its show), and until
+    // it has, what the leader sends it is not taken.
+    if (following && ! pairWasFollowing)
+    {
+        pairAsksUnanswered = 0;
+        pairTakesFailed = 0;
+        pairProcessingKeptHere = false;     // a new link: as the leader's
+        pairAskRealign ("linked");
+    }
+    pairWasFollowing = following;
+
+    // (one show a second at most, whoever asks and however often: a show is
+    // packed whole on this thread)
+    if (pairSeatWanted && static_cast<juce::int32> (now - pairSeatDueMs) >= 0 && now - pairSeatSentMs >= 1000)
+    {
+        pairSeatWanted = false;
+        if (leading)
+        {
+            pairSeatSentMs = now;
+            pairSendSeat();
+        }
+    }
+
+    // Snapshot files the other machine asked for: one a tick, so that a
+    // hundred of them do not hold this thread
+    if (! pairFilesWanted.isEmpty())
+    {
+        const auto path = pairFilesWanted[0];
+        pairFilesWanted.remove (0);
+        const auto file = parameters.getFileManager().getProjectFolder().getChildFile (path);
+        if (status.linked && file.existsAsFile())
+            pairSendSnapshotFile (file, false);
+    }
+
+    // Snapshot files taken from the other machine: the lists that show them, once
+    if (pairSnapshotsRefreshMs != 0 && static_cast<juce::int32> (now - pairSnapshotsRefreshMs) >= 0)
+    {
+        pairSnapshotsRefreshMs = 0;
+        if (snapshotSession != nullptr)
+            snapshotSession->refreshList();
+        refreshMidiSnapshotBindings();
+        if (oscManager != nullptr)
+            oscManager->notifySnapshotsChanged();
+    }
+
+    // The follower: records that never came, a break that was mended, edits
+    // without a place, a show opened here. The leader's show mends them all.
+    if (status.state == Pair::State::following)
+    {
+        const auto gaps = pairManager.getStreamGapsTotal();
+        const int breaks = pairManager.getStreamBreaksTotal();
+        if (gaps != pairGapsSeen)       pairAskRealign ("records of the stream are missing");
+        if (breaks != pairBreaksSeen)   pairAskRealign ("the connection broke and was made again");
+        pairGapsSeen = gaps;
+        pairBreaksSeen = breaks;
+
+        // AN ASK THAT BROUGHT NO SHOW IS ASKED AGAIN. The other machine drops
+        // it when it is not yet leading for its own message thread (it was
+        // opening its show when the link came up), and counts it all the
+        // same: nothing here would ever tell. Two seconds apart, then thirty.
+        if (pairSeatAwaited && pairRealignWhy.isEmpty() && status.linked
+            && now - pairRealignAskedMs > (pairAsksUnanswered < 5 ? 2000u : 30000u))
+            pairRealignWhy = "no show came for the last asking";
+
+        if (pairRealignWhy.isNotEmpty() && status.linked && now - pairRealignAskedMs > 2000)
+        {
+            const auto why = pairRealignWhy;
+            pairRealignWhy.clear();
+            pairRealignAskedMs = now;
+            if (pairSeatAwaited)
+                ++pairAsksUnanswered;
+            pairSeatAwaited = true;
+            if (pairAsksUnanswered <= 5 || pairAsksUnanswered % 10 == 0)
+                WFSLogger::getInstance().logInfo ("Pair: asking the other computer for its show (" + why + ")");
+            pairManager.sendCommand ("/pair/cmd", [&why] (juce::OSCMessage& m)
+            {
+                m.addString ("realign");
+                m.addString (why);
+            });
+        }
+    }
+    else
+    {
+        pairSeatAwaited = false;
+        pairAsksUnanswered = 0;
+        pairRealignWhy.clear();
+        pairGapsSeen = pairManager.getStreamGapsTotal();
+        pairBreaksSeen = pairManager.getStreamBreaksTotal();
+    }
+}
+
+void MainComponent::pairSendSeat()
+{
+    auto& state = parameters.getValueTreeState();
+    const auto packed = Pair::Show::pack (state.getState());
+    if (packed.isEmpty())
+        return;
+
+    // What is beside the tree: the ten array mutes, and the four switches above them
+    int bits = pairBesideBits();
+    if (processingEnabled.load())
+        bits |= 1 << 20;        // and processing (stage R6)
+
+    static constexpr size_t partBytes = 1024 * 1024;
+    const int parts = static_cast<int> ((packed.getSize() + partBytes - 1) / partBytes);
+    const auto folderName = pairShowFolderName();
+    bool sent = true;
+
+    for (int part = 0; part < parts && sent; ++part)
+    {
+        const size_t from = static_cast<size_t> (part) * partBytes;
+        const juce::MemoryBlock bytes (juce::addBytesToPointer (packed.getData(), from), juce::jmin (partBytes, packed.getSize() - from));
+
+        sent = pairManager.sendCommand ("/pair/seat", [&] (juce::OSCMessage& m)
+        {
+            m.addInt32 (part);
+            m.addInt32 (parts);
+            m.addInt32 (bits);
+            m.addString (folderName);
+            m.addBlob (bytes);
+        });
+    }
+
+    if (! sent)
+        return;
+
+    WFSLogger::getInstance().logInfo ("Pair: this computer's show sent to the other one (" + juce::String (static_cast<int> (packed.getSize() >> 10))
+                                      + " kB packed; " + pairSeatWhy + ")");
+    pairSendSnapshotList();
+    pairMediaToSend = true;     // and the list of its media files, from pollPairStep
+}
+
+void MainComponent::applyPairSeat (const juce::OSCMessage& message)
+{
+    auto number = [&message] (int i) { return i < message.size() && message[i].isInt32() ? message[i].getInt32() : 0; };
+
+    // Only a machine that follows takes a show
+    if (pairManager.getStatus().state != Pair::State::following || message.size() < 6 || ! message[5].isBlob())
+        return;
+
+    const int part = number (1), parts = number (2);
+    if (part == 0)
+    {
+        pairSeatParts.reset();
+        pairSeatNextPart = 0;
+    }
+
+    static constexpr size_t mostPart = 1024 * 1024 + 4096, mostShow = 64 * 1024 * 1024;
+
+    if (part != pairSeatNextPart || parts <= 0 || parts > 64 || message[5].getBlob().getSize() > mostPart
+        || pairSeatParts.getSize() + message[5].getBlob().getSize() > mostShow)
+    {
+        pairSeatParts.reset();
+        pairSeatNextPart = 0;
+        pairAskRealign ("a part of the show did not come");
+        return;
+    }
+
+    pairSeatParts.append (message[5].getBlob().getData(), message[5].getBlob().getSize());
+    ++pairSeatNextPart;
+
+    if (part + 1 < parts)
+        return;
+
+    auto incoming = Pair::Show::unpack (pairSeatParts.getData(), pairSeatParts.getSize());
+    pairSeatParts.reset();
+    pairSeatNextPart = 0;
+    pairSeatAwaited = false;        // the show that was asked for
+    pairAsksUnanswered = 0;
+
+    auto& state = parameters.getValueTreeState();
+    auto live = state.getState();
+
+    if (! incoming.isValid() || incoming.getType() != live.getType() || ! state.validateState (incoming))
+    {
+        WFSLogger::getInstance().logWarning ("Pair: the show the other computer sent does not read as one, and is left out");
+        return;
+    }
+
+    pairLeaderFolder = message[4].isString() ? message[4].getString() : juce::String();
+
+    {
+        // The other machine's doing, and a show read into the state: this
+        // machine's own mirror sends none of it back
+        const Pair::PeerWriteScope fromPeer;
+        const Pair::ShowLoadScope notAnEdit;
+        const bool takePatch = pairManager.getSettings().takePatch;
+
+        if (! Pair::Show::sameLayout (live, incoming))
+        {
+            // Other channels: the whole tree, as a show opened from its files,
+            // and the engine rebuilt for it (processing stops, as after any
+            // change of the channel counts)
+            Pair::Show::keepThisComputers (incoming, live, takePatch);
+
+            // Not an operator's edits: as for a project that opens, or every
+            // item it sets reads as modified in the Scope window
+            auto& tracker = parameters.getDirtyTracker();
+            tracker.beginSuppression();
+            const auto take = pairTakeShowWhole (incoming, takePatch);
+
+            // The merge keeps what a file does not say: with the channels now
+            // the same, the rest is made the same value by value
+            Pair::Show::Applied rest;
+            const bool same = take.ok && Pair::Show::sameLayout (live, incoming);
+            if (same)
+                Pair::Show::applyDifferences (live, incoming, takePatch, rest);
+
+            if (take.applied)
+            {
+                // Also for a show that came in part: its channel counts are in
+                // the tree, and the engine has to follow them all the same
+                if (calculationEngine != nullptr)
+                    calculationEngine->forgetOpenOutputs();
+                state.enforceAllSharedClusterInvariants();
+                handleConfigReloaded();
+                state.clearAllUndoHistories();
+            }
+            tracker.endSuppressionAndClear();
+
+            // This computer's own show files are what they were: a system
+            // config auto-saved now would put the other show's channel list
+            // beside this folder's inputs.xml, and the project would no longer
+            // open. They change when the show is stored (here, or on the other
+            // computer for a folder of the same name).
+            if (take.applied && parameters.getFileManager().hasValidProjectFolder()
+                && parameters.getFileManager().isSystemConfigSynced())
+            {
+                parameters.getFileManager().holdAutoSaves();
+                WFSLogger::getInstance().logInfo ("Pair: this computer's show files are left as they were; its system config and patch are not "
+                                                  "auto-saved until the show is stored");
+            }
+
+            if (! take.ok)
+            {
+                WFSLogger::getInstance().logWarning ("Pair: the other computer's show could not be taken"
+                                                     + juce::String (take.applied ? " whole: " : ": ") + take.why);
+                if (++pairTakesFailed <= 2)
+                    pairAskRealign ("its show could not be taken");
+                if (! take.applied)
+                    return;
+            }
+            else
+            {
+                pairTakesFailed = 0;
+                WFSLogger::getInstance().logInfo ("Pair: the other computer's show taken whole: its channels are not the ones this computer had"
+                                                  + (same ? (rest.values + rest.reshaped > 0
+                                                                ? "; " + juce::String (rest.values + rest.reshaped) + " more value(s) made the same: "
+                                                                      + rest.examples.joinIntoString ("; ")
+                                                                : juce::String())
+                                                          : juce::String ("; the channels still differ")));
+            }
+        }
+        else
+        {
+            Pair::Show::Applied applied;
+            const auto patchBefore = live.getChildWithName ("AudioPatch").createCopy();
+            Pair::Show::applyDifferences (live, incoming, takePatch, applied);
+
+            // A piece of structure replaced, or the patch: the same funnel a
+            // reload goes through, which rebuilds nothing when the layout holds
+            if (applied.reshaped > 0 || ! patchBefore.isEquivalentTo (live.getChildWithName ("AudioPatch")))
+                handleConfigReloaded();
+
+            if (applied.values == 0 && applied.reshaped == 0)
+            {
+                WFSLogger::getInstance().logInfo ("Pair: in step with the other computer's show");
+            }
+            else
+            {
+                // The steps of the undo histories were about values that are gone
+                state.clearAllUndoHistories();
+                WFSLogger::getInstance().logInfo ("Pair: " + juce::String (applied.values) + " value(s) and " + juce::String (applied.reshaped)
+                                                  + " part(s) taken from the other computer's show: " + applied.examples.joinIntoString ("; ")
+                                                  + (applied.values + applied.reshaped > applied.examples.size() ? "; ..." : ""));
+            }
+        }
+
+        // Beside the tree
+        const int bits = number (3);
+        for (int a = 1; a <= ArrayMuteState::numArrays && a <= 16; ++a)
+        {
+            const bool muted = (bits & (1 << (a - 1))) != 0;
+            if (state.getArrayMutes().isMuted (a) != muted)
+            {
+                state.getArrayMutes().setMuted (a, muted);
+                WFSLogger::getInstance().logInfo ("Pair: array " + juce::String (a) + (muted ? " muted" : " unmuted") + ", as on the other computer");
+            }
+        }
+        applyPairSwitches ((bits >> 16) & 0xf);
+
+        // Processing runs with the leader's (stage R6). After everything
+        // else: a show taken whole has stopped it, as any change of the
+        // channel counts does.
+        applyPairProcessing ((bits & (1 << 20)) != 0, true);
+    }
+
+    if (pairLeaderFolder != pairShowFolderName())
+    {
+        // Another show's folder is not written into: not by a store, not by a
+        // snapshot file, and not by the auto-save of the system config either,
+        // now that the state is the other computer's show
+        auto& files = parameters.getFileManager();
+        const bool held = files.hasValidProjectFolder() && files.isSystemConfigSynced();
+        if (held)
+            files.holdAutoSaves();
+
+        if (! pairFolderSaid || held)
+            WFSLogger::getInstance().logWarning ("Pair: the other computer's show folder is \"" + pairLeaderFolder + "\", this one's is \""
+                                                 + pairShowFolderName() + "\": its snapshot files and its stores are not taken here"
+                                                 + (held ? ", and this folder's system config is not auto-saved until the show is stored here" : ""));
+        pairFolderSaid = true;
+    }
+    else if (pairLeaderFolder == pairShowFolderName())
+    {
+        pairFolderSaid = false;
+    }
+}
+
+//==============================================================================
+// Stage R5, in step: do the two computers hold the same show?
+
+int MainComponent::pairBesideBits()
+{
+    auto& state = parameters.getValueTreeState();
+    int bits = (juce::jmax (0, pairFlagsSaid) & 0xf) << 16;
+    for (int a = 1; a <= ArrayMuteState::numArrays && a <= 16; ++a)
+        if (state.getArrayMutes().isMuted (a))
+            bits |= 1 << (a - 1);
+    return bits;
+}
+
+void MainComponent::pairScanMedia()
+{
+    const auto folder = parameters.getFileManager().getProjectFolder();
+    pairMediaScannedMs = juce::Time::getMillisecondCounter();
+
+    if (folder == juce::File())
+    {
+        pairMediaScanned (folder, {});
+        return;
+    }
+
+    if (pairMediaScanning)
+        return;
+    pairMediaScanning = true;
+
+    // A folder of samples can hold thousands of files: never listed on the
+    // message thread, which runs the show
+    juce::Thread::launch ([folder, safe = juce::Component::SafePointer<MainComponent> (this)]
+    {
+        juce::StringArray entries;
+        for (const char* sub : { "ir", "samples", "sofa" })
+            for (const auto& file : folder.getChildFile (sub).findChildFiles (juce::File::findFiles, true))
+            {
+                const auto name = file.getFileName();
+                if (name.startsWithChar ('.') || name.equalsIgnoreCase ("Thumbs.db") || name.equalsIgnoreCase ("desktop.ini"))
+                    continue;       // what a file browser leaves behind
+                if (entries.size() < 100000)
+                    entries.add (file.getRelativePathFrom (folder).replaceCharacter ('\\', '/') + "|" + juce::String (file.getSize()));
+            }
+
+        // In order first, cut after: two systems do not list a folder in the
+        // same order, and must keep the same ones
+        entries.sort (false);
+        entries.removeRange (4000, entries.size());
+
+        if (juce::MessageManager::getInstanceWithoutCreating() != nullptr)
+            juce::MessageManager::callAsync ([safe, folder, entries]
+            {
+                if (safe != nullptr)
+                    safe->pairMediaScanned (folder, entries);
+            });
+    });
+}
+
+void MainComponent::pairMediaScanned (const juce::File& folder, const juce::StringArray& entries)
+{
+    pairMediaScanning = false;
+    if (folder != parameters.getFileManager().getProjectFolder())
+        return;     // another show was opened meanwhile: looked at again in its turn
+
+    if (! pairMediaMineKnown || entries != pairMediaMine)
+    {
+        pairMediaMine = entries;
+        pairMediaCompareDue = true;
+    }
+    pairMediaMineKnown = true;
+    pairMediaFolder = folder;
+}
+
+void MainComponent::applyPairStepFrame (const juce::OSCMessage& message)
+{
+    auto text = [&message] (int i) { return i < message.size() && message[i].isString() ? message[i].getString() : juce::String(); };
+    auto number = [&message] (int i) { return i < message.size() && message[i].isInt32() ? message[i].getInt32() : 0; };
+
+    const auto& status = pairManager.getStatus();
+    const auto address = message.getAddressPattern().toString();
+
+    if (address == "/pair/summary" && status.state == Pair::State::following)
+    {
+        // How long the leader's show has been at rest, the array mutes and
+        // the switches, its processing, its show folder; then a name and a
+        // number for each section of its show
+        pairLeaderQuietMs = number (0);
+        pairLeaderBits = number (1);
+        pairLeaderSummaryFolder = text (3).substring (0, 128);
+        pairLeaderSums.names.clear();
+        pairLeaderSums.sums.clear();
+
+        for (int i = 4; i + 1 < message.size() && pairLeaderSums.names.size() < 64; i += 2)
+        {
+            pairLeaderSums.names.add (text (i).substring (0, 64));      // they are said in the log and on the screen
+            pairLeaderSums.sums.add (static_cast<juce::uint64> (text (i + 1).getHexValue64()));
+        }
+
+        pairLeaderSummaryAtMs = juce::jmax (juce::uint32 (1), juce::Time::getMillisecondCounter());
+        pairLeaderSummaryNew = true;
+    }
+    else if (address == "/pair/verdict" && status.state == Pair::State::leading)
+    {
+        const int inStep = juce::jlimit (-1, 1, number (0));
+        const auto differs = text (2).substring (0, 300);
+        pairPeerVerdictAtMs = juce::jmax (juce::uint32 (1), juce::Time::getMillisecondCounter());
+        pairPeerDevice = number (4) != 0 ? text (5).substring (0, 200) : juce::String();
+        pairPeerXruns = number (6);
+        pairPeerCpu = number (7);
+
+        const auto showDiffers = text (8).substring (0, 512);
+
+        if (inStep != pairPeerStepLogged || differs != pairPeerStepLoggedWhat)
+        {
+            pairPeerStepLogged = inStep;
+            pairPeerStepLoggedWhat = differs;
+            if (inStep == 1)
+                WFSLogger::getInstance().logInfo ("Pair: the other computer holds the same show as this one");
+            else if (inStep == 0)
+                WFSLogger::getInstance().logWarning ("Pair: the other computer's show differs from this one's: " + differs);
+        }
+
+        if (showDiffers != pairPeerShowLogged)
+        {
+            pairPeerShowLogged = showDiffers;
+            if (showDiffers.isNotEmpty())
+                WFSLogger::getInstance().logWarning ("Pair: the other computer says of its show: " + showDiffers);
+        }
+
+        // (a show that is not this one's is known to be so even while the live state is not compared)
+        const int showMatch = showDiffers.isNotEmpty() ? 0 : inStep == -1 ? -1 : (number (1) != 0 ? 1 : 0);
+        pairManager.setPeerStep (inStep, differs, showMatch, showDiffers, number (3) != 0 ? 1 : 0);
+    }
+}
+
+void MainComponent::pollPairStep()
+{
+    const auto& status = pairManager.getStatus();
+    const auto now = juce::Time::getMillisecondCounter();
+    const bool leading = status.linked && status.state == Pair::State::leading;
+    const bool following = status.linked && status.state == Pair::State::following;
+
+    // Where this machine takes its control messages, for the other one to
+    // tell the controllers (stage R7): looked at once a second
+    if (status.paired() && now - pairPortsLookedMs > 1000 && oscManager != nullptr)
+    {
+        pairPortsLookedMs = now;
+        pairManager.setOwnPorts (networkTab != nullptr ? networkTab->getCurrentIPv4() : juce::String(),
+                                 oscManager->getGlobalConfig().udpReceivePort, oscManager->getOSCQueryHttpPort());
+    }
+
+    // What OSCQuery's listeners are told (processing, whatever the seat)
+    if (oscManager != nullptr && now - pairValuesPushedMs > 500)
+    {
+        pairValuesPushedMs = now;
+        oscManager->pairValuesChanged();
+    }
+
+    if (! leading && ! following)
+    {
+        // Nobody to compare with
+        pairManager.setStep (-1, {}, true, {});
+        pairManager.setPeerStep (-1, {}, -1, {}, -1);
+        pairPeerShowLogged.clear();
+        pairStepState = -1;
+        pairStepDiffers.clear();
+        pairStepMisses = 0;
+        pairStepAskedFor.clear();
+        pairStepLogged = pairPeerStepLogged = -2;
+        pairLeaderSummaryAtMs = 0;
+        pairLeaderSummaryNew = false;
+        pairStepComparedMs = 0;
+        pairPeerVerdictAtMs = 0;
+        pairMediaTheirsKnown = false;
+        pairMediaMissing.clear();
+        pairMediaToSend = true;
+
+        if (! status.paired())
+            pairDigest.reset();     // a processor that is not half of a pair pays nothing
+        return;
+    }
+
+    if (pairDigest == nullptr)
+    {
+        // A part of the show that is only made when something first asks for
+        // it: made now on both, or the one that has it differs for ever from
+        // the one that has not
+        parameters.getValueTreeState().getClusterLFOPresetsSection();
+
+        pairTrackingOn = parameters.getValueTreeState().getIntParameter (WFSParameterIDs::trackingEnabled) != 0;
+        pairDigest = std::make_unique<Pair::ShowDigest> (parameters.getValueTreeState().getState());
+        pairDigest->leftOut = [this] (const juce::ValueTree& node, const juce::Identifier& property)
+        {
+            return pairTrackingOn && Pair::Digest::isATrackersValue (node, property);
+        };
+
+        // Hidden diagnostic: WFS_TEST_PAIR_COUNTED=1 logs every change that counts
+        if (std::getenv ("WFS_TEST_PAIR_COUNTED") != nullptr)
+            pairDigest->onCounted = [] (const juce::String& what) { WFSLogger::getInstance().logInfo ("Pair: counted " + what); };
+    }
+
+    // This show's media files: every 15 s, and at once for another show's folder
+    if (pairMediaMineKnown && pairMediaFolder != parameters.getFileManager().getProjectFolder())
+    {
+        pairMediaMineKnown = false;
+        pairMediaMissing.clear();
+        pairMediaScannedMs = now - 20000;
+    }
+
+    if (now - pairMediaScannedMs > 15000 && ! pairMediaScanning)
+        pairScanMedia();
+
+    if (now - pairStepSaidMs < 500)
+        return;
+    pairStepSaidMs = now;
+
+    // What a tracker writes is each computer's own (the plan's "Tracking"),
+    // while the show's tracking is on: switched, every number is another
+    if (const bool trackingOn = parameters.getValueTreeState().getIntParameter (WFSParameterIDs::trackingEnabled) != 0;
+        trackingOn != pairTrackingOn)
+    {
+        pairTrackingOn = trackingOn;
+        pairDigest->everythingChanged();
+    }
+
+    // Nothing is worked out while the show moves: the other computer does not
+    // compare then, and a fader in motion costs nothing more here
+    static constexpr juce::uint32 restMs = 700;
+
+    if (leading)
+    {
+        // Nothing of when this machine followed is kept: the next time it does starts afresh
+        pairManager.setStep (-1, {}, true, {});
+        pairStepState = -1;
+        pairStepDiffers.clear();
+        pairStepMisses = 0;
+        pairStepAskedFor.clear();
+        pairStepComparedMs = 0;
+        pairLeaderSummaryAtMs = 0;
+
+        // A follower that says nothing any more is not known to hold the same show
+        if (pairPeerVerdictAtMs != 0 && now - pairPeerVerdictAtMs > 3000)
+        {
+            pairPeerVerdictAtMs = 0;
+            pairPeerStepLogged = -2;
+            pairPeerShowLogged.clear();
+            pairManager.setPeerStep (-1, {}, -1, {}, -1);
+        }
+
+        // At rest for that long: nothing of the show changed, and no show is
+        // about to go to the other computer
+        const int quiet = pairSeatWanted ? 0 : static_cast<int> (juce::jmin (pairDigest->quietForMs(), 600000u));
+        const auto& sums = quiet >= static_cast<int> (restMs) ? pairDigest->get() : pairDigest->last();
+
+        if (oscManager != nullptr)
+            oscManager->pairValuesChanged();
+
+        juce::OSCMessage summary ("/pair/summary");
+        summary.addInt32 (quiet);
+        summary.addInt32 (pairBesideBits());
+        summary.addInt32 (processingEnabled.load() ? 1 : 0);
+        summary.addString (pairShowFolderName());
+        for (int i = 0; i < sums.names.size(); ++i)
+        {
+            summary.addString (sums.names[i]);
+            summary.addString (Pair::Digest::asText (sums.sums[i]));
+        }
+        pairManager.sendBeside (summary);
+
+        // Its media files, by name and size: after every show sent, and when they change
+        if (pairMediaMineKnown && (pairMediaToSend || pairMediaMine != pairMediaSent))
+        {
+            const auto folderName = pairShowFolderName();
+            const bool sent = pairManager.sendCommand ("/pair/cmd", [&] (juce::OSCMessage& m)
+            {
+                m.addString ("media");
+                m.addString (folderName);
+                for (int i = 0; i < pairMediaMine.size() && i < 2000; ++i)
+                    m.addString (pairMediaMine[i]);
+            });
+
+            if (sent)
+            {
+                pairMediaSent = pairMediaMine;
+                pairMediaToSend = false;
+                if (pairMediaMine.size() > 2000)
+                    WFSLogger::getInstance().logWarning ("Pair: this show has " + juce::String (pairMediaMine.size())
+                                                         + " media files; only the first 2000 are compared with the other computer's");
+            }
+        }
+        return;
+    }
+
+    // THE ONE THAT FOLLOWS COMPARES, and only when both are at rest: a value
+    // on its way from one to the other is not a difference
+    pairManager.setPeerStep (-1, {}, -1, {}, -1);
+    pairPeerVerdictAtMs = 0;
+
+    const bool fresh = pairLeaderSummaryAtMs != 0 && now - pairLeaderSummaryAtMs < 2000;
+    const bool hereAtRest = pairDigest->quietForMs() >= restMs && (oscManager == nullptr || oscManager->isPairQueueEmpty())
+                            && ! pairSeatAwaited && pairSeatNextPart == 0 && pairRealignWhy.isEmpty();
+    const bool atRest = fresh && pairLeaderQuietMs >= static_cast<int> (restMs) && hereAtRest;
+
+    if (pairStepComparedMs == 0)
+        pairStepComparedMs = now;
+
+    if (atRest && pairLeaderSummaryNew)
+    {
+        pairStepComparedMs = now;
+        auto differing = pairDigest->get().differingFrom (pairLeaderSums);
+        if (pairLeaderBits != pairBesideBits())
+            differing.add ("mutes and solos");
+
+        if (differing.isEmpty())
+        {
+            pairStepMisses = 0;
+            pairStepState = 1;
+            pairStepDiffers.clear();
+            pairStepAskedFor.clear();
+        }
+        else if (++pairStepMisses >= 2)
+        {
+            // Twice in a row: it is not a value that was on its way
+            pairStepState = 0;
+            pairStepDiffers = differing.joinIntoString (", ");
+
+            // The leader's show mends it, when it can be mended: asked once
+            // for what differs, and again after five minutes if it still does.
+            // Never more often than every 30 s, whatever the other one says differs.
+            if ((pairStepDiffers != pairStepAskedFor && (pairStepAskedFor.isEmpty() || now - pairStepAskedMs > 30000))
+                || now - pairStepAskedMs > 300000)
+            {
+                pairStepAskedFor = pairStepDiffers;
+                pairStepAskedMs = now;
+                pairAskRealign ("the two shows differ: " + pairStepDiffers);
+            }
+        }
+    }
+    else if (now - pairStepComparedMs > 30000)
+    {
+        // NOT COMPARED FOR HALF A MINUTE: what was found then is not known to
+        // hold now, and is no longer said. The log says what is in the way.
+        pairStepState = -1;
+        pairStepDiffers.clear();
+        pairStepMisses = 0;
+
+        if (now - pairStepRestlessSaidMs > 120000)
+        {
+            pairStepRestlessSaidMs = now;
+            const auto why = ! fresh                                    ? juce::String ("the other computer does not say what its show comes to")
+                           : pairSeatAwaited || pairSeatNextPart != 0 || pairRealignWhy.isNotEmpty()
+                                                                        ? juce::String ("the other computer's show was asked for and has not come")
+                           : (oscManager != nullptr && ! oscManager->isPairQueueEmpty())
+                                                                        ? juce::String ("what the other computer sent is still being acted on here")
+                           : pairDigest->quietForMs() < restMs          ? "this computer's show keeps changing (last: " + pairDigest->lastChanged() + ")"
+                                                                        : juce::String ("the other computer's show keeps changing");
+            WFSLogger::getInstance().logInfo ("Pair: the two shows have not been compared for "
+                                              + juce::String (static_cast<int> ((now - pairStepComparedMs) / 1000)) + " s: " + why);
+        }
+    }
+    pairLeaderSummaryNew = false;
+
+    // The media files the leader has and this computer has not, or not the same
+    if (pairMediaCompareDue && pairMediaMineKnown && pairMediaTheirsKnown)
+    {
+        pairMediaCompareDue = false;
+        const std::set<juce::String> mine (pairMediaMine.begin(), pairMediaMine.end());
+        juce::StringArray missing;
+        for (const auto& entry : pairMediaTheirs)
+            if (mine.count (entry) == 0)
+                missing.add (entry.upToLastOccurrenceOf ("|", false, false));
+
+        if (missing != pairMediaMissing)
+        {
+            pairMediaMissing = missing;
+            if (missing.isEmpty())
+                WFSLogger::getInstance().logInfo ("Pair: this computer has every media file of the other computer's show ("
+                                                  + juce::String (pairMediaTheirs.size()) + ")");
+            else
+                WFSLogger::getInstance().logWarning ("Pair: " + juce::String (missing.size()) + " media file(s) of the other computer's show are "
+                                                     "missing here or are not the same: "
+                                                     + juce::StringArray (missing.begin(), juce::jmin (5, missing.size())).joinIntoString (", ")
+                                                     + (missing.size() > 5 ? ", ..." : ""));
+        }
+    }
+
+    // What is said: the live state ("in step"), and the show itself, its
+    // folder and its media files ("show match"): Go.dot's two words
+    const int shown = pairStepState;
+    const auto& what = pairStepDiffers;
+
+    juce::String showDiffers;
+    if (fresh && pairLeaderSummaryFolder != pairShowFolderName())
+        showDiffers << "the show folder is \"" << pairShowFolderName() << "\" here and \"" << pairLeaderSummaryFolder << "\" on the other computer";
+    if (! pairMediaMissing.isEmpty())
+        showDiffers << (showDiffers.isEmpty() ? "" : "; ") << pairMediaMissing.size() << " media file(s) missing here or not the same: "
+                    << juce::StringArray (pairMediaMissing.begin(), juce::jmin (3, pairMediaMissing.size())).joinIntoString (", ")
+                    << (pairMediaMissing.size() > 3 ? ", ..." : "");
+    const bool showMatch = showDiffers.isEmpty();
+
+    if (shown != pairStepLogged || what != pairStepLoggedWhat)
+    {
+        pairStepLogged = shown;
+        pairStepLoggedWhat = what;
+        if (shown == 1)
+            WFSLogger::getInstance().logInfo ("Pair: this computer holds the same show as the other one");
+        else if (shown == 0)
+            WFSLogger::getInstance().logWarning ("Pair: this computer's show differs from the other one's: " + what);
+    }
+
+    pairManager.setStep (shown, what, showMatch, showDiffers);
+
+    auto* device = deviceManager.getCurrentAudioDevice();
+    juce::OSCMessage verdict ("/pair/verdict");
+    verdict.addInt32 (shown);
+    verdict.addInt32 (showMatch ? 1 : 0);
+    verdict.addString (what);
+    verdict.addInt32 (isProcessingActive() ? 1 : 0);
+    verdict.addInt32 (device != nullptr ? 1 : 0);
+    verdict.addString (device != nullptr ? device->getName() : juce::String());
+    verdict.addInt32 (device != nullptr ? device->getXRunCount() : -1);
+    verdict.addInt32 (juce::roundToInt (deviceManager.getCpuUsage() * 100.0));
+    verdict.addString (showDiffers);
+    pairManager.sendBeside (verdict);
+
+    if (oscManager != nullptr)
+        oscManager->pairValuesChanged();    // processing, and what the other one says, as they are now
+}
+
+void MainComponent::pairSendSnapshotList()
+{
+    const auto folder = parameters.getFileManager().getProjectFolder();
+    if (folder == juce::File())
+        return;
+
+    juce::StringArray paths, prints;
+    for (const auto& file : folder.getChildFile ("snapshots").findChildFiles (juce::File::findFiles, true, "*.xml"))
+    {
+        const auto path = pairPathIn (file, folder);
+        if (! isAPairSnapshotPath (path) || paths.size() >= 2000)
+            continue;
+        paths.add (path);
+        prints.add (pairPrintOf (file));
+    }
+
+    const auto folderName = folder.getFileName();
+    pairManager.sendCommand ("/pair/cmd", [&] (juce::OSCMessage& m)
+    {
+        m.addString ("snapshots");
+        m.addString (folderName);
+        for (int i = 0; i < paths.size(); ++i)
+        {
+            m.addString (paths[i]);
+            m.addString (prints[i]);
+        }
+    });
+}
+
+void MainComponent::applyPairSnapshotList (const juce::OSCMessage& message)
+{
+    auto text = [&message] (int i) { return i < message.size() && message[i].isString() ? message[i].getString() : juce::String(); };
+
+    if (pairManager.getStatus().state != Pair::State::following)
+        return;
+
+    pairLeaderFolder = text (2);
+    const auto folder = parameters.getFileManager().getProjectFolder();
+    if (folder == juce::File() || pairLeaderFolder != folder.getFileName())
+        return;     // another show's folder: said when its seat came
+
+    juce::StringArray wanted, theirs;
+    for (int i = 3; i + 1 < message.size(); i += 2)
+    {
+        const auto path = text (i);
+        if (! isAPairSnapshotPath (path))
+            continue;       // not a snapshot inside the show: never looked at
+        theirs.add (path);
+        if (pairPrintOf (folder.getChildFile (path)) != text (i + 1))
+            wanted.add (path);
+    }
+
+    int onlyHere = 0;
+    for (const auto& file : folder.getChildFile ("snapshots").findChildFiles (juce::File::findFiles, true, "*.xml"))
+        if (! theirs.contains (pairPathIn (file, folder)))
+            ++onlyHere;
+
+    if (onlyHere > 0)
+        WFSLogger::getInstance().logInfo ("Pair: " + juce::String (onlyHere) + " snapshot(s) are in this computer's show and not in the other's: left as they are");
+
+    if (wanted.isEmpty())
+        return;
+
+    WFSLogger::getInstance().logInfo ("Pair: " + juce::String (wanted.size()) + " snapshot file(s) asked of the other computer");
+    pairManager.sendCommand ("/pair/cmd", [&wanted] (juce::OSCMessage& m)
+    {
+        m.addString ("want");
+        for (const auto& path : wanted)
+            m.addString (path);
+    });
+}
+
+void MainComponent::applyPairCommand (const juce::OSCMessage& message)
+{
+    auto text = [&message] (int i) { return i < message.size() && message[i].isString() ? message[i].getString() : juce::String(); };
+    auto number = [&message] (int i) { return i < message.size() && message[i].isInt32() ? message[i].getInt32() : 0; };
+
+    // What this does is the other machine's doing: it is not told back
+    const Pair::PeerWriteScope fromPeer;
+    const auto address = message.getAddressPattern().toString();
+    auto& state = parameters.getValueTreeState();
+
+    if (address == "/pair/file")
+    {
+        // Into the same show only: the sender's show folder comes with the file
+        if (text (2) != pairShowFolderName())
+            WFSLogger::getInstance().logWarning ("Pair: " + text (3) + " of the other computer's show (" + text (2)
+                                                 + ") is not taken into this one (" + pairShowFolderName() + ")");
+        else
+            applyPairFile (text (1), text (3), message.size() > 4 && message[4].isBlob() ? message[4].getBlob() : juce::MemoryBlock());
+        return;
+    }
+
+    if (address == "/pair/seat")
+    {
+        applyPairSeat (message);
+        return;
+    }
+
+    if (address != "/pair/cmd")
+        return;
+
+    const auto name = text (1);
+
+    if (name == "arrayMute")
+    {
+        state.getArrayMutes().setMuted (number (2), number (3) != 0);
+        WFSLogger::getInstance().logInfo ("Pair: array " + juce::String (number (2)) + (number (3) != 0 ? " muted" : " unmuted")
+                                          + ", as on the other computer");
+    }
+    else if (name == "flags")
+    {
+        applyPairSwitches (number (2));
+    }
+    else if (name == "processing")
+    {
+        // Only the one that follows runs with the other's processing
+        if (pairManager.getStatus().state == Pair::State::following)
+            applyPairProcessing (number (2) != 0, false);
+    }
+    else if (name == "processingRefused")
+    {
+        WFSLogger::getInstance().logWarning ("Pair: processing did not start on the other computer: " + text (2));
+    }
+    else if (name == "realign")
+    {
+        // The follower asks for the show whole
+        if (pairManager.getStatus().state == Pair::State::leading)
+            pairWantSeat (100, "asked by the other computer: " + text (2));
+    }
+    else if (name == "snapshots")
+    {
+        applyPairSnapshotList (message);
+    }
+    else if (name == "export")
+    {
+        pairExportForTheOther (message);
+    }
+    else if (name == "say")
+    {
+        // What the computer that sends says of the cue this one asked it to write
+        if (statusBar != nullptr && pairManager.getStatus().state == Pair::State::following)
+        {
+            const juce::ScopedValueSetter<bool> notBack (pairSayingForTheOther, true);
+            statusBar->showTemporaryMessage (text (2).substring (0, 400), 4000);
+        }
+    }
+    else if (name == "media")
+    {
+        // The leader's IR, sample and SOFA files, each as "path|size": compared
+        // with this computer's own, never fetched (pollPairStep says what is missing)
+        if (pairManager.getStatus().state == Pair::State::following)
+        {
+            pairMediaTheirs.clear();
+            for (int i = 3; i < message.size() && pairMediaTheirs.size() < 4000; ++i)
+                if (text (i).length() < 600)
+                    pairMediaTheirs.add (text (i));
+            pairMediaTheirsKnown = true;
+            pairMediaCompareDue = true;
+        }
+    }
+    else if (name == "want")
+    {
+        // The follower lacks these snapshot files, or holds others under
+        // their names: sent from the timer, one a tick
+        for (int i = 2; i < message.size() && pairFilesWanted.size() < 4096; ++i)
+            if (isAPairSnapshotPath (text (i)))
+                pairFilesWanted.addIfNotAlreadyThere (text (i));
+    }
+    else if (name == "otomo")
+    {
+        using Asked = AutomOtionProcessor::Asked;
+        const bool effects = number (2) != 0;
+        const auto what = static_cast<Asked> (number (3));
+        const int channel = number (4);
+        auto* otomo = effects ? effectOtomoProcessor.get() : automOtionProcessor.get();
+        const int slot = channel <= 0 ? -1 : (effects ? state.getSlotForEffectNumber (channel) : state.getSlotForChannelNumber (channel));
+
+        if (otomo == nullptr)
+            return;
+
+        const bool forAll = what == Asked::stopAll || what == Asked::pauseAll || what == Asked::resumeAll;
+        if (! forAll && slot < 0)
+        {
+            WFSLogger::getInstance().logWarning ("Pair: a movement asked on the other computer names "
+                                                 + juce::String (effects ? "effect " : "input ") + juce::String (channel)
+                                                 + ", which this show does not have");
+            return;
+        }
+
+        static const char* const words[] = { "start", "stop", "pause", "resume", "start (cluster)", "stop (cluster)",
+                                             "pause (cluster)", "resume (cluster)", "stop all", "pause all", "resume all" };
+        const int w = static_cast<int> (what);
+        WFSLogger::getInstance().logInfo (juce::String ("Pair: movement ") + (w >= 0 && w < 11 ? words[w] : "?")
+                                          + (forAll ? juce::String() : juce::String (effects ? " on effect " : " on input ") + juce::String (channel))
+                                          + ", as on the other computer");
+
+        switch (what)
+        {
+            case Asked::start:          otomo->startMotion (slot); break;
+            case Asked::stop:           otomo->stopMotion (slot); break;
+            case Asked::pause:          otomo->pauseMotion (slot); break;
+            case Asked::resume:         otomo->resumeMotion (slot); break;
+            case Asked::clusterStart:   otomo->startClusterMotion (slot); break;
+            case Asked::clusterStop:    otomo->stopClusterMotion (slot); break;
+            case Asked::clusterPause:   otomo->pauseClusterMotion (slot); break;
+            case Asked::clusterResume:  otomo->resumeClusterMotion (slot); break;
+            case Asked::stopAll:        otomo->stopAllMotion(); break;
+            case Asked::pauseAll:       otomo->pauseAllMotion(); break;
+            case Asked::resumeAll:      otomo->resumeAllMotion(); break;
+            default: break;
+        }
+    }
+    else if (name == "store")
+    {
+        auto& files = parameters.getFileManager();
+        if (! files.hasValidProjectFolder())
+        {
+            WFSLogger::getInstance().logWarning ("Pair: the other computer stored its show; this one has no show folder to store into");
+            return;
+        }
+
+        // Into the same show only: the folder's name comes first
+        if (text (2) != pairShowFolderName())
+        {
+            WFSLogger::getInstance().logWarning ("Pair: the other computer stored its show (" + text (2) + "); this one's folder is "
+                                                 + pairShowFolderName() + ", another show: nothing is stored here");
+            return;
+        }
+
+        juce::StringArray stored;
+        for (int i = 3; i < message.size(); ++i)
+            stored.add (text (i));
+
+        bool ok = true;
+        if (stored.size() >= 6)
+            ok = files.saveCompleteConfig();
+        else
+            for (const auto& section : stored)
+            {
+                if      (section == "system.xml")   ok = files.saveSystemConfig() && ok;
+                else if (section == "network.xml")  ok = files.saveNetworkConfig() && ok;
+                else if (section == "inputs.xml")   ok = files.saveInputConfig() && ok;
+                else if (section == "outputs.xml")  ok = files.saveOutputConfig() && ok;
+                else if (section == "reverbs.xml")  ok = files.saveReverbConfig() && ok;
+                else if (section == "effects.xml")  ok = files.saveEffectsConfig() && ok;
+            }
+
+        if (ok)
+            WFSLogger::getInstance().logInfo ("Pair: stored as the other computer did (" + stored.joinIntoString (", ") + ")");
+        else
+            WFSLogger::getInstance().logWarning ("Pair: the other computer stored its show; storing here failed: " + files.getLastError());
+    }
+    else
+    {
+        WFSLogger::getInstance().logWarning ("Pair: the other computer sent a command this version does not know (" + name + ")");
+    }
+}
+
+void MainComponent::applyPairFile (const juce::String& action, const juce::String& path, const juce::MemoryBlock& packed)
+{
+    auto& files = parameters.getFileManager();
+
+    // Only a snapshot, only inside this show's folder
+    if (! isAPairSnapshotPath (path) || ! files.hasValidProjectFolder())
+    {
+        WFSLogger::getInstance().logWarning ("Pair: a file of the other computer is not taken (" + path + ")");
+        return;
+    }
+
+    const auto target = files.getProjectFolder().getChildFile (path);
+
+    if (action == "delete")
+    {
+        target.deleteFile();
+    }
+    else if (action == "put")
+    {
+        juce::MemoryInputStream in (packed, false);
+        juce::GZIPDecompressorInputStream gunzip (in);
+        juce::MemoryBlock bytes;
+        gunzip.readIntoMemoryBlock (bytes, 64 * 1024 * 1024);
+
+        if (bytes.isEmpty() || ! target.getParentDirectory().createDirectory()
+            || ! target.replaceWithData (bytes.getData(), bytes.getSize()))
+        {
+            WFSLogger::getInstance().logWarning ("Pair: " + path + " from the other computer could not be written here");
+            return;
+        }
+    }
+    else
+    {
+        return;
+    }
+
+    WFSLogger::getInstance().logInfo ("Pair: " + path + (action == "delete" ? " removed" : " written") + ", as on the other computer");
+
+    // The snapshot lists, the MIDI notes bound to snapshots, what OSCQuery
+    // says: once for all the files that come together (pollPairSeat)
+    pairSnapshotsRefreshMs = juce::jmax (juce::uint32 (1), juce::Time::getMillisecondCounter() + 150u);
+}
+
+void MainComponent::showPairStatus()
+{
+    const auto& status = pairManager.getStatus();
+
+    // The banner a moment later. Showing or hiding it lays the whole window
+    // out again, which holds the message thread (a second in a Debug build),
+    // and the seat changes exactly when this machine has better to do: a
+    // backup that takes over acts on what it held back first.
+    if (pairBanner != nullptr && ! pairBannerPending)
+    {
+        pairBannerPending = true;
+        juce::Timer::callAfterDelay (300, [safe = juce::Component::SafePointer<MainComponent> (this)]
+        {
+            if (safe == nullptr)
+                return;
+            safe->pairBannerPending = false;
+            if (safe->pairBanner != nullptr)
+                safe->pairBanner->setStatus (safe->pairManager.getStatus());    // as it is by then
+        });
+    }
+
+    if (statusBar != nullptr)
+        statusBar->setPairSeat (status.paired() ? PairText::seat (status) : juce::String(), PairText::colour (status));
+
+    if (networkTab != nullptr)
+        networkTab->getRedundancyPanel().setStatus (status);
+
+    if (oscManager != nullptr)
+    {
+        oscManager->pairValuesChanged();
+
+        // W3, for the tablets: what this machine is, whether it holds the same
+        // show as the other (as the one that follows found it), what to know
+        const bool follows = status.state == Pair::State::following;
+        oscManager->setPairForRemotes (status.paired() ? juce::String (Pair::toString (status.role)) : juce::String(),
+                                       Pair::toString (status.state), status.linked,
+                                       ! status.linked ? -1 : follows ? status.inStep : status.peerInStep, status.alarm);
+
+        // W4, for Go.dot: where the other processor is, once it is known
+        oscManager->setPairForGoDot (status.paired() ? juce::String (Pair::toString (status.role)) : juce::String(),
+                                     status.linked ? status.peerHost : juce::String(), status.peerUdpPort, status.peerQueryPort);
+    }
+}
+
+//==============================================================================
+// Stage R7, W2: the pair for its controllers
+
+std::vector<std::pair<juce::String, juce::var>> MainComponent::pairValuesForControllers()
+{
+    const auto& status = pairManager.getStatus();
+    const bool follows = status.linked && status.state == Pair::State::following;
+    const bool leads = status.linked && status.state == Pair::State::leading;
+    auto said = [] (int value) { return juce::String (value == 1 ? "yes" : value == 0 ? "no" : "unknown"); };
+
+    // What the other machine's processing is: the leader's as its summary and
+    // commands say, the follower's as its verdict says
+    const int peerProcessing = follows ? pairLeaderProcessing : leads ? status.peerProcessing : -1;
+
+    return {
+        { "role",            juce::String (Pair::toString (status.role)) },
+        { "state",           juce::String (Pair::toString (status.state)) },
+        { "linked",          status.linked ? 1 : 0 },
+        { "sending",         status.sending() ? 1 : 0 },
+        { "peer",            status.linked ? status.peer : juce::String() },
+        { "inStep",          follows && status.inStep == 1 ? 1 : 0 },
+        { "differs",         follows ? status.differs : juce::String() },
+        { "showMatch",       follows && status.inStep != -1 && status.showMatch ? 1 : 0 },
+        { "showDiffers",     follows ? status.showDiffers : juce::String() },
+        { "peerInStep",      said (leads ? status.peerInStep : -1) },
+        { "peerDiffers",     leads ? status.peerDiffers : juce::String() },
+        { "peerShowMatch",   said (leads ? status.peerShowMatch : -1) },
+        { "peerShowDiffers", leads ? status.peerShowDiffers : juce::String() },
+        { "alarm",           status.alarm },
+        { "processing",      isProcessingActive() ? 1 : 0 },
+        { "peerProcessing",  said (peerProcessing) }
+    };
+}
+
+bool MainComponent::pairPassExportUp (const juce::String& kind, const std::function<void (juce::OSCMessage&)>& fill)
+{
+    // Only the computer that follows a linked leader passes it on. One that
+    // waits for a main it has never seen has nobody to ask, and is told so by
+    // the export itself (onExportHeld).
+    const auto& status = pairManager.getStatus();
+    if (! (status.linked && status.state == Pair::State::following))
+        return false;
+
+    const auto folderName = pairShowFolderName();
+    const bool sent = pairManager.sendCommand ("/pair/cmd", [&] (juce::OSCMessage& m)
+    {
+        m.addString ("export");
+        m.addString (kind);
+        m.addString (folderName);
+        fill (m);
+    });
+
+    WFSLogger::getInstance().logInfo ("Pair: a cue (" + kind + ") asked here is " + (sent ? "passed to the computer that sends, which writes it"
+                                                                                           : "not passed on: the link is being made again"));
+    if (statusBar != nullptr)
+    {
+        const juce::ScopedValueSetter<bool> notBack (pairSayingForTheOther, true);
+        statusBar->showTemporaryMessage (LOC (sent ? "redundancy.messages.exportAsked" : "redundancy.messages.exportHeld"), 4000);
+    }
+    return true;
+}
+
+void MainComponent::pairExportForTheOther (const juce::OSCMessage& message)
+{
+    auto text = [&message] (int i) { return i < message.size() && message[i].isString() ? message[i].getString() : juce::String(); };
+    auto number = [&message] (int i) { return i < message.size() && message[i].isInt32() ? message[i].getInt32() : 0; };
+
+    // [2] what, [3] the asker's show folder, then what names the cue. Only the
+    // machine that sends writes cues.
+    if (pairManager.getStatus().state != Pair::State::leading)
+        return;
+
+    const auto kind = text (2);
+    auto say = [this] (const juce::String& line)
+    {
+        pairManager.sendCommand ("/pair/cmd", [&line] (juce::OSCMessage& m) { m.addString ("say"); m.addString (line); });
+    };
+
+    WFSLogger::getInstance().logInfo ("Pair: the other computer's operator asks for a cue (" + kind + "): written from here");
+
+    // What this machine says of it from now on goes back to that screen, for
+    // as long as a large snapshot takes to be written into QLab
+    pairExportRelayUntilMs = juce::jmax (juce::uint32 (1), juce::Time::getMillisecondCounter() + 30000u);
+
+    // A snapshot's cues are built from its file: the two must be in the same show
+    const bool ofASnapshot = kind == "snapshot" || kind == "loadCue";
+    if (ofASnapshot && text (3) != pairShowFolderName())
+    {
+        WFSLogger::getInstance().logWarning ("Pair: its show folder is \"" + text (3) + "\", this one's is \"" + pairShowFolderName()
+                                             + "\": a snapshot's cue is not written from another show");
+        say ("Not written: the two computers' show folders do not have the same name (\"" + text (3) + "\" there, \""
+             + pairShowFolderName() + "\" here)");
+        return;
+    }
+
+    if (ofASnapshot && snapshotSession != nullptr)
+    {
+        const auto snapshotName = text (4);
+        auto& files = parameters.getFileManager();
+        if (! WFSFileManager::getNamedXmlFile (files.getInputSnapshotsFolder(), snapshotName).existsAsFile())
+        {
+            say ("Not written: the snapshot \"" + snapshotName.substring (0, 80) + "\" is not on the computer that sends");
+            return;
+        }
+
+        // Its file may have come a moment ago: the lists that show it, and
+        // Go.dot, which refuses a cue for a snapshot it has not read about
+        snapshotSession->refreshList();
+        if (oscManager != nullptr)
+            oscManager->notifySnapshotsChanged();
+
+        if (kind == "snapshot" && snapshotSession->onQLabExportRequested)
+            snapshotSession->onQLabExportRequested (snapshotName, files.getExtendedSnapshotScope (snapshotName));
+        else if (kind == "loadCue" && snapshotSession->onQLabSnapshotLoadCueRequested)
+            snapshotSession->onQLabSnapshotLoadCueRequested (snapshotName);
+    }
+    else if (kind == "samplerSet" && inputsTab != nullptr && inputsTab->getSamplerSubTab().onQLabSetCueRequested)
+    {
+        inputsTab->getSamplerSubTab().onQLabSetCueRequested (number (4), number (5), text (6).substring (0, 200));
+    }
+    else if (kind == "lfoPreset" && clustersTab != nullptr && clustersTab->onQLabPresetCueRequested)
+    {
+        clustersTab->onQLabPresetCueRequested (number (4), number (5), text (6).substring (0, 200));
+    }
+}
+
+void MainComponent::pairRealignFromScreen()
+{
+    // The leader's show, whole: sent by the one that leads, asked for by the one that follows
+    const auto& status = pairManager.getStatus();
+    if (status.linked && status.state == Pair::State::leading)
+        pairWantSeat (0, "asked at this computer");
+    else if (status.linked && status.state == Pair::State::following)
+        pairAskRealign ("asked at this computer");
+}
+
+void MainComponent::pairCommandFromNetwork (const juce::String& command, const juce::String& senderIP)
+{
+    const auto& status = pairManager.getStatus();
+    const auto asked = "Pair: " + command + " asked over the network by " + senderIP;
+    const auto now = juce::Time::getMillisecondCounter();
+
+    // What is refused is said a few times, then once every two seconds: a
+    // controller that repeats itself must not fill the log
+    if (now - pairCommandLogMs > 2000)
+    {
+        pairCommandLogMs = now;
+        pairCommandLogBudget = juce::jmin (6, pairCommandLogBudget + 1);
+    }
+    auto refuse = [this] (const juce::String& line)
+    {
+        if (pairCommandLogBudget > 0)
+        {
+            --pairCommandLogBudget;
+            WFSLogger::getInstance().logWarning (line);
+        }
+    };
+
+    if (! status.paired())
+    {
+        refuse (asked + ": refused, this computer is not half of a pair");
+        return;
+    }
+
+    if (command == "realign")
+    {
+        // The leader's show, whole: sent by the one that leads, asked for by the one that follows
+        if (status.linked && status.state == Pair::State::leading)
+            pairWantSeat (0, "asked over the network by " + senderIP);
+        else if (status.linked && status.state == Pair::State::following)
+            pairAskRealign ("asked over the network by " + senderIP);
+        else
+        {
+            refuse (asked + ": refused, there is no linked pair with one computer leading");
+            return;
+        }
+        if (pairCommandLogBudget > 0)
+        {
+            --pairCommandLogBudget;
+            WFSLogger::getInstance().logInfo (asked);
+        }
+        return;
+    }
+
+    const bool known = command == "takeOver" || command == "handOver" || command == "keep";
+    if (! known)
+    {
+        refuse (asked + ": not a command of the pair");
+        return;
+    }
+
+    const auto what = command == "handOver" ? Pair::Command::handOver
+                    : command == "keep"     ? Pair::Command::keep
+                                            : Pair::Command::takeOver;
+
+    // A CONTROLLER SENDS ITS COMMAND TO BOTH COMPUTERS. The one it is for acts,
+    // the seats change, and the other one's copy, a few milliseconds behind,
+    // would then find itself in the seat the command applies to and undo it.
+    // So a command that arrives within a second of a change of seat is the
+    // other copy of the one that made the change: refused.
+    if (const auto changed = pairManager.getSeatChangedMs(); changed != 0 && now - changed < 1000)
+    {
+        refuse (asked + ": refused, the seat has just changed (a command sent to both computers is for one of them)");
+        return;
+    }
+
+    // The same as its button: the seat's rules decide, and say why not. Asked
+    // first, so that a refusal is said here once and not at every repeat.
+    if (const auto outcome = Pair::onCommand (status.role, status.state, status.linked, what); outcome.refused())
+    {
+        refuse (asked + ": refused (" + outcome.refusal + ")");
+        return;
+    }
+
+    if (const char* refusal = pairManager.command (what))
+        refuse (asked + ": refused (" + refusal + ")");
+    else
+        WFSLogger::getInstance().logInfo (asked);
+}
+
+void MainComponent::runPairSelfTest()
+{
+    int failures = 0;
+    auto logLine = [](const juce::String& s) { WFSLogger::getInstance().logInfo(s); };
+
+    logLine("SELF-TEST begin (pair seats)");
+
+    PairSelfTest::run ([&] (bool ok, const juce::String& what)
+    {
+        if (! ok) ++failures;
+        logLine(juce::String("SELF-TEST ") + (ok ? "PASS " : "FAIL ") + what);
+    });
+
+    logLine("SELF-TEST end");
+    logLine(failures == 0 ? "SELF-TEST RESULT: ALL PASS"
+                          : "SELF-TEST RESULT: FAIL (" + juce::String(failures) + ")");
+}
+
 void MainComponent::runMapShapesSelfTest()
 {
     using namespace MapDrawing;
@@ -15324,6 +17981,14 @@ MainComponent::~MainComponent()
     WFSLogger::getInstance().logInfo ("Session ending - saving settings");
     coreAudioDiagnostics.detach();
 
+    // The pair's link first: its thread hands the leader's stream to the OSC
+    // side, which goes further down
+    pairManager.stop();
+    pairTreeMirror.reset();
+    pairDigest.reset();
+    parameters.getValueTreeState().getArrayMutes().removeListener (&pairArrayMutes);
+    parameters.getFileManager().onShowFileChanged = nullptr;
+
    #if JUCE_MAC
     // First: lifts any finger still down while the windows it was sent to
     // exist, and closes the panels (releasing a seized one). The window and
@@ -15452,6 +18117,151 @@ MainComponent::~MainComponent()
 }
 
 //==============================================================================
+bool MainComponent::tryOpenSavedAudioDevice (juce::String& whyNot)
+{
+    ++launchDeviceTries;
+    whyNot = "the saved settings name no device that can be opened";
+
+    // Hidden diagnostic: WFS_TEST_AUDIO_DEVICE_LATE=<n> makes the first n tries
+    // find nothing, as when the app is up before the driver is. The driver is
+    // not touched on those tries.
+    if (const char* late = std::getenv ("WFS_TEST_AUDIO_DEVICE_LATE"))
+    {
+        if (launchDeviceTries <= juce::String (late).getIntValue())
+        {
+            whyNot = "not ready yet (WFS_TEST_AUDIO_DEVICE_LATE)";
+            return false;
+        }
+    }
+
+    std::unique_ptr<juce::XmlElement> savedState;
+    if (launchDeviceStateXml.isNotEmpty())
+        savedState = juce::XmlDocument::parse (launchDeviceStateXml);
+
+    // A second try looks at the device list again: a device type scans once,
+    // and the interface may have arrived since.
+    if (launchDeviceTries > 1)
+    {
+        const auto typeName = launchDeviceType.isNotEmpty() || savedState == nullptr
+                                  ? launchDeviceType
+                                  : savedState->getStringAttribute ("deviceType");
+
+        for (auto* type : deviceManager.getAvailableDeviceTypes())
+            if (type != nullptr && type->getTypeName() == typeName)
+                type->scanForDevices();
+    }
+
+    // FAST PATH: restore from the saved XML state (skips device enumeration),
+    // then open every channel the device actually has.
+    // selectDefaultDeviceOnFailure=false avoids a full rescan when the saved
+    // device is unavailable.
+    if (savedState != nullptr)
+    {
+        const auto error = deviceHost.restoreFromXml (savedState.get(), false);
+
+        if (error.isEmpty() && deviceManager.getCurrentAudioDevice() != nullptr)
+        {
+            lastSavedDeviceType = deviceManager.getCurrentAudioDeviceType();
+            lastSavedDeviceName = deviceManager.getCurrentAudioDevice()->getName();
+            return true;
+        }
+
+        whyNot = error.isEmpty() ? juce::String ("no device available") : error;
+    }
+
+    // FALLBACK: no XML state, or it did not open. By type and name: slower,
+    // as it triggers device enumeration.
+    if (launchDeviceType.isNotEmpty() && launchDeviceName.isNotEmpty())
+    {
+        const auto error = deviceHost.openNamedDevice (launchDeviceType, launchDeviceName);
+
+        if (error.isEmpty())
+        {
+            lastSavedDeviceType = launchDeviceType;
+            lastSavedDeviceName = launchDeviceName;
+            return true;
+        }
+
+        whyNot = error;
+    }
+
+    return false;
+}
+
+void MainComponent::openSavedAudioDevice()
+{
+    // Seconds before each further try: 3 min 9 s in all, enough for a driver or
+    // an interface that comes up after the login that started the app.
+    static constexpr int retryDelaysSeconds[] = { 3, 6, 12, 24, 48, 96 };
+    const int numRetries = (int) std::size (retryDelaysSeconds);
+
+    const bool nothingSaved = launchDeviceStateXml.isEmpty()
+                              && (launchDeviceType.isEmpty() || launchDeviceName.isEmpty());
+
+    juce::String whyNot;
+    const bool opened = ! nothingSaved && tryOpenSavedAudioDevice (whyNot);
+
+    const auto saved = (launchDeviceType.isNotEmpty() ? launchDeviceType : juce::String ("?"))
+                       + " / " + (launchDeviceName.isNotEmpty() ? launchDeviceName : juce::String ("?"));
+
+    if (opened)
+    {
+        deviceRestoreComplete = true;
+
+        if (launchDeviceTries > 1)
+        {
+            WFSLogger::getInstance().logInfo ("Audio device: the saved device (" + saved + ") opened at try "
+                                              + juce::String (launchDeviceTries));
+
+            // Processing switched on while there was no device left the engine
+            // unstarted (startAudioEngine gives up with none), and nothing
+            // starts it when a device opens: it would read ON and stay silent.
+            // After the device manager's own change message, which is posted
+            // already and sets up the callback and the hardware channel count.
+            juce::MessageManager::callAsync ([safe = juce::Component::SafePointer<MainComponent> (this)]
+            {
+                if (safe != nullptr && safe->processingEnabled && ! safe->audioEngineStarted)
+                {
+                    WFSLogger::getInstance().logInfo ("Audio device: processing was already on, starting the engine");
+                    safe->startAudioEngine();
+                }
+            });
+        }
+    }
+    else if (! nothingSaved)
+    {
+        // deviceRestoreComplete stays false: nothing is saved over the device
+        // the settings hold until one opens or the operator selects another.
+        const int retry = launchDeviceTries - 1;      // 0 after the try at launch
+        const bool again = LaunchOptions::ofThisLaunch().unattended && retry < numRetries;
+
+        WFSLogger::getInstance().logWarning ("Audio device: the saved device (" + saved + ") did not open: " + whyNot
+                                             + (again ? ", next try in " + juce::String (retryDelaysSeconds[retry]) + " s"
+                                                      : juce::String (", select one in the Audio Interface window")));
+
+        if (again)
+        {
+            juce::Timer::callAfterDelay (retryDelaysSeconds[retry] * 1000,
+                                         [safe = juce::Component::SafePointer<MainComponent> (this)]
+            {
+                if (safe == nullptr)
+                    return;
+
+                // A device opened meanwhile, or somebody went to choose one: theirs to decide
+                if (safe->deviceManager.getCurrentAudioDevice() != nullptr || safe->savedDeviceRetriesEnded)
+                {
+                    WFSLogger::getInstance().logInfo ("Audio device: no further try for the saved device");
+                    return;
+                }
+
+                safe->openSavedAudioDevice();
+            });
+        }
+    }
+
+    attachAudioCallbacksIfNeeded();
+}
+
 void MainComponent::attachAudioCallbacksIfNeeded()
 {
     if (audioCallbacksAttached)
@@ -17521,7 +20331,7 @@ void MainComponent::handleGpuDepthChange(int depthBlocks)
 #endif
 }
 
-void MainComponent::openProjectFromFile (const juce::File& folder)
+void MainComponent::openProjectFromFile (const juce::File& folder, bool unattended)
 {
     if (!folder.isDirectory())
     {
@@ -17556,10 +20366,12 @@ void MainComponent::openProjectFromFile (const juce::File& folder)
 
     // The pair (system.xml vs inputs.xml) is checked before anything is
     // applied. This runs after the message loop is up (Main.cpp defers it
-    // through callAsync), so a dialog here is fine.
+    // through callAsync), so a dialog here is fine - unless nobody is there
+    // to answer it, and then the gate declines instead of asking.
     ChannelIdentityGate::Context ctx;
     ctx.parent     = this;
     ctx.parameters = &parameters;
+    ctx.unattended = unattended;
     ctx.afterStructuralChange = [this]
     {
         handleChannelCountChange();
@@ -18703,6 +21515,9 @@ void MainComponent::openAudioInterfaceWindow()
         return;
     }
 
+    // From here the device is the operator's choice (see openSavedAudioDevice)
+    savedDeviceRetriesEnded = true;
+
     // Opening this window no longer spends the latch — merely LOOKING at the
     // default patch must leave a fresh session fresh. The latch moved to the
     // first actual patch edit (AudioPatchTab's onBeforePatchEdit, wired below),
@@ -19503,6 +22318,10 @@ void MainComponent::startAudioEngine()
     {
         processingEnabled = false;
         processingToggle.setToggleState(false, juce::dontSendNotification);
+        // The System Config tab's button with it, as when a change of the
+        // channel counts stops processing: left saying ON, its next start
+        // (the operator's, or the other processor of a pair's) did nothing
+        parameters.setConfigParam("ProcessingEnabled", false);
     }
 
     // Build shared input buffers, reverb feed thread, and binaural wiring.
@@ -20337,6 +23156,9 @@ void MainComponent::resized()
     // when empty.
     if (mcpUndoOverlay != nullptr)
         mcpUndoOverlay->positionInParent (getLocalBounds());
+
+    if (pressLayer != nullptr)
+        pressLayer->setBounds (getLocalBounds());
 }
 
 //==============================================================================
@@ -20384,6 +23206,13 @@ void MainComponent::timerCallback()
     // Inputs whose stored sampler state changed outside the Sampler tab
     // (OSC, MCP, cues, recalls): bring SamplerManager in line (re-audit A1).
     drainSamplerSync();
+
+    // The reverb and effects mute and solo switches, for the other machine of
+    // a pair: four atomics looked at here, whoever set them
+    pollPairFlags();
+    pollPairProcessing();
+    pollPairSeat();
+    pollPairStep();
 
     // MIDI-triggered recall. The MIDI thread only parked a packed (ch<<8)|note;
     // the recall itself (XML read + whole-ValueTree write + handleConfigReloaded)
@@ -20636,6 +23465,12 @@ void MainComponent::timerCallback()
         if (oscManager != nullptr)
             oscManager->processParameterRamps();
 
+        // The time this tick really stands for, for everything that moves: the
+        // timer runs late when this thread is busy and is not exact on any
+        // computer, and a movement must last what it says (and end together
+        // on a main and a backup processor). See Helpers/ControlClock.h.
+        const float controlSeconds = controlClock.advance (juce::Time::getMillisecondCounterHiRes());
+
         // Process Input Speed Limiter at 50Hz (BEFORE flip/offset/LFO)
         if (speedLimiter != nullptr)
         {
@@ -20672,7 +23507,7 @@ void MainComponent::timerCallback()
                 speedLimiter->setPathModeEnabled(i, pathModeActive);
             }
 
-            speedLimiter->process(0.02f);  // 20ms delta time (50Hz)
+            speedLimiter->process (controlSeconds);
 
             // Pass speed-limited positions to calculation engine
             for (int i = 0; i < numInputChannels; ++i)
@@ -20744,7 +23579,7 @@ void MainComponent::timerCallback()
         // Process LFO at 50Hz (control rate)
         if (lfoProcessor != nullptr)
         {
-            lfoProcessor->process(0.02f);  // 20ms delta time (50Hz)
+            lfoProcessor->process (controlSeconds);
         }
 
         // Collapse the render-source input meters onto channels. Must run
@@ -20808,7 +23643,7 @@ void MainComponent::timerCallback()
         // Process AutomOtion at 50Hz (control rate)
         if (automOtionProcessor != nullptr)
         {
-            automOtionProcessor->process(0.02f);  // 20ms delta time (50Hz)
+            automOtionProcessor->process (controlSeconds);
 
             // Repaint map while AutomOtion is active (shows moving grey dot)
             if (mapVisible && automOtionProcessor->isAnyActive() && mapTab != nullptr)
@@ -20820,7 +23655,7 @@ void MainComponent::timerCallback()
         // dirties the effect rows itself.
         if (effectOtomoProcessor != nullptr)
         {
-            effectOtomoProcessor->process (0.02f);
+            effectOtomoProcessor->process (controlSeconds);
 
             const bool effectMoving = effectOtomoProcessor->isAnyActive();
             if (mapVisible && (effectMoving || effectWasMoving) && mapTab != nullptr)
@@ -20836,7 +23671,7 @@ void MainComponent::timerCallback()
         // it shows.
         if (effectLfoProcessor != nullptr && calculationEngine != nullptr)
         {
-            effectLfoProcessor->process (0.02f);
+            effectLfoProcessor->process (controlSeconds);
 
             bool anyEffectLfoMoving = false;
             const int numFx = juce::jmin (parameters.getNumEffectChannels(),

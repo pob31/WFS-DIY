@@ -1,6 +1,6 @@
 # Proofreading checklist — Portuguese (Português)
 
-Locale: `pt`  |  Total keys: 1201  |  Source: `Resources/lang/en.json` vs `Resources/lang/pt.json`
+Locale: `pt`  |  Total keys: 1222  |  Source: `Resources/lang/en.json` vs `Resources/lang/pt.json`
 
 ## How to use this file
 
@@ -4441,6 +4441,117 @@ Walk through each section. For every entry:
 - **`setToSingle`**
   - EN: Output {num} set to Single
   - PT: Saída {num} definida como Individual
+  - [ ] OK    Fix: 
+
+## `redundancy.alarm`
+
+- **`differs`**
+  - EN: The two computers do not hold the same show: {what}
+  - PT: Os dois computadores não têm o mesmo espetáculo: {what}
+  - [ ] OK    Fix: 
+
+- **`noPeer`**
+  - EN: The backup computer needs the address of the main computer.
+  - PT: O computador Backup precisa do endereço do computador Main.
+  - [ ] OK    Fix: 
+
+- **`peerLost`**
+  - EN: The other computer is lost. This one is sending.
+  - PT: O outro computador perdeu-se. Este está a enviar.
+  - [ ] OK    Fix: 
+
+- **`peerStalled`**
+  - EN: The other computer is there but acts on nothing.
+  - PT: O outro computador está presente mas não reage.
+  - [ ] OK    Fix: 
+
+- **`sameRole`**
+  - EN: The other computer has the same role as this one. One must be the main computer, the other the backup computer.
+  - PT: O outro computador tem a mesma função que este. Um tem de ser o computador Main e o outro o computador Backup.
+  - [ ] OK    Fix: 
+
+- **`twoMains`**
+  - EN: Both computers are sending. Choose the one that keeps the show.
+  - PT: Os dois computadores estão a enviar. Escolha o que fica com o espetáculo.
+  - [ ] OK    Fix: 
+
+- **`version`**
+  - EN: The other computer runs another version of the link. Install the same version of WFS-DIY on both.
+  - PT: O outro computador usa outra versão da ligação. Instale a mesma versão do WFS-DIY nos dois.
+  - [ ] OK    Fix: 
+
+- **`waiting`**
+  - EN: Waiting for the main computer. This one sends nothing.
+  - PT: A aguardar o computador Main. Este não envia nada.
+  - [ ] OK    Fix: 
+
+## `redundancy.help`
+
+- **`handOver`**
+  - EN: Long press: the other computer sends from now on, and this one follows it.
+  - PT: Pressão longa: o outro computador passa a enviar e este segue-o.
+  - [ ] OK    Fix: 
+
+- **`keep`**
+  - EN: Long press: this computer keeps the show, and the other one follows it.
+  - PT: Pressão longa: este computador fica com o espetáculo e o outro segue-o.
+  - [ ] OK    Fix: 
+
+- **`peers`**
+  - EN: IP address of the main computer, as this one reaches it. Two addresses separated by a space for two network paths.
+  - PT: Endereço IP do computador Main, tal como este o alcança. Dois endereços separados por um espaço para dois caminhos de rede.
+  - [ ] OK    Fix: 
+
+- **`peersOfBackup`**
+  - EN: IP address of the backup computer. With an address here, only that computer may link to this one; with none, whichever computer asks.
+  - PT: Endereço IP do computador Backup. Com um endereço aqui, só esse computador se pode ligar a este; sem nenhum, qualquer computador que o peça.
+  - [ ] OK    Fix: 
+
+- **`port`**
+  - EN: TCP port of the link between the two computers. The same on both.
+  - PT: Porta TCP da ligação entre os dois computadores. A mesma nos dois.
+  - [ ] OK    Fix: 
+
+- **`realign`**
+  - EN: The show of the computer that sends goes whole to the one that follows it, which then holds the same.
+  - PT: O espetáculo do computador que envia passa inteiro para o que o segue, que fica com o mesmo.
+  - [ ] OK    Fix: 
+
+- **`role`**
+  - EN: This computer's part in a pair of processors. The main computer sends; the backup computer follows it and takes over when it falls silent. Kept on this computer, never in the show.
+  - PT: A função deste computador num par de processadores. O computador Main envia; o computador Backup segue-o e assume quando ele se cala. Guardada neste computador, nunca no espetáculo.
+  - [ ] OK    Fix: 
+
+- **`seat`**
+  - EN: What this computer is in the pair, and what it is doing.
+  - PT: O que este computador é no par e o que está a fazer.
+  - [ ] OK    Fix: 
+
+- **`takeOver`**
+  - EN: Long press: this computer sends from now on, and the other one follows it.
+  - PT: Pressão longa: este computador passa a enviar e o outro segue-o.
+  - [ ] OK    Fix: 
+
+- **`takePatch`**
+  - EN: Whether the backup computer takes the audio patch of the main computer (two identical audio interfaces) or keeps its own (different interfaces).
+  - PT: Se o computador Backup fica com o patch de áudio do computador Main (duas interfaces de áudio idênticas) ou mantém o seu (interfaces diferentes).
+  - [ ] OK    Fix: 
+
+- **`timeout`**
+  - EN: Silence from the other computer, in seconds, after which the link counts as lost. The backup computer then takes over.
+  - PT: Silêncio do outro computador, em segundos, após o qual a ligação é dada como perdida. O computador Backup assume então.
+  - [ ] OK    Fix: 
+
+## `redundancy.messages`
+
+- **`exportAsked`**
+  - EN: Asked of the computer that sends, which writes the cue.
+  - PT: Pedido ao computador que envia, que é quem escreve o cue.
+  - [ ] OK    Fix: 
+
+- **`exportHeld`**
+  - EN: Not sent: this computer is not the one that sends. Do it on the other computer.
+  - PT: Não enviado: este computador não é o que envia. Faça-o no outro computador.
   - [ ] OK    Fix: 
 
 ## `reverbs`

@@ -124,6 +124,15 @@ public:
         snapshotActions = std::move (actions);
     }
 
+    /** pair_get_status: what this processor is in a pair of a main and a
+        backup (Network/Pair/, stage R7), as the names and values of its
+        /wfs/pair/ nodes. Read only: taking over and handing over are the
+        operator's and the show controllers', never an assistant's. */
+    void setPairStatusProvider (std::function<std::vector<std::pair<juce::String, juce::var>>()> provider)
+    {
+        pairStatus = std::move (provider);
+    }
+
     /** patch_set: the app reloads its patch maps after a write. */
     void setPatchChangedCallback (std::function<void()> cb)
     {
@@ -165,6 +174,7 @@ private:
     Tools::Snapshot::Actions snapshotActions;
     Tools::ClusterTransform::Apply clusterTransform;
     std::function<void()> patchChanged;
+    std::function<std::vector<std::pair<juce::String, juce::var>>()> pairStatus;
     std::function<void (int)> gradientMapChanged;
     std::function<void (int)> samplerChanged;
     WFSValueTreeState& valueTreeState;

@@ -945,7 +945,12 @@ def run_running_refusal(exe: Path, keep_temp: bool, failures: list[str]) -> None
             if not (isinstance(payload, dict) and payload.get("saved") is True):
                 failures.append(f"running pass: session_save failed: {payload}")
         finally:
-            app.close()
+            # Ended, not closed: processing is running, so a close would put
+            # the "Audio Processing Active" question on the screen and wait
+            # thirty seconds for an answer nobody is there to give. The show
+            # was saved above, which is all this pass reads back.
+            app.force_kill()
+            time.sleep(1.0)
     finally:
         if had:
             os.environ[env_key] = previous  # type: ignore[arg-type]

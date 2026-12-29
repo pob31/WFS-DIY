@@ -35,6 +35,28 @@ namespace wfs::plugin
         return ok;
     }
 
+    bool OscTransport::connectSharing (OscTransport& first, const juce::String& host, int udpPort)
+    {
+        const auto addresses = spatcore::control::osc::HostLookup::addressesOf (host.trim());
+        if (addresses.isEmpty() || &first == this)
+        {
+            disconnect();
+            return false;
+        }
+
+        std::scoped_lock sl (lock, first.lock);
+        if (connected.load())
+            sender.disconnect();
+        socket.reset();     // the other one's is used, and stays its own
+
+        const bool ok = first.connected.load() && first.socket != nullptr
+                        && sender.connectToSocket (*first.socket, addresses[0], udpPort);
+        sourcePort.store (ok ? first.sourcePort.load() : 0);
+        connected.store (ok);
+        address = ok ? addresses[0] : juce::String();
+        return ok;
+    }
+
     void OscTransport::disconnect()
     {
         std::lock_guard<std::mutex> sl (lock);

@@ -39,6 +39,11 @@ public:
         addAndMakeVisible(statusLabel);
         statusLabel.setJustificationType(juce::Justification::centredLeft);
 
+        // A main or a backup processor says what it is; hidden with no role
+        addChildComponent(pairLabel);
+        pairLabel.setJustificationType(juce::Justification::centredRight);
+        pairLabel.setMinimumHorizontalScale(0.7f);
+
         setSize(800, 30);
     }
 
@@ -64,8 +69,22 @@ public:
         selectorArea.removeFromLeft(sc(5));
         modeSelector.setBounds(selectorArea.removeFromLeft(sc(100)));
 
-        // Status text on the left
+        // The pair's seat, when there is one
         area.removeFromRight(sc(10)); // spacing
+        if (pairLabel.isVisible())
+        {
+            pairLabel.setBounds(area.removeFromRight(sc(170)));
+            area.removeFromRight(sc(10));
+        }
+
+        // What the pair has to say, with its buttons, while it has something
+        if (pairStrip != nullptr && pairStrip->isVisible())
+        {
+            pairStrip->setBounds(area.removeFromRight(juce::jmin(sc(760), area.getWidth() * 60 / 100)));
+            area.removeFromRight(sc(10));
+        }
+
+        // Status text on the left
         statusLabel.setBounds(area);
     }
 
@@ -95,9 +114,47 @@ public:
         temporaryMessage = message;
         statusLabel.setText(message, juce::dontSendNotification);
         startTimer(durationMs);
+
+        if (onTemporaryMessage)
+            onTemporaryMessage (message);
     }
 
+    /** Every temporary message as it is shown. For a pair of processors: what
+        the one that sends says of a cue it writes for the other one's
+        operator is said on that operator's screen too. */
+    std::function<void (const juce::String& message)> onTemporaryMessage;
+
     DisplayMode getCurrentMode() const { return currentMode; }
+
+    /** The strip of a main + backup pair (its alarm and the button that mends
+        it) lives here, left of the seat: it comes and goes without moving
+        anything else in the window. Owned by the caller; call layOutAgain()
+        when it shows or hides. */
+    void setPairStrip(juce::Component* strip)
+    {
+        pairStrip = strip;
+
+        if (strip != nullptr)
+            addChildComponent(strip);
+
+        resized();
+    }
+
+    void layOutAgain() { resized(); }
+
+    /** "Backup - following", in the colour of how things are; empty hides it. */
+    void setPairSeat(const juce::String& seat, juce::Colour colour)
+    {
+        const bool wanted = seat.isNotEmpty();
+        pairLabel.setText(seat, juce::dontSendNotification);
+        pairLabel.setColour(juce::Label::textColourId, colour);
+
+        if (wanted != pairLabel.isVisible())
+        {
+            pairLabel.setVisible(wanted);
+            resized();
+        }
+    }
 
 private:
     void timerCallback() override
@@ -126,6 +183,8 @@ private:
     juce::Label modeLabel;
     juce::ComboBox modeSelector;
     juce::Label statusLabel;
+    juce::Label pairLabel;
+    juce::Component::SafePointer<juce::Component> pairStrip;
 
     DisplayMode currentMode = DisplayMode::Help;
     juce::String currentHelpText;

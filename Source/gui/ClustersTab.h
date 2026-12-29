@@ -6,6 +6,7 @@
 #include "../Parameters/WFSParameterDefaults.h"
 #include "ColorScheme.h"
 #include "ColorUtilities.h"
+#include "../Helpers/ControlClock.h"
 #include "WfsJoystickComponent.h"
 #include "sliders/WfsAutoCenterSlider.h"
 #include "sliders/WfsStandardSlider.h"
@@ -1099,6 +1100,7 @@ private:
 
     // ==================== LFO PANEL ====================
     ClusterLFOProcessor clusterLFOProcessor;
+    ControlClock clusterLfoClock;       // how long each of this tab's 50 Hz ticks really stands for
     std::vector<std::array<float, 3>> clusterLFOInputOffsets;  // per-input [x, y, z] offsets
 
     juce::Label lfoSectionLabel;
@@ -1948,7 +1950,8 @@ private:
 
     void processAllClusterLFOs()
     {
-        clusterLFOProcessor.process(0.02f);
+        // By the time that really passed, as the inputs' movements (Helpers/ControlClock.h)
+        clusterLFOProcessor.process (clusterLfoClock.advance (juce::Time::getMillisecondCounterHiRes()));
 
         int numInputs = parameters.getNumInputChannels();
 

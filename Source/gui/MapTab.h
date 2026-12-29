@@ -192,6 +192,62 @@ public:
     /** Check if the user is currently dragging an input or barycenter (via touch/mouse) */
     bool getIsDragging() const { return isDraggingInput || isDraggingBarycenter; }
 
+    /** What the mouse and the fingers now on the Map are moving of this input:
+        0, or movesXY and movesZ together. An input is moved by a drag on its
+        own marker, with the others selected with it, with its cluster when the
+        cluster's reference or its barycentre is dragged, and along Z by a
+        second finger beside its marker. For the press layer, which boxes the
+        fields of the Inputs tab that show it. */
+    enum { movesXY = 1, movesZ = 2 };
+
+    int movedOfInput (int inputIndex) const
+    {
+        if (inputIndex < 0 || inputIndex >= parameters.getNumInputChannels())
+            return 0;
+
+        const int cluster = static_cast<int> (parameters.getInputParam (inputIndex, "inputCluster"));
+
+        // Moved itself, or with the reference of its cluster
+        const auto movesWith = [this, inputIndex, cluster] (int dragged)
+        {
+            return dragged == inputIndex
+                || (cluster > 0 && isClusterDragReference (dragged, cluster));
+        };
+
+        int moved = 0;
+
+        if (isDraggingInput)
+            for (int dragged : selectedInputs)
+                if (movesWith (dragged))
+                    moved |= movesXY;
+
+        if (isDraggingBarycenter && selectedBarycenter > 0 && selectedBarycenter == cluster)
+            moved |= movesXY;
+
+        for (const auto& [source, touch] : activeTouches)
+        {
+            juce::ignoreUnused (source);
+
+            if (touch.type == TouchInfo::Type::Input && movesWith (touch.targetIndex))
+                moved |= movesXY;
+            else if (touch.type == TouchInfo::Type::Barycenter && touch.targetIndex > 0 && touch.targetIndex == cluster)
+                moved |= movesXY;
+        }
+
+        for (const auto& [source, second] : activeSecondaryTouches)
+        {
+            juce::ignoreUnused (source);
+
+            if (second.targetType == SecondaryTouchInfo::TargetType::InputZ && second.targetIndex == inputIndex)
+                moved |= movesZ;
+            else if (second.targetType == SecondaryTouchInfo::TargetType::ClusterScaleRotation
+                     && second.targetIndex > 0 && second.targetIndex == cluster)
+                moved |= movesXY;
+        }
+
+        return moved;
+    }
+
     /** Get the number of selected inputs (0, 1, or N for multi-select) */
     int getMultiSelectionCount() const { return static_cast<int>(selectedInputs.size()); }
 

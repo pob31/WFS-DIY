@@ -5,6 +5,7 @@
 #include "EffectsModuleDescriptors.h"
 #include "EffectsFieldEditing.h"
 #include "../ColorScheme.h"
+#include "../PressLinks.h"
 #include "../EQDisplayComponent.h"
 #include "../GainReductionMeter.h"
 #include "../buttons/EQBandToggle.h"
@@ -52,9 +53,26 @@
     records its own alpha through setOwnAlpha, and the module's state
     multiplies it, so the two never overwrite each other.
 */
-class EffectsModulePanel : public juce::Component
+class EffectsModulePanel : public juce::Component,
+                           public PressLinks
 {
 public:
+    /** For the press layer: a band moved on the EQ graph shows in that band's
+        frequency slider and gain dial, or in its Q dial (PressLinks). */
+    void addControlsChangedBy (juce::Component& pressed, int fingers, std::vector<juce::Component*>& controls) override
+    {
+        if (eqDisplay == nullptr || &pressed != eqDisplay.get())
+            return;
+
+        const int band = eqDisplay->getSelectedBand();
+
+        if (band >= 0 && band < (int) bands.size())
+        {
+            auto& shownIn = bands[(size_t) band];
+            addEqBandControls (fingers, &shownIn.freq, &shownIn.gain, &shownIn.q, controls);
+        }
+    }
+
     static constexpr int numEqBands = WFSParameterDefaults::numEffectEQBands;
     static constexpr int numTaps    = WFSParameterDefaults::numEffectDelayTaps;
 

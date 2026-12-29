@@ -38,6 +38,11 @@
 #include "gui/HelpCard.h"
 #include "Accessibility/TTSManager.h"
 #include "gui/StatusBar.h"
+#include "Network/Pair/PairManager.h"
+#include "Network/Pair/PairShow.h"
+#include "Network/Pair/PairTreeMirror.h"
+#include "Network/Pair/PairDigest.h"
+#include "Helpers/ControlClock.h"
 #include "gui/UpdateBanner.h"
 #include "gui/SystemConfigTab.h"
 #include "gui/NetworkTab.h"
@@ -54,6 +59,7 @@
 #include "gui/MapTabPlaceholder.h"
 #include "gui/NetworkLogWindow.h"
 #include "gui/MCPUndoOverlay.h"
+#include "gui/PressLayer.h"
 #include "gui/MCPHistoryWindow.h"
 #include "gui/LevelMeterWindow.h"
 #include "gui/ColorScheme.h"
@@ -150,8 +156,15 @@ public:
     // Processing state query (for quit confirmation)
     bool isProcessingActive() const { return processingEnabled && audioEngineStarted; }
 
-    // Open a project from a .wfs manifest file (auto-loads config)
-    void openProjectFromFile (const juce::File& projectFolder);
+    /** Open a project from its folder (auto-loads config). `unattended`: nobody
+        asked for this just now (a launch that opens the last show, or one
+        started with --unattended), so a question is not put: a project whose
+        system.xml and inputs.xml disagree is left closed and the log says why. */
+    void openProjectFromFile (const juce::File& projectFolder, bool unattended = false);
+
+    /** A show's config is in memory: one was loaded, or stored, since the app
+        was launched. False for the default session a plain launch starts in. */
+    bool isShowOpen() { return parameters.getFileManager().isSystemConfigSynced(); }
 
     /** The single recall-by-name seam: the Inputs tab long-press, the OSC
         address /wfs/input/snapshot/load and a MIDI note all land here.
@@ -265,6 +278,10 @@ private:
     std::unique_ptr<LevelMeteringManager> levelMeteringManager;
     std::unique_ptr<GettingStartedWizard> gettingStartedWizard;
     std::unique_ptr<UpdateBanner> updateBanner;
+    std::unique_ptr<PairBanner> pairBanner;     // a main + backup pair with something to say
+
+    /** What the pair says of itself, to the banner, the status bar and the Network tab. */
+    void showPairStatus();
     int lastWizardStepIndex = 0;
 
     // Custom LookAndFeel for centralized widget theming
@@ -435,6 +452,132 @@ private:
     // Network OSC management
     std::unique_ptr<WFSNetwork::OSCManager> oscManager;
 
+    // This computer's part in a main + backup pair; idle with no role set
+    Pair::Manager pairManager;
+    bool pairBannerPending = false;     // showPairStatus: the banner follows a moment later
+
+    // Stage R4: local edits of this machine's state go to the other one, and
+    // the other one's are applied here
+    std::unique_ptr<Pair::TreeMirror> pairTreeMirror;
+    void applyPairTreeBatch (const char* batch, int batchSize);
+    juce::uint32 pairTreeSaidMs = 0;    // the last time a change that could not be applied was said
+    juce::uint32 pairShapeSaidMs = 0;   // and a change of shape here
+    int pairTreeUnsaid = 0;             // how many since
+
+    // What is not in the state tree and the other machine must do too
+    struct PairArrayMuteListener : ArrayMuteState::Listener
+    {
+        explicit PairArrayMuteListener (MainComponent& o) : owner (o) {}
+        void arrayMuteChanged (int arrayId, bool muted) override;
+        MainComponent& owner;
+    };
+    PairArrayMuteListener pairArrayMutes { *this };
+    void applyPairCommand (const juce::OSCMessage& message);
+    void applyPairFile (const juce::String& action, const juce::String& path, const juce::MemoryBlock& packed);
+    void pairShowFileChanged (const juce::File& file, bool removed);
+    void pairTransportAsked (bool effects, AutomOtionProcessor::Asked what, int slot);
+    void pollPairFlags();
+    void applyPairSwitches (int flags);
+
+    // Stage R6: the follower's processing runs with the leader's
+    void pollPairProcessing();                          // from the timer
+    void applyPairProcessing (bool on, bool withAShow);                 // the leader's, taken by the one that follows
+    int pairProcessingSaid = -1;                        // this machine's processing as last told or taken; -1 not looked at yet
+    int pairLeaderProcessing = -1;                      // the leader's as last heard, for the one that follows
+    juce::uint32 pairProcessingCheckMs = 0;             // when a start asked by the leader is checked; 0: not due
+    bool pairProcessingKeptHere = false;                // switched at this follower's own screen, against the leader's: a show taken does not undo it
+
+    // Stage R5, in step: the leader's summary of its show, the follower's verdict
+    void pollPairStep();                                    // from the timer: twice a second
+    void applyPairStepFrame (const juce::OSCMessage& message);
+    std::vector<std::pair<juce::String, juce::var>> pairValuesForControllers();    // /wfs/pair/<name> (stage R7, W2)
+    void pairCommandFromNetwork (const juce::String& command, const juce::String& senderIP);
+    void pairRealignFromScreen();
+
+    // The second seat: a cue asked for at the screen of the computer that follows is
+    // written by the one that sends, which is the one QLab and Go.dot talk to
+    bool pairPassExportUp (const juce::String& kind, const std::function<void (juce::OSCMessage&)>& fill);
+    void pairExportForTheOther (const juce::OSCMessage& message);
+    juce::uint32 pairExportRelayUntilMs = 0;        // while a cue asked by the other computer is written: what is said of it goes back
+    bool pairSayingForTheOther = false;
+    juce::uint32 pairSeatSentMs = 0;                // when the show last went to the other machine
+    juce::uint32 pairCommandLogMs = 0;              // the log of commands from the network: a few lines, then one every two seconds
+    int pairCommandLogBudget = 6;
+    juce::uint32 pairValuesPushedMs = 0;
+    juce::String pairPeerShowLogged;
+    juce::uint32 pairPortsLookedMs = 0;
+    int pairBesideBits();                                   // the array mutes and the four switches, as the seat says them
+    void pairScanMedia();                                   // the show's IR, sample and SOFA files, listed on a thread of its own
+    void pairMediaScanned (const juce::File& folder, const juce::StringArray& entries);
+    std::unique_ptr<Pair::ShowDigest> pairDigest;           // made when a pair links, gone when the role is
+    juce::uint32 pairStepSaidMs = 0;
+    Pair::ShowDigest::Sums pairLeaderSums;                  // the leader's last summary, for the one that follows
+    int pairLeaderQuietMs = 0, pairLeaderBits = 0;
+    juce::String pairLeaderSummaryFolder;
+    juce::uint32 pairLeaderSummaryAtMs = 0;                 // 0: none yet
+    bool pairLeaderSummaryNew = false;
+    int pairStepState = -1;                                 // what the last comparison at rest found: 1 the same, 0 not, -1 none yet
+    juce::String pairStepDiffers;
+    int pairStepMisses = 0;                                 // comparisons in a row that did not agree
+    juce::String pairStepAskedFor;                          // the sections the show was last asked for, and when
+    juce::uint32 pairStepAskedMs = 0;
+    juce::uint32 pairStepComparedMs = 0, pairStepRestlessSaidMs = 0;
+    int pairStepLogged = -2;
+    juce::String pairStepLoggedWhat;
+    int pairPeerStepLogged = -2;
+    juce::String pairPeerStepLoggedWhat;
+    juce::String pairPeerDevice;                            // the follower's audio device, xruns and CPU as last told (for R7)
+    int pairPeerXruns = -1, pairPeerCpu = -1;
+    juce::StringArray pairMediaMine, pairMediaTheirs, pairMediaSent, pairMediaMissing;
+    bool pairMediaMineKnown = false, pairMediaTheirsKnown = false, pairMediaScanning = false, pairMediaToSend = true, pairMediaCompareDue = false;
+    juce::uint32 pairMediaScannedMs = 0;
+    juce::File pairMediaFolder;                             // the show folder the list is of
+    bool pairTrackingOn = false;                            // the show's tracking switch, as the numbers were last worked out with
+    juce::uint32 pairPeerVerdictAtMs = 0;                   // when the one that follows last said its verdict; 0: never
+
+    // Stage R5, the seat: the leader's whole show for the one that follows
+    void pollPairSeat();                                    // from the timer: what is due
+    void pairWantSeat (int delayMs, const juce::String& why);       // the leader's: send the show, a moment from now
+    void pairAskRealign (const juce::String& why);          // the follower's: ask for it
+    void pairSendSeat();
+    void applyPairSeat (const juce::OSCMessage& message);
+    void pairSendSnapshotList();
+    void pairSendSnapshotFile (const juce::File& file, bool removed);
+    void applyPairSnapshotList (const juce::OSCMessage& message);
+    juce::String pairShowFolderName() const;
+    bool pairSeatWanted = false;
+    juce::uint32 pairSeatDueMs = 0;
+    juce::String pairSeatWhy;
+    bool pairWasFollowing = false;          // linked and following at the last look
+    bool pairSeatAwaited = false;           // asked for the show, and none has come since: asked again
+    int pairAsksUnanswered = 0;             // how many times in a row
+    int pairTakesFailed = 0;                // shows that could not be taken, in a row: asked again twice, no more
+    struct PairTake { bool ok = false; bool applied = false; juce::String why; };
+    PairTake pairTakeShowWhole (juce::ValueTree incoming, bool takePatch);
+    static juce::String pairPathIn (const juce::File& file, const juce::File& folder);
+    static bool isAPairSnapshotPath (const juce::String& path);
+    juce::StringArray pairFilesWanted;      // snapshot files the other machine asked for, sent one a tick
+    juce::uint32 pairSnapshotsRefreshMs = 0;    // when the lists that show the snapshots are looked at again; 0: not due
+    struct PairPrint { juce::int64 size = 0; juce::int64 modified = 0; juce::String print; };
+    std::map<juce::String, PairPrint> pairPrints;       // a snapshot file's fingerprint, kept while the file is what it was
+    juce::String pairPrintOf (const juce::File& file);
+    juce::uint32 pairRealignAskedMs = 0;
+    juce::String pairRealignWhy;            // asked as soon as two seconds have passed since the last asking
+    juce::MemoryBlock pairSeatParts;        // the parts of a seat as they come
+    int pairSeatNextPart = 0;
+    juce::String pairLeaderFolder;          // the leader's show folder, as its last seat or list said
+    bool pairFolderSaid = false;            // that the two folders differ, once
+    juce::uint64 pairGapsSeen = 0;
+    int pairBreaksSeen = 0;
+    int pairFlagsSaid = -1;             // the mute and solo switches as last told or heard: bit 0 Solo Reverbs, 1 Mute Pre, 2 Mute Post, 3 Solo Effects
+    juce::StringArray pairStoresPending;    // sections stored in this turn of the message loop, told together
+
+    // How long past the link's timeout a following machine keeps what it holds
+    // back: a leader that is there and acts on nothing (a show being opened)
+    // may be gone when it stops, and what arrived meanwhile is then this
+    // machine's to act on. The ring is bounded by count and size anyway.
+    static constexpr int pairHoldBackExtraMs = 15000;
+
     // MCP server (AI control surface — Phase 1 Block 3 skeleton).
     // Started after the audio engine + parameter system are ready; the
     // NetworkTab UI surfaces start/stop/port in Phase 1 Block 6.
@@ -444,6 +587,10 @@ private:
     // here so it can sit on top of the tab interface; positioned via
     // resized().
     std::unique_ptr<MCPUndoOverlay> mcpUndoOverlay;
+
+    // What is being pressed, dimmed and boxed: one layer over the whole window
+    std::unique_ptr<PressLayer> pressLayer;
+    std::function<void()> pressLayerTestStep;
 
     // Stream Deck+ physical controller
     std::unique_ptr<StreamDeckManager> streamDeckManager;
@@ -691,6 +838,7 @@ private:
     float delaySmoothingFactor = 0.03f;          // ~100ms time constant (slow for Doppler-free delay changes)
     float levelSmoothingFactor = 0.05f;          // ~50ms time constant (faster for levels, less artifact-prone)
     int timerTicksSinceLastRandom = 0;
+    ControlClock controlClock;          // how long each 50 Hz tick really stands for (Helpers/ControlClock.h)
     const int rampDurationTicks = 200;          // 1 second at 5ms per tick
     int patchSaveCountdown = 0;                 // Debounce timer for auto-saving patch (0 = idle)
     bool patchSaveFailing = false;              // The last patch auto-save failed (logged once, retried)
@@ -752,6 +900,22 @@ private:
     int lastXRunCount = 0;
     bool deviceRestoreComplete = false;  // Prevents saving fallback device during startup
 
+    // The audio device as the settings held it when the app was launched, and
+    // how many times opening it was tried (the try at launch included).
+    juce::String launchDeviceStateXml, launchDeviceType, launchDeviceName;
+    int launchDeviceTries = 0;
+
+    // The operator went to the audio settings: the saved device is not tried
+    // again behind them, whatever they left there (another device, or none)
+    bool savedDeviceRetriesEnded = false;
+
+    /** Opens the device saved at the last exit, at launch. On an unattended
+        launch a device that is not there yet is tried again a few times,
+        further apart each time: an app started at login can be up before the
+        driver or the interface is. An attended launch tries once, as before. */
+    void openSavedAudioDevice();
+    bool tryOpenSavedAudioDevice (juce::String& whyNot);
+
     void attachAudioCallbacksIfNeeded();
     void resizeRoutingMatrices();
 
@@ -790,6 +954,15 @@ private:
         freehand simplification, re-centring, and the /remote/map/* chunking
         staying under one datagram. Logs PASS/FAIL lines to the session log. */
     void runMapShapesSelfTest();
+
+    /** WFS_TEST_LAUNCH_OPTIONS=1 - how a command line is read (LaunchOptions):
+        the show with and without quotes, options before and after it, an
+        option this version does not know. Pure: touches no state. */
+    void runLaunchOptionsSelfTest();
+
+    /** WFS_TEST_PAIR=1 - the seat rules of a main and a backup processor
+        (Network/Pair/PairSeat.h). Pure: touches no state. */
+    void runPairSelfTest();
 
     /** WFS_TEST_MCP_SURFACE=1 — walk the generated MCP manifest and report every
         advertised parameter the state cannot actually write. Exists because the
@@ -847,6 +1020,15 @@ private:
     /** WFS_TEST_RENDER_UI=<folder>: every main tab and the Snapshot Scope window
         (both family grids) rendered offscreen to PNG files. */
     void renderUiSnapshots (const juce::File& dir);
+
+    /** WFS_TEST_PRESS_LAYER=<folder>: on every main tab, one control of each
+        kind pressed by an injected touch (ComponentPeer::handleMouseEvent, the
+        mouse is not moved), the window around it rendered to a
+        PNG while the press lasts, and what was boxed written to the log. The
+        touch is let go away from the control, so no button fires. The window
+        stays on top of the others for the run: JUCE gives a press only to the
+        window that is on top where it lands. */
+    void runPressLayerTest (const juce::File& dir);
 
     /** WFS_TEST_TOUCH_INJECT=1 — the gate for the macOS touch panel backend:
         two fingers injected through ComponentPeer::handleMouseEvent as JUCE

@@ -17,6 +17,14 @@ struct AppSettings
         return defaultDir;
     }
 
+    /** The stored path as it is, there or not. getLastFolder gives the default
+        for a folder that is not there, which loses where it should be. */
+    static juce::String getLastFolderPath (const juce::String& key)
+    {
+        juce::PropertiesFile props (getOptions());
+        return props.getValue (key, "");
+    }
+
     static void setLastFolder (const juce::String& key, const juce::File& folder)
     {
         juce::PropertiesFile props (getOptions());
@@ -190,6 +198,109 @@ struct AppSettings
     {
         juce::PropertiesFile props (getOptions());
         props.setValue ("midiSnapshotInputName", deviceName);
+        props.saveIfNeeded();
+    }
+
+    /** Open, at launch, the show that was open last. Machine-local: a computer
+        that starts by itself (a backup behind a KVM switch, a rig that powers
+        up with the venue) is a property of that computer, not of the show.
+        Off by default: a plain launch opens nothing, as before. The launch
+        option --open-last does the same for one launch. No UI yet: edit
+        WFS-DIY.settings directly. */
+    static bool getOpenLastShowAtLaunch()
+    {
+        juce::PropertiesFile props (getOptions());
+        return props.getBoolValue ("openLastShowAtLaunch", false);
+    }
+
+    static void setOpenLastShowAtLaunch (bool open)
+    {
+        juce::PropertiesFile props (getOptions());
+        props.setValue ("openLastShowAtLaunch", open);
+        props.saveIfNeeded();
+    }
+
+    /** A main and a backup processor (Source/Network/Pair/). Machine-local on
+        purpose: copying a show to the other computer must never copy a role.
+          pairRole       "none" (default), "main" or "backup"
+          pairPeers      a backup's: the main's addresses, "host" or "host:port",
+                         separated by spaces (two for two network paths)
+          pairPort       the main listens on it, the backup dials it (8002)
+          pairTimeoutMs  silence that loses the link (1000)
+          pairTakePatch  a backup takes the main's audio patch (true) */
+    /** The Redundancy section of the Network tab is shown where a role is set,
+        or where this says so (pairShowPanel=1). Until the stages that make a
+        following backup real are in, a computer that was never set up as part
+        of a pair shows nothing of it: a section that only looked like a
+        protection would be worse than none. */
+    static bool getPairShowPanel()
+    {
+        juce::PropertiesFile props (getOptions());
+        return props.getBoolValue ("pairShowPanel", false);
+    }
+
+    static juce::String getPairRole()
+    {
+        juce::PropertiesFile props (getOptions());
+        return props.getValue ("pairRole", "none");
+    }
+
+    static void setPairRole (const juce::String& role)
+    {
+        juce::PropertiesFile props (getOptions());
+        props.setValue ("pairRole", role);
+        props.saveIfNeeded();
+    }
+
+    static juce::String getPairPeers()
+    {
+        juce::PropertiesFile props (getOptions());
+        return props.getValue ("pairPeers", "");
+    }
+
+    static void setPairPeers (const juce::String& peers)
+    {
+        juce::PropertiesFile props (getOptions());
+        props.setValue ("pairPeers", peers);
+        props.saveIfNeeded();
+    }
+
+    static int getPairPort()
+    {
+        juce::PropertiesFile props (getOptions());
+        return props.getIntValue ("pairPort", 8002);
+    }
+
+    static void setPairPort (int port)
+    {
+        juce::PropertiesFile props (getOptions());
+        props.setValue ("pairPort", port);
+        props.saveIfNeeded();
+    }
+
+    static int getPairTimeoutMs()
+    {
+        juce::PropertiesFile props (getOptions());
+        return props.getIntValue ("pairTimeoutMs", 1000);
+    }
+
+    static void setPairTimeoutMs (int milliseconds)
+    {
+        juce::PropertiesFile props (getOptions());
+        props.setValue ("pairTimeoutMs", milliseconds);
+        props.saveIfNeeded();
+    }
+
+    static bool getPairTakePatch()
+    {
+        juce::PropertiesFile props (getOptions());
+        return props.getBoolValue ("pairTakePatch", true);
+    }
+
+    static void setPairTakePatch (bool take)
+    {
+        juce::PropertiesFile props (getOptions());
+        props.setValue ("pairTakePatch", take);
         props.saveIfNeeded();
     }
 

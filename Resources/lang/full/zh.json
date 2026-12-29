@@ -3412,5 +3412,71 @@
     "noDisplay": "无显示器：请选择一个或识别屏幕",
     "reading": "工作中",
     "empty": "未连接触摸屏。"
+  },
+  "redundancy": {
+    "section": "冗余",
+    "thisComputer": "本计算机的设置,不随演出保存",
+    "labels": {
+      "role": "角色:",
+      "roleNone": "无",
+      "roleMain": "主机",
+      "roleBackup": "备机",
+      "peers": "主机地址:",
+      "peersOfBackup": "备机地址:",
+      "port": "链路端口:",
+      "timeout": "链路丢失判定:",
+      "seconds": "秒",
+      "patchTaken": "音频跳线:使用主机的",
+      "patchOwn": "音频跳线:使用本机的",
+      "linkedTo": "已连接到 {peer}",
+      "notLinked": "未连接"
+    },
+    "seat": {
+      "notPaired": "未配对",
+      "mainSending": "主机 - 发送中",
+      "mainAlone": "主机 - 单独运行",
+      "mainFollowing": "主机 - 跟随中",
+      "backupFollowing": "备机 - 跟随中",
+      "backupWaiting": "备机 - 等待中",
+      "backupSending": "备机 - 发送中",
+      "twoMains": "两台主机!"
+    },
+    "step": {
+      "same": "演出相同",
+      "differs": "不同：{what}"
+    },
+    "buttons": {
+      "takeOver": "接管",
+      "handOver": "移交",
+      "keep": "将本机设为主机",
+      "realign": "重新对齐"
+    },
+    "alarm": {
+      "twoMains": "两台计算机都在发送。请选择保留演出的那一台。",
+      "waiting": "正在等待主机。本机不发送任何内容。",
+      "peerLost": "另一台计算机已失联。本机正在发送。",
+      "sameRole": "另一台计算机与本机角色相同。一台必须是主机,另一台是备机。",
+      "version": "另一台计算机使用的链路版本不同。请在两台上安装相同版本的 WFS-DIY。",
+      "noPeer": "备机需要主机的地址。",
+      "peerStalled": "另一台电脑在线但没有响应。",
+      "differs": "两台电脑的演出不一致:{what}"
+    },
+    "help": {
+      "role": "本计算机在一对处理器中的角色。主机发送;备机跟随它,并在它无响应时接管。保存在本计算机上,不随演出保存。",
+      "peers": "主机的 IP 地址(本机访问它时使用的地址)。有两条网络路径时,用空格分隔两个地址。",
+      "peersOfBackup": "备机的 IP 地址。填写后,只有该计算机可以与本机建立链路;留空则任何发起请求的计算机都可以。",
+      "port": "两台计算机之间链路的 TCP 端口。两台必须相同。",
+      "timeout": "另一台计算机在这段时间(秒)内无响应,即视为链路丢失。此时备机接管。",
+      "takePatch": "备机是使用主机的音频跳线(两台相同的音频接口),还是保留自己的(接口不同)。",
+      "seat": "本计算机在这一对中的身份,以及它正在做什么。",
+      "takeOver": "长按:从现在起由本机发送,另一台跟随。",
+      "handOver": "长按:从现在起由另一台计算机发送,本机跟随。",
+      "keep": "长按:本机保留演出,另一台跟随。",
+      "realign": "发送方电脑的整个演出会传给跟随它的电脑,使两者一致。"
+    },
+    "messages": {
+      "exportHeld": "未发送:这台电脑不是发送方。请在另一台电脑上操作。",
+      "exportAsked": "已请发送方电脑写入该 cue。"
+    }
   }
 }

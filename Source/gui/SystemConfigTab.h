@@ -2500,6 +2500,9 @@ public:
     /** Start processing only if currently OFF (for Stream Deck start-only button). */
     void requestStartProcessing()        { if (! processingEnabled) toggleProcessing(); }
 
+    /** The same for a stop: the other processor of a pair stopped (Network/Pair/, stage R6). */
+    void requestStopProcessing()         { if (processingEnabled) toggleProcessing(); }
+
     /** Start binaural only if currently OFF (for Stream Deck start-only button). */
     void requestStartBinaural()          { if (! parameters.getValueTreeState().getBinauralEnabled()) toggleBinauralProcessing(); }
 

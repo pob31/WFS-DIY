@@ -27,6 +27,7 @@ public:
           thumbValue1 (minRangeValue),
           thumbValue2 (maxRangeValue)
     {
+        getProperties().set ("wheelChangesValue", true);   // the press layer boxes it for a turn of the wheel
         setRepaintsOnMouseActivity (false);
         setWantsKeyboardFocus (false);
         setFocusContainerType (FocusContainerType::none);

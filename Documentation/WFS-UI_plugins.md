@@ -39,6 +39,7 @@ That's the only DAW-automatable parameter. All other Master state is persisted v
 | Field | Type | Stored as | Default | Purpose |
 |---|---|---|---|---|
 | Host | TextEditor | plugin state | `127.0.0.1` | IP / hostname of the running WFS-DIY app |
+| Backup host (optional) | TextEditor | plugin state | empty | IP / hostname of the backup computer of a main + backup pair. Every move goes to both; the values shown are those of the computer that sends. Empty with one computer |
 | OSC send port (Tx) | TextEditor (int) | plugin state | `8000` | UDP port on the app to send to. Must match **Network tab → UDP Port** in WFS-DIY. |
 | OSCQuery HTTP port | TextEditor (int) | plugin state | `5005` | HTTP port the app serves OSCQuery on. Must match **Network tab → OSC Query Port**. |
 | ADM-OSC Rx port | TextEditor (int) | plugin state | `4001` | UDP port on the plugin that will receive ADM-OSC echoes from the app. Only needed when any ADM variant is in use. Set to 0 to disable the ADM receiver. |

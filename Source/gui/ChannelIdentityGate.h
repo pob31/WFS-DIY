@@ -41,6 +41,13 @@ namespace ChannelIdentityGate
         WfsParameters*   parameters = nullptr;
         std::function<void()> afterStructuralChange;         // the reconfiguration seam
         std::function<void (const juce::String&)> showStatus;
+
+        /** Nobody is there to answer (a launch that opens a show by itself):
+            no dialog is put up, and whatever would have asked is cancelled,
+            with the reason in the log and in the status line. A question left
+            open on a computer nobody looks at would also cancel every later
+            load (dialogOpen). */
+        bool unattended = false;
     };
 
     //==========================================================================
@@ -187,6 +194,15 @@ namespace ChannelIdentityGate
         inline void show (const Context& ctx, const juce::String& title, const juce::String& message,
                           const juce::StringArray& buttons, std::function<void (int)> onButton)
         {
+            // Nobody to ask: as if the last button had been pressed, which is
+            // Cancel in every dialog here (or the only one, OK).
+            if (ctx.unattended)
+            {
+                WFSLogger::getInstance().logWarning ("Channel list question not asked (unattended), taken as cancelled");
+                if (onButton) onButton (buttons.size() - 1);
+                return;
+            }
+
             auto options = juce::MessageBoxOptions()
                                .withIconType (juce::MessageBoxIconType::WarningIcon)
                                .withTitle (title)
@@ -316,6 +332,11 @@ namespace ChannelIdentityGate
             status (ctx, L ("cancelled"));
             return;
         }
+
+        if (ctx.unattended)
+            WFSLogger::getInstance().logWarning ("Project not opened: its system.xml and inputs.xml disagree about the channel list ("
+                                                 + WFSFileManager::summariseChannelIdentityDiff (diff)
+                                                 + "). Open it from System Config to choose what to do.");
 
         const juce::String cons = consequences (diff, Kind::projectPair);
         const juce::String body = L ("pairMismatch") + "\n" + (cons.isEmpty() ? juce::String ("  -") : cons)

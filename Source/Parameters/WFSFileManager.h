@@ -47,6 +47,32 @@ public:
     /** Get the current project folder */
     juce::File getProjectFolder() const { return projectFolder; }
 
+    /** Reads a whole show from another folder into the state, exactly as
+        loadCompleteConfig reads the project's own: the same merge, section by
+        section, which keeps every node of the tree in place (the tabs hold
+        on to them). The project folder stays what it is. For the show a
+        processor takes from the other one of a pair (Network/Pair/, R5).
+        Without `withAudioPatch` the file's patch is left out: the rows this
+        computer has stay with their channels, which the channel lists carry
+        by number (a patch from a file lands by position). */
+    bool loadCompleteConfigFromFolder (const juce::File& folder, bool withAudioPatch = true);
+
+    /** The state in memory is no longer what this folder's files hold, and was
+        not read from them: the system config is not auto-saved into it until
+        the show is loaded from it or stored into it. For a show taken from the
+        other processor of a pair: its channel list written alone, beside this
+        folder's own inputs.xml, is a project that no longer opens. */
+    void holdAutoSaves() { systemConfigSynced = false; }
+
+    /** A name no file can carry on Windows: a forbidden character, or a device
+        name (NUL, COM1...) whatever follows its first dot. */
+    static bool isReservedFileName (const juce::String& name);
+
+    /** A file of the show was written, or removed, by this manager. For the
+        other processor of a pair (Network/Pair/, stage R4), which keeps its
+        own copy of the show: message thread, after the file is in place. */
+    std::function<void (const juce::File& file, bool removed)> onShowFileChanged;
+
     /** Check if project folder is set and valid */
     bool hasValidProjectFolder() const;
 
@@ -152,6 +178,11 @@ public:
         there and cannot be read. Applies nothing: a caller about to leave the
         current project asks this first. */
     bool areSectionFilesReadable (const juce::File& folder);
+
+    /** True once the config in memory is the current folder's: loaded from it,
+        or explicitly saved to it. A project folder that was only restored at
+        launch, or one whose load was refused, reads false. */
+    bool isSystemConfigSynced() const { return systemConfigSynced; }
 
     /** Whether the folder holds any section file at all. */
     static bool hasSectionFiles (const juce::File& folder);
@@ -812,6 +843,9 @@ private:
     // folder (loaded from it, or explicitly saved to it). Gates autoSaveSystemConfig
     // so background saves can't clobber a config the user hasn't loaded yet.
     bool systemConfigSynced = false;
+
+    // For the time of loadCompleteConfigFromFolder (..., false): the files' audio patch is not applied
+    bool leavingAudioPatchOut = false;
 
     bool areFilesReadable (const juce::Array<juce::File>& files);
 

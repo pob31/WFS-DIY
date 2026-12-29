@@ -7,6 +7,7 @@
 #include "ChannelSelector.h"
 #include "ColorUtilities.h"
 #include "ColorScheme.h"
+#include "PressLinks.h"
 #include "SliderUIComponents.h"
 #include "DialUIComponents.h"
 #include "StatusBar.h"
@@ -104,6 +105,7 @@ private:
  * - Footer: Store/Reload buttons (always visible)
  */
 class OutputsTab : public juce::Component,
+                   public PressLinks,
                    private juce::TextEditor::Listener,
                    private juce::ChangeListener,
                    private juce::Label::Listener,
@@ -422,6 +424,26 @@ public:
 
     /** Programmatically switch the active subtab (for Stream Deck navigation). */
     void setSubTabIndex (int index) { subTabBar.setCurrentTabIndex (index); }
+
+    /** For the press layer: a band moved on the EQ graph shows in that band's
+        frequency slider and gain dial, or in its Q dial (PressLinks). */
+    void addControlsChangedBy (juce::Component& pressed, int fingers, std::vector<juce::Component*>& controls) override
+    {
+        if (eqDisplay == nullptr || &pressed != eqDisplay.get())
+            return;
+
+        const int band = eqDisplay->getSelectedBand();
+
+        if (band >= 0 && band < numEqBands)
+            addEqBandControls (fingers, &eqBandFreqSlider[band], &eqBandGainDial[band], &eqBandQDial[band], controls);
+    }
+
+    EQDisplayComponent* getEqDisplayForTest()                     { return eqDisplay.get(); }
+    juce::Component& getEqBandControlForTest (int band, int which)
+    {
+        return which == 0 ? static_cast<juce::Component&> (eqBandFreqSlider[band])
+                          : (which == 1 ? static_cast<juce::Component&> (eqBandGainDial[band]) : eqBandQDial[band]);
+    }
 
     /** Programmatically select a band on the EQ display (for Stream Deck sync). */
     void selectEqBand (int bandIndex)

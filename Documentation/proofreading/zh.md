@@ -1,6 +1,6 @@
 # Proofreading checklist — Chinese (中文)
 
-Locale: `zh`  |  Total keys: 1201  |  Source: `Resources/lang/en.json` vs `Resources/lang/zh.json`
+Locale: `zh`  |  Total keys: 1222  |  Source: `Resources/lang/en.json` vs `Resources/lang/zh.json`
 
 ## How to use this file
 
@@ -4441,6 +4441,117 @@ Walk through each section. For every entry:
 - **`setToSingle`**
   - EN: Output {num} set to Single
   - ZH: 输出 {num} 设置为单独
+  - [ ] OK    Fix: 
+
+## `redundancy.alarm`
+
+- **`differs`**
+  - EN: The two computers do not hold the same show: {what}
+  - ZH: 两台电脑的演出不一致:{what}
+  - [ ] OK    Fix: 
+
+- **`noPeer`**
+  - EN: The backup computer needs the address of the main computer.
+  - ZH: Backup 计算机需要 Main 计算机的地址。
+  - [ ] OK    Fix: 
+
+- **`peerLost`**
+  - EN: The other computer is lost. This one is sending.
+  - ZH: 另一台计算机已失联。本机正在发送。
+  - [ ] OK    Fix: 
+
+- **`peerStalled`**
+  - EN: The other computer is there but acts on nothing.
+  - ZH: 另一台电脑在线但没有响应。
+  - [ ] OK    Fix: 
+
+- **`sameRole`**
+  - EN: The other computer has the same role as this one. One must be the main computer, the other the backup computer.
+  - ZH: 另一台计算机与本机角色相同。一台必须是 Main 计算机,另一台是 Backup 计算机。
+  - [ ] OK    Fix: 
+
+- **`twoMains`**
+  - EN: Both computers are sending. Choose the one that keeps the show.
+  - ZH: 两台计算机都在发送。请选择保留演出的那一台。
+  - [ ] OK    Fix: 
+
+- **`version`**
+  - EN: The other computer runs another version of the link. Install the same version of WFS-DIY on both.
+  - ZH: 另一台计算机使用的链路版本不同。请在两台上安装相同版本的 WFS-DIY。
+  - [ ] OK    Fix: 
+
+- **`waiting`**
+  - EN: Waiting for the main computer. This one sends nothing.
+  - ZH: 正在等待 Main 计算机。本机不发送任何内容。
+  - [ ] OK    Fix: 
+
+## `redundancy.help`
+
+- **`handOver`**
+  - EN: Long press: the other computer sends from now on, and this one follows it.
+  - ZH: 长按:从现在起由另一台计算机发送,本机跟随。
+  - [ ] OK    Fix: 
+
+- **`keep`**
+  - EN: Long press: this computer keeps the show, and the other one follows it.
+  - ZH: 长按:本机保留演出,另一台跟随。
+  - [ ] OK    Fix: 
+
+- **`peers`**
+  - EN: IP address of the main computer, as this one reaches it. Two addresses separated by a space for two network paths.
+  - ZH: Main 计算机的 IP 地址(本机访问它时使用的地址)。有两条网络路径时,用空格分隔两个地址。
+  - [ ] OK    Fix: 
+
+- **`peersOfBackup`**
+  - EN: IP address of the backup computer. With an address here, only that computer may link to this one; with none, whichever computer asks.
+  - ZH: Backup 计算机的 IP 地址。填写后,只有该计算机可以与本机建立链路;留空则任何发起请求的计算机都可以。
+  - [ ] OK    Fix: 
+
+- **`port`**
+  - EN: TCP port of the link between the two computers. The same on both.
+  - ZH: 两台计算机之间链路的 TCP 端口。两台必须相同。
+  - [ ] OK    Fix: 
+
+- **`realign`**
+  - EN: The show of the computer that sends goes whole to the one that follows it, which then holds the same.
+  - ZH: 发送方电脑的整个演出会传给跟随它的电脑,使两者一致。
+  - [ ] OK    Fix: 
+
+- **`role`**
+  - EN: This computer's part in a pair of processors. The main computer sends; the backup computer follows it and takes over when it falls silent. Kept on this computer, never in the show.
+  - ZH: 本计算机在一对处理器中的角色。 Main 计算机发送; Backup 计算机跟随它,并在它无响应时接管。保存在本计算机上,不随演出保存。
+  - [ ] OK    Fix: 
+
+- **`seat`**
+  - EN: What this computer is in the pair, and what it is doing.
+  - ZH: 本计算机在这一对中的身份,以及它正在做什么。
+  - [ ] OK    Fix: 
+
+- **`takeOver`**
+  - EN: Long press: this computer sends from now on, and the other one follows it.
+  - ZH: 长按:从现在起由本机发送,另一台跟随。
+  - [ ] OK    Fix: 
+
+- **`takePatch`**
+  - EN: Whether the backup computer takes the audio patch of the main computer (two identical audio interfaces) or keeps its own (different interfaces).
+  - ZH: Backup 计算机是使用 Main 计算机的音频跳线(两台相同的音频接口),还是保留自己的(接口不同)。
+  - [ ] OK    Fix: 
+
+- **`timeout`**
+  - EN: Silence from the other computer, in seconds, after which the link counts as lost. The backup computer then takes over.
+  - ZH: 另一台计算机在这段时间(秒)内无响应,即视为链路丢失。此时 Backup 计算机接管。
+  - [ ] OK    Fix: 
+
+## `redundancy.messages`
+
+- **`exportAsked`**
+  - EN: Asked of the computer that sends, which writes the cue.
+  - ZH: 已请发送方电脑写入该 cue。
+  - [ ] OK    Fix: 
+
+- **`exportHeld`**
+  - EN: Not sent: this computer is not the one that sends. Do it on the other computer.
+  - ZH: 未发送:这台电脑不是发送方。请在另一台电脑上操作。
   - [ ] OK    Fix: 
 
 ## `reverbs`

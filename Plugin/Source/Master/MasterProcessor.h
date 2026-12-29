@@ -47,7 +47,13 @@ namespace wfs::plugin
 
         juce::AudioProcessorValueTreeState& getState() noexcept { return state; }
 
-        bool connectToApp (const juce::String& host, int udpPort, int httpPort, int admRxPort);
+        /** `backupHost`: the backup processor of a pair, empty when there is
+            one processor. Every move then goes to both, and what the app
+            reports is taken from the one of the two that sends. It is a name
+            or an address, with the main's ports; "host:oscPort:httpPort" gives
+            it its own. */
+        bool connectToApp (const juce::String& host, int udpPort, int httpPort, int admRxPort,
+                           const juce::String& backupHost = {});
         void disconnectFromApp();
         bool isConnected() const;
         int  getRegisteredTrackCount() const;
@@ -62,7 +68,12 @@ namespace wfs::plugin
         {
             juce::String host { "127.0.0.1" };
             int oscPort = 8000, httpPort = 5005, admRxPort = 4001;
+            juce::String backupHost;        // the backup processor of a pair; empty: one processor
         };
+
+        /** Which of two processors the app's values are taken from: 0 the
+            main, 1 the backup. Always 0 with one processor. */
+        int getFeedbackSource() const noexcept { return feedbackFrom.load(); }
         ConnectionSettings getConnectionSettings() const;
         void setConnectionSettings (const ConnectionSettings&);
 
@@ -130,6 +141,30 @@ namespace wfs::plugin
         };
         InventoryWorker inventoryWorker { *this };
 
+        // Two processors, a main and a backup (the WFS-DIY repository's
+        // Documentation/redundancy-plan.md, stage PL1). Moves go to both. What
+        // the app reports comes from one OSCQuery connection, to the processor
+        // that SENDS: each says so at /wfs/pair/sending. This worker asks both
+        // every two seconds and moves the connection when the one it is on no
+        // longer sends, or no longer answers, and the other one does.
+        class PairWatcher  : public juce::Thread
+        {
+        public:
+            explicit PairWatcher (MasterProcessor& o)
+                : juce::Thread ("WFS-DIY pair"), owner (o) {}
+            void run() override;
+            std::atomic<bool> cancel { false };
+        private:
+            MasterProcessor& owner;
+        };
+        PairWatcher pairWatcher { *this };
+        struct Destination { juce::String address; int httpPort = 0; };
+        Destination destinations[2];                // 0 the main, 1 the backup; set by connectToApp
+        std::atomic<int> feedbackFrom { 0 };
+        bool sendsAt (int which);                   // whether that processor says it sends (the watcher's thread)
+        void moveFeedbackTo (int which);            // the watcher's thread
+        void resubscribeAll();
+
         static juce::AudioProcessorValueTreeState::ParameterLayout buildLayout();
         static const std::vector<juce::String>& sharedNonPositionPaths();
         static const std::vector<juce::String>& positionPathsFor (const juce::String& variantTag);
@@ -146,6 +181,7 @@ namespace wfs::plugin
         std::atomic<int>      connectionRevision { 0 };
 
         OscTransport    transport;
+        OscTransport    backupTransport;    // the same moves, to the backup processor of a pair
         OscQueryClient  query;
         RateLimiter     rateLimiter;
         AdmOscReceiver    admReceiver;

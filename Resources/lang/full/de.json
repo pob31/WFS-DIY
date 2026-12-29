@@ -3396,5 +3396,71 @@
     "noDisplay": "Kein Display: eines wählen oder die Bildschirme erkennen",
     "reading": "Aktiv",
     "empty": "Kein Touchscreen angeschlossen."
+  },
+  "redundancy": {
+    "section": "Redundanz",
+    "thisComputer": "Einstellung dieses Rechners, nicht der Show",
+    "labels": {
+      "role": "Rolle:",
+      "roleNone": "Keine",
+      "roleMain": "Haupt",
+      "roleBackup": "Backup",
+      "peers": "Adresse des Hauptrechners:",
+      "peersOfBackup": "Adresse des Backup-Rechners:",
+      "port": "Link-Port:",
+      "timeout": "Link verloren nach:",
+      "seconds": "s",
+      "patchTaken": "Audio-Patch: vom Hauptrechner",
+      "patchOwn": "Audio-Patch: von diesem Rechner",
+      "linkedTo": "verbunden mit {peer}",
+      "notLinked": "nicht verbunden"
+    },
+    "seat": {
+      "notPaired": "Nicht gekoppelt",
+      "mainSending": "Haupt - sendet",
+      "mainAlone": "Haupt - allein",
+      "mainFollowing": "Haupt - folgt",
+      "backupFollowing": "Backup - folgt",
+      "backupWaiting": "Backup - wartet",
+      "backupSending": "Backup - sendet",
+      "twoMains": "Zwei Hauptrechner!"
+    },
+    "step": {
+      "same": "gleiche Show",
+      "differs": "weicht ab: {what}"
+    },
+    "buttons": {
+      "takeOver": "Übernehmen",
+      "handOver": "Übergeben",
+      "keep": "Diesen zum Hauptrechner machen",
+      "realign": "Abgleichen"
+    },
+    "alarm": {
+      "twoMains": "Beide Rechner senden. Wählen Sie den, der die Show behält.",
+      "waiting": "Warten auf den Hauptrechner. Dieser Rechner sendet nichts.",
+      "peerLost": "Der andere Rechner ist verloren. Dieser sendet.",
+      "sameRole": "Der andere Rechner hat dieselbe Rolle wie dieser. Einer muss der Hauptrechner sein, der andere der Backup-Rechner.",
+      "version": "Der andere Rechner verwendet eine andere Version des Links. Installieren Sie auf beiden dieselbe Version von WFS-DIY.",
+      "noPeer": "Der Backup-Rechner braucht die Adresse des Hauptrechners.",
+      "peerStalled": "Der andere Rechner ist da, reagiert aber nicht.",
+      "differs": "Die beiden Rechner haben nicht dieselbe Show: {what}"
+    },
+    "help": {
+      "role": "Die Rolle dieses Rechners in einem Prozessorpaar. Der Hauptrechner sendet; der Backup-Rechner folgt ihm und übernimmt, wenn er verstummt. Auf diesem Rechner gespeichert, nie in der Show.",
+      "peers": "IP-Adresse des Hauptrechners, wie dieser Rechner ihn erreicht. Zwei Adressen, durch ein Leerzeichen getrennt, für zwei Netzwerkwege.",
+      "peersOfBackup": "IP-Adresse des Backup-Rechners. Mit einer Adresse hier darf sich nur dieser Rechner mit diesem verbinden; ohne Adresse jeder Rechner, der anfragt.",
+      "port": "TCP-Port des Links zwischen den beiden Rechnern. Auf beiden derselbe.",
+      "timeout": "Stille des anderen Rechners in Sekunden, nach der der Link als verloren gilt. Der Backup-Rechner übernimmt dann.",
+      "takePatch": "Ob der Backup-Rechner den Audio-Patch des Hauptrechners übernimmt (zwei identische Audio-Interfaces) oder seinen eigenen behält (verschiedene Interfaces).",
+      "seat": "Was dieser Rechner im Paar ist und was er gerade tut.",
+      "takeOver": "Langes Drücken: Dieser Rechner sendet von nun an, der andere folgt ihm.",
+      "handOver": "Langes Drücken: Der andere Rechner sendet von nun an, dieser folgt ihm.",
+      "keep": "Langes Drücken: Dieser Rechner behält die Show, der andere folgt ihm.",
+      "realign": "Die Show des sendenden Rechners geht vollständig an den folgenden, der dann dieselbe hat."
+    },
+    "messages": {
+      "exportHeld": "Nicht gesendet: Dieser Computer ist nicht der sendende. Führen Sie es auf dem anderen Computer aus.",
+      "exportAsked": "An den sendenden Rechner weitergegeben, der den Cue schreibt."
+    }
   }
 }

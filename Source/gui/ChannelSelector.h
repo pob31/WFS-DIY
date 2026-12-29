@@ -16,7 +16,10 @@ class ChannelSelectorOverlay;
 class CircularCloseButton : public juce::Button
 {
 public:
-    CircularCloseButton() : juce::Button("close") {}
+    CircularCloseButton() : juce::Button("close")
+    {
+        getProperties().set ("roundControl", true);   // the press layer draws its box as a circle
+    }
 
     void paintButton(juce::Graphics& g, bool isMouseOver, bool isButtonDown) override
     {
@@ -51,7 +54,10 @@ public:
 class ChannelColourButton : public juce::Button
 {
 public:
-    ChannelColourButton() : juce::Button("colour") {}
+    ChannelColourButton() : juce::Button("colour")
+    {
+        getProperties().set ("roundControl", true);   // the press layer draws its box as a circle
+    }
 
     /** Colour to paint — asked for on every repaint, so it cannot go stale. */
     std::function<juce::Colour()> getColour;

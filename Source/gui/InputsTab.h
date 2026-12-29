@@ -7,6 +7,7 @@
 #include "../Accessibility/TTSManager.h"
 #include "ChannelSelector.h"
 #include "ColorScheme.h"
+#include "PressLinks.h"
 #include "ColorUtilities.h"
 #include "ColouredIndexComboBox.h"
 #include "InputColour.h"
@@ -78,6 +79,7 @@ enum class InputSubTab : int
 };
 
 class InputsTab : public juce::Component,
+                  public PressLinks,
                   private juce::TextEditor::Listener,
                   private juce::ChangeListener,
                   private juce::Label::Listener,
@@ -495,6 +497,62 @@ public:
 
     /** Get the currently selected channel (1-based) */
     int getCurrentChannel() const { return currentChannel; }
+
+    //==========================================================================
+    // For the press layer: what a move of the shown input's position shows in
+
+    /** Slot of the input shown, -1 if its number is not live. */
+    int getShownInputSlot() const { return channelSlot(); }
+
+    /** A move of the position goes to the offset while a tracker or a movement
+        has the position: what the joystick, the Z slider and a drag on the Map
+        then write. */
+    bool positionMovesGoToTheOffset() const
+    {
+        const bool globalTrackingOn = (int) parameters.getConfigParam ("trackingEnabled") != 0;
+        const bool protocolEnabled = (int) parameters.getConfigParam ("trackingProtocol") != 0;
+        const bool localTracking = trackingActiveButton.getToggleState();
+        const bool motionActive = isAutoMotionActive && isAutoMotionActive (channelSlot());
+        return (globalTrackingOn && protocolEnabled && localTracking) || motionActive;
+    }
+
+    /** The fields that show a move of the shown input along X and Y, or along
+        Z: the offset's or the position's, and for the position the ones those
+        axes show in, in the coordinates displayed. */
+    void addPositionFieldsMoved (bool alongXY, bool alongZ, std::vector<juce::Component*>& fields)
+    {
+        if ((! alongXY && ! alongZ) || channelSlot() < 0)
+            return;
+
+        const bool offset = positionMovesGoToTheOffset();
+        juce::Component* const shownIn[3] = { offset ? &offsetXEditor : &posXEditor,
+                                              offset ? &offsetYEditor : &posYEditor,
+                                              offset ? &offsetZEditor : &posZEditor };
+
+        // X Y Z: each axis its field, and so is the offset whatever the
+        // coordinates. Cylindrical (r, theta, z): X and Y show in the first
+        // two. Spherical (r, theta, phi): X and Y in all three, Z in r and phi.
+        bool shows[3] = { alongXY, alongXY, alongZ };
+
+        if (! offset && (int) parameters.getInputParam (channelSlot(), "inputCoordinateMode") == 2)
+        {
+            shows[0] = true;
+            shows[2] = true;
+        }
+
+        for (int i = 0; i < 3; ++i)
+            if (shows[i])
+                fields.push_back (shownIn[i]);
+    }
+
+    /** Beside the joystick or the Z slider, the fields it moves (PressLinks). */
+    void addControlsChangedBy (juce::Component& pressed, int, std::vector<juce::Component*>& fields) override
+    {
+        if (&pressed == &positionJoystick)
+            addPositionFieldsMoved (true, false, fields);
+        else if (&pressed == &positionZSlider)
+            addPositionFieldsMoved (false, true, fields);
+    }
 
     /** Public access to gradient map editor for MainComponent callback wiring */
     GradientMapEditor& getGradientMapEditor() { return gradientMapEditor; }
@@ -1502,11 +1560,7 @@ private:
             float deltaY = y * scale;
 
             // Check if tracking or AutomOtion is active → redirect to offset
-            bool globalTrackingOn = (int)parameters.getConfigParam("trackingEnabled") != 0;
-            bool protocolEnabled = (int)parameters.getConfigParam("trackingProtocol") != 0;
-            bool localTracking = trackingActiveButton.getToggleState();
-            bool motionActive = isAutoMotionActive && isAutoMotionActive (channelSlot());
-            bool useOffset = (globalTrackingOn && protocolEnabled && localTracking) || motionActive;
+            const bool useOffset = positionMovesGoToTheOffset();
 
             // Apply flip inversion when modifying position directly (not offset)
             if (!useOffset)
@@ -1648,11 +1702,7 @@ private:
             float deltaZ = v * scale;
 
             // Check if tracking or AutomOtion is active → redirect to offset
-            bool globalTrackingOn = (int)parameters.getConfigParam("trackingEnabled") != 0;
-            bool protocolEnabled = (int)parameters.getConfigParam("trackingProtocol") != 0;
-            bool localTracking = trackingActiveButton.getToggleState();
-            bool motionActive = isAutoMotionActive && isAutoMotionActive (channelSlot());
-            bool useOffset = (globalTrackingOn && protocolEnabled && localTracking) || motionActive;
+            const bool useOffset = positionMovesGoToTheOffset();
 
             // Apply flip inversion when modifying position directly (not offset)
             if (!useOffset && flipZButton.getToggleState())

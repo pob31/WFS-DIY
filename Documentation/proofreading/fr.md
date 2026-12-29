@@ -1,6 +1,6 @@
 # Proofreading checklist — French (Français)
 
-Locale: `fr`  |  Total keys: 1201  |  Source: `Resources/lang/en.json` vs `Resources/lang/fr.json`
+Locale: `fr`  |  Total keys: 1222  |  Source: `Resources/lang/en.json` vs `Resources/lang/fr.json`
 
 ## How to use this file
 
@@ -4441,6 +4441,117 @@ Walk through each section. For every entry:
 - **`setToSingle`**
   - EN: Output {num} set to Single
   - FR: Sortie {num} définie en Individuel
+  - [ ] OK    Fix: 
+
+## `redundancy.alarm`
+
+- **`differs`**
+  - EN: The two computers do not hold the same show: {what}
+  - FR: Les deux ordinateurs n'ont pas le même spectacle : {what}
+  - [ ] OK    Fix: 
+
+- **`noPeer`**
+  - EN: The backup computer needs the address of the main computer.
+  - FR: L'ordinateur Backup a besoin de l'adresse de l'ordinateur Main.
+  - [ ] OK    Fix: 
+
+- **`peerLost`**
+  - EN: The other computer is lost. This one is sending.
+  - FR: L'autre ordinateur est perdu. Celui-ci envoie.
+  - [ ] OK    Fix: 
+
+- **`peerStalled`**
+  - EN: The other computer is there but acts on nothing.
+  - FR: L'autre ordinateur est là mais ne réagit plus.
+  - [ ] OK    Fix: 
+
+- **`sameRole`**
+  - EN: The other computer has the same role as this one. One must be the main computer, the other the backup computer.
+  - FR: L'autre ordinateur a le même rôle que celui-ci. L'un doit être l'ordinateur Main, l'autre l'ordinateur Backup.
+  - [ ] OK    Fix: 
+
+- **`twoMains`**
+  - EN: Both computers are sending. Choose the one that keeps the show.
+  - FR: Les deux ordinateurs envoient. Choisissez celui qui garde le spectacle.
+  - [ ] OK    Fix: 
+
+- **`version`**
+  - EN: The other computer runs another version of the link. Install the same version of WFS-DIY on both.
+  - FR: L'autre ordinateur utilise une autre version du lien. Installez la même version de WFS-DIY sur les deux.
+  - [ ] OK    Fix: 
+
+- **`waiting`**
+  - EN: Waiting for the main computer. This one sends nothing.
+  - FR: En attente de l'ordinateur Main. Celui-ci n'envoie rien.
+  - [ ] OK    Fix: 
+
+## `redundancy.help`
+
+- **`handOver`**
+  - EN: Long press: the other computer sends from now on, and this one follows it.
+  - FR: Appui long : l'autre ordinateur envoie désormais, et celui-ci le suit.
+  - [ ] OK    Fix: 
+
+- **`keep`**
+  - EN: Long press: this computer keeps the show, and the other one follows it.
+  - FR: Appui long : cet ordinateur garde le spectacle, et l'autre le suit.
+  - [ ] OK    Fix: 
+
+- **`peers`**
+  - EN: IP address of the main computer, as this one reaches it. Two addresses separated by a space for two network paths.
+  - FR: Adresse IP de l'ordinateur Main, telle que celui-ci la joint. Deux adresses séparées par une espace pour deux chemins réseau.
+  - [ ] OK    Fix: 
+
+- **`peersOfBackup`**
+  - EN: IP address of the backup computer. With an address here, only that computer may link to this one; with none, whichever computer asks.
+  - FR: Adresse IP de l'ordinateur Backup. Avec une adresse ici, seul cet ordinateur peut se relier à celui-ci ; sans adresse, tout ordinateur qui le demande.
+  - [ ] OK    Fix: 
+
+- **`port`**
+  - EN: TCP port of the link between the two computers. The same on both.
+  - FR: Port TCP du lien entre les deux ordinateurs. Le même sur les deux.
+  - [ ] OK    Fix: 
+
+- **`realign`**
+  - EN: The show of the computer that sends goes whole to the one that follows it, which then holds the same.
+  - FR: Le spectacle de l'ordinateur qui envoie est transmis en entier à celui qui le suit, qui a alors le même.
+  - [ ] OK    Fix: 
+
+- **`role`**
+  - EN: This computer's part in a pair of processors. The main computer sends; the backup computer follows it and takes over when it falls silent. Kept on this computer, never in the show.
+  - FR: Le rôle de cet ordinateur dans une paire de processeurs. L'ordinateur Main envoie ; l'ordinateur Backup le suit et prend le relais quand il se tait. Conservé sur cet ordinateur, jamais dans le spectacle.
+  - [ ] OK    Fix: 
+
+- **`seat`**
+  - EN: What this computer is in the pair, and what it is doing.
+  - FR: Ce qu'est cet ordinateur dans la paire, et ce qu'il fait.
+  - [ ] OK    Fix: 
+
+- **`takeOver`**
+  - EN: Long press: this computer sends from now on, and the other one follows it.
+  - FR: Appui long : cet ordinateur envoie désormais, et l'autre le suit.
+  - [ ] OK    Fix: 
+
+- **`takePatch`**
+  - EN: Whether the backup computer takes the audio patch of the main computer (two identical audio interfaces) or keeps its own (different interfaces).
+  - FR: L'ordinateur Backup reprend le patch audio de l'ordinateur Main (deux interfaces audio identiques) ou garde le sien (interfaces différentes).
+  - [ ] OK    Fix: 
+
+- **`timeout`**
+  - EN: Silence from the other computer, in seconds, after which the link counts as lost. The backup computer then takes over.
+  - FR: Silence de l'autre ordinateur, en secondes, après lequel le lien est considéré comme perdu. L'ordinateur Backup prend alors le relais.
+  - [ ] OK    Fix: 
+
+## `redundancy.messages`
+
+- **`exportAsked`**
+  - EN: Asked of the computer that sends, which writes the cue.
+  - FR: Demandé à l'ordinateur qui envoie : c'est lui qui écrit la cue.
+  - [ ] OK    Fix: 
+
+- **`exportHeld`**
+  - EN: Not sent: this computer is not the one that sends. Do it on the other computer.
+  - FR: Non envoyé : cet ordinateur n'est pas celui qui envoie. Faites-le sur l'autre ordinateur.
   - [ ] OK    Fix: 
 
 ## `reverbs`

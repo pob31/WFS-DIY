@@ -144,6 +144,19 @@ NVIDIA GPUs (GTX 9xx/10xx) keep acceleration; developing against newer toolkits
 - The official releases (a `.dmg` for the app, a `.pkg` for the DAW plugins) are codesigned with Developer ID and notarized, so Gatekeeper opens them without any warning
 - Grant microphone permission when prompted (required for audio input)
 
+### Starting with nobody at the screen
+For a computer that has to come up by itself: a backup machine behind a KVM switch, a rig that powers on with the venue.
+
+- **Open the last show at launch.** Start the app with `--open-last`, or set `openLastShowAtLaunch` to `1` in the settings file, and every launch does it. The settings file is `WFS-DIY.settings`, in `%APPDATA%\WFS-DIY` on Windows, `~/Library/WFS-DIY` on macOS and `~/.config/WFS-DIY` on Linux; edit it while the app is closed. A show named on the command line is opened instead, as before.
+- **`--unattended`** says that nobody is there to answer. No question is left waiting on the screen: if the show's files disagree about the channel list, the show stays closed and the session log says why (open it from System Config to choose what to do). If the saved audio device is not there yet, it is tried again six times over about three minutes, for an interface or a driver that comes up after the login; so is the show, when its folder is on a disk or a share that mounts late. Opening the last show by itself counts as unattended.
+- Options go before or after the show: `WFS-DIY.exe --unattended "D:\Shows\Hall\Hall.wfs"`.
+- A launch while the app is running hands its show to the app that is running. With `--unattended` it asks nothing there either, and a show that is playing is never replaced.
+- **Processing does not start by itself.** A show never opens making sound.
+- **Start at login:**
+  - Windows: a shortcut in the Startup folder (`Win+R`, `shell:startup`) whose target is `"C:\Program Files\WFS-DIY\WFS-DIY.exe" --open-last`.
+  - macOS: add the app in System Settings > General > Login Items, with `openLastShowAtLaunch` set in the settings file (a login item takes no options).
+  - Linux: an autostart entry (`~/.config/autostart/wfs-diy.desktop`) with `Exec=/path/to/WFS-DIY --open-last`.
+
 ## AI Control (MCP Server)
 
 WFS-DIY embeds a [Model Context Protocol](https://modelcontextprotocol.io/) (MCP) server so an AI assistant — Claude Desktop, Claude Code, ChatGPT with custom connectors, Cursor, or any MCP-capable client — can read and write the live session: move sources, rename channels, edit arrays, recall snapshots, run guided workflows over the full parameter surface.

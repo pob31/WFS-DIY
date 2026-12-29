@@ -190,17 +190,20 @@ namespace wfs::plugin
         profileCombo.onChange = [this] { onProfileChanged(); };
         addAndMakeVisible (profileCombo);
 
-        for (auto* label : { &hostLabel, &udpLabel, &httpLabel, &admLabel, &statusLabel, &tracksLabel })
+        for (auto* label : { &hostLabel, &backupLabel, &udpLabel, &httpLabel, &admLabel, &statusLabel, &tracksLabel })
             addAndMakeVisible (*label);
+        backupEditor.setTooltip ("The backup processor of a main + backup pair. Every move goes to both, and the values "
+                                 "shown are those of the one that sends. Leave empty with one processor.");
 
         showConnectionSettings();
-        for (auto* ed : { &hostEditor, &udpEditor, &httpEditor, &admEditor })
+        for (auto* ed : { &hostEditor, &backupEditor, &udpEditor, &httpEditor, &admEditor })
         {
             ed->setIndents (6, 4);
             ed->onTextChange = [this]
             {
                 processor.setConnectionSettings ({ hostEditor.getText().trim(), udpEditor.getText().getIntValue(),
-                                                   httpEditor.getText().getIntValue(), admEditor.getText().getIntValue() });
+                                                   httpEditor.getText().getIntValue(), admEditor.getText().getIntValue(),
+                                                   backupEditor.getText().trim() });
             };
             addAndMakeVisible (*ed);
         }
@@ -208,7 +211,7 @@ namespace wfs::plugin
         connectButton.onClick = [this] { onConnectClicked(); };
         addAndMakeVisible (connectButton);
 
-        for (auto* lbl : { &hostLabel, &udpLabel, &httpLabel, &admLabel })
+        for (auto* lbl : { &hostLabel, &backupLabel, &udpLabel, &httpLabel, &admLabel })
         {
             lbl->setFont (juce::FontOptions (14.0f));
             lbl->setColour (juce::Label::textColourId, juce::Colour (DarkPalette::textSecondary));
@@ -353,6 +356,7 @@ namespace wfs::plugin
         }
 
         row (hostLabel, hostEditor);
+        row (backupLabel, backupEditor);
         row (udpLabel,  udpEditor);
         if (httpLabel.isVisible()) row (httpLabel, httpEditor);
         if (admLabel.isVisible())  row (admLabel,  admEditor);
@@ -473,6 +477,7 @@ namespace wfs::plugin
         shownConnectionRevision = processor.getConnectionRevision();
         const auto where = processor.getConnectionSettings();
         hostEditor.setText (where.host, juce::dontSendNotification);
+        backupEditor.setText (where.backupHost, juce::dontSendNotification);
         udpEditor.setText  (juce::String (where.oscPort), juce::dontSendNotification);
         httpEditor.setText (juce::String (where.httpPort), juce::dontSendNotification);
         admEditor.setText  (juce::String (where.admRxPort), juce::dontSendNotification);
@@ -513,7 +518,7 @@ namespace wfs::plugin
         else
         {
             const auto where = processor.getConnectionSettings();
-            processor.connectToApp (where.host, where.oscPort, where.httpPort, where.admRxPort);
+            processor.connectToApp (where.host, where.oscPort, where.httpPort, where.admRxPort, where.backupHost);
         }
     }
 }
