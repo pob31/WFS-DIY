@@ -15,7 +15,8 @@ Approved 2026-12-28. This file is the shared reference for the four repositories
 | R5 seat, show check, in step | the seat and the snapshot files built on `feature/redundancy-seat`; the summary, the verdict and the media files' comparison on `feature/redundancy-in-step` (2026-12-29) |
 | R6 processing follows the main | built on `feature/redundancy-processing` (2026-12-29) |
 | R7 the processor's half of W2, W3, W4 | built on `feature/redundancy-controllers` (2026-12-29); QLab cues for two patches still to do (it needs a choice of yours, below) |
-| R8, R9, T2 to T4, PL1 | not started |
+| T2 to T4 two processors on the tablet | built on the tablet's `feature/two-processors` (`19fd93c`, 2026-12-29): its pure logic is unit-tested (22 tests, one on bytes captured from the processor); never run on a tablet; no version bump |
+| R8, R9, PL1 | not started |
 | G1 to G5 | not started; no edit in Go.dot before its 0.2.15 release |
 
 ## Context
@@ -304,6 +305,20 @@ Each stage is one PR against `main`. New code in `Source/Network/Pair/`; queue-l
 - `sendPacket(context, bytes, target)` in `OSCfunctions.kt` replaces the load, validate, socket and send block of the 30 senders. Targets: both (default), the processor that asked (`sendOscPong` `:2020`, `sendOscHeartbeatAck` `:2139`), one named processor.
 - The fan-out sits below `OscThrottleManager`, which is keyed by address and id.
 - As built: `sendOscPacket(context, bytes, target)` and `sendOscPacketTo(bytes, ip, port)`; `OscTarget` has every processor and the one that asked, the named one comes with T2. Check: `OscPacketSenderTest`; the refactor removed only the 30 load-check-socket blocks.
+
+**T2 to T4, as built** (`19fd93c` on `feature/two-processors`)
+- One difference from the plan below: the processor that is not shown has no connection state of its own in `OscService`. Everything the service knew stays about the processor that is SHOWN; a hook in front of the parser (`startOscServer`'s `onDatagram`, `OscService.routeDatagram`) decides what is read. Of the other processor the handshake is answered there, straight to its address (`PairProtocol.standbyAnswer`), and `/remote/pair` is taken from both.
+- `PairProtocol.kt`, pure: the decoder, `ProcessorSelector` (which one is shown, the clock passed in) and `fittingPairCommands`.
+  - The one shown stays while it says it sends. When it says it holds, or is no longer heard, and the other one sends, the other one is shown.
+  - A main that died: the backup says `alone`, and the main has been quiet for more than 2.5 s (it speaks every 2 s): the backup is shown then, not after the 6 s timeout.
+  - Two that both send and are both heard: the one shown stays.
+  - A processor that says nothing of a pair for 1.5 s counts as one that sends (no role, or an older WFS-DIY).
+- On a change of the one shown: what was learned of the other is dropped as for a connection to another desktop, and the new one is sent `/remote/disconnect`, so that it shakes hands again and sends its whole state, whatever the takeover's own dump did.
+- A filter is at the processing loop, not at the receive thread: the queue holds each datagram with its sender.
+- The strip: a dot and the seat words for each, the one shown in bold, the alarm, and Take over / Make this the main / Realign with a confirmation. Hand over is not offered (Take over on the other one is the same).
+- Not done: the quick start, the version bump (with the release), a run on a tablet.
+
+*The plan's first wording:*
 
 **T2. Two processors**
 - Backup IP: prefs (`MainActivity.kt:56-59, 242-258`), field in `NetworkTab.kt` with blank allowed (`isValidIpAddress`, `OSCfunctions.kt:2005`).
