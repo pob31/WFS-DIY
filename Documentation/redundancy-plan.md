@@ -14,7 +14,7 @@ Approved 2026-12-28. This file is the shared reference for the four repositories
 | R4 stream of local edits, both ways | built on `feature/redundancy-tree-mirror`, on top of the link fix (2026-12-29); the tree's shape is left to R5 |
 | R5 seat, show check, in step | the seat and the snapshot files built on `feature/redundancy-seat`; the summary, the verdict and the media files' comparison on `feature/redundancy-in-step` (2026-12-29) |
 | R6 processing follows the main | built on `feature/redundancy-processing` (2026-12-29) |
-| R7 the processor's half of W2, W3, W4 | built on `feature/redundancy-controllers` (2026-12-29); QLab cues for two patches still to do (it needs a choice of yours, below) |
+| R7 the processor's half of W2, W3, W4 | built on `feature/redundancy-controllers` (2026-12-29). QLab needs nothing: one network patch there takes both processors as targets |
 | T2 to T4 two processors on the tablet | built and reviewed on the tablet's `feature/two-processors` (`19fd93c`, fixes after review in the commit that follows it, 2026-12-29): its pure logic is unit-tested (27 tests, one on bytes captured from the processor); never run on a tablet; no version bump |
 | PL1 two processors in the plugins' Master | built on `feature/redundancy-plugins` (2026-12-29); checked against two stand-in apps (`WFSPluginLinkTest`), not in a DAW; no plugins release |
 | R8 doubled senders and matching motion | the movements' clock built on `feature/redundancy-motion` (2026-12-29); doubled senders, and the LFO phases in the seat, not started |
@@ -285,7 +285,7 @@ Each stage is one PR against `main`. New code in `Source/Network/Pair/`; queue-l
 - **Alarms**: `peerStalled` (the other computer is there and acts on nothing for 3 s) and `differs` (the two do not hold the same show, for 5 s: longer than the show that mends most differences takes). Both show the banner, go to the tablets and are `/wfs/pair/alarm`. Two texts in the 17 language files.
 - **Realign** button: in the Redundancy section while one leads the other, and on the banner beside the `differs` alarm. The leader sends its show; the follower asks for it.
 - QLab: every QLab row of the Network tab now gets its own network patch number (`QLabCueSequence::withPatch`; they all got the first row's).
-- **Not done: QLab cues for two network patches.** A QLab network cue has one patch, so a pair needs each cue twice, or a group of two. It needs a second patch number per QLab row and a place to set it on the screen: to decide with the user.
+- **QLab and a pair: nothing to build.** A QLab network patch can hold several IP targets (the user, 2026-12-29), so one patch names both processors and each cue goes to both: no cue is doubled, and no second patch number is needed in WFS-DIY. The processor that follows holds its copy and acts on the main's.
 - Checks: `pair_check.py` cases `w2`, `w3`, `w4` (a stand-in Go.dot that knows of pairs, and one that does not).
 
 *The plan's first wording:*
