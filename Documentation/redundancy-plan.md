@@ -13,7 +13,8 @@ Approved 2026-12-28. This file is the shared reference for the four repositories
 | A real pair | Mac mini as main, PC as backup, over the network (2026-12-29, `eeb45758` on `feature/redundancy-link-threads`): link, stream both ways, steps applied once, takeover when the main is killed, the restarted main follows |
 | R4 stream of local edits, both ways | built on `feature/redundancy-tree-mirror`, on top of the link fix (2026-12-29); the tree's shape is left to R5 |
 | R5 seat, show check, in step | the seat and the snapshot files built on `feature/redundancy-seat` (2026-12-29); the summary and verdict, and the media files, still to do |
-| R6 to R9, T2 to T4, PL1 | not started |
+| R6 processing follows the main | built on `feature/redundancy-processing` (2026-12-29) |
+| R7 to R9, T2 to T4, PL1 | not started |
 | G1 to G5 | not started; no edit in Go.dot before its 0.2.15 release |
 
 ## Context
@@ -233,7 +234,15 @@ Each stage is one PR against `main`. New code in `Source/Network/Pair/`; queue-l
 - Snapshot files compared by hash and sent when they differ. Media files compared and the difference said.
 - Two mismatched summaries in a row mark "differs" and realign.
 
-**R6. Processing follows the main**
+**R6. Processing follows the main** - built, as follows
+- `/pair/cmd processing <0/1>` from the leader whenever its processing changes, whoever changed it (the button, a controller, a change of the channel counts that stops it): `MainComponent::pollPairProcessing` looks at the flag from the timer. The follower makes the request the Start button makes, or its Stop.
+- It is part of the seat (bit 20): a backup that links to a main that is processing starts by itself, and a restarted main that follows starts with the backup that carries the show. Applied after everything else of the seat, since a show taken whole stops processing.
+- A refusal is said up the link: 2.5 s after a start asked by the leader, a follower whose engine is not running sends `/pair/cmd processingRefused <why>` (`no audio device is open`, or `the audio engine did not start`), and both logs say so.
+- **Not sent up.** A start or a stop at the follower's own screen stays its own and is said in its log: the backup's button must not be able to stop the main.
+- A backup that has never seen its main starts nothing by itself, as before. The choice of CPU or GPU stays the machine's (`algorithmDSP` and the compute devices are rows of the computer).
+- Checks: `pair_check.py` case `processing` (with no audio device: the refusal; with `--device`: the engine really starts and stops, as main and as backup); the real pair, with the Mac started processing.
+
+*The plan's first wording:*
 - Start and stop travel as commands and are part of the seat. A refusal is said up the link. CPU/GPU choice stays the machine's.
 
 **R7. The processor's half of W2, W3 and W4**
