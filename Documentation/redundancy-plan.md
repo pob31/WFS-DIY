@@ -16,7 +16,8 @@ Approved 2026-12-28. This file is the shared reference for the four repositories
 | R6 processing follows the main | built on `feature/redundancy-processing` (2026-12-29) |
 | R7 the processor's half of W2, W3, W4 | built on `feature/redundancy-controllers` (2026-12-29); QLab cues for two patches still to do (it needs a choice of yours, below) |
 | T2 to T4 two processors on the tablet | built on the tablet's `feature/two-processors` (`19fd93c`, 2026-12-29): its pure logic is unit-tested (22 tests, one on bytes captured from the processor); never run on a tablet; no version bump |
-| R8, R9, PL1 | not started |
+| PL1 two processors in the plugins' Master | built on `feature/redundancy-plugins` (2026-12-29); checked against two stand-in apps (`WFSPluginLinkTest`), not in a DAW; no plugins release |
+| R8, R9 | not started |
 | G1 to G5 | not started; no edit in Go.dot before its 0.2.15 release |
 
 ## Context
@@ -360,6 +361,17 @@ Each stage is one PR against `main`. New code in `Source/Network/Pair/`; queue-l
 - Both Try It Out guides, the authoring guide §4, §10, §11, the README.
 
 ## Plugins (`d:\dev\WFS_DIY_v1\Plugin`)
+
+**PL1, as built**
+- `ConnectionSettings::backupHost` (empty: one processor), a "Backup host (optional)" field in the Master's editor, saved with the DAW project. A name or an address with the main's ports; `host:oscPort:httpPort` gives it its own (the test uses that).
+- A second `OscTransport`: every move the rate limiter lets out goes to both. One rate limiter: the two get the same values at the same time.
+- **One OSCQuery connection, to the processor that sends**, not two. `MasterProcessor::PairWatcher` asks `/wfs/pair/sending` of the one it listens to every 2 s; when that one says 0 or does not answer, and the other one says 1, the connection moves there (`moveFeedbackTo`): the app is told the OSC port that side's moves leave from, the Tracks are subscribed again and their values fetched. A processor with no such node (no role, or an older WFS-DIY) is one that sends.
+- A main that does not answer when Connect is pressed, with a backup that does: the backup is listened to from the start.
+- The status reads "Connected (the main sends)" or "Connected (the backup sends)". Tracks and the bridge are unchanged.
+- Check: `WFSPluginLinkTest`, block "Two processors": a move reaches both; a hand over, a hand back and the main going away each move the values' source; a pair of plain processors stays on the first.
+- Not done: a try in a DAW; the editor by eye (one row more in the same window); the plugins' version and release.
+
+*The plan's first wording:*
 
 **PL1. Two hosts in the Master**
 - A second host and port set in `Source/Master/MasterProcessor.h:61-65`, the editor (`MasterEditor.cpp:196-208`) and the saved state.

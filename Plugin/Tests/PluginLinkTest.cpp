@@ -69,7 +69,7 @@ namespace
                     public juce::OSCReceiver::Listener<juce::OSCReceiver::RealtimeCallback>
     {
     public:
-        FakeApp()
+        explicit FakeApp (int http = httpPort, int osc = oscPort)
         {
             for (const int input : { 1, 2 })
             {
@@ -86,8 +86,8 @@ namespace
             }
             server.addHTTPRequestHandler (this);
             server.addWebSocketListener (this);
-            server.start (httpPort, "", "", true);
-            juce::OSCReceiver::connect (oscPort);
+            server.start (http, "", "", true);
+            juce::OSCReceiver::connect (osc);
             juce::OSCReceiver::addListener (this);
             juce::Thread::sleep (200);
         }
@@ -215,6 +215,13 @@ namespace
             values.erase (path);
         }
 
+        /** A value the app holds, without a push: what a fetch then finds. */
+        void set (const juce::String& path, const juce::var& value)
+        {
+            const std::lock_guard<std::mutex> sl (lock);
+            values[path] = value;
+        }
+
         static constexpr int httpPort = 45641, oscPort = 45642;
         std::atomic<int> delayMs { 0 }, requests { 0 }, sourcePort { 0 };
         std::atomic<bool> toldBeforeListening { false };
@@ -233,6 +240,8 @@ namespace
             std::map<juce::String, juce::DynamicObject::Ptr> channels;
             for (const auto& [full, value] : values)
             {
+                if (! full.startsWith ("/wfs/input/"))
+                    continue;       // what is beside the inputs (the pair's nodes) is asked for by name
                 const auto parts = juce::StringArray::fromTokens (full, "/", "");
                 auto& channel = channels[parts[3]];
                 if (channel == nullptr)
@@ -304,6 +313,73 @@ namespace
         };
         check (leftAt ("/wfs/input/positionY 1", -2.5f) && leftAt ("/wfs/input/positionZ 1", 3.25f),
                "the other two stay where the app has them");
+    }
+
+    void twoProcessors()
+    {
+        std::cout << "Two processors, a main and a backup" << std::endl;
+        constexpr int backupHttp = 45651, backupOsc = 45652;
+        auto main = std::make_unique<FakeApp>();
+        FakeApp backup (backupHttp, backupOsc);
+        main->set ("/wfs/pair/sending", 1);
+        backup.set ("/wfs/pair/sending", 0);
+        backup.set ("/wfs/input/1/attenuation", -12.0);     // so that whose values a Track holds can be told
+
+        MasterProcessor master;
+        TrackProcessor track (cartesian());
+        master.prepareToPlay (48000.0, 512);
+        track.prepareToPlay (48000.0, 512);
+        const auto backupAt = "127.0.0.1:" + juce::String (backupOsc) + ":" + juce::String (backupHttp);
+        check (master.connectToApp ("127.0.0.1", FakeApp::oscPort, FakeApp::httpPort, 45643, backupAt), "connects, with a backup");
+        check (eventually ([&] { return std::abs (getParam (track, "attenuation") + 6.0f) < 0.01f; }) && master.getFeedbackSource() == 0,
+               "the values are those of the main, which sends");
+        check (master.getConnectionStatus() == "Connected (the main sends)", "and the status says so (" + master.getConnectionStatus() + ")");
+
+        setParam (track, "positionX", 5.0f);
+        check (eventually ([&] { return main->count ("/wfs/input/positionX 1") > 0 && backup.count ("/wfs/input/positionX 1") > 0; }),
+               "a move goes to both");
+        check (std::abs (main->last ("/wfs/input/positionX 1") - 5.0f) < 0.01f && std::abs (backup.last ("/wfs/input/positionX 1") - 5.0f) < 0.01f,
+               "the same to each");
+
+        // A hand over: the main holds, the backup sends
+        main->set ("/wfs/pair/sending", 0);
+        backup.set ("/wfs/pair/sending", 1);
+        check (eventually ([&] { return master.getFeedbackSource() == 1; }, 9000), "the backup sends now: values are taken from it");
+        check (eventually ([&] { return std::abs (getParam (track, "attenuation") + 12.0f) < 0.01f; }), "and they are the backup's");
+        check (eventually ([&] { return backup.isListening ("/wfs/input/1/attenuation"); }), "which is subscribed to");
+        backup.change ("/wfs/input/1/attenuation", -20.0f);
+        check (eventually ([&] { return std::abs (getParam (track, "attenuation") + 20.0f) < 0.05f; }), "its changes arrive");
+        main->change ("/wfs/input/1/attenuation", -30.0f);
+        pump (500);
+        check (std::abs (getParam (track, "attenuation") + 20.0f) < 0.05f, "the main's no longer do");
+        setParam (track, "positionX", 6.0f);
+        check (eventually ([&] { return std::abs (main->last ("/wfs/input/positionX 1") - 6.0f) < 0.01f
+                                     && std::abs (backup.last ("/wfs/input/positionX 1") - 6.0f) < 0.01f; }),
+               "moves still go to both");
+
+        // And back
+        backup.set ("/wfs/pair/sending", 0);
+        main->set ("/wfs/pair/sending", 1);
+        check (eventually ([&] { return master.getFeedbackSource() == 0; }, 9000), "handed back: values are the main's again");
+
+        // The main dies; the backup takes over
+        backup.set ("/wfs/pair/sending", 1);
+        main.reset();
+        check (eventually ([&] { return master.getFeedbackSource() == 1; }, 12000), "the main gone, the backup sending: values are taken from the backup");
+        check (eventually ([&] { return master.getConnectionStatus() == "Connected (the backup sends)"; }), "and the status says so");
+        setParam (track, "positionX", 7.0f);
+        check (eventually ([&] { return std::abs (backup.last ("/wfs/input/positionX 1") - 7.0f) < 0.01f; }), "a move reaches the backup");
+
+        const int ms = millisecondsFor ([&] { master.disconnectFromApp(); });
+        check (ms < 2500, "disconnecting does not wait long for the watcher (" + juce::String (ms) + " ms)");
+
+        // A backup that is not half of a pair (an older WFS-DIY): the main is listened to, as before
+        FakeApp plain;
+        backup.remove ("/wfs/pair/sending");
+        check (master.connectToApp ("127.0.0.1", FakeApp::oscPort, FakeApp::httpPort, 45643, backupAt), "connects to two that say nothing of a pair");
+        pump (5000);
+        check (master.getFeedbackSource() == 0, "and stays with the first one");
+        master.disconnectFromApp();
     }
 
     void secondTrack()
@@ -761,7 +837,7 @@ namespace
         {
             MasterProcessor master;
             master.getStateInformation (old);
-            master.setConnectionSettings ({ "192.168.1.20", 9000, 9005, 0 });
+            master.setConnectionSettings ({ "192.168.1.20", 9000, 9005, 0, "192.168.1.21" });
             master.getStateInformation (saved);
         }
         MasterProcessor master;
@@ -772,25 +848,30 @@ namespace
             for (auto* child : editor->getChildren())
                 if (auto* field = dynamic_cast<juce::TextEditor*> (child))
                     texts.add (field->getText());
-            texts.removeRange (4, texts.size());     // the profile's own come after
+            texts.removeRange (5, texts.size());     // the profile's own come after
             return texts.joinIntoString (" ");
         };
-        const auto* theDefaults = "127.0.0.1 8000 5005 4001";
+        // The host, the backup host (none), then the three ports
+        const auto* theDefaults = "127.0.0.1  8000 5005 4001";
         check (fields() == theDefaults, "a new Master shows the defaults (" + fields() + ")");
         master.setStateInformation (saved.getData(), (int) saved.getSize());
         const auto where = master.getConnectionSettings();
-        check (where.host == "192.168.1.20" && where.oscPort == 9000 && where.httpPort == 9005 && where.admRxPort == 0,
-               "the address and ports come back with the project");
-        check (eventually ([&] { return fields() == "192.168.1.20 9000 9005 0"; }, 1000), "...into an editor that is open (" + fields() + ")");
+        check (where.host == "192.168.1.20" && where.oscPort == 9000 && where.httpPort == 9005 && where.admRxPort == 0
+                   && where.backupHost == "192.168.1.21",
+               "the address, the backup's and the ports come back with the project");
+        check (eventually ([&] { return fields() == "192.168.1.20 192.168.1.21 9000 9005 0"; }, 1000),
+               "...into an editor that is open (" + fields() + ")");
         editor.reset (master.createEditor());
-        check (fields() == "192.168.1.20 9000 9005 0", "...and one opened later");
+        check (fields() == "192.168.1.20 192.168.1.21 9000 9005 0", "...and one opened later");
         for (auto* child : editor->getChildren())
             if (auto* field = dynamic_cast<juce::TextEditor*> (child); field != nullptr && field->getText() == "9000")
                 field->setText ("9100");
         pump (50);
-        check (master.getConnectionSettings().oscPort == 9100, "a port typed is kept");
+        check (master.getConnectionSettings().oscPort == 9100 && master.getConnectionSettings().backupHost == "192.168.1.21",
+               "a port typed is kept, and the backup's address with it");
         master.setStateInformation (old.getData(), (int) old.getSize());
-        check (master.getConnectionSettings().host == "127.0.0.1", "another project brings its own");
+        check (master.getConnectionSettings().host == "127.0.0.1" && master.getConnectionSettings().backupHost.isEmpty(),
+               "another project brings its own, and no backup when it has none");
     }
 
     void switchedOff()
@@ -932,6 +1013,7 @@ int main (int argc, char** argv)
     }
 
     initialValues();
+    twoProcessors();
     secondTrack();
     azimuthZero();
     sourcePort();

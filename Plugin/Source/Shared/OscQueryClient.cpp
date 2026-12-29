@@ -77,8 +77,40 @@ namespace wfs::plugin
             port = currentHttpPort;
         }
 
+        return httpGetFrom (host, port, pathAndQuery, outBody, &cancelled, 2000, 3000);
+    }
+
+    bool OscQueryClient::fetchValueFrom (const juce::String& host, int httpPort, const juce::String& oscPath,
+                                         juce::var& outValue, int connectMs, int readMs, const std::atomic<bool>* cancel)
+    {
+        juce::String body;
+        if (! httpGetFrom (host, httpPort, oscPath + "?VALUE", body, cancel, connectMs, readMs))
+            return false;
+
+        // {"VALUE":[x]} or the bare [x]
+        const auto json = juce::JSON::parse (body);
+        const auto* values = json.isArray() ? json.getArray() : json["VALUE"].getArray();
+        if (values == nullptr || values->isEmpty())
+            return false;
+
+        outValue = values->getFirst();
+        return true;
+    }
+
+    bool OscQueryClient::answersAt (const juce::String& host, int httpPort, int connectMs, int readMs,
+                                    const std::atomic<bool>* cancel)
+    {
+        juce::String body;
+        return httpGetFrom (host, httpPort, "/?HOST_INFO", body, cancel, connectMs, readMs);
+    }
+
+    bool OscQueryClient::httpGetFrom (const juce::String& host, int port, const juce::String& pathAndQuery,
+                                      juce::String& outBody, const std::atomic<bool>* cancel, int connectMs, int readMs)
+    {
+        const auto isCancelled = [cancel] { return cancel != nullptr && cancel->load(); };
+
         juce::StreamingSocket socket;
-        if (cancelled.load() || ! socket.connect (host, port, 2000))
+        if (isCancelled() || ! socket.connect (host, port, connectMs))
             return false;
 
         const juce::String request =
@@ -99,11 +131,11 @@ namespace wfs::plugin
 
         juce::MemoryBlock raw;
         char buffer[4096];
-        const juce::uint32 deadline = juce::Time::getMillisecondCounter() + 3000;
+        const juce::uint32 deadline = juce::Time::getMillisecondCounter() + static_cast<juce::uint32> (readMs);
 
         while (juce::Time::getMillisecondCounter() < deadline)
         {
-            if (cancelled.load())
+            if (isCancelled())
                 return false;
             const int ready = socket.waitUntilReady (true, 100);
             if (ready < 0)

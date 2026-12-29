@@ -38,6 +38,8 @@ namespace wfs::plugin
 
         juce::Label       hostLabel        { {}, "Host:" };
         juce::TextEditor  hostEditor;
+        juce::Label       backupLabel      { {}, "Backup host (optional):" };
+        juce::TextEditor  backupEditor;
         juce::Label       udpLabel         { {}, "OSC send port (Tx):" };
         juce::TextEditor  udpEditor;
         juce::Label       httpLabel        { {}, "OSCQuery HTTP port:" };
