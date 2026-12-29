@@ -51,8 +51,22 @@ public:
         loadCompleteConfig reads the project's own: the same merge, section by
         section, which keeps every node of the tree in place (the tabs hold
         on to them). The project folder stays what it is. For the show a
-        processor takes from the other one of a pair (Network/Pair/, R5). */
-    bool loadCompleteConfigFromFolder (const juce::File& folder);
+        processor takes from the other one of a pair (Network/Pair/, R5).
+        Without `withAudioPatch` the file's patch is left out: the rows this
+        computer has stay with their channels, which the channel lists carry
+        by number (a patch from a file lands by position). */
+    bool loadCompleteConfigFromFolder (const juce::File& folder, bool withAudioPatch = true);
+
+    /** The state in memory is no longer what this folder's files hold, and was
+        not read from them: the system config is not auto-saved into it until
+        the show is loaded from it or stored into it. For a show taken from the
+        other processor of a pair: its channel list written alone, beside this
+        folder's own inputs.xml, is a project that no longer opens. */
+    void holdAutoSaves() { systemConfigSynced = false; }
+
+    /** A name no file can carry on Windows: a forbidden character, or a device
+        name (NUL, COM1...) whatever follows its first dot. */
+    static bool isReservedFileName (const juce::String& name);
 
     /** A file of the show was written, or removed, by this manager. For the
         other processor of a pair (Network/Pair/, stage R4), which keeps its
@@ -829,6 +843,9 @@ private:
     // folder (loaded from it, or explicitly saved to it). Gates autoSaveSystemConfig
     // so background saves can't clobber a config the user hasn't loaded yet.
     bool systemConfigSynced = false;
+
+    // For the time of loadCompleteConfigFromFolder (..., false): the files' audio patch is not applied
+    bool leavingAudioPatchOut = false;
 
     bool areFilesReadable (const juce::Array<juce::File>& files);
 

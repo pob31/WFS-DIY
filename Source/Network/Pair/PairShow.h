@@ -264,7 +264,54 @@ inline void applyDifferences (juce::ValueTree live, const juce::ValueTree& incom
         return out;
     };
 
-    if (names (live) != names (incoming))
+    // THE ROOT AND ITS SECTIONS KEEP THEIR NODES. The tabs took hold of them
+    // when they were made (Config, Inputs, Outputs...) and never look for
+    // them again: a section swapped for a copy would leave them showing the
+    // one that is gone. There, a piece the other computer has more is added,
+    // one it has not is left, and the ones both have are gone into. (Two
+    // versions of the app; the channels themselves are the same by now.)
+    const bool sameChildren = names (live) == names (incoming);
+    const bool heldByTabs = ! live.getParent().isValid() || ! live.getParent().getParent().isValid();
+
+    if (! sameChildren && heldByTabs)
+    {
+        juce::StringArray seen;
+
+        for (const auto& child : incoming)
+        {
+            if (isAPartOfThisComputer (child))
+                continue;
+
+            const auto name = nameOf (child);
+            int place = 0;
+            for (const auto& earlier : seen)
+                if (earlier == name)
+                    ++place;
+            seen.add (name);
+
+            juce::ValueTree mine;
+            for (const auto& candidate : live)
+                if (! isAPartOfThisComputer (candidate) && nameOf (candidate) == name && place-- == 0)
+                {
+                    mine = candidate;
+                    break;
+                }
+
+            if (mine.isValid())
+            {
+                applyDifferences (mine, child, takePatch, applied);
+            }
+            else
+            {
+                auto piece = child.createCopy();
+                keepThisComputers (piece, {}, takePatch);
+                live.appendChild (piece, nullptr);
+                applied.note (piece, "(added)");
+                ++applied.reshaped;
+            }
+        }
+    }
+    else if (! sameChildren)
     {
         // The other computer's pieces, with this computer's own rows put
         // back where it had the same piece, and none where it had not
@@ -311,7 +358,7 @@ inline void applyDifferences (juce::ValueTree live, const juce::ValueTree& incom
 
     // The same children in the same order: each with its own
     int liveIndex = 0, incomingIndex = 0;
-    while (liveIndex < live.getNumChildren() && incomingIndex < incoming.getNumChildren())
+    while (sameChildren && liveIndex < live.getNumChildren() && incomingIndex < incoming.getNumChildren())
     {
         auto liveChild = live.getChild (liveIndex);
         const auto incomingChild = incoming.getChild (incomingIndex);

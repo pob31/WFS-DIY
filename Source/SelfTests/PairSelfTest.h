@@ -675,6 +675,42 @@ inline void runShow (const Check& check)
                "a replaced part keeps this computer's own rows where it had them, and takes none of the other's");
     }
 
+    // The root and its sections stay the nodes they are, whatever the other
+    // computer's show has more or less of them: the tabs hold on to them
+    {
+        auto mine = build (2, 1.0, 2, "0,1;1,0");
+        auto theirs = build (2, 4.0, 0, "1,0;0,1");
+        juce::ValueTree newSection ("Shapes"), newPart ("Clock"), onlyMine ("Legacy");
+        newSection.setProperty ("count", 3, nullptr);
+        newPart.setProperty ("rate", 25, nullptr);
+        theirs.appendChild (newSection, nullptr);
+        theirs.getChildWithName ("Config").appendChild (newPart, nullptr);
+        mine.appendChild (onlyMine, nullptr);
+
+        const auto configBefore = mine.getChildWithName ("Config");
+        const auto inputsBefore = mine.getChildWithName ("Inputs");
+        const auto stageBefore = configBefore.getChildWithName ("Stage");
+        const auto p = Show::pack (theirs);
+        const auto incoming = Show::unpack (p.getData(), p.getSize());
+
+        Show::Applied applied;
+        Show::applyDifferences (mine, incoming, true, applied);
+        check (mine.getChildWithName ("Config") == configBefore && mine.getChildWithName ("Inputs") == inputsBefore
+                   && configBefore.getParent() == mine && stageBefore.getParent() == configBefore
+                   && mine.getChildWithName ("Legacy").isValid(),
+               "a show with other sections leaves this one's sections the nodes they were");
+        check (applied.reshaped == 2 && Show::sameValue (mine.getChildWithName ("Shapes")["count"], 3)
+                   && Show::sameValue (configBefore.getChildWithName ("Clock")["rate"], 25)
+                   && Show::sameValue (positionOf (mine, 2)["inputPositionX"], 6.0)
+                   && mine.getChildWithName ("AudioPatch").getChildWithName ("InputPatch")["patchData"].toString() == "1,0;0,1"
+                   && Show::sameValue (configBefore.getChildWithName ("UI")["colorScheme"], 2),
+               "the sections it has more are added, the values of the ones both have are taken, and the patch when set to");
+
+        Show::Applied again;
+        Show::applyDifferences (mine, incoming, true, again);
+        check (again.values == 0 && again.reshaped == 0, "and taken again it writes nothing");
+    }
+
     // Other channels: another layout, and the show is taken whole, keeping the computer's own
     {
         auto more = build (4, 5.0, 0, "1,0,0;0,1,0");

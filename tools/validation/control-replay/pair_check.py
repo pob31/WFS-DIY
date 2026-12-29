@@ -94,7 +94,7 @@ from pathlib import Path
 
 import common
 from remote_tablet_mock import MockTablet, OSC_TARGET_PORT, add_remote_target, find_dump
-from unattended_check import LOG_DIR, NO_DEVICE, SETTINGS, write_settings
+from unattended_check import LOG_DIR, NO_DEVICE, SETTINGS, set_value, write_settings
 
 PORT = 8102          # not the default 8002: a real pair may be running there
 LINK_VERSION = 1
@@ -1377,6 +1377,7 @@ def main() -> int:
             peer = Peer(as_main=False)
             show_xml = None
             show_more_xml = None        # the same show with a ninth input, as the app itself sends it
+            show_gap_xml = None         # and with its input 2 removed: the number stays a gap
             wfs_main = show_with_tablet()
             run = Run(exe, as_main, wfs=wfs_main, ai=True)
             try:
@@ -1435,6 +1436,15 @@ def main() -> int:
                       f"({len(got)} show(s), {got[-1][0].count('<Input ') if got else 0} inputs)")
                 if len(got) >= 3 and got[-1][0].count("<Input ") == 9:
                     show_more_xml = got[-1][0]
+
+                # A channel removed: the show goes again, with a gap where its number was
+                run.app.tool_confirmed("input_delete", {"input_id": 2})
+                got = wait_seats(peer, 4, 10.0)
+                ok = len(got) >= 4 and got[-1][0].count("<Input ") == 8 and '<Input id="2"' not in got[-1][0]
+                check(ok, f"seat (main): a channel removed here, the show goes again, without its input 2 "
+                          f"({len(got)} show(s), {got[-1][0].count('<Input ') if got else 0} inputs)")
+                if ok:
+                    show_gap_xml = got[-1][0]
             finally:
                 run.end()
                 peer.close()
@@ -1469,6 +1479,14 @@ def main() -> int:
                     time.sleep(0.1)
                 check(named(peer, "realign") and named(peer, "realign")[0][2] == "linked",
                       f"seat (backup): linked and following, it asks the main for its show ({named(peer, 'realign')[:1]})")
+
+                # A main that sends none (it was not leading yet for its own
+                # message thread, and dropped the ask): asked again
+                deadline = time.monotonic() + 6.0
+                while len(named(peer, "realign")) < 2 and time.monotonic() < deadline:
+                    time.sleep(0.1)
+                check(len(named(peer, "realign")) >= 2 and named(peer, "realign")[1][2] == "no show came for the last asking",
+                      f"seat (backup): no show came, and it asks again ({[a[2] for a in named(peer, 'realign')]})")
 
                 if show_xml is not None:
                     # The same show, in parts of 1500 bytes: in step
@@ -1559,6 +1577,62 @@ def main() -> int:
                 run.end()
                 if peer is not None:
                     peer.close()
+
+            # Closed with the main's nine inputs in memory: its own folder is
+            # still one show. The system config saved at exit used to put the
+            # main's channel list beside this folder's inputs.xml, a project
+            # that no longer opens.
+            if show_more_xml is not None:
+                project = wfs.parent
+                listed = re.search(r"<InputChannelList>(.*?)</InputChannelList>", (project / "system.xml").read_text(encoding="utf-8"), re.S)
+                n_listed = listed.group(1).count("<Ch ") if listed else -1
+                n_inputs = (project / "inputs.xml").read_text(encoding="utf-8").count("<Input ")
+                check(n_listed == n_inputs,
+                      f"seat (backup): closed after a show with other channels was taken, its folder still holds one show "
+                      f"({n_listed} channels listed in system.xml, {n_inputs} in inputs.xml)")
+
+            # As BACKUP THAT KEEPS ITS OWN PATCH: the main removed a channel.
+            # Each channel keeps the hardware input it had here.
+            if show_gap_xml is not None:
+                ran += 1
+                peer = None
+                SETTINGS.write_text(set_value(SETTINGS.read_text(encoding="utf-8"), "pairTakePatch", "0"), encoding="utf-8")
+                wfs = show_with_tablet()
+                run = Run(exe, as_backup, wfs=wfs, ai=True)
+                try:
+                    run.app.wait_for_mcp()
+                    run.app.wait_for_oscquery()
+                    peer = Peer(as_main=True)
+                    check(peer.connect(), "seat (own patch): it dials its main")
+                    peer.wait_frame("/pair/hello")
+                    peer.hello("main", sending=1, fresh=0)
+                    peer.beating = True
+                    check(run.wait("Pair: gate closed"), "seat (own patch): follows")
+                    n = send_show(peer, 1, show_gap_xml)
+                    check(run.wait("Pair: the other computer's show taken whole", 15.0),
+                          "seat (own patch): the main's show without input 2 is taken whole")
+                    check(run.wait("Pair: this computer's show files are left as they were"),
+                          "seat (own patch): and its own show files are left alone until the show is stored")
+
+                    # The main stores: this one stores too, and its files say what it holds
+                    peer.send("/pair/cmd", n, "store", "golden-project", "system.xml", "network.xml", "inputs.xml",
+                              "outputs.xml", "reverbs.xml", "effects.xml")
+                    n += 1
+                    check(run.wait("Pair: stored as the other computer did", 10.0), "seat (own patch): the main stores, and so does this one")
+                    text = (wfs.parent / "system.xml").read_text(encoding="utf-8")
+                    listed = re.search(r"<InputChannelList>(.*?)</InputChannelList>", text, re.S)
+                    order = re.findall(r'<Ch n="(\d+)"', listed.group(1)) if listed else []
+                    patch = re.search(r'<InputPatch[^>]*patchData="([^"]*)"', text)
+                    rows = patch.group(1).split(";") if patch else []
+                    hardware = {ch: [i + 1 for i, v in enumerate(row.split(",")) if v == "1"] for ch, row in zip(order, rows)}
+                    check(order == ["1", "3", "4", "5", "6", "7", "8", "9"]
+                          and all(hardware.get(c) == [int(c)] for c in ("1", "3", "4", "5", "6", "7", "8")),
+                          f"seat (own patch): each channel is still on the hardware input it had here ({hardware})")
+                finally:
+                    run.end()
+                    if peer is not None:
+                        peer.close()
+                    write_settings(base, device, None, open_last=False)
 
         if wanted("processing"):
             def cmds(p, name):

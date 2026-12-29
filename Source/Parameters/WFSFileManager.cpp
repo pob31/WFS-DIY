@@ -411,6 +411,11 @@ juce::File WFSFileManager::getNamedXmlFile (const juce::File& folder, const juce
     return file.getParentDirectory() == folder ? file : juce::File();
 }
 
+bool WFSFileManager::isReservedFileName (const juce::String& name)
+{
+    return isUnwritableOnWindows (name);
+}
+
 juce::String WFSFileManager::describeUnusableName (const juce::String& itemName)
 {
     return LOC (isUnwritableOnWindows (itemName) ? "fileManager.errors.reservedSnapshotName"
@@ -646,12 +651,13 @@ bool WFSFileManager::loadCompleteConfig()
     return success;
 }
 
-bool WFSFileManager::loadCompleteConfigFromFolder (const juce::File& folder)
+bool WFSFileManager::loadCompleteConfigFromFolder (const juce::File& folder, bool withAudioPatch)
 {
     // The project folder for the time of the load, and nothing else of it:
     // whether memory matches the project's own files is what it was
     const juce::ScopedValueSetter<juce::File> elsewhere (projectFolder, folder);
     const juce::ScopedValueSetter<bool> asItWas (systemConfigSynced, systemConfigSynced);
+    const juce::ScopedValueSetter<bool> patchOut (leavingAudioPatchOut, ! withAudioPatch);
 
     // The six files were written together, from one state, a moment ago:
     // there is no pair of them to check against each other
@@ -1018,8 +1024,10 @@ bool WFSFileManager::importSystemConfig (const juce::File& file)
         appliedSomething = true;
     }
 
+    // (left out for a show taken from the other processor of a pair that keeps
+    // its own patch: applyConfigSection has carried each row with its channel)
     auto audioPatchTree = loadedState.getChildWithName (AudioPatch);
-    if (audioPatchTree.isValid())
+    if (audioPatchTree.isValid() && ! leavingAudioPatchOut)
     {
         applyAudioPatchSection (audioPatchTree);
         appliedSomething = true;

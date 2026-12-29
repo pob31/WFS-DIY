@@ -15210,7 +15210,7 @@ void MainComponent::pairShowFileChanged (const juce::File& file, bool removed)
     if (folder == juce::File() || ! file.isAChildOf (folder))
         return;     // an export somewhere else: not the show's
 
-    const auto path = file.getRelativePathFrom (folder).replaceCharacter ('\\', '/');
+    const auto path = pairPathIn (file, folder);
 
     // A snapshot: its file goes whole, packed
     if (path.startsWith ("snapshots/") && path.endsWithIgnoreCase (".xml"))
@@ -15249,7 +15249,7 @@ void MainComponent::pairShowFileChanged (const juce::File& file, bool removed)
 
 void MainComponent::pairSendSnapshotFile (const juce::File& file, bool removed)
 {
-    const auto path = file.getRelativePathFrom (parameters.getFileManager().getProjectFolder()).replaceCharacter ('\\', '/');
+    const auto path = pairPathIn (file, parameters.getFileManager().getProjectFolder());
     juce::MemoryBlock packed;
 
     if (! removed)
@@ -15283,11 +15283,27 @@ void MainComponent::pairSendSnapshotFile (const juce::File& file, bool removed)
     });
 }
 
+juce::String MainComponent::pairPathIn (const juce::File& file, const juce::File& folder)
+{
+    // As both computers name it: forward slashes, and "snapshots" as the app
+    // writes it (a folder renamed "Snapshots" is the same one on Windows and
+    // on a Mac, and its files were never listed)
+    auto path = file.getRelativePathFrom (folder).replaceCharacter ('\\', '/');
+    if (path.startsWithIgnoreCase ("snapshots/"))
+        path = "snapshots/" + path.substring (10);
+    return path;
+}
+
 bool MainComponent::isAPairSnapshotPath (const juce::String& path)
 {
     // A snapshot's file, inside the show's folder: no step of the path that
-    // leads out of it ("A..B.xml" is a name like any other)
+    // leads out of it ("A..B.xml" is a name like any other), and none that
+    // Windows reads as a device (on Windows 10 "COM1.xml" opens the port)
     const auto steps = juce::StringArray::fromTokens (path, "/", "");
+    for (const auto& step : steps)
+        if (WFSFileManager::isReservedFileName (step))
+            return false;
+
     return path.startsWith ("snapshots/") && path.endsWithIgnoreCase (".xml") && path.length() < 512
         && ! steps.contains ("..") && ! steps.contains (".") && ! steps.contains ("") && ! path.containsAnyOf (":\\");
 }
@@ -15296,6 +15312,12 @@ juce::String MainComponent::pairPrintOf (const juce::File& file)
 {
     // Read again only when the file is not what it was
     const auto key = file.getFullPathName();
+    if (! file.existsAsFile())
+    {
+        pairPrints.erase (key);     // a name the other computer has and this one has not: nothing to keep
+        return {};
+    }
+
     const auto size = file.getSize();
     const auto modified = file.getLastModificationTime().toMilliseconds();
     auto& kept = pairPrints[key];
@@ -15310,7 +15332,7 @@ juce::String MainComponent::pairPrintOf (const juce::File& file)
     return kept.print;
 }
 
-bool MainComponent::pairTakeShowWhole (juce::ValueTree incoming)
+MainComponent::PairTake MainComponent::pairTakeShowWhole (juce::ValueTree incoming, bool takePatch)
 {
     // THE APP'S OWN WAY OF OPENING A SHOW, and no other: the six section
     // files, merged into the state one by one, which keeps every node of the
@@ -15323,15 +15345,35 @@ bool MainComponent::pairTakeShowWhole (juce::ValueTree incoming)
     WFSFileManager scratchFiles (scratchState);
     scratchState.replaceState (incoming);
 
+    PairTake take;
     const auto folder = juce::File::getSpecialLocation (juce::File::tempDirectory)
                             .getChildFile ("wfs-pair-show-" + juce::String::toHexString (juce::Random::getSystemRandom().nextInt64()));
     if (! folder.createDirectory())
-        return false;
+    {
+        take.why = "no room to write it down in " + folder.getParentDirectory().getFullPathName();
+        return take;
+    }
 
     scratchFiles.setProjectFolder (folder);
-    const bool ok = scratchFiles.saveCompleteConfig() && parameters.getFileManager().loadCompleteConfigFromFolder (folder);
+
+    if (! scratchFiles.saveCompleteConfig())
+    {
+        take.why = scratchFiles.getLastError();
+    }
+    else
+    {
+        // From here on the state may hold a part of it, whatever comes back.
+        // A computer that keeps its own patch takes none from the files: the
+        // channel lists carry each row with its channel, by number, and the
+        // file's rows would then land on them by position.
+        take.applied = true;
+        take.ok = parameters.getFileManager().loadCompleteConfigFromFolder (folder, takePatch);
+        if (! take.ok)
+            take.why = parameters.getFileManager().getLastError();
+    }
+
     folder.deleteRecursively();
-    return ok;
+    return take;
 }
 
 void MainComponent::applyPairSwitches (int flags)
@@ -15483,7 +15525,11 @@ void MainComponent::pollPairSeat()
     // slow to get to the leader's hello (it is opening its show), and until
     // it has, what the leader sends it is not taken.
     if (following && ! pairWasFollowing)
+    {
+        pairAsksUnanswered = 0;
+        pairTakesFailed = 0;
         pairAskRealign ("linked");
+    }
     pairWasFollowing = following;
 
     if (pairSeatWanted && static_cast<juce::int32> (now - pairSeatDueMs) >= 0)
@@ -15526,12 +15572,24 @@ void MainComponent::pollPairSeat()
         pairGapsSeen = gaps;
         pairBreaksSeen = breaks;
 
+        // AN ASK THAT BROUGHT NO SHOW IS ASKED AGAIN. The other machine drops
+        // it when it is not yet leading for its own message thread (it was
+        // opening its show when the link came up), and counts it all the
+        // same: nothing here would ever tell. Two seconds apart, then thirty.
+        if (pairSeatAwaited && pairRealignWhy.isEmpty() && status.linked
+            && now - pairRealignAskedMs > (pairAsksUnanswered < 5 ? 2000u : 30000u))
+            pairRealignWhy = "no show came for the last asking";
+
         if (pairRealignWhy.isNotEmpty() && status.linked && now - pairRealignAskedMs > 2000)
         {
             const auto why = pairRealignWhy;
             pairRealignWhy.clear();
             pairRealignAskedMs = now;
-            WFSLogger::getInstance().logInfo ("Pair: asking the other computer for its show (" + why + ")");
+            if (pairSeatAwaited)
+                ++pairAsksUnanswered;
+            pairSeatAwaited = true;
+            if (pairAsksUnanswered <= 5 || pairAsksUnanswered % 10 == 0)
+                WFSLogger::getInstance().logInfo ("Pair: asking the other computer for its show (" + why + ")");
             pairManager.sendCommand ("/pair/cmd", [&why] (juce::OSCMessage& m)
             {
                 m.addString ("realign");
@@ -15541,6 +15599,8 @@ void MainComponent::pollPairSeat()
     }
     else
     {
+        pairSeatAwaited = false;
+        pairAsksUnanswered = 0;
         pairRealignWhy.clear();
         pairGapsSeen = pairManager.getStreamGapsTotal();
         pairBreaksSeen = pairManager.getStreamBreaksTotal();
@@ -15625,6 +15685,8 @@ void MainComponent::applyPairSeat (const juce::OSCMessage& message)
     auto incoming = Pair::Show::unpack (pairSeatParts.getData(), pairSeatParts.getSize());
     pairSeatParts.reset();
     pairSeatNextPart = 0;
+    pairSeatAwaited = false;        // the show that was asked for
+    pairAsksUnanswered = 0;
 
     auto& state = parameters.getValueTreeState();
     auto live = state.getState();
@@ -15651,18 +15713,62 @@ void MainComponent::applyPairSeat (const juce::OSCMessage& message)
             // change of the channel counts)
             Pair::Show::keepThisComputers (incoming, live, takePatch);
 
-            if (pairTakeShowWhole (incoming))
+            // Not an operator's edits: as for a project that opens, or every
+            // item it sets reads as modified in the Scope window
+            auto& tracker = parameters.getDirtyTracker();
+            tracker.beginSuppression();
+            const auto take = pairTakeShowWhole (incoming, takePatch);
+
+            // The merge keeps what a file does not say: with the channels now
+            // the same, the rest is made the same value by value
+            Pair::Show::Applied rest;
+            const bool same = take.ok && Pair::Show::sameLayout (live, incoming);
+            if (same)
+                Pair::Show::applyDifferences (live, incoming, takePatch, rest);
+
+            if (take.applied)
             {
+                // Also for a show that came in part: its channel counts are in
+                // the tree, and the engine has to follow them all the same
+                if (calculationEngine != nullptr)
+                    calculationEngine->forgetOpenOutputs();
                 state.enforceAllSharedClusterInvariants();
                 handleConfigReloaded();
                 state.clearAllUndoHistories();
-                WFSLogger::getInstance().logInfo ("Pair: the other computer's show taken whole: its channels are not the ones this computer had");
+            }
+            tracker.endSuppressionAndClear();
+
+            // This computer's own show files are what they were: a system
+            // config auto-saved now would put the other show's channel list
+            // beside this folder's inputs.xml, and the project would no longer
+            // open. They change when the show is stored (here, or on the other
+            // computer for a folder of the same name).
+            if (take.applied && parameters.getFileManager().hasValidProjectFolder()
+                && parameters.getFileManager().isSystemConfigSynced())
+            {
+                parameters.getFileManager().holdAutoSaves();
+                WFSLogger::getInstance().logInfo ("Pair: this computer's show files are left as they were; its system config and patch are not "
+                                                  "auto-saved until the show is stored");
+            }
+
+            if (! take.ok)
+            {
+                WFSLogger::getInstance().logWarning ("Pair: the other computer's show could not be taken"
+                                                     + juce::String (take.applied ? " whole: " : ": ") + take.why);
+                if (++pairTakesFailed <= 2)
+                    pairAskRealign ("its show could not be taken");
+                if (! take.applied)
+                    return;
             }
             else
             {
-                WFSLogger::getInstance().logWarning ("Pair: the other computer's show could not be taken: "
-                                                     + parameters.getFileManager().getLastError());
-                return;
+                pairTakesFailed = 0;
+                WFSLogger::getInstance().logInfo ("Pair: the other computer's show taken whole: its channels are not the ones this computer had"
+                                                  + (same ? (rest.values + rest.reshaped > 0
+                                                                ? "; " + juce::String (rest.values + rest.reshaped) + " more value(s) made the same: "
+                                                                      + rest.examples.joinIntoString ("; ")
+                                                                : juce::String())
+                                                          : juce::String ("; the channels still differ")));
             }
         }
         else
@@ -15709,11 +15815,21 @@ void MainComponent::applyPairSeat (const juce::OSCMessage& message)
         applyPairProcessing ((bits & (1 << 20)) != 0);
     }
 
-    if (pairLeaderFolder != pairShowFolderName() && ! pairFolderSaid)
+    if (pairLeaderFolder != pairShowFolderName())
     {
+        // Another show's folder is not written into: not by a store, not by a
+        // snapshot file, and not by the auto-save of the system config either,
+        // now that the state is the other computer's show
+        auto& files = parameters.getFileManager();
+        const bool held = files.hasValidProjectFolder() && files.isSystemConfigSynced();
+        if (held)
+            files.holdAutoSaves();
+
+        if (! pairFolderSaid || held)
+            WFSLogger::getInstance().logWarning ("Pair: the other computer's show folder is \"" + pairLeaderFolder + "\", this one's is \""
+                                                 + pairShowFolderName() + "\": its snapshot files and its stores are not taken here"
+                                                 + (held ? ", and this folder's system config is not auto-saved until the show is stored here" : ""));
         pairFolderSaid = true;
-        WFSLogger::getInstance().logWarning ("Pair: the other computer's show folder is \"" + pairLeaderFolder + "\", this one's is \""
-                                             + pairShowFolderName() + "\": its snapshot files and its stores are not taken here");
     }
     else if (pairLeaderFolder == pairShowFolderName())
     {
@@ -15730,7 +15846,7 @@ void MainComponent::pairSendSnapshotList()
     juce::StringArray paths, prints;
     for (const auto& file : folder.getChildFile ("snapshots").findChildFiles (juce::File::findFiles, true, "*.xml"))
     {
-        const auto path = file.getRelativePathFrom (folder).replaceCharacter ('\\', '/');
+        const auto path = pairPathIn (file, folder);
         if (! isAPairSnapshotPath (path) || paths.size() >= 2000)
             continue;
         paths.add (path);
@@ -15775,7 +15891,7 @@ void MainComponent::applyPairSnapshotList (const juce::OSCMessage& message)
 
     int onlyHere = 0;
     for (const auto& file : folder.getChildFile ("snapshots").findChildFiles (juce::File::findFiles, true, "*.xml"))
-        if (! theirs.contains (file.getRelativePathFrom (folder).replaceCharacter ('\\', '/')))
+        if (! theirs.contains (pairPathIn (file, folder)))
             ++onlyHere;
 
     if (onlyHere > 0)
@@ -20848,6 +20964,10 @@ void MainComponent::startAudioEngine()
     {
         processingEnabled = false;
         processingToggle.setToggleState(false, juce::dontSendNotification);
+        // The System Config tab's button with it, as when a change of the
+        // channel counts stops processing: left saying ON, its next start
+        // (the operator's, or the other processor of a pair's) did nothing
+        parameters.setConfigParam("ProcessingEnabled", false);
     }
 
     // Build shared input buffers, reverb feed thread, and binaural wiring.

@@ -497,7 +497,12 @@ private:
     juce::uint32 pairSeatDueMs = 0;
     juce::String pairSeatWhy;
     bool pairWasFollowing = false;          // linked and following at the last look
-    bool pairTakeShowWhole (juce::ValueTree incoming);
+    bool pairSeatAwaited = false;           // asked for the show, and none has come since: asked again
+    int pairAsksUnanswered = 0;             // how many times in a row
+    int pairTakesFailed = 0;                // shows that could not be taken, in a row: asked again twice, no more
+    struct PairTake { bool ok = false; bool applied = false; juce::String why; };
+    PairTake pairTakeShowWhole (juce::ValueTree incoming, bool takePatch);
+    static juce::String pairPathIn (const juce::File& file, const juce::File& folder);
     static bool isAPairSnapshotPath (const juce::String& path);
     juce::StringArray pairFilesWanted;      // snapshot files the other machine asked for, sent one a tick
     juce::uint32 pairSnapshotsRefreshMs = 0;    // when the lists that show the snapshots are looked at again; 0: not due
