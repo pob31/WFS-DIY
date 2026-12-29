@@ -12,7 +12,8 @@ Approved 2026-12-28. This file is the shared reference for the four repositories
 | R0 to R3 on macOS | checked on the Mac mini at `ce0e79c1` (2026-12-28): launch checks, pair self-test, `pair_check.py` |
 | A real pair | Mac mini as main, PC as backup, over the network (2026-12-29, `eeb45758` on `feature/redundancy-link-threads`): link, stream both ways, steps applied once, takeover when the main is killed, the restarted main follows |
 | R4 stream of local edits, both ways | built on `feature/redundancy-tree-mirror`, on top of the link fix (2026-12-29); the tree's shape is left to R5 |
-| R5 to R9, T2 to T4, PL1 | not started |
+| R5 seat, show check, in step | the seat and the snapshot files built on `feature/redundancy-seat` (2026-12-29); the summary and verdict, and the media files, still to do |
+| R6 to R9, T2 to T4, PL1 | not started |
 | G1 to G5 | not started; no edit in Go.dot before its 0.2.15 release |
 
 ## Context
@@ -208,7 +209,21 @@ Each stage is one PR against `main`. New code in `Source/Network/Pair/`; queue-l
 - Origin audit first: tag fade steps (`Source/Network/OSCParameterRamper.h`) and LFO writers with `OriginTagScope`; AutomOtion, tracking, hardware and file loads are tagged already.
 - Commands for `ArrayMuteState`, solo, snapshot store, Store Complete Config.
 
-**R5. Seat, show check, in step** (W1 seat, summary, verdict)
+**R5. Seat, show check, in step** (W1 seat, summary, verdict) - the seat built, as follows
+- `/pair/seat ,iiiisb`: counter, part, parts, bits (the ten array mutes, and the four mute and solo switches from bit 16), the show folder's name, the bytes. The leader's whole state tree as a show file's XML, packed (the fixture show: 138 kB of text, 5 kB packed), in parts of 1 MB. `Source/Network/Pair/PairShow.h`, pure.
+- The leader sends it: 300 ms after it finds itself leading a linked pair; when asked (`/pair/cmd realign <why>`); 500 ms after its show's shape changed or a show's files were opened on it.
+- The follower takes it, in its turn among the records:
+  - the same channels, of the same kinds, in the same order (`sameLayout`): only what differs is written, value by value. In step, nothing is written and the log says so. A part whose pieces differ (bands, shapes, presets) is replaced, and the reload funnel is called for it.
+  - other channels: the whole tree, as a show opened from its files (`replaceState`), then `handleConfigReloaded`, which rebuilds the engine and stops processing as after any change of the channel counts.
+  - what is the computer's stays (`TreeMirror::isOfThisComputer`), but for the patch itself (`patchData`, `rows`, `cols`) when the backup is set to take the main's; what its own device opened stays its own.
+  - then the array mutes and the switches.
+- The follower asks for it (2 s apart at most): records of the stream missing, a break mended, an edit that found no place, a part of a show that did not come, its own show's shape changed or a show opened on it.
+- **Show check, by the folder's name.** The leader says its show folder's name with every seat, snapshot list and store. A follower whose folder has another name says so once, takes no snapshot file and stores nothing: another show's folder is never written into.
+- Snapshot files: after a seat the leader lists them with a fingerprint each (`/pair/cmd snapshots`); the follower asks for the ones it lacks or holds differently (`want`), and they come as `/pair/file`. Snapshots that are only on the follower are counted in its log and left.
+- Not done: the summary every 0.5 s and the verdict back (`/wfs/pair/inStep`, `differs`); the media files (IR, samples, SOFA); the follower's files are not stored at a seat (they are when the leader stores).
+- Checks: self-test `WFS_TEST_PAIR=1` (117 checks); `pair_check.py` case `seat`; the real pair, with a value moved on the main before the backup is started, and a main restarted while the backup carries the show.
+
+*The plan's first wording:*
 - The leader sends its live tree (what `WFSFileManager::exportCompleteConfig` writes, `WFSFileManager.cpp:847`) plus array mutes, tablet selections and running fades.
 - The follower writes only what differs, so audio is not interrupted when the layout is the same; a layout change goes through `handleConfigReloaded`. Its files are set aside in `backups/` first.
 - Snapshot files compared by hash and sent when they differ. Media files compared and the difference said.
