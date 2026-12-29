@@ -996,6 +996,22 @@ bool OSCManager::isOSCQueryRunning() const
     return oscQueryServer && oscQueryServer->isRunning();
 }
 
+void OSCManager::pairCommandArrived (const juce::OSCMessage& message, const juce::String& senderIP, int port, ConnectionMode transport)
+{
+    logger.logReceivedWithDetails (message, Protocol::OSC, senderIP, port, transport);
+
+    // What the leader's stream brought is never a command for this machine
+    if (dispatchingFromPair || ! onPairCommandAsked)
+        return;
+
+    // The release of a button that said 1 when it was pressed
+    if (message.size() > 0 && ((message[0].isInt32() && message[0].getInt32() == 0)
+                               || (message[0].isFloat32() && message[0].getFloat32() == 0.0f)))
+        return;
+
+    onPairCommandAsked (message.getAddressPattern().toString().substring (10).substring (0, 32), senderIP);
+}
+
 void OSCManager::pairValuesChanged()
 {
     if (! pairValuesProvider)
@@ -2436,9 +2452,7 @@ void OSCManager::handleIncomingMessage(const juce::OSCMessage& message,
     // something this machine "acted on" for its show, never streamed
     if (address.startsWith ("/wfs/pair/"))
     {
-        logger.logReceivedWithDetails (message, Protocol::OSC, senderIP, port, transport);
-        if (! dispatchingFromPair && onPairCommandAsked)
-            onPairCommandAsked (address.substring (10), senderIP);
+        pairCommandArrived (message, senderIP, port, transport);
         return;
     }
 
@@ -2721,6 +2735,15 @@ void OSCManager::handleIncomingBundle(const juce::OSCBundle& bundle,
                     logger.logRejected(address, senderIP, port, transport, rejectReason);
                     continue;
                 }
+            }
+
+            // A command for this machine's seat in a pair, as outside a bundle
+            // (Go.dot sends its cues' messages in bundles)
+            if (address.startsWith ("/wfs/pair/"))
+            {
+                ++messagesReceived;
+                pairCommandArrived (message, senderIP, port, transport);
+                continue;
             }
 
             if (onControlMessageDispatched && ! dispatchingFromPair && isControlAddress (address))
@@ -7769,21 +7792,30 @@ void OSCManager::sendGoDotPair()
     if (! sent)
         return;
 
-    goDotPairSentRepeatMs = juce::Time::currentTimeMillis();    // ten seconds from the last one, whatever sent it
+    const auto now = juce::Time::currentTimeMillis();
+    goDotPairSentRepeatMs = now;    // ten seconds from the last one, whatever sent it
+    goDotPairSentMs = now;
 
-    // Never answered, three times over: a Go.dot that does not know of pairs.
+    // A GO.DOT THAT IS THERE AND DOES NOT KNOW OF PAIRS: it answers the
+    // declare, and says nothing of this. Judged only while the last declare
+    // stands answered (a Go.dot that is not running answers neither), and
+    // three answer times after the first telling it could have answered.
     // Said once; it works on with the processor that declares.
-    if (goDotPairSentMs != 0 && ! goDotPairAnswered && ! goDotPairUnknownSaid
-        && juce::Time::currentTimeMillis() - goDotPairSentMs > 3 * GoDot::answerTimeoutMs)
+    if (! goDotDeclareAnswered || goDotPairAnswered)
+    {
+        goDotPairWaitingSinceMs = 0;
+    }
+    else if (goDotPairWaitingSinceMs == 0)
+    {
+        goDotPairWaitingSinceMs = now;
+    }
+    else if (! goDotPairUnknownSaid && now - goDotPairWaitingSinceMs > 3 * GoDot::answerTimeoutMs)
     {
         goDotPairUnknownSaid = true;
         logger.logText ("Go.dot does not answer about the pair of processors: an older Go.dot, which works with the one that declares");
         WFSLogger::getInstance().logWarning ("Pair: Go.dot does not answer about the pair of processors (an older version): "
                                              "it works with the processor that declares, and must be pointed at the other one by hand after a takeover");
     }
-
-    if (goDotPairSentMs == 0 || goDotPairAnswered)
-        goDotPairSentMs = juce::Time::currentTimeMillis();
 }
 
 void OSCManager::notifySnapshotsChanged()
@@ -7874,9 +7906,11 @@ void OSCManager::handleGoDotAnswer (const juce::OSCMessage& message, const juce:
 
     if (answer.isPaired())
     {
-        // W4: Go.dot knows both processors of the pair
-        if (! goDotPairAnswered)
-            WFSLogger::getInstance().logInfo ("Pair: Go.dot at " + senderIP + " knows both processors (" + answer.outcome + ")");
+        // W4: Go.dot knows of pairs, and says what it did with this one (a
+        // locked show refuses a host that changes)
+        if (! goDotPairAnswered || answer.outcome != goDotPairOutcome)
+            WFSLogger::getInstance().logInfo ("Pair: Go.dot at " + senderIP + " answers about the pair of processors: " + answer.outcome.substring (0, 64));
+        goDotPairOutcome = answer.outcome;
         goDotPairAnswered = true;
         goDotPairUnknownSaid = false;
         logger.logText ("Go.dot at " + senderIP + ": " + answer.address + " " + answer.id + " " + answer.outcome);

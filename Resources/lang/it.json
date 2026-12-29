@@ -1344,7 +1344,7 @@
       "sameRole": "L'altro computer ha lo stesso ruolo di questo. Uno deve essere il computer Main, l'altro il computer Backup.",
       "version": "L'altro computer usa un'altra versione del collegamento. Installare la stessa versione di WFS-DIY su entrambi.",
       "noPeer": "Il computer Backup ha bisogno dell'indirizzo del computer Main.",
-      "peerStalled": "L'altro computer c'è ma non reagisce. Prendi il controllo se non torna.",
+      "peerStalled": "L'altro computer c'è ma non reagisce.",
       "differs": "I due computer non hanno lo stesso spettacolo: {what}"
     },
     "help": {

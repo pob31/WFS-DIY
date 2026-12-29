@@ -4461,8 +4461,8 @@ Walk through each section. For every entry:
   - [ ] OK    Fix: 
 
 - **`peerStalled`**
-  - EN: The other computer is there but acts on nothing. Take over if it does not come back.
-  - KO: 다른 컴퓨터가 연결되어 있지만 반응하지 않습니다. 돌아오지 않으면 넘겨받으십시오.
+  - EN: The other computer is there but acts on nothing.
+  - KO: 다른 컴퓨터가 연결되어 있지만 반응하지 않습니다.
   - [ ] OK    Fix: 
 
 - **`sameRole`**

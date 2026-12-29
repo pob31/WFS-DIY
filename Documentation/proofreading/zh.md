@@ -4461,8 +4461,8 @@ Walk through each section. For every entry:
   - [ ] OK    Fix: 
 
 - **`peerStalled`**
-  - EN: The other computer is there but acts on nothing. Take over if it does not come back.
-  - ZH: 另一台电脑在线但没有响应。如果它没有恢复,请接管。
+  - EN: The other computer is there but acts on nothing.
+  - ZH: 另一台电脑在线但没有响应。
   - [ ] OK    Fix: 
 
 - **`sameRole`**

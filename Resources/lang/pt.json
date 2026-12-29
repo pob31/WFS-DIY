@@ -1480,7 +1480,7 @@
       "sameRole": "O outro computador tem a mesma função que este. Um tem de ser o computador Main e o outro o computador Backup.",
       "version": "O outro computador usa outra versão da ligação. Instale a mesma versão do WFS-DIY nos dois.",
       "noPeer": "O computador Backup precisa do endereço do computador Main.",
-      "peerStalled": "O outro computador está presente mas não reage. Assuma se ele não voltar.",
+      "peerStalled": "O outro computador está presente mas não reage.",
       "differs": "Os dois computadores não têm o mesmo espetáculo: {what}"
     },
     "help": {

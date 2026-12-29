@@ -4461,8 +4461,8 @@ Walk through each section. For every entry:
   - [ ] OK    Fix: 
 
 - **`peerStalled`**
-  - EN: The other computer is there but acts on nothing. Take over if it does not come back.
-  - DE: Der andere Rechner ist da, reagiert aber nicht. Übernehmen Sie, falls er nicht zurückkommt.
+  - EN: The other computer is there but acts on nothing.
+  - DE: Der andere Rechner ist da, reagiert aber nicht.
   - [ ] OK    Fix: 
 
 - **`sameRole`**

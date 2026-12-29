@@ -3442,7 +3442,7 @@
       "sameRole": "Der andere Rechner hat dieselbe Rolle wie dieser. Einer muss der Hauptrechner sein, der andere der Backup-Rechner.",
       "version": "Der andere Rechner verwendet eine andere Version des Links. Installieren Sie auf beiden dieselbe Version von WFS-DIY.",
       "noPeer": "Der Backup-Rechner braucht die Adresse des Hauptrechners.",
-      "peerStalled": "Der andere Rechner ist da, reagiert aber nicht. Übernehmen Sie, falls er nicht zurückkommt.",
+      "peerStalled": "Der andere Rechner ist da, reagiert aber nicht.",
       "differs": "Die beiden Rechner haben nicht dieselbe Show: {what}"
     },
     "help": {

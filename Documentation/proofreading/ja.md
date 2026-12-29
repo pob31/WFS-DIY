@@ -4461,8 +4461,8 @@ Walk through each section. For every entry:
   - [ ] OK    Fix: 
 
 - **`peerStalled`**
-  - EN: The other computer is there but acts on nothing. Take over if it does not come back.
-  - JA: もう一方のコンピューターは接続されていますが、反応していません。復帰しない場合は引き継いでください。
+  - EN: The other computer is there but acts on nothing.
+  - JA: もう一方のコンピューターは接続されていますが、反応していません。
   - [ ] OK    Fix: 
 
 - **`sameRole`**

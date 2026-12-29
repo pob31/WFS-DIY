@@ -15564,11 +15564,16 @@ void MainComponent::pollPairSeat()
     }
     pairWasFollowing = following;
 
-    if (pairSeatWanted && static_cast<juce::int32> (now - pairSeatDueMs) >= 0)
+    // (one show a second at most, whoever asks and however often: a show is
+    // packed whole on this thread)
+    if (pairSeatWanted && static_cast<juce::int32> (now - pairSeatDueMs) >= 0 && now - pairSeatSentMs >= 1000)
     {
         pairSeatWanted = false;
         if (leading)
+        {
+            pairSeatSentMs = now;
             pairSendSeat();
+        }
     }
 
     // Snapshot files the other machine asked for: one a tick, so that a
@@ -15954,7 +15959,7 @@ void MainComponent::applyPairStepFrame (const juce::OSCMessage& message)
         // number for each section of its show
         pairLeaderQuietMs = number (0);
         pairLeaderBits = number (1);
-        pairLeaderSummaryFolder = text (3);
+        pairLeaderSummaryFolder = text (3).substring (0, 128);
         pairLeaderSums.names.clear();
         pairLeaderSums.sums.clear();
 
@@ -15995,7 +16000,9 @@ void MainComponent::applyPairStepFrame (const juce::OSCMessage& message)
                 WFSLogger::getInstance().logWarning ("Pair: the other computer says of its show: " + showDiffers);
         }
 
-        pairManager.setPeerStep (inStep, differs, inStep == -1 ? -1 : (number (1) != 0 ? 1 : 0), showDiffers, number (3) != 0 ? 1 : 0);
+        // (a show that is not this one's is known to be so even while the live state is not compared)
+        const int showMatch = showDiffers.isNotEmpty() ? 0 : inStep == -1 ? -1 : (number (1) != 0 ? 1 : 0);
+        pairManager.setPeerStep (inStep, differs, showMatch, showDiffers, number (3) != 0 ? 1 : 0);
     }
 }
 
@@ -16013,6 +16020,13 @@ void MainComponent::pollPairStep()
         pairPortsLookedMs = now;
         pairManager.setOwnPorts (networkTab != nullptr ? networkTab->getCurrentIPv4() : juce::String(),
                                  oscManager->getGlobalConfig().udpReceivePort, oscManager->getOSCQueryHttpPort());
+    }
+
+    // What OSCQuery's listeners are told (processing, whatever the seat)
+    if (oscManager != nullptr && now - pairValuesPushedMs > 500)
+    {
+        pairValuesPushedMs = now;
+        oscManager->pairValuesChanged();
     }
 
     if (! leading && ! following)
@@ -16667,10 +16681,27 @@ void MainComponent::pairCommandFromNetwork (const juce::String& command, const j
 {
     const auto& status = pairManager.getStatus();
     const auto asked = "Pair: " + command + " asked over the network by " + senderIP;
+    const auto now = juce::Time::getMillisecondCounter();
+
+    // What is refused is said a few times, then once every two seconds: a
+    // controller that repeats itself must not fill the log
+    if (now - pairCommandLogMs > 2000)
+    {
+        pairCommandLogMs = now;
+        pairCommandLogBudget = juce::jmin (6, pairCommandLogBudget + 1);
+    }
+    auto refuse = [this] (const juce::String& line)
+    {
+        if (pairCommandLogBudget > 0)
+        {
+            --pairCommandLogBudget;
+            WFSLogger::getInstance().logWarning (line);
+        }
+    };
 
     if (! status.paired())
     {
-        WFSLogger::getInstance().logWarning (asked + ": refused, this computer is not half of a pair");
+        refuse (asked + ": refused, this computer is not half of a pair");
         return;
     }
 
@@ -16683,17 +16714,21 @@ void MainComponent::pairCommandFromNetwork (const juce::String& command, const j
             pairAskRealign ("asked over the network by " + senderIP);
         else
         {
-            WFSLogger::getInstance().logWarning (asked + ": refused, there is no linked pair with one computer leading");
+            refuse (asked + ": refused, there is no linked pair with one computer leading");
             return;
         }
-        WFSLogger::getInstance().logInfo (asked);
+        if (pairCommandLogBudget > 0)
+        {
+            --pairCommandLogBudget;
+            WFSLogger::getInstance().logInfo (asked);
+        }
         return;
     }
 
     const bool known = command == "takeOver" || command == "handOver" || command == "keep";
     if (! known)
     {
-        WFSLogger::getInstance().logWarning (asked + ": not a command of the pair");
+        refuse (asked + ": not a command of the pair");
         return;
     }
 
@@ -16701,9 +16736,27 @@ void MainComponent::pairCommandFromNetwork (const juce::String& command, const j
                     : command == "keep"     ? Pair::Command::keep
                                             : Pair::Command::takeOver;
 
-    // The same as its button: the seat's rules decide, and say why not
+    // A CONTROLLER SENDS ITS COMMAND TO BOTH COMPUTERS. The one it is for acts,
+    // the seats change, and the other one's copy, a few milliseconds behind,
+    // would then find itself in the seat the command applies to and undo it.
+    // So a command that arrives within a second of a change of seat is the
+    // other copy of the one that made the change: refused.
+    if (const auto changed = pairManager.getSeatChangedMs(); changed != 0 && now - changed < 1000)
+    {
+        refuse (asked + ": refused, the seat has just changed (a command sent to both computers is for one of them)");
+        return;
+    }
+
+    // The same as its button: the seat's rules decide, and say why not. Asked
+    // first, so that a refusal is said here once and not at every repeat.
+    if (const auto outcome = Pair::onCommand (status.role, status.state, status.linked, what); outcome.refused())
+    {
+        refuse (asked + ": refused (" + outcome.refusal + ")");
+        return;
+    }
+
     if (const char* refusal = pairManager.command (what))
-        WFSLogger::getInstance().logWarning (asked + ": refused (" + refusal + ")");
+        refuse (asked + ": refused (" + refusal + ")");
     else
         WFSLogger::getInstance().logInfo (asked);
 }

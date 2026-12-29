@@ -213,9 +213,14 @@ public:
         ownQueryPort.store (oscQueryPort);
     }
 
+    /** When this machine's seat last changed (juce::Time::getMillisecondCounter), 0 never. */
+    juce::uint32 getSeatChangedMs() const noexcept      { return seatChangedMs; }
+
     void start (const Settings& toUse)
     {
         stop();
+        differsSinceMs = 0;
+        differsAlarmed = false;
 
         settings = toUse;
         status = Status();
@@ -769,9 +774,13 @@ private:
             lastHeardMs.store (juce::Time::getMillisecondCounter());
             status.linked = true;
             status.peerSending = number (3) != 0;
-            status.peerHost = status.peer;      // until it says otherwise (`/pair/ports`)
-            status.peerUdpPort = number (5);
-            status.peerQueryPort = number (6);
+
+            // Where it takes its control messages comes next (`/pair/ports`):
+            // not the link's address, which may be a cable between the two
+            // that no controller is on
+            status.peerHost.clear();
+            status.peerUdpPort = 0;
+            status.peerQueryPort = 0;
             portsSaidMs = 0;
 
             const Side peerSaid { status.peerSending, number (4) != 0 };
@@ -799,8 +808,11 @@ private:
         {
             // Where the other machine takes its control messages: the address
             // of the network it is controlled on, which need not be the link's
+            // An address a controller can be pointed at, or the link's own
             const auto host = text (0).substring (0, 64);
-            const auto said = Link::isNumericAddress (host) ? host : status.peer;
+            const bool usable = juce::IPAddress (host).toString() == host && ! host.startsWith ("127.") && ! host.startsWith ("0.")
+                                && host != "255.255.255.255";
+            const auto said = usable ? host : status.peer;
             const int udp = juce::jlimit (0, 65535, number (1)), query = juce::jlimit (0, 65535, number (2));
 
             if (said != status.peerHost || udp != status.peerUdpPort || query != status.peerQueryPort)
@@ -974,6 +986,8 @@ private:
     {
         const bool wasSending = sends (status.state);
         const bool differs = next != status.state;
+        if (differs)
+            seatChangedMs = juce::jmax (juce::uint32 (1), juce::Time::getMillisecondCounter());
         status.state = next;
         publishSaid();
         refreshAlarm();
@@ -1112,6 +1126,7 @@ private:
 
     std::atomic<int> ownUdpPort { 0 }, ownQueryPort { 0 };
     juce::String ownHost;               // this machine's address on the network it is controlled on, empty when not known
+    juce::uint32 seatChangedMs = 0;     // when the state last became another
     juce::uint32 differsSinceMs = 0;    // since when the two are known to differ; 0: they do not
     bool differsAlarmed = false;        // for long enough to be an alarm
     static constexpr juce::uint32 differsAlarmAfterMs = 5000;

@@ -3731,7 +3731,7 @@
       "sameRole": "The other computer has the same role as this one. One must be the main computer, the other the backup computer.",
       "version": "The other computer runs another version of the link. Install the same version of WFS-DIY on both.",
       "noPeer": "The backup computer needs the address of the main computer.",
-      "peerStalled": "The other computer is there but acts on nothing. Take over if it does not come back.",
+      "peerStalled": "The other computer is there but acts on nothing.",
       "differs": "The two computers do not hold the same show: {what}"
     },
     "help": {

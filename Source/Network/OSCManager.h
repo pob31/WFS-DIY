@@ -152,6 +152,11 @@ public:
 
     std::function<std::vector<std::pair<juce::String, juce::var>>()> pairValuesProvider;
     std::function<void (const juce::String& command, const juce::String& senderIP)> onPairCommandAsked;
+
+    /** A /wfs/pair/ command as it arrived, alone or in a bundle. A surface
+        that says 1 on a press and 0 on its release has pressed once: the 0
+        is nothing. */
+    void pairCommandArrived (const juce::OSCMessage& message, const juce::String& senderIP, int port, ConnectionMode transport);
     void pairValuesChanged();
     const Pair::Gate& getPairGate() const       { return pairGate; }
 
@@ -1215,6 +1220,8 @@ private:
     bool goDotPairAnswered = false;         // Go.dot answered /godot/paired at least once
     bool goDotPairUnknownSaid = false;      // that it never did, said once
     juce::int64 goDotPairSentRepeatMs = 0;
+    juce::String goDotPairOutcome;              // Go.dot's last answer about the pair
+    juce::int64 goDotPairWaitingSinceMs = 0;    // the first telling Go.dot could have answered (it answers declares) and has not
     void sendGoDotPair();
     std::atomic<juce::uint64> pairStreamPushed { 0 };
     int pairStreamWaitingInQueue() const;

@@ -1341,7 +1341,7 @@
       "sameRole": "L'autre ordinateur a le même rôle que celui-ci. L'un doit être l'ordinateur Main, l'autre l'ordinateur Backup.",
       "version": "L'autre ordinateur utilise une autre version du lien. Installez la même version de WFS-DIY sur les deux.",
       "noPeer": "L'ordinateur Backup a besoin de l'adresse de l'ordinateur Main.",
-      "peerStalled": "L'autre ordinateur est là mais ne réagit plus. Prenez la main s'il ne revient pas.",
+      "peerStalled": "L'autre ordinateur est là mais ne réagit plus.",
       "differs": "Les deux ordinateurs n'ont pas le même spectacle : {what}"
     },
     "help": {

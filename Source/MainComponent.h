@@ -491,6 +491,10 @@ private:
     std::vector<std::pair<juce::String, juce::var>> pairValuesForControllers();    // /wfs/pair/<name> (stage R7, W2)
     void pairCommandFromNetwork (const juce::String& command, const juce::String& senderIP);
     void pairRealignFromScreen();
+    juce::uint32 pairSeatSentMs = 0;                // when the show last went to the other machine
+    juce::uint32 pairCommandLogMs = 0;              // the log of commands from the network: a few lines, then one every two seconds
+    int pairCommandLogBudget = 6;
+    juce::uint32 pairValuesPushedMs = 0;
     juce::String pairPeerShowLogged;
     juce::uint32 pairPortsLookedMs = 0;
     int pairBesideBits();                                   // the array mutes and the four switches, as the seat says them

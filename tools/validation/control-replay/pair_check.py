@@ -2065,12 +2065,24 @@ def main() -> int:
                       f"w2 (main): the assistant's interface reads the same ({ {k: told.get(k) for k in ('role', 'state', 'sending')} })")
 
                 # Where each takes its control messages
-                ports = peer.wait_frame("/pair/ports", 8.0)
-                check(ports is not None and ports[1] == common.OSC_UDP_PORT and ports[2] == common.OSCQUERY_HTTP_PORT,
+                # (said when the link is made, and again when what it says changes: the last one counts)
+                deadline = time.monotonic() + 8.0
+                ports = None
+                while time.monotonic() < deadline:
+                    with peer.lock:
+                        said = [args for a, args in peer.frames if a == "/pair/ports"]
+                    ports = said[-1] if said else None
+                    if ports is not None and ports[1:] == [common.OSC_UDP_PORT, common.OSCQUERY_HTTP_PORT]:
+                        break
+                    time.sleep(0.2)
+                check(ports is not None and ports[1:] == [common.OSC_UDP_PORT, common.OSCQUERY_HTTP_PORT],
                       f"w2 (main): it tells the backup where it takes its control messages ({ports})")
                 peer.send("/pair/ports", "10.0.0.7", 8000, 5005)
                 check(run.wait("Pair: the other computer takes its control messages at 10.0.0.7, UDP port 8000, OSCQuery port 5005"),
                       "w2 (main): and takes the backup's")
+                peer.send("/pair/ports", "127.0.0.1:99", 8001, 0)
+                check(run.wait("Pair: the other computer takes its control messages at 127.0.0.1, UDP port 8001, no OSCQuery"),
+                      "w2 (main): an address no controller could be pointed at is replaced by the link's own")
 
                 # What the one that follows says
                 for _ in range(3):
@@ -2116,6 +2128,26 @@ def main() -> int:
                 osc.send("/wfs/pair/realign", [])
                 check(peer.wait_frame("/pair/seat", 8.0) is not None and run.wait("Pair: realign asked over the network by 127.0.0.1"),
                       "w2 (main): Realign sends its show to the backup")
+
+                # Asked twenty times in a row, and once more inside a bundle: one show a second at most
+                def shows_sent():
+                    with peer.lock:
+                        return len([1 for a, args in peer.frames if a == "/pair/seat" and args[1] == 0])
+                before = shows_sent()
+                for _ in range(20):
+                    osc.send("/wfs/pair/realign", [])
+                inner = common.encode_message("/wfs/pair/realign", [])
+                osc.send_raw(b"#bundle\0" + struct.pack(">q", 1) + struct.pack(">i", len(inner)) + inner)
+                time.sleep(2.6)
+                sent = shows_sent() - before
+                check(1 <= sent <= 3, f"w2 (main): asked twenty-one times in a row, once of them in a bundle, it sends its show once a second at most ({sent} in 2.6 s)")
+                asked = run.text().count("realign asked over the network")
+                check(asked <= 8, f"w2 (main): and does not fill its log with them ({asked} lines)")
+
+                # The release of a button that said 1 when pressed is nothing
+                osc.send("/wfs/pair/handOver", [("i", 0)])
+                time.sleep(0.8)
+                check(node("state") == "leading", "w2 (main): a command with a 0, the release of a button, does nothing")
                 streamed = [r for r in peer.records() if b"/wfs/pair/" in r[5]]
                 check(streamed == [], f"w2 (main): a command of the pair is never streamed to the backup ({len(streamed)})")
 
@@ -2123,6 +2155,14 @@ def main() -> int:
                 check(peer.wait_frame("/pair/hold", 8.0) is not None and run.wait("Pair: Main - following [following] (handOver)"),
                       "w2 (main): Hand over, over the network: the main follows")
                 check(wait_node("state", "following") and node("sending") == 0, "w2 (main): and its nodes say so")
+
+                # A controller sends its command to both computers: the copy that arrives on the
+                # one whose seat has just changed is not for it
+                osc.send("/wfs/pair/takeOver", [])
+                check(run.wait("Pair: takeOver asked over the network by 127.0.0.1: refused, the seat has just changed"),
+                      "w2 (main): a command that arrives as the seat has just changed is refused: it was the other computer's")
+                time.sleep(1.3)
+                check(node("state") == "following", "w2 (main): and the seat stays")
 
                 # It follows now, its gate is closed: a command of the pair still gets through
                 osc.send("/wfs/input/positionX", [("i", 1), ("f", 2.25)])
@@ -2197,8 +2237,13 @@ def main() -> int:
                 mark = tablet.mark()
                 t0 = time.monotonic()
                 said = wait_pair(tablet, "following", mark, 6.0)
+                at_once = time.monotonic() - t0
                 check(said is not None and said[0] == "backup" and said[2] == 1 and said[4] == "",
-                      f"w3 (backup): linked, it tells the tablet at once that it follows ({said}, {time.monotonic() - t0:.1f} s)")
+                      f"w3 (backup): linked, it tells the tablet that it follows ({said})")
+                since = [a for a, _tt, _args in tablet.since(mark)]
+                first = since.index("/remote/pair") if "/remote/pair" in since else -1
+                check(first >= 0 and not any(a in ("/remote/heartbeat", "/remote/ping") for a in since[:first]),
+                      f"w3 (backup): at once, without waiting for the next heartbeat ({at_once:.1f} s, after {since[:first]})")
 
                 # The main dies: it sends, and the tablet gets its state
                 peer.beating = False
@@ -2308,9 +2353,9 @@ def main() -> int:
                 while not (got and got[-1][1][2] == "10.0.0.7") and time.monotonic() < deadline:
                     time.sleep(0.2)
                     got = godot.of("/godot/cmd/mount/pair")
-                check(got and got[-1][1] == ["/wfs", "main", "10.0.0.7", 8001, 5006],
+                check(got and all(a == ["/wfs", "main", "10.0.0.7", 8001, 5006] for _t, a in got),
                       f"w4 (main): it tells Go.dot where the backup takes its control messages ({[a for _t, a in got][-2:]})")
-                check(run.wait("Pair: Go.dot at 127.0.0.1 knows both processors (updated)"), "w4 (main): and takes Go.dot's answer")
+                check(run.wait("Pair: Go.dot at 127.0.0.1 answers about the pair of processors: updated"), "w4 (main): and takes Go.dot's answer")
 
                 # Every ten seconds
                 count = len(godot.of("/godot/cmd/mount/pair"))
@@ -2347,8 +2392,9 @@ def main() -> int:
                 peer.hello("backup", sending=0, fresh=1)
                 peer.beating = True
                 check(run.wait("Pair: Main - sending [leading] (link up)"), "w4 (older Go.dot): leads")
+                peer.send("/pair/ports", "10.0.0.7", 8001, 5006)
                 check(len(wait_count(godot, "/godot/cmd/mount/pair", 1, 8.0)) >= 1, "w4 (older Go.dot): it tells Go.dot of the pair")
-                check(run.wait("Pair: Go.dot does not answer about the pair of processors (an older version)", 25.0),
+                check(run.wait("Pair: Go.dot does not answer about the pair of processors (an older version)", 40.0),
                       "w4 (older Go.dot): no answer: it says that this Go.dot works with one processor")
                 time.sleep(11.0)
                 check(run.text().count("Go.dot does not answer about the pair") == 1, "w4 (older Go.dot): said once")
@@ -2356,6 +2402,26 @@ def main() -> int:
                 run.end()
                 peer.close()
                 godot.close()
+
+            # As MAIN, with no Go.dot there at all: nothing is said of its version
+            ran += 1
+            peer = Peer(as_main=False)
+            run = Run(exe, as_main, wfs=show_with_godot())
+            try:
+                run.app.wait_for_oscquery()
+                check(run.wait("Configuration reloaded", 30.0), "w4 (no Go.dot): its show is open")
+                check(peer.connect(), "w4 (no Go.dot): a backup dials it")
+                peer.wait_frame("/pair/hello")
+                peer.hello("backup", sending=0, fresh=1)
+                peer.beating = True
+                check(run.wait("Pair: Main - sending [leading] (link up)"), "w4 (no Go.dot): leads")
+                peer.send("/pair/ports", "10.0.0.7", 8001, 5006)
+                time.sleep(32.0)
+                check("Go.dot does not answer about the pair" not in run.text(),
+                      "w4 (no Go.dot): a Go.dot that is not running is not called an older one")
+            finally:
+                run.end()
+                peer.close()
 
         if wanted("stall"):
             ran += 1
