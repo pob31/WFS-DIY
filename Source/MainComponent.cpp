@@ -626,6 +626,11 @@ MainComponent::MainComponent()
     // network cues, to Go.dot as one cue carrying every message, or both.
     snapshotSession->onQLabExportRequested = [this](const juce::String& snapshotName,
                                                      const WFSFileManager::ExtendedSnapshotScope& scope) {
+        // At the screen of the computer that follows: the one that sends writes it,
+        // from the snapshot's file, which went to it when it was stored here
+        if (pairPassExportUp ("snapshot", [&snapshotName] (juce::OSCMessage& m) { m.addString (snapshotName); }))
+            return;
+
         const bool toQLab  = oscManager && oscManager->hasQLabTarget();
         const bool toGoDot = oscManager && oscManager->hasGoDotTarget();
 
@@ -729,6 +734,9 @@ MainComponent::MainComponent()
 
     // Snapshot load cue callback: QLab and/or Go.dot
     snapshotSession->onQLabSnapshotLoadCueRequested = [this](const juce::String& snapshotName) {
+        if (pairPassExportUp ("loadCue", [&snapshotName] (juce::OSCMessage& m) { m.addString (snapshotName); }))
+            return;
+
         if (oscManager && oscManager->hasGoDotTarget())
         {
             auto cue = WFSNetwork::GoDotCueBuilder::buildSnapshotLoadCue (snapshotName);
@@ -859,6 +867,9 @@ MainComponent::MainComponent()
     };
 
     inputsTab->getSamplerSubTab().onQLabSetCueRequested = [this] (int channelId, int setNumber, const juce::String& setName) {
+        if (pairPassExportUp ("samplerSet", [&] (juce::OSCMessage& m) { m.addInt32 (channelId); m.addInt32 (setNumber); m.addString (setName); }))
+            return;
+
         // A new Go.dot cue on each press, as QLab gets one: the same set may be
         // wanted at two places in a show.
         if (oscManager && oscManager->hasGoDotTarget())
@@ -1805,6 +1816,9 @@ MainComponent::MainComponent()
         };
 
         clustersTab->onQLabPresetCueRequested = [this] (int clusterId, int presetNumber, const juce::String& presetName) {
+            if (pairPassExportUp ("lfoPreset", [&] (juce::OSCMessage& m) { m.addInt32 (clusterId); m.addInt32 (presetNumber); m.addString (presetName); }))
+                return;
+
             if (oscManager && oscManager->hasGoDotTarget())
             {
                 auto cue = WFSNetwork::GoDotCueBuilder::buildClusterLFOPresetCue (clusterId, presetNumber, presetName);
@@ -3353,6 +3367,28 @@ MainComponent::MainComponent()
             if (statusBar != nullptr)
                 statusBar->showTemporaryMessage (LOC ("redundancy.messages.exportHeld"), 5000);
         };
+
+        // While a cue asked for at the other computer's screen is written here,
+        // what this one says of it (started, done, refused) is said there too
+        if (statusBar != nullptr)
+            statusBar->onTemporaryMessage = [this] (const juce::String& message)
+            {
+                if (pairSayingForTheOther || pairExportRelayUntilMs == 0)
+                    return;
+
+                if (static_cast<juce::int32> (juce::Time::getMillisecondCounter() - pairExportRelayUntilMs) > 0
+                    || pairManager.getStatus().state != Pair::State::leading)
+                {
+                    pairExportRelayUntilMs = 0;
+                    return;
+                }
+
+                pairManager.sendCommand ("/pair/cmd", [&message] (juce::OSCMessage& m)
+                {
+                    m.addString ("say");
+                    m.addString (message.substring (0, 400));
+                });
+            };
 
         // The stream: what this machine acts on while it leads goes to the one
         // that follows; what the leader sends while this one follows is acted
@@ -16441,6 +16477,19 @@ void MainComponent::applyPairCommand (const juce::OSCMessage& message)
     {
         applyPairSnapshotList (message);
     }
+    else if (name == "export")
+    {
+        pairExportForTheOther (message);
+    }
+    else if (name == "say")
+    {
+        // What the computer that sends says of the cue this one asked it to write
+        if (statusBar != nullptr && pairManager.getStatus().state == Pair::State::following)
+        {
+            const juce::ScopedValueSetter<bool> notBack (pairSayingForTheOther, true);
+            statusBar->showTemporaryMessage (text (2).substring (0, 400), 4000);
+        }
+    }
     else if (name == "media")
     {
         // The leader's IR, sample and SOFA files, each as "path|size": compared
@@ -16672,6 +16721,98 @@ std::vector<std::pair<juce::String, juce::var>> MainComponent::pairValuesForCont
         { "processing",      isProcessingActive() ? 1 : 0 },
         { "peerProcessing",  said (peerProcessing) }
     };
+}
+
+bool MainComponent::pairPassExportUp (const juce::String& kind, const std::function<void (juce::OSCMessage&)>& fill)
+{
+    // Only the computer that follows a linked leader passes it on. One that
+    // waits for a main it has never seen has nobody to ask, and is told so by
+    // the export itself (onExportHeld).
+    const auto& status = pairManager.getStatus();
+    if (! (status.linked && status.state == Pair::State::following))
+        return false;
+
+    const auto folderName = pairShowFolderName();
+    const bool sent = pairManager.sendCommand ("/pair/cmd", [&] (juce::OSCMessage& m)
+    {
+        m.addString ("export");
+        m.addString (kind);
+        m.addString (folderName);
+        fill (m);
+    });
+
+    WFSLogger::getInstance().logInfo ("Pair: a cue (" + kind + ") asked here is " + (sent ? "passed to the computer that sends, which writes it"
+                                                                                           : "not passed on: the link is being made again"));
+    if (statusBar != nullptr)
+    {
+        const juce::ScopedValueSetter<bool> notBack (pairSayingForTheOther, true);
+        statusBar->showTemporaryMessage (LOC (sent ? "redundancy.messages.exportAsked" : "redundancy.messages.exportHeld"), 4000);
+    }
+    return true;
+}
+
+void MainComponent::pairExportForTheOther (const juce::OSCMessage& message)
+{
+    auto text = [&message] (int i) { return i < message.size() && message[i].isString() ? message[i].getString() : juce::String(); };
+    auto number = [&message] (int i) { return i < message.size() && message[i].isInt32() ? message[i].getInt32() : 0; };
+
+    // [2] what, [3] the asker's show folder, then what names the cue. Only the
+    // machine that sends writes cues.
+    if (pairManager.getStatus().state != Pair::State::leading)
+        return;
+
+    const auto kind = text (2);
+    auto say = [this] (const juce::String& line)
+    {
+        pairManager.sendCommand ("/pair/cmd", [&line] (juce::OSCMessage& m) { m.addString ("say"); m.addString (line); });
+    };
+
+    WFSLogger::getInstance().logInfo ("Pair: the other computer's operator asks for a cue (" + kind + "): written from here");
+
+    // What this machine says of it from now on goes back to that screen, for
+    // as long as a large snapshot takes to be written into QLab
+    pairExportRelayUntilMs = juce::jmax (juce::uint32 (1), juce::Time::getMillisecondCounter() + 30000u);
+
+    // A snapshot's cues are built from its file: the two must be in the same show
+    const bool ofASnapshot = kind == "snapshot" || kind == "loadCue";
+    if (ofASnapshot && text (3) != pairShowFolderName())
+    {
+        WFSLogger::getInstance().logWarning ("Pair: its show folder is \"" + text (3) + "\", this one's is \"" + pairShowFolderName()
+                                             + "\": a snapshot's cue is not written from another show");
+        say ("Not written: the two computers' show folders do not have the same name (\"" + text (3) + "\" there, \""
+             + pairShowFolderName() + "\" here)");
+        return;
+    }
+
+    if (ofASnapshot && snapshotSession != nullptr)
+    {
+        const auto snapshotName = text (4);
+        auto& files = parameters.getFileManager();
+        if (! WFSFileManager::getNamedXmlFile (files.getInputSnapshotsFolder(), snapshotName).existsAsFile())
+        {
+            say ("Not written: the snapshot \"" + snapshotName.substring (0, 80) + "\" is not on the computer that sends");
+            return;
+        }
+
+        // Its file may have come a moment ago: the lists that show it, and
+        // Go.dot, which refuses a cue for a snapshot it has not read about
+        snapshotSession->refreshList();
+        if (oscManager != nullptr)
+            oscManager->notifySnapshotsChanged();
+
+        if (kind == "snapshot" && snapshotSession->onQLabExportRequested)
+            snapshotSession->onQLabExportRequested (snapshotName, files.getExtendedSnapshotScope (snapshotName));
+        else if (kind == "loadCue" && snapshotSession->onQLabSnapshotLoadCueRequested)
+            snapshotSession->onQLabSnapshotLoadCueRequested (snapshotName);
+    }
+    else if (kind == "samplerSet" && inputsTab != nullptr && inputsTab->getSamplerSubTab().onQLabSetCueRequested)
+    {
+        inputsTab->getSamplerSubTab().onQLabSetCueRequested (number (4), number (5), text (6).substring (0, 200));
+    }
+    else if (kind == "lfoPreset" && clustersTab != nullptr && clustersTab->onQLabPresetCueRequested)
+    {
+        clustersTab->onQLabPresetCueRequested (number (4), number (5), text (6).substring (0, 200));
+    }
 }
 
 void MainComponent::pairRealignFromScreen()

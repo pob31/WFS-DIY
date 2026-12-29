@@ -492,6 +492,13 @@ private:
     std::vector<std::pair<juce::String, juce::var>> pairValuesForControllers();    // /wfs/pair/<name> (stage R7, W2)
     void pairCommandFromNetwork (const juce::String& command, const juce::String& senderIP);
     void pairRealignFromScreen();
+
+    // The second seat: a cue asked for at the screen of the computer that follows is
+    // written by the one that sends, which is the one QLab and Go.dot talk to
+    bool pairPassExportUp (const juce::String& kind, const std::function<void (juce::OSCMessage&)>& fill);
+    void pairExportForTheOther (const juce::OSCMessage& message);
+    juce::uint32 pairExportRelayUntilMs = 0;        // while a cue asked by the other computer is written: what is said of it goes back
+    bool pairSayingForTheOther = false;
     juce::uint32 pairSeatSentMs = 0;                // when the show last went to the other machine
     juce::uint32 pairCommandLogMs = 0;              // the log of commands from the network: a few lines, then one every two seconds
     int pairCommandLogBudget = 6;

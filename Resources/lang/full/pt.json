@@ -3428,7 +3428,8 @@
       "realign": "O espetáculo do computador que envia passa inteiro para o que o segue, que fica com o mesmo."
     },
     "messages": {
-      "exportHeld": "Não enviado: este computador não é o que envia. Faça-o no outro computador."
+      "exportHeld": "Não enviado: este computador não é o que envia. Faça-o no outro computador.",
+      "exportAsked": "Pedido ao computador que envia, que é quem escreve o cue."
     }
   }
 }

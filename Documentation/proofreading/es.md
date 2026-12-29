@@ -1,6 +1,6 @@
 # Proofreading checklist — Spanish (Español)
 
-Locale: `es`  |  Total keys: 1221  |  Source: `Resources/lang/en.json` vs `Resources/lang/es.json`
+Locale: `es`  |  Total keys: 1222  |  Source: `Resources/lang/en.json` vs `Resources/lang/es.json`
 
 ## How to use this file
 
@@ -4543,6 +4543,11 @@ Walk through each section. For every entry:
   - [ ] OK    Fix: 
 
 ## `redundancy.messages`
+
+- **`exportAsked`**
+  - EN: Asked of the computer that sends, which writes the cue.
+  - ES: Pedido al ordenador que envía, que es el que escribe el cue.
+  - [ ] OK    Fix: 
 
 - **`exportHeld`**
   - EN: Not sent: this computer is not the one that sends. Do it on the other computer.

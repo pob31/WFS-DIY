@@ -1,6 +1,6 @@
 # Proofreading checklist — Italian (Italiano)
 
-Locale: `it`  |  Total keys: 1221  |  Source: `Resources/lang/en.json` vs `Resources/lang/it.json`
+Locale: `it`  |  Total keys: 1222  |  Source: `Resources/lang/en.json` vs `Resources/lang/it.json`
 
 ## How to use this file
 
@@ -4543,6 +4543,11 @@ Walk through each section. For every entry:
   - [ ] OK    Fix: 
 
 ## `redundancy.messages`
+
+- **`exportAsked`**
+  - EN: Asked of the computer that sends, which writes the cue.
+  - IT: Richiesto al computer che invia, che scrive il cue.
+  - [ ] OK    Fix: 
 
 - **`exportHeld`**
   - EN: Not sent: this computer is not the one that sends. Do it on the other computer.

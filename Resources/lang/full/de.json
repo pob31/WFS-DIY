@@ -3459,7 +3459,8 @@
       "realign": "Die Show des sendenden Rechners geht vollständig an den folgenden, der dann dieselbe hat."
     },
     "messages": {
-      "exportHeld": "Nicht gesendet: Dieser Computer ist nicht der sendende. Führen Sie es auf dem anderen Computer aus."
+      "exportHeld": "Nicht gesendet: Dieser Computer ist nicht der sendende. Führen Sie es auf dem anderen Computer aus.",
+      "exportAsked": "An den sendenden Rechner weitergegeben, der den Cue schreibt."
     }
   }
 }

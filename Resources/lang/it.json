@@ -1361,7 +1361,8 @@
       "realign": "Lo spettacolo del computer che invia passa per intero a quello che lo segue, che ha così lo stesso."
     },
     "messages": {
-      "exportHeld": "Non inviato: questo computer non è quello che invia. Fallo sull'altro computer."
+      "exportHeld": "Non inviato: questo computer non è quello che invia. Fallo sull'altro computer.",
+      "exportAsked": "Richiesto al computer che invia, che scrive il cue."
     }
   }
 }

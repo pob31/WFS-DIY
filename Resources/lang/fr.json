@@ -1358,7 +1358,8 @@
       "realign": "Le spectacle de l'ordinateur qui envoie est transmis en entier à celui qui le suit, qui a alors le même."
     },
     "messages": {
-      "exportHeld": "Non envoyé : cet ordinateur n'est pas celui qui envoie. Faites-le sur l'autre ordinateur."
+      "exportHeld": "Non envoyé : cet ordinateur n'est pas celui qui envoie. Faites-le sur l'autre ordinateur.",
+      "exportAsked": "Demandé à l'ordinateur qui envoie : c'est lui qui écrit la cue."
     }
   }
 }

@@ -3413,7 +3413,8 @@
       "realign": "El espectáculo del ordenador que envía pasa entero al que lo sigue, que entonces tiene el mismo."
     },
     "messages": {
-      "exportHeld": "No enviado: este ordenador no es el que envía. Hágalo en el otro ordenador."
+      "exportHeld": "No enviado: este ordenador no es el que envía. Hágalo en el otro ordenador.",
+      "exportAsked": "Pedido al ordenador que envía, que es el que escribe el cue."
     }
   }
 }

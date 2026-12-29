@@ -1,6 +1,6 @@
 # Proofreading checklist — Chinese (中文)
 
-Locale: `zh`  |  Total keys: 1221  |  Source: `Resources/lang/en.json` vs `Resources/lang/zh.json`
+Locale: `zh`  |  Total keys: 1222  |  Source: `Resources/lang/en.json` vs `Resources/lang/zh.json`
 
 ## How to use this file
 
@@ -4543,6 +4543,11 @@ Walk through each section. For every entry:
   - [ ] OK    Fix: 
 
 ## `redundancy.messages`
+
+- **`exportAsked`**
+  - EN: Asked of the computer that sends, which writes the cue.
+  - ZH: 已请发送方电脑写入该 cue。
+  - [ ] OK    Fix: 
 
 - **`exportHeld`**
   - EN: Not sent: this computer is not the one that sends. Do it on the other computer.

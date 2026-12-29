@@ -1,6 +1,6 @@
 # Proofreading checklist — Korean (한국어)
 
-Locale: `ko`  |  Total keys: 1221  |  Source: `Resources/lang/en.json` vs `Resources/lang/ko.json`
+Locale: `ko`  |  Total keys: 1222  |  Source: `Resources/lang/en.json` vs `Resources/lang/ko.json`
 
 ## How to use this file
 
@@ -4543,6 +4543,11 @@ Walk through each section. For every entry:
   - [ ] OK    Fix: 
 
 ## `redundancy.messages`
+
+- **`exportAsked`**
+  - EN: Asked of the computer that sends, which writes the cue.
+  - KO: 송신하는 컴퓨터에 요청했습니다. 큐는 그 컴퓨터가 작성합니다.
+  - [ ] OK    Fix: 
 
 - **`exportHeld`**
   - EN: Not sent: this computer is not the one that sends. Do it on the other computer.

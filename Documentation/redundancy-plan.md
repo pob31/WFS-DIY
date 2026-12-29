@@ -18,6 +18,7 @@ Approved 2026-12-28. This file is the shared reference for the four repositories
 | T2 to T4 two processors on the tablet | built and reviewed on the tablet's `feature/two-processors` (`19fd93c`, fixes after review in the commit that follows it, 2026-12-29): its pure logic is unit-tested (27 tests, one on bytes captured from the processor); never run on a tablet; no version bump |
 | PL1 two processors in the plugins' Master | built on `feature/redundancy-plugins` (2026-12-29); checked against two stand-in apps (`WFSPluginLinkTest`), not in a DAW; no plugins release |
 | R8 doubled senders and matching motion | the movements' clock built on `feature/redundancy-motion` (2026-12-29); doubled senders, and the LFO phases in the seat, not started |
+| The second seat: cues asked for at the follower's screen | built on `feature/redundancy-second-seat` (2026-12-29) |
 | R9 | not started |
 | G1 to G5 | not started; no edit in Go.dot before its 0.2.15 release |
 
@@ -294,6 +295,15 @@ Each stage is one PR against `main`. New code in `Source/Network/Pair/`; queue-l
 - W4: `pairMessage` and the `/godot/paired` answer in `Source/Network/GoDotProtocol.h`; sent from `declareToGoDot` (`OSCManager.cpp:7192`) and the 10 s timer (`:1603`). With two Go.dot rows, a capture is complete when one has answered every chunk (check the present behaviour first).
 - QLab: export each cue for two network patches; fix each QLab row using the first row's patch number (`OSCManager.cpp:6944`).
 - Mocks: pair cases in `tools/validation/control-replay/remote_tablet_mock.py`.
+
+**The second seat (2026-12-29, the user): the computer that follows is a second place to work from**
+- Edits at its screen already go up to the one that sends (R4). What was refused there was writing cues into QLab and Go.dot, with "do it on the other computer". Now it is passed on: `/pair/cmd export <what> <show folder> ...` (`snapshot <name>`, `loadCue <name>`, `samplerSet <input> <set> <name>`, `lfoPreset <cluster> <preset> <name>`), from the four request callbacks (`MainComponent::pairPassExportUp`).
+- The computer that sends writes the cue itself (`pairExportForTheOther`), with its own state and files, through the very callbacks its own buttons use: QLab and Go.dot still have one talker, and Go.dot needs no change for it. A snapshot's cues are built from the snapshot's file, which went up when it was stored at the follower (the file is sent before the request, and the two share one queue); from the file's own scope.
+- Not written, and said: a snapshot from a show folder of another name; a snapshot the sender does not have.
+- For 30 s after a request, whatever the sender's status line says (started, done, refused by QLab) is said on the follower's too (`/pair/cmd say <text>`, `StatusBar::onTemporaryMessage`). The follower's own line first says that it asked.
+- A backup that waits for a main it has never seen has nobody to ask, and still says "do it on the other computer".
+- Check: `pair_check.py` case `export` (a stand-in Go.dot; as main and as backup).
+- QLab itself needs nothing for a pair: one network patch there takes both processors as targets (the user).
 
 **Found on the way (2026-12-29): a good connection dropped for "no hello"** (`Pair::Manager::timerCallback`, on `feature/redundancy-motion`)
 - A connection that says no hello within two seconds is not the other computer and is dropped. The check asked whether the message thread had ACTED on a hello. A computer held for two seconds just as the link was made (the update check and the audio devices being listed at launch; a show being opened) had the hello waiting in its queue, and JUCE calls the timers that became due during a hold before the messages that arrived during it: the good connection was dropped, and the backup linked a second or two late. Seen as one run in three of the `mirror` case failing. Now the link's thread notes the hello as it arrives (`helloArrivedOn`).
