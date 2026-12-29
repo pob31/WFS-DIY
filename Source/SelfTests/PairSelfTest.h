@@ -647,6 +647,32 @@ inline void runShow (const Check& check)
         check (applied.reshaped == 1 && eqNow.getNumChildren() == 3
                    && Show::sameValue (eqNow.getChildWithProperty ("id", 3)["gain"], 9.0),
                "a part whose pieces differ is replaced by the other computer's");
+
+        Show::Applied again;
+        Show::applyDifferences (follower, incoming, false, again);
+        check (again.values == 0 && again.reshaped == 0, "and the same show taken again writes nothing");
+    }
+
+    // A replaced part never brings the other computer's own rows with it
+    {
+        auto mine = build (2, 1.0, 2, "0,1;1,0");
+        auto theirs = build (2, 1.0, 0, "1,0;0,1");
+        // The two inputs' pieces differ: theirs has a piece more, with a row of the computer in it
+        juce::ValueTree extra ("Sampler");
+        extra.setProperty ("lightpadZoneId", 7, nullptr);
+        extra.setProperty ("samplerGain", 0.5, nullptr);
+        theirs.getChildWithName ("Inputs").getChildWithProperty ("id", 1).appendChild (extra, nullptr);
+        const auto p = Show::pack (theirs);
+        const auto incoming = Show::unpack (p.getData(), p.getSize());
+
+        Show::Applied applied;
+        Show::applyDifferences (mine, incoming, false, applied);
+        const auto input1 = mine.getChildWithName ("Inputs").getChildWithProperty ("id", 1);
+        check (applied.reshaped == 1
+                   && Show::sameValue (input1.getChildWithName ("Position")["inputSolo"], 2)
+                   && ! input1.getChildWithName ("Sampler").hasProperty ("lightpadZoneId")
+                   && Show::sameValue (input1.getChildWithName ("Sampler")["samplerGain"], 0.5),
+               "a replaced part keeps this computer's own rows where it had them, and takes none of the other's");
     }
 
     // Other channels: another layout, and the show is taken whole, keeping the computer's own
@@ -671,8 +697,9 @@ inline void runShow (const Check& check)
                    && Show::sameValue (incoming.getChildWithName ("Config").getChildWithName ("IO")["inputChannels"], 4)
                    && patch["patchData"].toString() == "0,1;1,0"
                    && Show::sameValue (positionOf (incoming, 1)["inputSolo"], 2)
-                   && Show::sameValue (positionOf (incoming, 4)["inputSolo"], 0),
-               "a show taken whole keeps this computer's screen, engine, patch and monitoring, and has the other's channels");
+                   && ! positionOf (incoming, 4).hasProperty ("inputSolo"),
+               "a show taken whole keeps this computer's screen, engine, patch and monitoring, has the other's channels, "
+               "and none of the other computer's own rows on a channel this one did not have");
 
         auto withPatch = Show::unpack (p.getData(), p.getSize());
         Show::keepThisComputers (withPatch, mine, true);

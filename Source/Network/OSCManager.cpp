@@ -258,7 +258,13 @@ OSCManager::OSCManager(WFSValueTreeState& valueTreeState)
                                          int port,
                                          ConnectionMode transport)
     {
-        dispatchIngestedItem(data, senderIP, port, transport, true);
+        PairItem item;
+        item.data = data;
+        item.senderIP = senderIP;
+        item.port = port;
+        item.senderPort = pairIngestQueue->getDispatchingSenderPort();
+        item.transport = transport;
+        dispatchPairItem(std::move(item));
     });
     pairIngestQueue->setDropReport([this] (uint64_t totalDropped, ConnectionMode)
     {
@@ -777,7 +783,55 @@ int OSCManager::pairStreamWaitingInQueue() const
     const auto dealtWith = pairIngestQueue->getDispatchedTotal() + pairIngestQueue->getCoalescedTotal()
                          + pairIngestQueue->getDroppedTotal();
     const auto pushed = pairStreamPushed.load();
-    return pushed > dealtWith ? static_cast<int> (pushed - dealtWith) : 0;
+
+    // In the queue, or out of it and waiting behind a mirror frame
+    return (pushed > dealtWith ? static_cast<int> (pushed - dealtWith) : 0)
+         + static_cast<int> (pairItemsWaiting.size()) + (pairMirrorFramePending ? 1 : 0);
+}
+
+void OSCManager::dispatchPairItem (PairItem item)
+{
+    if (pairMirrorFramePending)
+    {
+        pairItemsWaiting.push_back (std::move (item));
+        return;
+    }
+
+    if (item.senderIP != pairMirrorSender())
+    {
+        dispatchIngestedItem (item.data, item.senderIP, item.port, item.transport, true, item.senderPort);
+        return;
+    }
+
+    // A turn of the message loop later: after what the records before it put off
+    pairMirrorFramePending = true;
+    juce::MessageManager::callAsync ([this, frame = std::move (item)]
+    {
+        runPairMirrorFrame (frame);
+        resumePairItems();
+    });
+}
+
+void OSCManager::runPairMirrorFrame (const PairItem& item)
+{
+    // What was queued before it lands first (applyParamBatch is under the network's mark)
+    drainPendingParamUpdates();
+    dispatchIngestedItem (item.data, item.senderIP, item.port, item.transport, true, item.senderPort);
+}
+
+void OSCManager::resumePairItems()
+{
+    pairMirrorFramePending = false;
+
+    while (! pairItemsWaiting.empty())
+    {
+        auto item = std::move (pairItemsWaiting.front());
+        pairItemsWaiting.pop_front();
+        dispatchPairItem (std::move (item));
+
+        if (pairMirrorFramePending)
+            return;     // another mirror frame: the rest waits behind that one
+    }
 }
 
 bool OSCManager::pushPairStreamItem (const juce::MemoryBlock& bytes, const juce::String& senderIP, int senderPort,
@@ -2219,7 +2273,8 @@ void OSCManager::dispatchIngestedItem(const juce::MemoryBlock& data,
                                       const juce::String& senderIP,
                                       int port,
                                       ConnectionMode transport,
-                                      bool fromPair)
+                                      bool fromPair,
+                                      int senderPortIfKnown)
 {
     // What the handlers below ask about the item in hand. A handler never
     // comes back here, so the previous values are the idle ones.
@@ -2270,7 +2325,8 @@ void OSCManager::dispatchIngestedItem(const juce::MemoryBlock& data,
     dispatchingBytes = &data;
     dispatchingFromPair = fromPair;
     dispatchingStreamed = false;
-    dispatchingSenderPort = fromPair ? pairIngestQueue->getDispatchingSenderPort()
+    dispatchingSenderPort = senderPortIfKnown >= 0 ? senderPortIfKnown
+                          : fromPair ? pairIngestQueue->getDispatchingSenderPort()
                                      : ingestQueue->getDispatchingSenderPort();
     const juce::ScopeGuard idle { [this]
     {

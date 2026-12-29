@@ -159,7 +159,9 @@ Stage R0 of the main + backup plan (`Documentation/redundancy-plan.md`, which al
   - `WFSFileManager::onShowFileChanged` fires for every XML the manager writes; only `snapshots/*.xml` is sent as a file (JUCE's "GZIP" streams write zlib framing), and the six section files are told as `store`.
   - `AutomOtionProcessor::onTransportAsked` tells of the outermost transport call only (`TransportScope`); a call the processor makes for itself must raise `transportDepth` first.
 - **R5, the seat** (`PairShow.h`, pure; `MainComponent::pairSendSeat` / `applyPairSeat` / `pollPairSeat`).
-  - The leader's tree as show-file XML, packed; `sameLayout` decides between `applyDifferences` (values only, nothing rebuilt) and `replaceState` + `handleConfigReloaded` (the engine rebuilt, processing stopped). Applied under `PeerWriteScope` and `ShowLoadScope`.
+  - The leader's tree as show-file XML, packed; `sameLayout` decides between `applyDifferences` (values only, nothing rebuilt) and `pairTakeShowWhole` + `handleConfigReloaded` (the engine rebuilt, processing stopped). Applied under `PeerWriteScope` and `ShowLoadScope`.
+  - **Never `WFSValueTreeState::replaceState` on the live state**: it swaps `Config`, `Inputs`, `Outputs`... for new nodes, and MapTab, InputsTab, OutputsTab, ClustersTab, NetworkTab and SystemConfigTab took hold of the old ones when they were made. A show comes in through the section-by-section merge only (`loadCompleteConfig`, `loadCompleteConfigFromFolder`).
+  - A mirror frame is applied one message-loop turn after it leaves the pair's queue (`dispatchPairItem`, `pairItemsWaiting`): after the deferred writes of the records before it, before the records after it are dispatched.
   - The incoming side is always TEXT: compare with `Show::sameValue`, never `var::equals` alone.
   - `pairWantSeat` (leader) and `pairAskRealign` (follower) are the only two entries; everything that leaves the two out of step calls one of them. The follower asks 2 s apart at most.
   - Files go into the follower's show only when its folder has the leader's name (`pairLeaderFolder`).

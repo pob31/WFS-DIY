@@ -937,7 +937,31 @@ private:
                               const juce::String& senderIP,
                               int port,
                               ConnectionMode transport,
-                              bool fromPair = false);
+                              bool fromPair = false,
+                              int senderPortIfKnown = -1);
+
+    // AN ITEM OF THE PAIR'S QUEUE, IN ITS TURN. A record of the stream is
+    // dispatched as it comes, and its handler may put its write off (a queued
+    // update, a callAsync). One of the mirror's frames (the other machine's
+    // edits, a command, the whole show) must be applied after every write the
+    // records before it have put off, and before the records after it are
+    // even looked at: a show taken whole moves the channels, and a record
+    // works out which channel it means when it is dispatched. So a mirror
+    // frame is applied a turn of the message loop later, and what comes out
+    // of the queue meanwhile waits behind it.
+    struct PairItem
+    {
+        juce::MemoryBlock data;
+        juce::String senderIP;
+        int port = 0;
+        int senderPort = 0;
+        ConnectionMode transport = ConnectionMode::UDP;
+    };
+    void dispatchPairItem (PairItem item);
+    void runPairMirrorFrame (const PairItem& item);
+    void resumePairItems();
+    std::deque<PairItem> pairItemsWaiting;      // behind a mirror frame that is being applied
+    bool pairMirrorFramePending = false;
 
     // The item being dispatched (message thread): its bytes for the stream,
     // the port it was sent from, and whether the leader's stream brought it

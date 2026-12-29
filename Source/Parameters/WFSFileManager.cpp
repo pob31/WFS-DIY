@@ -646,6 +646,19 @@ bool WFSFileManager::loadCompleteConfig()
     return success;
 }
 
+bool WFSFileManager::loadCompleteConfigFromFolder (const juce::File& folder)
+{
+    // The project folder for the time of the load, and nothing else of it:
+    // whether memory matches the project's own files is what it was
+    const juce::ScopedValueSetter<juce::File> elsewhere (projectFolder, folder);
+    const juce::ScopedValueSetter<bool> asItWas (systemConfigSynced, systemConfigSynced);
+
+    // The six files were written together, from one state, a moment ago:
+    // there is no pair of them to check against each other
+    ScopedChannelIdentityBypass writtenTogether (*this);
+    return loadCompleteConfig();
+}
+
 bool WFSFileManager::loadCompleteConfigBackup (int backupIndex)
 {
     const Pair::ShowLoadScope readingTheShow;     // not an edit: the mirror of local edits leaves it alone

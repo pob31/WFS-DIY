@@ -489,7 +489,14 @@ private:
     bool pairSeatWanted = false;
     juce::uint32 pairSeatDueMs = 0;
     juce::String pairSeatWhy;
-    bool pairWasLeading = false;            // linked and leading at the last look
+    bool pairWasFollowing = false;          // linked and following at the last look
+    bool pairTakeShowWhole (juce::ValueTree incoming);
+    static bool isAPairSnapshotPath (const juce::String& path);
+    juce::StringArray pairFilesWanted;      // snapshot files the other machine asked for, sent one a tick
+    juce::uint32 pairSnapshotsRefreshMs = 0;    // when the lists that show the snapshots are looked at again; 0: not due
+    struct PairPrint { juce::int64 size = 0; juce::int64 modified = 0; juce::String print; };
+    std::map<juce::String, PairPrint> pairPrints;       // a snapshot file's fingerprint, kept while the file is what it was
+    juce::String pairPrintOf (const juce::File& file);
     juce::uint32 pairRealignAskedMs = 0;
     juce::String pairRealignWhy;            // asked as soon as two seconds have passed since the last asking
     juce::MemoryBlock pairSeatParts;        // the parts of a seat as they come

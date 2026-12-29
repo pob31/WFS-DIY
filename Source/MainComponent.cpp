@@ -15269,12 +15269,65 @@ void MainComponent::pairSendSnapshotFile (const juce::File& file, bool removed)
         }
     }
 
+    const auto folderName = pairShowFolderName();
     pairManager.sendCommand ("/pair/file", [&] (juce::OSCMessage& m)
     {
         m.addString (removed ? "delete" : "put");
+        m.addString (folderName);
         m.addString (path);
         m.addBlob (packed);
     });
+}
+
+bool MainComponent::isAPairSnapshotPath (const juce::String& path)
+{
+    // A snapshot's file, inside the show's folder: no step of the path that
+    // leads out of it ("A..B.xml" is a name like any other)
+    const auto steps = juce::StringArray::fromTokens (path, "/", "");
+    return path.startsWith ("snapshots/") && path.endsWithIgnoreCase (".xml") && path.length() < 512
+        && ! steps.contains ("..") && ! steps.contains (".") && ! steps.contains ("") && ! path.containsAnyOf (":\\");
+}
+
+juce::String MainComponent::pairPrintOf (const juce::File& file)
+{
+    // Read again only when the file is not what it was
+    const auto key = file.getFullPathName();
+    const auto size = file.getSize();
+    const auto modified = file.getLastModificationTime().toMilliseconds();
+    auto& kept = pairPrints[key];
+
+    if (kept.print.isEmpty() || kept.size != size || kept.modified != modified)
+    {
+        kept.size = size;
+        kept.modified = modified;
+        kept.print = Pair::Show::fingerprintOf (file);
+    }
+
+    return kept.print;
+}
+
+bool MainComponent::pairTakeShowWhole (juce::ValueTree incoming)
+{
+    // THE APP'S OWN WAY OF OPENING A SHOW, and no other: the six section
+    // files, merged into the state one by one, which keeps every node of the
+    // tree where it is. The tabs took hold of those nodes when they were made
+    // and never look for them again: a tree replaced from the root would leave
+    // the Map drawing the old show's stage. So the show is first written as
+    // its six files by the app's own save, from a state of its own that
+    // nothing listens to, into a folder that is then read and removed.
+    WFSValueTreeState scratchState;
+    WFSFileManager scratchFiles (scratchState);
+    scratchState.replaceState (incoming);
+
+    const auto folder = juce::File::getSpecialLocation (juce::File::tempDirectory)
+                            .getChildFile ("wfs-pair-show-" + juce::String::toHexString (juce::Random::getSystemRandom().nextInt64()));
+    if (! folder.createDirectory())
+        return false;
+
+    scratchFiles.setProjectFolder (folder);
+    const bool ok = scratchFiles.saveCompleteConfig() && parameters.getFileManager().loadCompleteConfigFromFolder (folder);
+    folder.deleteRecursively();
+    return ok;
 }
 
 void MainComponent::applyPairSwitches (int flags)
@@ -15338,17 +15391,44 @@ void MainComponent::pollPairSeat()
     const auto& status = pairManager.getStatus();
     const auto now = juce::Time::getMillisecondCounter();
 
-    // The moment this machine leads a linked pair, the other one gets its show
     const bool leading = status.linked && status.state == Pair::State::leading;
-    if (leading && ! pairWasLeading)
-        pairWantSeat (300, "the link is up");
-    pairWasLeading = leading;
+    const bool following = status.linked && status.state == Pair::State::following;
+
+    // THE ONE THAT FOLLOWS ASKS, the moment it finds itself following a
+    // linked leader. Not the leader of its own accord: this machine may be
+    // slow to get to the leader's hello (it is opening its show), and until
+    // it has, what the leader sends it is not taken.
+    if (following && ! pairWasFollowing)
+        pairAskRealign ("linked");
+    pairWasFollowing = following;
 
     if (pairSeatWanted && static_cast<juce::int32> (now - pairSeatDueMs) >= 0)
     {
         pairSeatWanted = false;
         if (leading)
             pairSendSeat();
+    }
+
+    // Snapshot files the other machine asked for: one a tick, so that a
+    // hundred of them do not hold this thread
+    if (! pairFilesWanted.isEmpty())
+    {
+        const auto path = pairFilesWanted[0];
+        pairFilesWanted.remove (0);
+        const auto file = parameters.getFileManager().getProjectFolder().getChildFile (path);
+        if (status.linked && file.existsAsFile())
+            pairSendSnapshotFile (file, false);
+    }
+
+    // Snapshot files taken from the other machine: the lists that show them, once
+    if (pairSnapshotsRefreshMs != 0 && static_cast<juce::int32> (now - pairSnapshotsRefreshMs) >= 0)
+    {
+        pairSnapshotsRefreshMs = 0;
+        if (snapshotSession != nullptr)
+            snapshotSession->refreshList();
+        refreshMidiSnapshotBindings();
+        if (oscManager != nullptr)
+            oscManager->notifySnapshotsChanged();
     }
 
     // The follower: records that never came, a break that was mended, edits
@@ -15439,7 +15519,10 @@ void MainComponent::applyPairSeat (const juce::OSCMessage& message)
         pairSeatNextPart = 0;
     }
 
-    if (part != pairSeatNextPart || parts <= 0 || parts > 256)
+    static constexpr size_t mostPart = 1024 * 1024 + 4096, mostShow = 64 * 1024 * 1024;
+
+    if (part != pairSeatNextPart || parts <= 0 || parts > 64 || message[5].getBlob().getSize() > mostPart
+        || pairSeatParts.getSize() + message[5].getBlob().getSize() > mostShow)
     {
         pairSeatParts.reset();
         pairSeatNextPart = 0;
@@ -15481,10 +15564,20 @@ void MainComponent::applyPairSeat (const juce::OSCMessage& message)
             // and the engine rebuilt for it (processing stops, as after any
             // change of the channel counts)
             Pair::Show::keepThisComputers (incoming, live, takePatch);
-            state.replaceState (incoming);
-            state.enforceAllSharedClusterInvariants();
-            handleConfigReloaded();
-            WFSLogger::getInstance().logInfo ("Pair: the other computer's show taken whole: its channels are not the ones this computer had");
+
+            if (pairTakeShowWhole (incoming))
+            {
+                state.enforceAllSharedClusterInvariants();
+                handleConfigReloaded();
+                state.clearAllUndoHistories();
+                WFSLogger::getInstance().logInfo ("Pair: the other computer's show taken whole: its channels are not the ones this computer had");
+            }
+            else
+            {
+                WFSLogger::getInstance().logWarning ("Pair: the other computer's show could not be taken: "
+                                                     + parameters.getFileManager().getLastError());
+                return;
+            }
         }
         else
         {
@@ -15498,16 +15591,30 @@ void MainComponent::applyPairSeat (const juce::OSCMessage& message)
                 handleConfigReloaded();
 
             if (applied.values == 0 && applied.reshaped == 0)
+            {
                 WFSLogger::getInstance().logInfo ("Pair: in step with the other computer's show");
+            }
             else
+            {
+                // The steps of the undo histories were about values that are gone
+                state.clearAllUndoHistories();
                 WFSLogger::getInstance().logInfo ("Pair: " + juce::String (applied.values) + " value(s) and " + juce::String (applied.reshaped)
-                                                  + " part(s) taken from the other computer's show");
+                                                  + " part(s) taken from the other computer's show: " + applied.examples.joinIntoString ("; ")
+                                                  + (applied.values + applied.reshaped > applied.examples.size() ? "; ..." : ""));
+            }
         }
 
         // Beside the tree
         const int bits = number (3);
         for (int a = 1; a <= ArrayMuteState::numArrays && a <= 16; ++a)
-            state.getArrayMutes().setMuted (a, (bits & (1 << (a - 1))) != 0);
+        {
+            const bool muted = (bits & (1 << (a - 1))) != 0;
+            if (state.getArrayMutes().isMuted (a) != muted)
+            {
+                state.getArrayMutes().setMuted (a, muted);
+                WFSLogger::getInstance().logInfo ("Pair: array " + juce::String (a) + (muted ? " muted" : " unmuted") + ", as on the other computer");
+            }
+        }
         applyPairSwitches ((bits >> 16) & 0xf);
     }
 
@@ -15532,8 +15639,11 @@ void MainComponent::pairSendSnapshotList()
     juce::StringArray paths, prints;
     for (const auto& file : folder.getChildFile ("snapshots").findChildFiles (juce::File::findFiles, true, "*.xml"))
     {
-        paths.add (file.getRelativePathFrom (folder).replaceCharacter ('\\', '/'));
-        prints.add (Pair::Show::fingerprintOf (file));
+        const auto path = file.getRelativePathFrom (folder).replaceCharacter ('\\', '/');
+        if (! isAPairSnapshotPath (path) || paths.size() >= 2000)
+            continue;
+        paths.add (path);
+        prints.add (pairPrintOf (file));
     }
 
     const auto folderName = folder.getFileName();
@@ -15565,8 +15675,10 @@ void MainComponent::applyPairSnapshotList (const juce::OSCMessage& message)
     for (int i = 3; i + 1 < message.size(); i += 2)
     {
         const auto path = text (i);
+        if (! isAPairSnapshotPath (path))
+            continue;       // not a snapshot inside the show: never looked at
         theirs.add (path);
-        if (Pair::Show::fingerprintOf (folder.getChildFile (path)) != text (i + 1))
+        if (pairPrintOf (folder.getChildFile (path)) != text (i + 1))
             wanted.add (path);
     }
 
@@ -15602,7 +15714,12 @@ void MainComponent::applyPairCommand (const juce::OSCMessage& message)
 
     if (address == "/pair/file")
     {
-        applyPairFile (text (1), text (2), message.size() > 3 && message[3].isBlob() ? message[3].getBlob() : juce::MemoryBlock());
+        // Into the same show only: the sender's show folder comes with the file
+        if (text (2) != pairShowFolderName())
+            WFSLogger::getInstance().logWarning ("Pair: " + text (3) + " of the other computer's show (" + text (2)
+                                                 + ") is not taken into this one (" + pairShowFolderName() + ")");
+        else
+            applyPairFile (text (1), text (3), message.size() > 4 && message[4].isBlob() ? message[4].getBlob() : juce::MemoryBlock());
         return;
     }
 
@@ -15639,20 +15756,11 @@ void MainComponent::applyPairCommand (const juce::OSCMessage& message)
     }
     else if (name == "want")
     {
-        // The follower lacks these snapshot files, or holds others under their names
-        const auto folder = parameters.getFileManager().getProjectFolder();
-        for (int i = 2; i < message.size(); ++i)
-        {
-            const auto path = text (i);
-            const auto steps = juce::StringArray::fromTokens (path, "/", "");
-            if (path.startsWith ("snapshots/") && path.endsWithIgnoreCase (".xml") && ! steps.contains ("..")
-                && ! path.containsAnyOf (":\\") && folder != juce::File())
-            {
-                const auto file = folder.getChildFile (path);
-                if (file.existsAsFile())
-                    pairSendSnapshotFile (file, false);
-            }
-        }
+        // The follower lacks these snapshot files, or holds others under
+        // their names: sent from the timer, one a tick
+        for (int i = 2; i < message.size() && pairFilesWanted.size() < 4096; ++i)
+            if (isAPairSnapshotPath (text (i)))
+                pairFilesWanted.addIfNotAlreadyThere (text (i));
     }
     else if (name == "otomo")
     {
@@ -15748,21 +15856,10 @@ void MainComponent::applyPairFile (const juce::String& action, const juce::Strin
 {
     auto& files = parameters.getFileManager();
 
-    // Only a snapshot, only inside this show's folder: no step of the path
-    // that leads out of it ("A..B.xml" is a name like any other)
-    const auto steps = juce::StringArray::fromTokens (path, "/", "");
-    if (! path.startsWith ("snapshots/") || ! path.endsWithIgnoreCase (".xml") || steps.contains ("..") || steps.contains (".")
-        || steps.contains ("") || path.containsAnyOf (":\\") || ! files.hasValidProjectFolder())
+    // Only a snapshot, only inside this show's folder
+    if (! isAPairSnapshotPath (path) || ! files.hasValidProjectFolder())
     {
         WFSLogger::getInstance().logWarning ("Pair: a file of the other computer is not taken (" + path + ")");
-        return;
-    }
-
-    // Into the same show only, once the leader has said which is its
-    if (pairLeaderFolder.isNotEmpty() && pairLeaderFolder != pairShowFolderName())
-    {
-        WFSLogger::getInstance().logWarning ("Pair: " + path + " of the other computer's show (" + pairLeaderFolder
-                                             + ") is not taken into this one (" + pairShowFolderName() + ")");
         return;
     }
 
@@ -15793,12 +15890,9 @@ void MainComponent::applyPairFile (const juce::String& action, const juce::Strin
 
     WFSLogger::getInstance().logInfo ("Pair: " + path + (action == "delete" ? " removed" : " written") + ", as on the other computer");
 
-    // The snapshot lists, the MIDI notes bound to snapshots, what OSCQuery says
-    if (snapshotSession != nullptr)
-        snapshotSession->refreshList();
-    refreshMidiSnapshotBindings();
-    if (oscManager != nullptr)
-        oscManager->notifySnapshotsChanged();
+    // The snapshot lists, the MIDI notes bound to snapshots, what OSCQuery
+    // says: once for all the files that come together (pollPairSeat)
+    pairSnapshotsRefreshMs = juce::jmax (juce::uint32 (1), juce::Time::getMillisecondCounter() + 150u);
 }
 
 void MainComponent::showPairStatus()

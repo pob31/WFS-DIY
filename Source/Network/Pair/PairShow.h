@@ -53,7 +53,7 @@ inline juce::MemoryBlock pack (const juce::ValueTree& root)
     every value comes back as a show file gives it. */
 inline juce::ValueTree unpack (const void* data, size_t size)
 {
-    static constexpr int most = 256 * 1024 * 1024;
+    static constexpr int most = 64 * 1024 * 1024;
 
     juce::MemoryInputStream in (data, size, false);
     juce::GZIPDecompressorInputStream unzip (in);
@@ -152,16 +152,18 @@ inline void keepThisComputers (juce::ValueTree& incoming, const juce::ValueTree&
     std::function<void (juce::ValueTree, const juce::ValueTree&)> walk;
     walk = [&] (juce::ValueTree node, const juce::ValueTree& liveNode)
     {
-        // The computer's rows on this node
+        // The computer's rows on this node: never the other computer's.
+        // Where this computer has the node, its own; where it has not (a
+        // channel it did not have), none, and the show's defaults stand.
+        for (int i = node.getNumProperties(); --i >= 0;)
+        {
+            const auto property = node.getPropertyName (i);
+            if (TreeMirror::isOfThisComputer (node, property))
+                node.removeProperty (property, nullptr);
+        }
+
         if (liveNode.isValid())
         {
-            for (int i = node.getNumProperties(); --i >= 0;)
-            {
-                const auto property = node.getPropertyName (i);
-                if (TreeMirror::isOfThisComputer (node, property))
-                    node.removeProperty (property, nullptr);
-            }
-
             for (int i = 0; i < liveNode.getNumProperties(); ++i)
             {
                 const auto property = liveNode.getPropertyName (i);
@@ -208,6 +210,13 @@ struct Applied
 {
     int values = 0;             // properties written or taken away
     int reshaped = 0;           // nodes whose children were replaced: not a value, a piece of structure
+    juce::StringArray examples; // the first few of them, by name, for the log
+
+    void note (const juce::ValueTree& node, const juce::String& what)
+    {
+        if (examples.size() < 4)
+            examples.add ((node.getParent().isValid() ? nameOf (node.getParent()) + "/" : juce::String()) + nameOf (node) + " " + what);
+    }
 };
 
 /** Makes `live` hold what `incoming` holds, writing only what differs, and
@@ -227,6 +236,8 @@ inline void applyDifferences (juce::ValueTree live, const juce::ValueTree& incom
 
         if (! live.hasProperty (property) || ! sameValue (live.getProperty (property), incoming.getProperty (property)))
         {
+            applied.note (live, property.toString() + " (" + live.getProperty (property).toString().substring (0, 24) + " -> "
+                                    + incoming.getProperty (property).toString().substring (0, 24) + ")");
             live.setProperty (property, incoming.getProperty (property), nullptr);
             ++applied.values;
         }
@@ -237,6 +248,7 @@ inline void applyDifferences (juce::ValueTree live, const juce::ValueTree& incom
         const auto property = live.getPropertyName (i);
         if (! incoming.hasProperty (property) && ! TreeMirror::isOfThisComputer (live, property))
         {
+            applied.note (live, property.toString() + " (taken away)");
             live.removeProperty (property, nullptr);
             ++applied.values;
         }
@@ -254,18 +266,45 @@ inline void applyDifferences (juce::ValueTree live, const juce::ValueTree& incom
 
     if (names (live) != names (incoming))
     {
+        // The other computer's pieces, with this computer's own rows put
+        // back where it had the same piece, and none where it had not
+        const auto before = live.createCopy();
+
         for (int i = live.getNumChildren(); --i >= 0;)
             if (! isAPartOfThisComputer (live.getChild (i)))
                 live.removeChild (i, nullptr);
 
         int at = 0;
+        juce::StringArray putIn;
+
         for (const auto& child : incoming)
         {
             if (isAPartOfThisComputer (child))
                 continue;
-            live.addChild (child.createCopy(), at++, nullptr);
+
+            auto piece = child.createCopy();
+            const auto name = nameOf (piece);
+
+            // The piece this computer had under that name, the n-th for the n-th
+            int place = 0;
+            for (const auto& earlier : putIn)
+                if (earlier == name)
+                    ++place;
+            putIn.add (name);
+
+            juce::ValueTree same;
+            for (const auto& candidate : before)
+                if (! isAPartOfThisComputer (candidate) && nameOf (candidate) == name && place-- == 0)
+                {
+                    same = candidate;
+                    break;
+                }
+
+            keepThisComputers (piece, same, takePatch);
+            live.addChild (piece, at++, nullptr);
         }
 
+        applied.note (live, "(its pieces)");
         ++applied.reshaped;
         return;
     }
@@ -296,6 +335,7 @@ inline void applyDifferences (juce::ValueTree live, const juce::ValueTree& incom
                 for (const auto& row : patchRows)
                     if (patch.hasProperty (row) && ! sameValue (mine.getProperty (row), patch.getProperty (row)))
                     {
+                        applied.note (mine, row + " (the patch)");
                         mine.setProperty (row, patch.getProperty (row), nullptr);
                         ++applied.values;
                     }

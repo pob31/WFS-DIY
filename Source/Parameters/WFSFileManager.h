@@ -47,6 +47,13 @@ public:
     /** Get the current project folder */
     juce::File getProjectFolder() const { return projectFolder; }
 
+    /** Reads a whole show from another folder into the state, exactly as
+        loadCompleteConfig reads the project's own: the same merge, section by
+        section, which keeps every node of the tree in place (the tabs hold
+        on to them). The project folder stays what it is. For the show a
+        processor takes from the other one of a pair (Network/Pair/, R5). */
+    bool loadCompleteConfigFromFolder (const juce::File& folder);
+
     /** A file of the show was written, or removed, by this manager. For the
         other processor of a pair (Network/Pair/, stage R4), which keeps its
         own copy of the show: message thread, after the file is in place. */
