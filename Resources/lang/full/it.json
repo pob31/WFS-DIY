@@ -1723,7 +1723,7 @@
       "effectPrefix": "Fx",
       "allOn": "Tutte le mandate ON (questo effetto)",
       "allOff": "Tutte le mandate OFF (questo effetto)",
-      "hint": "Cliccare una cella per attivare una mandata; trascinare in su o in giù per impostarne il livello (Shift = fine). Righe: ogni ingresso, poi ogni ritorno effetto. Colonne: ogni effetto. La diagonale tratteggiata è un effetto che alimenta se stesso, cosa non consentita.",
+      "hint": "Cliccare una cella per attivare una mandata; trascinare in su o in giù per impostarne il livello (Shift = fine), o fare clic destro per digitarlo in dB. Righe: ogni ingresso, poi ogni ritorno effetto. Colonne: ogni effetto. La diagonale tratteggiata è un effetto che alimenta se stesso, cosa non consentita.",
       "gesture": {
         "toggle": "Attivazione mandata effetto",
         "level": "Livello mandata effetto"
@@ -1935,7 +1935,7 @@
       "allOff": "Tutte le mandate OFF (questo ingresso)",
       "on": "ON",
       "off": "OFF",
-      "hint": "Una striscia per effetto: il fader imposta il livello di mandata di questo ingresso verso l'effetto, il pulsante attiva o esclude la mandata senza cambiare il livello.",
+      "hint": "Una striscia per effetto: il fader, o un valore digitato sotto di esso, imposta il livello di mandata di questo ingresso verso l'effetto, il pulsante attiva o esclude la mandata senza cambiare il livello.",
       "none": "Nessun canale effetto. Impostate un numero di Canali Effetti in Config Sistema.",
       "gesture": {
         "allOn": "Mandate effetti ingresso tutte ON",
@@ -2308,7 +2308,7 @@
       "snapshotPatchMismatchApplied": "Snapshot “{name}” applicato, ma era stato salvato con un altro patch ({n} canali differiscono) — controllate la lista dei canali"
     },
     "help": {
-      "effectSendLevel": "Livello della mandata di questo ingresso verso l'effetto (-92 a 0 dB). Trascinate il fader; la rotella lo regola finemente.",
+      "effectSendLevel": "Livello della mandata di questo ingresso verso l'effetto (-92 a 0 dB). Trascinate il fader, o cliccate sul valore per digitarlo; la rotella lo regola finemente.",
       "effectSendToggle": "Attiva o esclude la mandata di questo ingresso verso l'effetto. Il livello è conservato.",
       "effectSendsAllOn": "Attiva la mandata di questo ingresso verso tutti gli effetti.",
       "effectSendsAllOff": "Esclude la mandata di questo ingresso verso tutti gli effetti.",
@@ -3068,7 +3068,7 @@
   "help": {
     "inputEffectSends": {
       "title": "Mandate agli effetti",
-      "body": "Le mandate di questo ingresso verso i canali effetto, una striscia per effetto: le stesse celle della matrice Post-elaborazione della scheda Effetti, viste dall'ingresso.\nIl fader imposta il livello di mandata (-92 a 0 dB) e il pulsante attiva o esclude la mandata senza toccare il livello, così una mandata può essere silenziata e ripristinata al livello che aveva. I due pulsanti in alto agiscono su tutte le mandate di questo ingresso in una volta.\nUn effetto alimentato da questo ingresso è un punto d'ingresso del suo gruppo. Ciò che l'effetto fa poi - la sua catena, la sua posizione sul palco e le sue mandate verso altri effetti - si regola nella scheda Effetti."
+      "body": "Le mandate di questo ingresso verso i canali effetto, una striscia per effetto: le stesse celle della matrice Post-elaborazione della scheda Effetti, viste dall'ingresso.\nIl fader imposta il livello di mandata (-92 a 0 dB), un clic sul valore sottostante permette di digitarlo, e il pulsante attiva o esclude la mandata senza toccare il livello, così una mandata può essere silenziata e ripristinata al livello che aveva. I due pulsanti in alto agiscono su tutte le mandate di questo ingresso in una volta.\nUn effetto alimentato da questo ingresso è un punto d'ingresso del suo gruppo. Ciò che l'effetto fa poi - la sua catena, la sua posizione sul palco e le sue mandate verso altri effetti - si regola nella scheda Effetti."
     },
     "diagnostics": {
       "title": "Diagnostica e feedback",
@@ -3224,7 +3224,7 @@
     },
     "effectsSends": {
       "title": "Post-elaborazione Effetti",
-      "body": "L'intera matrice delle mandate, non una sola riga: ogni ingresso e ogni ritorno effetto come riga sorgente, ogni effetto come colonna di destinazione. Cliccare una cella per attivare una mandata, trascinare in su o in giù per impostarne il livello (Shift = fine), usare la rotellina per ritoccarlo. La diagonale tratteggiata è un effetto che alimenta se stesso, cosa non consentita.\nLa colonna dell'effetto selezionato è evidenziata e i due pulsanti attivano tutte le mandate verso di essa. Un badge verde segna una colonna alimentata da un ingresso - il punto di ingresso del suo gruppo - e uno ambra una colonna dentro un ciclo di retroazione. La protezione anello (Impostazioni) mette in mute una mandata che sta andando fuori controllo; Cancella nell'intestazione svuota una catena che ci è già andata."
+      "body": "L'intera matrice delle mandate, non una sola riga: ogni ingresso e ogni ritorno effetto come riga sorgente, ogni effetto come colonna di destinazione. Cliccare una cella per attivare una mandata, trascinare in su o in giù per impostarne il livello (Shift = fine), fare clic destro per digitare il livello in dB, usare la rotellina per ritoccarlo. La diagonale tratteggiata è un effetto che alimenta se stesso, cosa non consentita.\nLa colonna dell'effetto selezionato è evidenziata e i due pulsanti attivano tutte le mandate verso di essa. Un badge verde segna una colonna alimentata da un ingresso - il punto di ingresso del suo gruppo - e uno ambra una colonna dentro un ciclo di retroazione. La protezione anello (Impostazioni) mette in mute una mandata che sta andando fuori controllo; Cancella nell'intestazione svuota una catena che ci è già andata."
     },
     "effectsMovements": {
       "title": "Movimenti Effetti",

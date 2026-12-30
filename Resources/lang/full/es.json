@@ -1825,7 +1825,7 @@
       "effectPrefix": "Fx",
       "allOn": "Todos los envíos ON (este efecto)",
       "allOff": "Todos los envíos OFF (este efecto)",
-      "hint": "Clic en una celda para activar un envío; arrastre arriba o abajo para fijar su nivel (Shift = fino). Filas: cada entrada y luego cada retorno de efecto. Columnas: cada efecto. La diagonal rayada es un efecto alimentándose a sí mismo, lo cual se rechaza.",
+      "hint": "Clic en una celda para activar un envío; arrastre arriba o abajo para fijar su nivel (Shift = fino), o haga clic derecho para escribirlo en dB. Filas: cada entrada y luego cada retorno de efecto. Columnas: cada efecto. La diagonal rayada es un efecto alimentándose a sí mismo, lo cual se rechaza.",
       "gesture": {
         "toggle": "Interruptor de envío de efecto",
         "level": "Nivel de envío de efecto"
@@ -1902,7 +1902,7 @@
       "allOff": "Todos los envíos OFF (esta entrada)",
       "on": "ON",
       "off": "OFF",
-      "hint": "Una tira por efecto: el fader fija el nivel de envío de esta entrada al efecto; el botón activa o corta el envío sin cambiar el nivel.",
+      "hint": "Una tira por efecto: el fader, o un valor escrito debajo, fija el nivel de envío de esta entrada al efecto; el botón activa o corta el envío sin cambiar el nivel.",
       "none": "No hay canales de efecto. Defina un número de Effects Channels en Configuración.",
       "gesture": {
         "allOn": "Todos los envíos de efectos de la entrada ON",
@@ -2275,7 +2275,7 @@
       "snapshotPatchMismatchApplied": "Snapshot «{name}» aplicado, pero se guardó con otro patch ({n} canal(es) difieren) — revise la lista de canales"
     },
     "help": {
-      "effectSendLevel": "Nivel del envío de esta entrada al efecto (-92 a 0 dB). Arrastre el fader; la rueda lo ajusta con precisión.",
+      "effectSendLevel": "Nivel del envío de esta entrada al efecto (-92 a 0 dB). Arrastre el fader, o haga clic en el valor para escribirlo; la rueda lo ajusta con precisión.",
       "effectSendToggle": "Activa o corta el envío de esta entrada al efecto. El nivel se conserva.",
       "effectSendsAllOn": "Activa el envío de esta entrada a todos los efectos.",
       "effectSendsAllOff": "Corta el envío de esta entrada a todos los efectos.",
@@ -3035,7 +3035,7 @@
   "help": {
     "inputEffectSends": {
       "title": "Envíos a efectos",
-      "body": "Los envíos de esta entrada a los canales de efecto, una tira por efecto: las mismas celdas que la matriz Post-procesamiento de la pestaña Efectos, vistas desde la entrada.\nEl fader fija el nivel de envío (-92 a 0 dB) y el botón activa o corta el envío sin tocar el nivel, de modo que un envío puede silenciarse y recuperarse al nivel que tenía. Los dos botones de arriba actúan sobre todos los envíos de esta entrada a la vez.\nUn efecto alimentado por esta entrada es un punto de entrada de su grupo. Lo que el efecto hace después - su cadena, su posición en el escenario y sus envíos a otros efectos - se ajusta en la pestaña Efectos."
+      "body": "Los envíos de esta entrada a los canales de efecto, una tira por efecto: las mismas celdas que la matriz Post-procesamiento de la pestaña Efectos, vistas desde la entrada.\nEl fader fija el nivel de envío (-92 a 0 dB), un clic en el valor de debajo permite escribirlo, y el botón activa o corta el envío sin tocar el nivel, de modo que un envío puede silenciarse y recuperarse al nivel que tenía. Los dos botones de arriba actúan sobre todos los envíos de esta entrada a la vez.\nUn efecto alimentado por esta entrada es un punto de entrada de su grupo. Lo que el efecto hace después - su cadena, su posición en el escenario y sus envíos a otros efectos - se ajusta en la pestaña Efectos."
     },
     "diagnostics": {
       "title": "Diagnóstico y comentarios",
@@ -3191,7 +3191,7 @@
     },
     "effectsSends": {
       "title": "Post-procesamiento de efectos",
-      "body": "La matriz de envíos completa, no una sola fila: cada entrada y cada retorno de efecto como fila de origen, cada efecto como columna de destino. Clic en una celda para activar un envío, arrastre arriba o abajo para fijar su nivel (Shift = fino), use la rueda para ajustar. La diagonal rayada es un efecto alimentándose a sí mismo, lo cual se rechaza.\nLa columna del efecto seleccionado aparece resaltada y los dos botones activan todos los envíos hacia ella. Una insignia verde marca una columna alimentada por una entrada - el punto de entrada de su conjunto - y una ámbar una columna dentro de un ciclo de realimentación. La protección de bucle (Ajustes) silencia una alimentación que se dispara; Borrar en la cabecera vacía una cadena que ya se ha disparado."
+      "body": "La matriz de envíos completa, no una sola fila: cada entrada y cada retorno de efecto como fila de origen, cada efecto como columna de destino. Clic en una celda para activar un envío, arrastre arriba o abajo para fijar su nivel (Shift = fino), haga clic derecho para escribir el nivel en dB, use la rueda para ajustar. La diagonal rayada es un efecto alimentándose a sí mismo, lo cual se rechaza.\nLa columna del efecto seleccionado aparece resaltada y los dos botones activan todos los envíos hacia ella. Una insignia verde marca una columna alimentada por una entrada - el punto de entrada de su conjunto - y una ámbar una columna dentro de un ciclo de realimentación. La protección de bucle (Ajustes) silencia una alimentación que se dispara; Borrar en la cabecera vacía una cadena que ya se ha disparado."
     },
     "effectsMovements": {
       "title": "Movimientos de efectos",

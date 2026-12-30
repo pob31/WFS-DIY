@@ -1838,7 +1838,7 @@
       "outputMute": "Mute this output for the effect return. On the wire the whole row is one packed string.",
       "muteReverbSends": "Mute the sends from this effect return to all reverb channels.",
       "arrayAtten": "Effect return attenuation for Array {num} (-60 to 0 dB).",
-      "sendsMatrix": "Send matrix: rows are inputs and effect returns, columns are effects. Click a cell to switch the send, drag it for the level.",
+      "sendsMatrix": "Send matrix: rows are inputs and effect returns, columns are effects. Click a cell to switch the send, drag it for the level, right-click to type the level.",
       "sendsAllOn": "Switch on every send into the selected effect.",
       "sendsAllOff": "Switch off every send into the selected effect.",
       "channelSelector": "Select the effects channel to edit.",
@@ -2033,7 +2033,7 @@
       "effectPrefix": "Fx",
       "allOn": "All Sends On (this effect)",
       "allOff": "All Sends Off (this effect)",
-      "hint": "Click a cell to switch a send; drag up or down to set its level (Shift = fine). Rows: every input, then every effect return. Columns: every effect. The hatched diagonal is an effect feeding itself, which is refused.",
+      "hint": "Click a cell to switch a send; drag up or down to set its level (Shift = fine), or right-click to type it in dB. Rows: every input, then every effect return. Columns: every effect. The hatched diagonal is an effect feeding itself, which is refused.",
       "gesture": {
         "toggle": "Effect Send Switch",
         "level": "Effect Send Level"
@@ -2248,7 +2248,7 @@
       "allOff": "All Sends Off (this input)",
       "on": "ON",
       "off": "OFF",
-      "hint": "One strip per effect: the fader sets this input's send level into the effect, the button switches the send without changing the level.",
+      "hint": "One strip per effect: the fader, or a value typed below it, sets this input's send level into the effect, the button switches the send without changing the level.",
       "none": "No effect channels. Set an Effects Channels count on System Config.",
       "gesture": {
         "allOn": "Input Effect Sends All On",
@@ -2621,7 +2621,7 @@
       "clusterEditAbsolute": "Ctrl+Shift edit: copying value to {count} other input(s) of Cluster {cluster}"
     },
     "help": {
-      "effectSendLevel": "Level of this input's send into the effect (-92 to 0 dB). Drag the fader; the wheel nudges it.",
+      "effectSendLevel": "Level of this input's send into the effect (-92 to 0 dB). Drag the fader, or click the value to type it; the wheel nudges it.",
       "effectSendToggle": "Switch this input's send into the effect on or off. The level is kept.",
       "effectSendsAllOn": "Switch this input's send into every effect on.",
       "effectSendsAllOff": "Switch this input's send into every effect off.",
@@ -3388,7 +3388,7 @@
   "help": {
     "inputEffectSends": {
       "title": "Effect Sends",
-      "body": "This input's sends into the effect channels, one strip per effect: the same cells as the Effects Matrix of the Effects tab, seen from the input.\nThe fader sets the send level (-92 to 0 dB) and the button switches the send on or off without touching the level, so a send can be muted and brought back at the level it had. The two buttons above switch every send of this input at once.\nAn effect this input feeds is an entry point of its bunch. What the effect does next - its chain, its position on stage and its sends into other effects - is set on the Effects tab."
+      "body": "This input's sends into the effect channels, one strip per effect: the same cells as the Effects Matrix of the Effects tab, seen from the input.\nThe fader sets the send level (-92 to 0 dB), a click on the value below it lets you type it, and the button switches the send on or off without touching the level, so a send can be muted and brought back at the level it had. The two buttons above switch every send of this input at once.\nAn effect this input feeds is an entry point of its bunch. What the effect does next - its chain, its position on stage and its sends into other effects - is set on the Effects tab."
     },
     "diagnostics": {
       "title": "Diagnostics & Feedback",
@@ -3544,7 +3544,7 @@
     },
     "effectsSends": {
       "title": "Effects Matrix",
-      "body": "The whole sends matrix, not one row: every input and every effect return as a source row, every effect as a destination column. Click a cell to switch a send, drag up or down to set its level (Shift = fine), use the wheel to nudge. The hatched diagonal is an effect feeding itself, which is refused.\nThe selected effect's column is highlighted and the two buttons switch every send into it. A green badge marks a column fed by an input - the entry point of its bunch - and an amber one a column inside a feedback cycle. The loop guard (Settings) mutes a feed that runs away; Clear on the header flushes a chain that already has."
+      "body": "The whole sends matrix, not one row: every input and every effect return as a source row, every effect as a destination column. Click a cell to switch a send, drag up or down to set its level (Shift = fine), right-click to type the level in dB, use the wheel to nudge. The hatched diagonal is an effect feeding itself, which is refused.\nThe selected effect's column is highlighted and the two buttons switch every send into it. A green badge marks a column fed by an input - the entry point of its bunch - and an amber one a column inside a feedback cycle. The loop guard (Settings) mutes a feed that runs away; Clear on the header flushes a chain that already has."
     },
     "effectsMovements": {
       "title": "Effects Movements",

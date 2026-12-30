@@ -2,6 +2,20 @@
 
 All notable changes to WFS DIY are documented in this file, organized by release tag (newest first). Sections marked "also tagged" note commits that carry more than one tag (e.g. a plugin-track tag and an app beta tag landing on the same commit). A leading **Unreleased** section, when present, collects work that has landed but not yet been tagged; it is renamed to the tag at release.
 
+## Unreleased
+
+### Added
+- **Effect send levels can be typed.** On the Inputs tab's Effect Sends sub-tab, click the value under a fader; Tab goes on to the next effect. In the Effects Matrix, right-click a cell: Enter, or a click anywhere else, applies the level and Esc leaves it. A left click still switches the send, except the click that closes the field, which does only that.
+
+### Changed
+- The cells of the Effects Matrix show one decimal when the level is not a whole number of dB.
+
+### Fixed
+- The output channel picker takes the new colours at once when outputs are given another array while it is open, by the Wizard of OutZ for example. It had to be closed and opened again.
+
+### Chore / Internal
+- spatcore: the send matrix has a field to type a level in (`beginCellEdit`). Self-test phase SL.
+
 ## v1.0.0beta78 — 2026-12-29 (also tagged plugins-v0.0.15)
 
 ### Added

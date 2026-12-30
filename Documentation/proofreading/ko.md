@@ -1587,8 +1587,8 @@ Walk through each section. For every entry:
   - [ ] OK    Fix: 
 
 - **`hint`**
-  - EN: Click a cell to switch a send; drag up or down to set its level (Shift = fine). Rows: every input, then every effect return. Columns: every effect. The hatched diagonal is an effect feeding itself, which is refused.
-  - KO: 셀을 클릭하면 센드를 켜거나 끄고, 위아래로 드래그하면 레벨을 설정합니다 (Shift = 미세 조정). 행: 모든 입력과 모든 이펙트 리턴. 열: 모든 이펙트. 빗금 친 대각선은 이펙트가 자기 자신에게 신호를 보내는 경우로, 허용되지 않습니다.
+  - EN: Click a cell to switch a send; drag up or down to set its level (Shift = fine), or right-click to type it in dB. Rows: every input, then every effect return. Columns: every effect. The hatched diagonal is an effect feeding itself, which is refused.
+  - KO: 셀을 클릭하면 센드를 켜거나 끄고, 위아래로 드래그하면 레벨을 설정합니다 (Shift = 미세 조정). 마우스 오른쪽 버튼으로 클릭하면 레벨을 dB로 입력할 수 있습니다. 행: 모든 입력과 모든 이펙트 리턴. 열: 모든 이펙트. 빗금 친 대각선은 이펙트가 자기 자신에게 신호를 보내는 경우로, 허용되지 않습니다.
   - [ ] OK    Fix: 
 
 ## `effects.settings`
@@ -1893,8 +1893,8 @@ Walk through each section. For every entry:
 ## `help.effectsSends`
 
 - **`body`**
-  - EN: The whole sends matrix, not one row: every input and every effect return as a source row, every effect as a destination column. Click a cell to switch a send, drag up or down to set its level (Shift = fine), use the wheel to nudge. The hatched diagonal is an effect feeding itself, which is refused.\nThe selected effect's column is highlighted and the two buttons switch every send into it. A green badge marks a column fed by an input - the entry point of its bunch - and an amber one a column inside a feedback cycle. The loop guard (Settings) mutes a feed that runs away; Clear on the header flushes a chain that already has.
-  - KO: 한 행이 아니라 센드 매트릭스 전체입니다. 모든 입력과 모든 이펙트 리턴이 소스 행이고, 모든 이펙트가 대상 열입니다. 셀을 클릭하면 센드를 켜거나 끄고, 위아래로 드래그하면 레벨을 설정하며(Shift = 미세 조정), 휠로 조금씩 조절합니다. 빗금 친 대각선은 이펙트가 자기 자신에게 신호를 보내는 경우로, 허용되지 않습니다.\n선택한 이펙트의 열이 강조 표시되며, 두 버튼은 그 열로 들어가는 모든 센드를 한 번에 켜거나 끕니다. 녹색 배지는 입력에서 신호를 받는 열(해당 묶음의 진입점)을, 주황색 배지는 피드백 사이클 안에 있는 열을 나타냅니다. 루프 가드(Settings)는 폭주하는 피드를 음소거하고, 헤더의 Clear는 이미 폭주한 체인을 비웁니다.
+  - EN: The whole sends matrix, not one row: every input and every effect return as a source row, every effect as a destination column. Click a cell to switch a send, drag up or down to set its level (Shift = fine), right-click to type the level in dB, use the wheel to nudge. The hatched diagonal is an effect feeding itself, which is refused.\nThe selected effect's column is highlighted and the two buttons switch every send into it. A green badge marks a column fed by an input - the entry point of its bunch - and an amber one a column inside a feedback cycle. The loop guard (Settings) mutes a feed that runs away; Clear on the header flushes a chain that already has.
+  - KO: 한 행이 아니라 센드 매트릭스 전체입니다. 모든 입력과 모든 이펙트 리턴이 소스 행이고, 모든 이펙트가 대상 열입니다. 셀을 클릭하면 센드를 켜거나 끄고, 위아래로 드래그하면 레벨을 설정하며(Shift = 미세 조정), 마우스 오른쪽 버튼으로 클릭해 레벨을 dB로 입력하고, 휠로 조금씩 조절합니다. 빗금 친 대각선은 이펙트가 자기 자신에게 신호를 보내는 경우로, 허용되지 않습니다.\n선택한 이펙트의 열이 강조 표시되며, 두 버튼은 그 열로 들어가는 모든 센드를 한 번에 켜거나 끕니다. 녹색 배지는 입력에서 신호를 받는 열(해당 묶음의 진입점)을, 주황색 배지는 피드백 사이클 안에 있는 열을 나타냅니다. 루프 가드(Settings)는 폭주하는 피드를 음소거하고, 헤더의 Clear는 이미 폭주한 체인을 비웁니다.
   - [ ] OK    Fix: 
 
 - **`title`**
@@ -1965,8 +1965,8 @@ Walk through each section. For every entry:
 ## `help.inputEffectSends`
 
 - **`body`**
-  - EN: This input's sends into the effect channels, one strip per effect: the same cells as the Effects Matrix of the Effects tab, seen from the input.\nThe fader sets the send level (-92 to 0 dB) and the button switches the send on or off without touching the level, so a send can be muted and brought back at the level it had. The two buttons above switch every send of this input at once.\nAn effect this input feeds is an entry point of its bunch. What the effect does next - its chain, its position on stage and its sends into other effects - is set on the Effects tab.
-  - KO: 이 입력에서 이펙트 채널로 가는 센드를 이펙트마다 스트립 하나로 보여 줍니다. Effects 탭의 Effects Matrix와 같은 셀을 입력 쪽에서 본 것입니다.\n페이더는 센드 레벨(-92~0 dB)을 정하고, 버튼은 레벨을 건드리지 않고 센드를 켜거나 끄므로, 센드를 뮤트했다가 원래 레벨로 되돌릴 수 있습니다. 위의 두 버튼은 이 입력의 모든 센드를 한 번에 전환합니다.\n이 입력이 보내는 이펙트는 그 그룹의 진입점입니다. 이펙트가 그다음에 하는 일(체인, 무대 위 위치, 다른 이펙트로의 센드)은 Effects 탭에서 설정합니다.
+  - EN: This input's sends into the effect channels, one strip per effect: the same cells as the Effects Matrix of the Effects tab, seen from the input.\nThe fader sets the send level (-92 to 0 dB), a click on the value below it lets you type it, and the button switches the send on or off without touching the level, so a send can be muted and brought back at the level it had. The two buttons above switch every send of this input at once.\nAn effect this input feeds is an entry point of its bunch. What the effect does next - its chain, its position on stage and its sends into other effects - is set on the Effects tab.
+  - KO: 이 입력에서 이펙트 채널로 가는 센드를 이펙트마다 스트립 하나로 보여 줍니다. Effects 탭의 Effects Matrix와 같은 셀을 입력 쪽에서 본 것입니다.\n페이더는 센드 레벨(-92~0 dB)을 정하고, 그 아래의 값을 클릭하면 직접 입력할 수 있으며, 버튼은 레벨을 건드리지 않고 센드를 켜거나 끄므로, 센드를 뮤트했다가 원래 레벨로 되돌릴 수 있습니다. 위의 두 버튼은 이 입력의 모든 센드를 한 번에 전환합니다.\n이 입력이 보내는 이펙트는 그 그룹의 진입점입니다. 이펙트가 그다음에 하는 일(체인, 무대 위 위치, 다른 이펙트로의 센드)은 Effects 탭에서 설정합니다.
   - [ ] OK    Fix: 
 
 - **`title`**
@@ -2427,8 +2427,8 @@ Walk through each section. For every entry:
   - [ ] OK    Fix: 
 
 - **`hint`**
-  - EN: One strip per effect: the fader sets this input's send level into the effect, the button switches the send without changing the level.
-  - KO: 이펙트마다 스트립 하나: 페이더는 이 입력에서 해당 이펙트로 가는 센드 레벨을 정하고, 버튼은 레벨을 바꾸지 않고 센드를 켜거나 끕니다.
+  - EN: One strip per effect: the fader, or a value typed below it, sets this input's send level into the effect, the button switches the send without changing the level.
+  - KO: 이펙트마다 스트립 하나: 페이더나 그 아래에 입력한 값은 이 입력에서 해당 이펙트로 가는 센드 레벨을 정하고, 버튼은 레벨을 바꾸지 않고 센드를 켜거나 끕니다.
   - [ ] OK    Fix: 
 
 - **`none`**
@@ -2721,8 +2721,8 @@ Walk through each section. For every entry:
   - [ ] OK    Fix: 
 
 - **`effectSendLevel`**
-  - EN: Level of this input's send into the effect (-92 to 0 dB). Drag the fader; the wheel nudges it.
-  - KO: 이 입력에서 이펙트로 가는 센드 레벨(-92~0 dB). 페이더를 드래그하고, 휠로 미세 조정합니다.
+  - EN: Level of this input's send into the effect (-92 to 0 dB). Drag the fader, or click the value to type it; the wheel nudges it.
+  - KO: 이 입력에서 이펙트로 가는 센드 레벨(-92~0 dB). 페이더를 드래그하거나 값을 클릭해 입력하고, 휠로 미세 조정합니다.
   - [ ] OK    Fix: 
 
 - **`effectSendToggle`**

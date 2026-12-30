@@ -6,6 +6,7 @@
 #include "../Parameters/WFSParameterDefaults.h"
 #include "../Localization/LocalizationManager.h"
 #include "../Accessibility/TTSManager.h"
+#include "../Helpers/TypedValue.h"
 #include "ColorScheme.h"
 #include "WfsLookAndFeel.h"
 #include "sliders/WfsStandardSlider.h"
@@ -30,13 +31,18 @@
     matrix or from OSC. The <Sends> nodes are listened to for everyone else's
     writes; our own are already on screen (isSelfWriting).
 
+    THE LEVEL IS ALSO TYPED: a click on the readout opens it, Enter or a click
+    anywhere else applies the number, Esc puts it back, and Tab / Shift+Tab go
+    on to the next strip's, as in every other section of value fields.
+
     THE LEVEL LAW is the one the array-attenuation dials and the matrix cells
     use (WFS-UI_effects.csv, effectSendLevel): linear = min + v² (1 - min),
     in dB, so the top of the fader is fine and the bottom sweeps fast.
 */
 class InputEffectSendsSubTab : public juce::Component,
                                public ColorScheme::Manager::Listener,
-                               private juce::ValueTree::Listener
+                               private juce::ValueTree::Listener,
+                               private juce::KeyListener
 {
 public:
     explicit InputEffectSendsSubTab (WfsParameters& params)
@@ -89,6 +95,11 @@ public:
         this after every load, and a load may have replaced the trees. */
     void setCurrentChannel (int inputPermanentNumber)
     {
+        // A level still being typed was meant for the input shown until now
+        if (inputPermanentNumber != currentInput)
+            for (auto* strip : strips)
+                strip->valueLabel.hideEditor (true);
+
         currentInput = inputPermanentNumber;
         refresh();
     }
@@ -110,6 +121,19 @@ public:
     }
 
     HelpCardButton& getHelpButton() { return helpButton; }
+
+    /** The readout of an effect's strip, for the self-test. */
+    juce::Label* getLevelLabelForTest (int effectIndex)
+    {
+        return juce::isPositiveAndBelow (effectIndex, strips.size()) ? &strips[effectIndex]->valueLabel : nullptr;
+    }
+
+    bool pressTabForTest (juce::Label& label, bool shift)
+    {
+        auto* editor = label.getCurrentTextEditor();
+        return editor != nullptr
+            && keyPressed (juce::KeyPress (juce::KeyPress::tabKey, shift ? juce::ModifierKeys::shiftModifier : 0, 0), editor);
+    }
 
     /** The strips the Stream Deck's Effect Sends page holds: `firstEffect`
         (dense, 0-based) and `count` of them, outlined and scrolled into view.
@@ -186,6 +210,7 @@ private:
 
             addAndMakeVisible (valueLabel);
             valueLabel.setJustificationType (juce::Justification::centred);
+            valueLabel.setEditable (true, false);
 
             addAndMakeVisible (onButton);
             onButton.setClickingTogglesState (false);   // the state is the tree's, not the button's
@@ -304,6 +329,15 @@ private:
                 const juce::ScopedValueSetter<bool> selfWriteScope (isSelfWriting, true);
                 parameters.getValueTreeState().setEffectSendLevelFromInput (strip->effectIndex, currentInput, dB);
             };
+            strip->valueLabel.onEditorShow = [this, strip]
+            {
+                if (auto* editor = strip->valueLabel.getCurrentTextEditor())
+                    editor->addKeyListener (this);
+            };
+            strip->valueLabel.onTextChange = [this, strip] { applyTypedLevel (*strip); };
+            // loadValues() leaves a readout alone while it is typed in, so
+            // whatever moved the send meanwhile is shown now
+            strip->valueLabel.onEditorHide = [this] { scheduleRefresh(); };
             strip->onButton.onClick = [this, strip]
             {
                 if (! hasInput())
@@ -345,7 +379,8 @@ private:
             const float dB = live ? vts.getEffectSendLevelFromInput (strip->effectIndex, currentInput)
                                   : WFSParameterDefaults::effectSendLevelDefault;
             strip->fader.setValue (dbToFader (dB));
-            strip->valueLabel.setText (formatDb (dB), juce::dontSendNotification);
+            if (! strip->valueLabel.isBeingEdited())    // setText would throw away what is being typed
+                strip->valueLabel.setText (formatDb (dB), juce::dontSendNotification);
             showSwitch (*strip, live && vts.getEffectSendOnFromInput (strip->effectIndex, currentInput));
             strip->setEnabled (live);
         }
@@ -355,6 +390,62 @@ private:
         viewport.setVisible (any);
         allOnButton.setEnabled (any && live);
         allOffButton.setEnabled (any && live);
+    }
+
+    /** The readout was typed in: held to the range and written as one undo
+        step. A text with no number in it writes nothing. Either way the strip
+        ends up showing the stored level. */
+    void applyTypedLevel (Strip& strip)
+    {
+        if (! hasInput())
+            return;
+
+        auto& vts = parameters.getValueTreeState();
+        const auto typed = TypedValue::number (strip.valueLabel.getText());
+        if (typed.has_value())
+        {
+            vts.beginUndoTransaction (LOC ("effects.sends.gesture.level"));
+            const juce::ScopedValueSetter<bool> selfWriteScope (isSelfWriting, true);
+            vts.setEffectSendLevelFromInput (strip.effectIndex, currentInput,
+                                             juce::jlimit (WFSParameterDefaults::effectSendLevelMin,
+                                                           WFSParameterDefaults::effectSendLevelMax, *typed));
+        }
+
+        const float dB = vts.getEffectSendLevelFromInput (strip.effectIndex, currentInput);
+        const juce::ScopedValueSetter<bool> loadingScope (isLoading, true);
+        strip.fader.setValue (dbToFader (dB));
+        strip.valueLabel.setText (formatDb (dB), juce::dontSendNotification);
+
+        if (typed.has_value())
+            TTSManager::getInstance().announceValueChange (
+                LOC ("effects.sends.gesture.level") + " " + effectLabel (strip.effectIndex).replaceCharacter ('\n', ' '),
+                formatDb (dB));
+    }
+
+    /** Tab / Shift+Tab in an open readout: the next strip's, wrapping. A
+        Label's editor does not ask the panel's focus traverser, hence the key
+        listener (as InputsTab::CircuitTabHandler). */
+    bool keyPressed (const juce::KeyPress& key, juce::Component* origin) override
+    {
+        if (! key.isKeyCode (juce::KeyPress::tabKey))
+            return false;
+
+        for (int i = 0; i < strips.size(); ++i)
+        {
+            auto& label = strips[i]->valueLabel;
+            if (origin->getParentComponent() != &label)
+                continue;
+
+            const int step = key.getModifiers().isShiftDown() ? strips.size() - 1 : 1;
+            auto* next = strips[(i + step) % strips.size()];
+
+            label.hideEditor (false);
+            scrollIntoView (next->getX(), next->getRight());
+            next->valueLabel.showEditor();
+            return true;
+        }
+
+        return false;
     }
 
     void showSwitch (Strip& strip, bool on)
@@ -422,9 +513,11 @@ private:
 
         const int firstIndex = juce::jlimit (0, strips.size() - 1, deckFirst);
         const int lastIndex  = juce::jlimit (0, strips.size() - 1, deckFirst + deckCount - 1);
-        const int left  = strips[firstIndex]->getX();
-        const int right = strips[lastIndex]->getRight();
+        scrollIntoView (strips[firstIndex]->getX(), strips[lastIndex]->getRight());
+    }
 
+    void scrollIntoView (int left, int right)
+    {
         auto pos = viewport.getViewPosition();
         if (left < pos.x)
             pos.x = left;

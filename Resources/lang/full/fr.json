@@ -1841,7 +1841,7 @@
       "effectPrefix": "Fx",
       "allOn": "Tous les envois ON (cet effet)",
       "allOff": "Tous les envois OFF (cet effet)",
-      "hint": "Cliquez sur une cellule pour activer ou couper un envoi ; glissez vers le haut ou le bas pour régler son niveau (Maj = fin). Lignes : chaque entrée, puis chaque retour d'effet. Colonnes : chaque effet. La diagonale hachurée est un effet qui s'alimente lui-même, ce qui est refusé.",
+      "hint": "Cliquez sur une cellule pour activer ou couper un envoi ; glissez vers le haut ou le bas pour régler son niveau (Maj = fin), ou faites un clic droit pour le saisir en dB. Lignes : chaque entrée, puis chaque retour d'effet. Colonnes : chaque effet. La diagonale hachurée est un effet qui s'alimente lui-même, ce qui est refusé.",
       "gesture": {
         "toggle": "Interrupteur d'envoi d'effet",
         "level": "Niveau d'envoi d'effet"
@@ -1936,7 +1936,7 @@
       "allOff": "Tous les envois OFF (cette entrée)",
       "on": "ON",
       "off": "OFF",
-      "hint": "Une tranche par effet : le fader règle le niveau d'envoi de cette entrée vers l'effet, le bouton active ou coupe l'envoi sans changer le niveau.",
+      "hint": "Une tranche par effet : le fader, ou une valeur saisie en dessous, règle le niveau d'envoi de cette entrée vers l'effet, le bouton active ou coupe l'envoi sans changer le niveau.",
       "none": "Aucun canal d'effet. Définissez un nombre de canaux d'effets dans Configuration.",
       "gesture": {
         "allOn": "Tous les envois d'effets de l'entrée ON",
@@ -2309,7 +2309,7 @@
       "snapshotPatchMismatchApplied": "Snapshot « {name} » appliqué, mais il a été enregistré avec un autre patch ({n} canal(aux) diffèrent) — vérifiez la liste des canaux"
     },
     "help": {
-      "effectSendLevel": "Niveau de l'envoi de cette entrée vers l'effet (-92 à 0 dB). Glissez le fader ; la molette l'ajuste finement.",
+      "effectSendLevel": "Niveau de l'envoi de cette entrée vers l'effet (-92 à 0 dB). Glissez le fader, ou cliquez sur la valeur pour la saisir ; la molette l'ajuste finement.",
       "effectSendToggle": "Active ou coupe l'envoi de cette entrée vers l'effet. Le niveau est conservé.",
       "effectSendsAllOn": "Active l'envoi de cette entrée vers tous les effets.",
       "effectSendsAllOff": "Coupe l'envoi de cette entrée vers tous les effets.",
@@ -3069,7 +3069,7 @@
   "help": {
     "inputEffectSends": {
       "title": "Envois vers les effets",
-      "body": "Les envois de cette entrée vers les canaux d'effet, une tranche par effet : les mêmes cellules que la matrice Post-traitement de l'onglet Effets, vues depuis l'entrée.\nLe fader règle le niveau d'envoi (-92 à 0 dB) et le bouton active ou coupe l'envoi sans toucher au niveau : un envoi peut être coupé puis rétabli au niveau qu'il avait. Les deux boutons du haut agissent sur tous les envois de cette entrée à la fois.\nUn effet alimenté par cette entrée est un point d'entrée de son groupe. Ce que l'effet fait ensuite - sa chaîne, sa position sur scène et ses envois vers d'autres effets - se règle dans l'onglet Effets."
+      "body": "Les envois de cette entrée vers les canaux d'effet, une tranche par effet : les mêmes cellules que la matrice Post-traitement de l'onglet Effets, vues depuis l'entrée.\nLe fader règle le niveau d'envoi (-92 à 0 dB), un clic sur la valeur en dessous permet de la saisir, et le bouton active ou coupe l'envoi sans toucher au niveau : un envoi peut être coupé puis rétabli au niveau qu'il avait. Les deux boutons du haut agissent sur tous les envois de cette entrée à la fois.\nUn effet alimenté par cette entrée est un point d'entrée de son groupe. Ce que l'effet fait ensuite - sa chaîne, sa position sur scène et ses envois vers d'autres effets - se règle dans l'onglet Effets."
     },
     "diagnostics": {
       "title": "Diagnostic et retours",
@@ -3225,7 +3225,7 @@
     },
     "effectsSends": {
       "title": "Post-traitement des effets",
-      "body": "Toute la matrice d'envois, pas une seule ligne : chaque entrée et chaque retour d'effet en ligne source, chaque effet en colonne destination. Cliquez sur une cellule pour activer ou couper un envoi, glissez vers le haut ou le bas pour régler son niveau (Maj = fin), utilisez la molette pour l'ajuster. La diagonale hachurée est un effet qui s'alimente lui-même, ce qui est refusé.\nLa colonne de l'effet sélectionné est mise en évidence et les deux boutons activent ou coupent tous les envois vers elle. Un badge vert marque une colonne alimentée par une entrée - le point d'entrée de son groupe - et un badge ambre une colonne située dans un cycle de réinjection. La garde de boucle (Paramètres) coupe une alimentation qui s'emballe ; Effacer dans l'en-tête vide une chaîne qui a déjà dérapé."
+      "body": "Toute la matrice d'envois, pas une seule ligne : chaque entrée et chaque retour d'effet en ligne source, chaque effet en colonne destination. Cliquez sur une cellule pour activer ou couper un envoi, glissez vers le haut ou le bas pour régler son niveau (Maj = fin), faites un clic droit pour saisir le niveau en dB, utilisez la molette pour l'ajuster. La diagonale hachurée est un effet qui s'alimente lui-même, ce qui est refusé.\nLa colonne de l'effet sélectionné est mise en évidence et les deux boutons activent ou coupent tous les envois vers elle. Un badge vert marque une colonne alimentée par une entrée - le point d'entrée de son groupe - et un badge ambre une colonne située dans un cycle de réinjection. La garde de boucle (Paramètres) coupe une alimentation qui s'emballe ; Effacer dans l'en-tête vide une chaîne qui a déjà dérapé."
     },
     "effectsMovements": {
       "title": "Mouvements des effets",

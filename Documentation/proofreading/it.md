@@ -1587,8 +1587,8 @@ Walk through each section. For every entry:
   - [ ] OK    Fix: 
 
 - **`hint`**
-  - EN: Click a cell to switch a send; drag up or down to set its level (Shift = fine). Rows: every input, then every effect return. Columns: every effect. The hatched diagonal is an effect feeding itself, which is refused.
-  - IT: Cliccare una cella per attivare una mandata; trascinare in su o in giù per impostarne il livello (Shift = fine). Righe: ogni ingresso, poi ogni ritorno effetto. Colonne: ogni effetto. La diagonale tratteggiata è un effetto che alimenta se stesso, cosa non consentita.
+  - EN: Click a cell to switch a send; drag up or down to set its level (Shift = fine), or right-click to type it in dB. Rows: every input, then every effect return. Columns: every effect. The hatched diagonal is an effect feeding itself, which is refused.
+  - IT: Cliccare una cella per attivare una mandata; trascinare in su o in giù per impostarne il livello (Shift = fine), o fare clic destro per digitarlo in dB. Righe: ogni ingresso, poi ogni ritorno effetto. Colonne: ogni effetto. La diagonale tratteggiata è un effetto che alimenta se stesso, cosa non consentita.
   - [ ] OK    Fix: 
 
 ## `effects.settings`
@@ -1893,8 +1893,8 @@ Walk through each section. For every entry:
 ## `help.effectsSends`
 
 - **`body`**
-  - EN: The whole sends matrix, not one row: every input and every effect return as a source row, every effect as a destination column. Click a cell to switch a send, drag up or down to set its level (Shift = fine), use the wheel to nudge. The hatched diagonal is an effect feeding itself, which is refused.\nThe selected effect's column is highlighted and the two buttons switch every send into it. A green badge marks a column fed by an input - the entry point of its bunch - and an amber one a column inside a feedback cycle. The loop guard (Settings) mutes a feed that runs away; Clear on the header flushes a chain that already has.
-  - IT: L'intera matrice delle mandate, non una sola riga: ogni ingresso e ogni ritorno effetto come riga sorgente, ogni effetto come colonna di destinazione. Cliccare una cella per attivare una mandata, trascinare in su o in giù per impostarne il livello (Shift = fine), usare la rotellina per ritoccarlo. La diagonale tratteggiata è un effetto che alimenta se stesso, cosa non consentita.\nLa colonna dell'effetto selezionato è evidenziata e i due pulsanti attivano tutte le mandate verso di essa. Un badge verde segna una colonna alimentata da un ingresso - il punto di ingresso del suo gruppo - e uno ambra una colonna dentro un ciclo di retroazione. Il Loop guard (Settings) mette in mute una mandata che sta andando fuori controllo; Clear nell'intestazione svuota una catena che ci è già andata.
+  - EN: The whole sends matrix, not one row: every input and every effect return as a source row, every effect as a destination column. Click a cell to switch a send, drag up or down to set its level (Shift = fine), right-click to type the level in dB, use the wheel to nudge. The hatched diagonal is an effect feeding itself, which is refused.\nThe selected effect's column is highlighted and the two buttons switch every send into it. A green badge marks a column fed by an input - the entry point of its bunch - and an amber one a column inside a feedback cycle. The loop guard (Settings) mutes a feed that runs away; Clear on the header flushes a chain that already has.
+  - IT: L'intera matrice delle mandate, non una sola riga: ogni ingresso e ogni ritorno effetto come riga sorgente, ogni effetto come colonna di destinazione. Cliccare una cella per attivare una mandata, trascinare in su o in giù per impostarne il livello (Shift = fine), fare clic destro per digitare il livello in dB, usare la rotellina per ritoccarlo. La diagonale tratteggiata è un effetto che alimenta se stesso, cosa non consentita.\nLa colonna dell'effetto selezionato è evidenziata e i due pulsanti attivano tutte le mandate verso di essa. Un badge verde segna una colonna alimentata da un ingresso - il punto di ingresso del suo gruppo - e uno ambra una colonna dentro un ciclo di retroazione. Il Loop guard (Settings) mette in mute una mandata che sta andando fuori controllo; Clear nell'intestazione svuota una catena che ci è già andata.
   - [ ] OK    Fix: 
 
 - **`title`**
@@ -1965,8 +1965,8 @@ Walk through each section. For every entry:
 ## `help.inputEffectSends`
 
 - **`body`**
-  - EN: This input's sends into the effect channels, one strip per effect: the same cells as the Effects Matrix of the Effects tab, seen from the input.\nThe fader sets the send level (-92 to 0 dB) and the button switches the send on or off without touching the level, so a send can be muted and brought back at the level it had. The two buttons above switch every send of this input at once.\nAn effect this input feeds is an entry point of its bunch. What the effect does next - its chain, its position on stage and its sends into other effects - is set on the Effects tab.
-  - IT: Le mandate di questo ingresso verso i canali effetto, una striscia per effetto: le stesse celle della Effects Matrix della scheda Effects, viste dall'ingresso.\nIl fader imposta il livello di mandata (-92 a 0 dB) e il pulsante attiva o esclude la mandata senza toccare il livello, così una mandata può essere silenziata e ripristinata al livello che aveva. I due pulsanti in alto agiscono su tutte le mandate di questo ingresso in una volta.\nUn effetto alimentato da questo ingresso è un punto d'ingresso del suo gruppo. Ciò che l'effetto fa poi - la sua catena, la sua posizione sul palco e le sue mandate verso altri effetti - si regola nella scheda Effects.
+  - EN: This input's sends into the effect channels, one strip per effect: the same cells as the Effects Matrix of the Effects tab, seen from the input.\nThe fader sets the send level (-92 to 0 dB), a click on the value below it lets you type it, and the button switches the send on or off without touching the level, so a send can be muted and brought back at the level it had. The two buttons above switch every send of this input at once.\nAn effect this input feeds is an entry point of its bunch. What the effect does next - its chain, its position on stage and its sends into other effects - is set on the Effects tab.
+  - IT: Le mandate di questo ingresso verso i canali effetto, una striscia per effetto: le stesse celle della Effects Matrix della scheda Effects, viste dall'ingresso.\nIl fader imposta il livello di mandata (-92 a 0 dB), un clic sul valore sottostante permette di digitarlo, e il pulsante attiva o esclude la mandata senza toccare il livello, così una mandata può essere silenziata e ripristinata al livello che aveva. I due pulsanti in alto agiscono su tutte le mandate di questo ingresso in una volta.\nUn effetto alimentato da questo ingresso è un punto d'ingresso del suo gruppo. Ciò che l'effetto fa poi - la sua catena, la sua posizione sul palco e le sue mandate verso altri effetti - si regola nella scheda Effects.
   - [ ] OK    Fix: 
 
 - **`title`**
@@ -2427,8 +2427,8 @@ Walk through each section. For every entry:
   - [ ] OK    Fix: 
 
 - **`hint`**
-  - EN: One strip per effect: the fader sets this input's send level into the effect, the button switches the send without changing the level.
-  - IT: Una striscia per effetto: il fader imposta il livello di mandata di questo ingresso verso l'effetto, il pulsante attiva o esclude la mandata senza cambiare il livello.
+  - EN: One strip per effect: the fader, or a value typed below it, sets this input's send level into the effect, the button switches the send without changing the level.
+  - IT: Una striscia per effetto: il fader, o un valore digitato sotto di esso, imposta il livello di mandata di questo ingresso verso l'effetto, il pulsante attiva o esclude la mandata senza cambiare il livello.
   - [ ] OK    Fix: 
 
 - **`none`**
@@ -2721,8 +2721,8 @@ Walk through each section. For every entry:
   - [ ] OK    Fix: 
 
 - **`effectSendLevel`**
-  - EN: Level of this input's send into the effect (-92 to 0 dB). Drag the fader; the wheel nudges it.
-  - IT: Livello della mandata di questo ingresso verso l'effetto (-92 a 0 dB). Trascinate il fader; la rotella lo regola finemente.
+  - EN: Level of this input's send into the effect (-92 to 0 dB). Drag the fader, or click the value to type it; the wheel nudges it.
+  - IT: Livello della mandata di questo ingresso verso l'effetto (-92 a 0 dB). Trascinate il fader, o cliccate sul valore per digitarlo; la rotella lo regola finemente.
   - [ ] OK    Fix: 
 
 - **`effectSendToggle`**

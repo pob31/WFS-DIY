@@ -1587,8 +1587,8 @@ Walk through each section. For every entry:
   - [ ] OK    Fix: 
 
 - **`hint`**
-  - EN: Click a cell to switch a send; drag up or down to set its level (Shift = fine). Rows: every input, then every effect return. Columns: every effect. The hatched diagonal is an effect feeding itself, which is refused.
-  - JA: セルをクリックでセンドを切り替え、上下にドラッグでレベルを設定します（Shift = 微調整）。行：すべての入力、続いてすべてのエフェクトリターン。列：すべてのエフェクト。斜線の対角セルはエフェクト自身へのフィードで、拒否されます。
+  - EN: Click a cell to switch a send; drag up or down to set its level (Shift = fine), or right-click to type it in dB. Rows: every input, then every effect return. Columns: every effect. The hatched diagonal is an effect feeding itself, which is refused.
+  - JA: セルをクリックでセンドを切り替え、上下にドラッグでレベルを設定します（Shift = 微調整）。右クリックでレベルを dB で入力できます。行：すべての入力、続いてすべてのエフェクトリターン。列：すべてのエフェクト。斜線の対角セルはエフェクト自身へのフィードで、拒否されます。
   - [ ] OK    Fix: 
 
 ## `effects.settings`
@@ -1893,8 +1893,8 @@ Walk through each section. For every entry:
 ## `help.effectsSends`
 
 - **`body`**
-  - EN: The whole sends matrix, not one row: every input and every effect return as a source row, every effect as a destination column. Click a cell to switch a send, drag up or down to set its level (Shift = fine), use the wheel to nudge. The hatched diagonal is an effect feeding itself, which is refused.\nThe selected effect's column is highlighted and the two buttons switch every send into it. A green badge marks a column fed by an input - the entry point of its bunch - and an amber one a column inside a feedback cycle. The loop guard (Settings) mutes a feed that runs away; Clear on the header flushes a chain that already has.
-  - JA: 1行ではなくセンドマトリクス全体：すべての入力とすべてのエフェクトリターンがソース行、すべてのエフェクトが宛先の列です。セルをクリックでセンドを切り替え、上下にドラッグでレベルを設定（Shift = 微調整）、ホイールで微調整します。斜線の対角セルはエフェクト自身へのフィードで、拒否されます。\n選択中のエフェクトの列がハイライトされ、2つのボタンでその列へのすべてのセンドを切り替えます。緑のバッジは入力から供給される列（そのまとまりの入口）、琥珀色のバッジはフィードバックサイクル内の列を示します。ループガード（Settings）は暴走したフィードをミュートし、ヘッダーの Clear は暴走済みのチェーンを消去します。
+  - EN: The whole sends matrix, not one row: every input and every effect return as a source row, every effect as a destination column. Click a cell to switch a send, drag up or down to set its level (Shift = fine), right-click to type the level in dB, use the wheel to nudge. The hatched diagonal is an effect feeding itself, which is refused.\nThe selected effect's column is highlighted and the two buttons switch every send into it. A green badge marks a column fed by an input - the entry point of its bunch - and an amber one a column inside a feedback cycle. The loop guard (Settings) mutes a feed that runs away; Clear on the header flushes a chain that already has.
+  - JA: 1行ではなくセンドマトリクス全体：すべての入力とすべてのエフェクトリターンがソース行、すべてのエフェクトが宛先の列です。セルをクリックでセンドを切り替え、上下にドラッグでレベルを設定（Shift = 微調整）、右クリックでレベルを dB で入力、ホイールで微調整します。斜線の対角セルはエフェクト自身へのフィードで、拒否されます。\n選択中のエフェクトの列がハイライトされ、2つのボタンでその列へのすべてのセンドを切り替えます。緑のバッジは入力から供給される列（そのまとまりの入口）、琥珀色のバッジはフィードバックサイクル内の列を示します。ループガード（Settings）は暴走したフィードをミュートし、ヘッダーの Clear は暴走済みのチェーンを消去します。
   - [ ] OK    Fix: 
 
 - **`title`**
@@ -1965,8 +1965,8 @@ Walk through each section. For every entry:
 ## `help.inputEffectSends`
 
 - **`body`**
-  - EN: This input's sends into the effect channels, one strip per effect: the same cells as the Effects Matrix of the Effects tab, seen from the input.\nThe fader sets the send level (-92 to 0 dB) and the button switches the send on or off without touching the level, so a send can be muted and brought back at the level it had. The two buttons above switch every send of this input at once.\nAn effect this input feeds is an entry point of its bunch. What the effect does next - its chain, its position on stage and its sends into other effects - is set on the Effects tab.
-  - JA: この入力からエフェクトチャンネルへのセンドを、エフェクトごとに1本のストリップで表示します。 Effects タブの Effects Matrixと同じセルを、入力側から見たものです。\nフェーダーはセンドレベル（-92～0 dB）を設定し、ボタンはレベルに触れずにセンドをオン／オフします。センドをミュートし、元のレベルのまま戻せます。上の2つのボタンはこの入力の全センドを一度に切り替えます。\nこの入力が送るエフェクトは、そのグループの入口です。エフェクトがその先で行うこと（チェーン、ステージ上の位置、他のエフェクトへのセンド）は Effects タブで設定します。
+  - EN: This input's sends into the effect channels, one strip per effect: the same cells as the Effects Matrix of the Effects tab, seen from the input.\nThe fader sets the send level (-92 to 0 dB), a click on the value below it lets you type it, and the button switches the send on or off without touching the level, so a send can be muted and brought back at the level it had. The two buttons above switch every send of this input at once.\nAn effect this input feeds is an entry point of its bunch. What the effect does next - its chain, its position on stage and its sends into other effects - is set on the Effects tab.
+  - JA: この入力からエフェクトチャンネルへのセンドを、エフェクトごとに1本のストリップで表示します。 Effects タブの Effects Matrixと同じセルを、入力側から見たものです。\nフェーダーはセンドレベル（-92～0 dB）を設定し、その下の値はクリックして入力できます。ボタンはレベルに触れずにセンドをオン／オフします。センドをミュートし、元のレベルのまま戻せます。上の2つのボタンはこの入力の全センドを一度に切り替えます。\nこの入力が送るエフェクトは、そのグループの入口です。エフェクトがその先で行うこと（チェーン、ステージ上の位置、他のエフェクトへのセンド）は Effects タブで設定します。
   - [ ] OK    Fix: 
 
 - **`title`**
@@ -2427,8 +2427,8 @@ Walk through each section. For every entry:
   - [ ] OK    Fix: 
 
 - **`hint`**
-  - EN: One strip per effect: the fader sets this input's send level into the effect, the button switches the send without changing the level.
-  - JA: エフェクトごとに1本のストリップ。フェーダーはこの入力からそのエフェクトへのセンドレベルを設定し、ボタンはレベルを変えずにセンドを切り替えます。
+  - EN: One strip per effect: the fader, or a value typed below it, sets this input's send level into the effect, the button switches the send without changing the level.
+  - JA: エフェクトごとに1本のストリップ。フェーダー、またはその下に入力した値はこの入力からそのエフェクトへのセンドレベルを設定し、ボタンはレベルを変えずにセンドを切り替えます。
   - [ ] OK    Fix: 
 
 - **`none`**
@@ -2721,8 +2721,8 @@ Walk through each section. For every entry:
   - [ ] OK    Fix: 
 
 - **`effectSendLevel`**
-  - EN: Level of this input's send into the effect (-92 to 0 dB). Drag the fader; the wheel nudges it.
-  - JA: この入力からエフェクトへのセンドレベル（-92～0 dB）。フェーダーをドラッグ、ホイールで微調整。
+  - EN: Level of this input's send into the effect (-92 to 0 dB). Drag the fader, or click the value to type it; the wheel nudges it.
+  - JA: この入力からエフェクトへのセンドレベル（-92～0 dB）。フェーダーをドラッグ、または値をクリックして入力。ホイールで微調整。
   - [ ] OK    Fix: 
 
 - **`effectSendToggle`**
