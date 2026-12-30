@@ -859,7 +859,7 @@
       "reverbShimmerAmount": "Que parte da cauda é transposta em altura (0 - 100 %)."
     },
     "sends": {
-      "hint": "Clique numa célula para ligar/cortar um envio; arraste para cima ou para baixo para definir o seu nível (Shift = fino). Linhas: todas as entradas e depois todos os retornos de efeito. Colunas: todos os efeitos. A diagonal tracejada é um efeito a alimentar-se a si próprio, o que é recusado."
+      "hint": "Clique numa célula para ligar/cortar um envio; arraste para cima ou para baixo para definir o seu nível (Shift = fino), ou clique com o botão direito para o escrever em dB. Linhas: todas as entradas e depois todos os retornos de efeito. Colunas: todos os efeitos. A diagonal tracejada é um efeito a alimentar-se a si próprio, o que é recusado."
     },
     "chain": {
       "unlinked": "Sem ligação: esta cadeia pertence apenas a este canal.",
@@ -876,7 +876,7 @@
   },
   "inputs": {
     "effectSends": {
-      "hint": "Uma faixa por efeito: o fader define o nível de envio desta entrada para o efeito; o botão liga ou corta o envio sem alterar o nível.",
+      "hint": "Uma faixa por efeito: o fader, ou um valor escrito por baixo dele, define o nível de envio desta entrada para o efeito; o botão liga ou corta o envio sem alterar o nível.",
       "none": "Sem canais de efeito. Defina um número de Effects Channels em System Config."
     },
     "gradientMap": {
@@ -981,7 +981,7 @@
       "clusterEditAbsolute": "Edição com Ctrl+Shift: valor copiado para {count} outra(s) entrada(s) do Cluster {cluster}"
     },
     "help": {
-      "effectSendLevel": "Nível do envio desta entrada para o efeito (-92 a 0 dB). Arraste o fader; a roda ajusta com precisão.",
+      "effectSendLevel": "Nível do envio desta entrada para o efeito (-92 a 0 dB). Arraste o fader, ou clique no valor para o escrever; a roda ajusta com precisão.",
       "effectSendToggle": "Liga ou corta o envio desta entrada para o efeito. O nível é mantido.",
       "effectSendsAllOn": "Liga o envio desta entrada para todos os efeitos.",
       "effectSendsAllOff": "Corta o envio desta entrada para todos os efeitos.",
@@ -1239,7 +1239,7 @@
   "help": {
     "inputEffectSends": {
       "title": "Envios para efeitos",
-      "body": "Os envios desta entrada para os canais de efeito, uma faixa por efeito: as mesmas células da Effects Matrix do separador Effects, vistas a partir da entrada.\nO fader define o nível de envio (-92 a 0 dB) e o botão liga ou corta o envio sem tocar no nível, pelo que um envio pode ser silenciado e reposto no nível que tinha. Os dois botões em cima actuam sobre todos os envios desta entrada de uma vez.\nUm efeito alimentado por esta entrada é um ponto de entrada do seu grupo. O que o efeito faz a seguir - a sua cadeia, a sua posição no palco e os seus envios para outros efeitos - ajusta-se no separador Effects."
+      "body": "Os envios desta entrada para os canais de efeito, uma faixa por efeito: as mesmas células da Effects Matrix do separador Effects, vistas a partir da entrada.\nO fader define o nível de envio (-92 a 0 dB), um clique no valor por baixo permite escrevê-lo, e o botão liga ou corta o envio sem tocar no nível, pelo que um envio pode ser silenciado e reposto no nível que tinha. Os dois botões em cima actuam sobre todos os envios desta entrada de uma vez.\nUm efeito alimentado por esta entrada é um ponto de entrada do seu grupo. O que o efeito faz a seguir - a sua cadeia, a sua posição no palco e os seus envios para outros efeitos - ajusta-se no separador Effects."
     },
     "diagnostics": {
       "title": "Diagnóstico e feedback",
@@ -1395,7 +1395,7 @@
     },
     "effectsSends": {
       "title": "Matriz de Efeitos",
-      "body": "A matriz de envios completa, não uma só linha: cada entrada e cada retorno de efeito como linha de origem, cada efeito como coluna de destino. Clique numa célula para ligar/cortar um envio, arraste para cima ou para baixo para definir o seu nível (Shift = fino), use a roda para ajustar. A diagonal tracejada é um efeito a alimentar-se a si próprio, o que é recusado.\nA coluna do efeito selecionado fica realçada e os dois botões ligam ou cortam todos os envios para ela. Um emblema verde marca uma coluna alimentada por uma entrada - o ponto de entrada do seu conjunto - e um âmbar uma coluna dentro de um ciclo de realimentação. O loop guard (Settings) silencia uma alimentação que dispara; Clear no cabeçalho esvazia uma cadeia que já disparou."
+      "body": "A matriz de envios completa, não uma só linha: cada entrada e cada retorno de efeito como linha de origem, cada efeito como coluna de destino. Clique numa célula para ligar/cortar um envio, arraste para cima ou para baixo para definir o seu nível (Shift = fino), clique com o botão direito para escrever o nível em dB, use a roda para ajustar. A diagonal tracejada é um efeito a alimentar-se a si próprio, o que é recusado.\nA coluna do efeito selecionado fica realçada e os dois botões ligam ou cortam todos os envios para ela. Um emblema verde marca uma coluna alimentada por uma entrada - o ponto de entrada do seu conjunto - e um âmbar uma coluna dentro de um ciclo de realimentação. O loop guard (Settings) silencia uma alimentação que dispara; Clear no cabeçalho esvazia uma cadeia que já disparou."
     },
     "effectsMovements": {
       "title": "Movimentos de Efeitos",

@@ -858,7 +858,7 @@
       "reverbShimmerAmount": "Wie viel vom Hallschweif in der Tonhöhe verschoben wird (0 - 100 %)."
     },
     "sends": {
-      "hint": "Auf eine Zelle klicken, um einen Send zu schalten; nach oben oder unten ziehen, um seinen Pegel einzustellen (Umschalt = fein). Zeilen: jeder Eingang, dann jeder Effekt-Return. Spalten: jeder Effekt. Die schraffierte Diagonale ist ein Effekt, der sich selbst speist; das wird abgelehnt.",
+      "hint": "Auf eine Zelle klicken, um einen Send zu schalten; nach oben oder unten ziehen, um seinen Pegel einzustellen (Umschalt = fein), oder rechtsklicken, um ihn in dB einzugeben. Zeilen: jeder Eingang, dann jeder Effekt-Return. Spalten: jeder Effekt. Die schraffierte Diagonale ist ein Effekt, der sich selbst speist; das wird abgelehnt.",
       "gesture": {
         "toggle": "Effekt-Send-Schalter",
         "level": "Effekt-Send-Pegel"
@@ -885,7 +885,7 @@
   },
   "inputs": {
     "effectSends": {
-      "hint": "Ein Kanalzug pro Effekt: Der Fader setzt den Send-Pegel dieses Eingangs in den Effekt, die Taste schaltet den Send, ohne den Pegel zu ändern.",
+      "hint": "Ein Kanalzug pro Effekt: Der Fader oder ein darunter eingegebener Wert setzt den Send-Pegel dieses Eingangs in den Effekt, die Taste schaltet den Send, ohne den Pegel zu ändern.",
       "none": "Keine Effektkanäle. Legen Sie unter System Config eine Anzahl Effects Channels fest.",
       "gesture": {
         "allOn": "Effekt-Sends des Eingangs alle EIN",
@@ -985,7 +985,7 @@
       "clusterEditAbsolute": "Strg+Shift-Bearbeitung: Wert auf {count} weitere Eingänge von Cluster {cluster} kopiert"
     },
     "help": {
-      "effectSendLevel": "Pegel des Sends dieses Eingangs in den Effekt (-92 bis 0 dB). Fader ziehen; das Mausrad justiert fein.",
+      "effectSendLevel": "Pegel des Sends dieses Eingangs in den Effekt (-92 bis 0 dB). Fader ziehen oder auf den Wert klicken, um ihn einzugeben; das Mausrad justiert fein.",
       "effectSendToggle": "Schaltet den Send dieses Eingangs in den Effekt ein oder aus. Der Pegel bleibt erhalten.",
       "effectSendsAllOn": "Schaltet den Send dieses Eingangs in jeden Effekt ein.",
       "effectSendsAllOff": "Schaltet den Send dieses Eingangs in jeden Effekt aus.",
@@ -1237,7 +1237,7 @@
   "help": {
     "inputEffectSends": {
       "title": "Effekt-Sends",
-      "body": "Die Sends dieses Eingangs in die Effektkanäle, ein Kanalzug pro Effekt: dieselben Zellen wie die Effects Matrix des Tabs Effects, vom Eingang aus gesehen.\nDer Fader setzt den Send-Pegel (-92 bis 0 dB), die Taste schaltet den Send ein oder aus, ohne den Pegel anzurühren: Ein Send lässt sich stummschalten und mit seinem alten Pegel zurückholen. Die beiden Tasten oben schalten alle Sends dieses Eingangs auf einmal.\nEin Effekt, den dieser Eingang speist, ist ein Einstiegspunkt seiner Gruppe. Was der Effekt danach tut - seine Kette, seine Position auf der Bühne und seine Sends in andere Effekte - wird im Tab Effects eingestellt."
+      "body": "Die Sends dieses Eingangs in die Effektkanäle, ein Kanalzug pro Effekt: dieselben Zellen wie die Effects Matrix des Tabs Effects, vom Eingang aus gesehen.\nDer Fader setzt den Send-Pegel (-92 bis 0 dB), ein Klick auf den Wert darunter erlaubt die direkte Eingabe, die Taste schaltet den Send ein oder aus, ohne den Pegel anzurühren: Ein Send lässt sich stummschalten und mit seinem alten Pegel zurückholen. Die beiden Tasten oben schalten alle Sends dieses Eingangs auf einmal.\nEin Effekt, den dieser Eingang speist, ist ein Einstiegspunkt seiner Gruppe. Was der Effekt danach tut - seine Kette, seine Position auf der Bühne und seine Sends in andere Effekte - wird im Tab Effects eingestellt."
     },
     "diagnostics": {
       "title": "Diagnose & Feedback",
@@ -1393,7 +1393,7 @@
     },
     "effectsSends": {
       "title": "Effekt-Matrix",
-      "body": "Die gesamte Send-Matrix, nicht nur eine Zeile: jeder Eingang und jeder Effekt-Return als Quellzeile, jeder Effekt als Zielspalte. Auf eine Zelle klicken, um einen Send zu schalten, nach oben oder unten ziehen, um den Pegel einzustellen (Umschalt = fein), mit dem Mausrad nachjustieren. Die schraffierte Diagonale ist ein Effekt, der sich selbst speist; das wird abgelehnt.\nDie Spalte des gewählten Effekts ist hervorgehoben, und die beiden Tasten schalten alle Sends in sie. Ein grünes Badge markiert eine Spalte, die von einem Eingang gespeist wird — den Einstiegspunkt ihres Verbunds — und ein gelbes eine Spalte innerhalb einer Rückkopplungsschleife. Der Schleifenschutz (Settings) schaltet eine außer Kontrolle geratene Einspeisung stumm; Clear in der Kopfzeile leert eine Kette, bei der das bereits geschehen ist."
+      "body": "Die gesamte Send-Matrix, nicht nur eine Zeile: jeder Eingang und jeder Effekt-Return als Quellzeile, jeder Effekt als Zielspalte. Auf eine Zelle klicken, um einen Send zu schalten, nach oben oder unten ziehen, um den Pegel einzustellen (Umschalt = fein), rechtsklicken, um den Pegel in dB einzugeben, mit dem Mausrad nachjustieren. Die schraffierte Diagonale ist ein Effekt, der sich selbst speist; das wird abgelehnt.\nDie Spalte des gewählten Effekts ist hervorgehoben, und die beiden Tasten schalten alle Sends in sie. Ein grünes Badge markiert eine Spalte, die von einem Eingang gespeist wird — den Einstiegspunkt ihres Verbunds — und ein gelbes eine Spalte innerhalb einer Rückkopplungsschleife. Der Schleifenschutz (Settings) schaltet eine außer Kontrolle geratene Einspeisung stumm; Clear in der Kopfzeile leert eine Kette, bei der das bereits geschehen ist."
     },
     "effectsMovements": {
       "title": "Effekt-Bewegungen",

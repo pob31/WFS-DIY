@@ -15249,6 +15249,111 @@ void MainComponent::runChannelListSelfTest()
         tabbedComponent.setCurrentTabIndex(tabBefore);
     }
 
+    // ---- SL: the send levels typed, on the Inputs tab's strips and in the
+    // Effects Matrix. The same cells seen from two sides, so each is read back
+    // from the store and not from the control that wrote it.
+    if (inputsTab != nullptr && effectsTab != nullptr)
+    {
+        const int effectsBefore = vts.getNumEffectChannels();
+        const int tabBefore = tabbedComponent.getCurrentTabIndex();
+        vts.setNumEffectChannels(2);
+
+        const int input = inputsTab->getCurrentChannel();
+        const int row = vts.getSlotForChannelNumber(input);
+        const int numInputs = parameters.getNumInputChannels();
+        const auto inputLevel = [&](int fx) { return vts.getEffectSendLevelFromInput(fx, input); };
+        const auto isDb = [](float value, float expected) { return std::abs(value - expected) < 0.02f; };
+        const float before0 = inputLevel(0), before1 = inputLevel(1);
+        const bool onBefore = vts.getEffectSendOnFromInput(0, input);
+
+        tabbedComponent.setCurrentTabIndex(TabIndex::Inputs);
+        auto& strips = inputsTab->getEffectSendsSubTab();
+        strips.setCurrentChannel(input);
+        auto* first = strips.getLevelLabelForTest(0);
+        auto* second = strips.getLevelLabelForTest(1);
+        if (first != nullptr && second != nullptr)
+        {
+            auto type = [](juce::Label& label, const juce::String& text, bool keep)
+            {
+                label.showEditor();
+                if (auto* ed = label.getCurrentTextEditor())
+                    ed->setText(text, false);
+                label.hideEditor(! keep);
+            };
+
+            type(*first, "-12,5", true);
+            check(isDb(inputLevel(0), -12.5f) && first->getText() == "-12.5 dB"
+                      && vts.getEffectSendOnFromInput(0, input) == onBefore,
+                  "SL1: a level typed on a strip is stored and shown, and the send stays switched as it was");
+
+            type(*first, "-40", false);
+            const bool escKept = isDb(inputLevel(0), -12.5f) && first->getText() == "-12.5 dB";
+            type(*first, "loud", true);
+            check(escKept && isDb(inputLevel(0), -12.5f) && first->getText() == "-12.5 dB",
+                  "SL2: Esc, or a text with no number in it, leaves the strip's level alone");
+
+            type(*first, "6", true);
+            const bool top = isDb(inputLevel(0), WFSParameterDefaults::effectSendLevelMax);
+            type(*first, "-200", true);
+            check(top && isDb(inputLevel(0), WFSParameterDefaults::effectSendLevelMin),
+                  "SL3: a typed level is held to the range of the fader");
+
+            first->showEditor();
+            strips.pressTabForTest(*first, false);
+            const bool forward = ! first->isBeingEdited() && second->isBeingEdited();
+            strips.pressTabForTest(*second, false);
+            check(forward && first->isBeingEdited() && ! second->isBeingEdited(),
+                  "SL4: Tab goes on to the next strip's level, wrapping");
+
+            // Somebody else moves another send while this one is being typed
+            if (auto* ed = first->getCurrentTextEditor())
+                ed->setText("-7", false);
+            vts.setEffectSendLevelFromInput(1, input, -30.0f);
+            strips.refresh();
+            const bool stillOpen = first->isBeingEdited() && second->getText() == "-30.0 dB";
+            first->hideEditor(false);
+            check(stillOpen && isDb(inputLevel(0), -7.0f),
+                  "SL5: a send moved from elsewhere does not close the level being typed");
+        }
+        else
+        {
+            check(false, "SL1: a strip per effect exists on the Inputs tab");
+        }
+
+        tabbedComponent.setCurrentTabIndex(TabIndex::Effects);
+        auto& matrix = effectsTab->getSendsPanelForTest().getMatrix();
+        matrix.setBounds(0, 0, 1200, 700);      // its sub-tab may never have been laid out
+        matrix.refresh();
+        auto typeCell = [&matrix](juce::Point<int> cell, const juce::String& text, bool keep)
+        {
+            matrix.beginCellEdit(cell);
+            auto* ed = matrix.getCellEditor();
+            if (ed == nullptr)
+                return false;
+            ed->setText(text, false);
+            matrix.endCellEdit(keep);
+            return matrix.getCellEditor() == nullptr;
+        };
+
+        const bool typedInput = typeCell({ 0, row }, "-18.5 dB", true);
+        check(typedInput && isDb(inputLevel(0), -18.5f) && vts.getEffectSendOnFromInput(0, input) == onBefore,
+              "SL6: a level typed in the matrix is stored for that input, and the send stays switched as it was");
+        typeCell({ 0, row }, "-40", false);
+        typeCell({ 0, row }, "loud", true);
+        check(isDb(inputLevel(0), -18.5f), "SL7: Esc, or a text with no number in it, leaves the cell alone");
+        const float fxBefore = vts.getEffectFxSendLevelFromEffect(1, 0);
+        typeCell({ 1, numInputs }, "-24", true);
+        check(isDb(vts.getEffectFxSendLevelFromEffect(1, 0), -24.0f), "SL8: an effect's send into another is typed the same way");
+        vts.setEffectFxSendLevelFromEffect(1, 0, fxBefore);
+        matrix.beginCellEdit({ 0, numInputs });
+        check(matrix.getCellEditor() == nullptr, "SL9: no field opens on the diagonal");
+
+        vts.setEffectSendLevelFromInput(0, input, before0);
+        vts.setEffectSendLevelFromInput(1, input, before1);
+        vts.setNumEffectChannels(effectsBefore);
+        tabbedComponent.setCurrentTabIndex(tabBefore);
+    }
+
     // ---- TV: typed values are read as the other tabs' labels show them -------
     // Those labels kept only the digits of what was typed: "2m 45s" became
     // 245 s, "1:3.0" an expander ratio of 13, "3.0 kHz" 3 Hz, a positive

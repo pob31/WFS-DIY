@@ -1587,8 +1587,8 @@ Walk through each section. For every entry:
   - [ ] OK    Fix: 
 
 - **`hint`**
-  - EN: Click a cell to switch a send; drag up or down to set its level (Shift = fine). Rows: every input, then every effect return. Columns: every effect. The hatched diagonal is an effect feeding itself, which is refused.
-  - ZH: 点击单元格开关发送；上下拖动设置其电平（Shift = 精细）。行：每个输入，然后是每个效果返回。列：每个效果。带斜线的对角线表示效果馈送自身，这是不允许的。
+  - EN: Click a cell to switch a send; drag up or down to set its level (Shift = fine), or right-click to type it in dB. Rows: every input, then every effect return. Columns: every effect. The hatched diagonal is an effect feeding itself, which is refused.
+  - ZH: 点击单元格开关发送；上下拖动设置其电平（Shift = 精细），右键点击可直接输入 dB 值。行：每个输入，然后是每个效果返回。列：每个效果。带斜线的对角线表示效果馈送自身，这是不允许的。
   - [ ] OK    Fix: 
 
 ## `effects.settings`
@@ -1893,8 +1893,8 @@ Walk through each section. For every entry:
 ## `help.effectsSends`
 
 - **`body`**
-  - EN: The whole sends matrix, not one row: every input and every effect return as a source row, every effect as a destination column. Click a cell to switch a send, drag up or down to set its level (Shift = fine), use the wheel to nudge. The hatched diagonal is an effect feeding itself, which is refused.\nThe selected effect's column is highlighted and the two buttons switch every send into it. A green badge marks a column fed by an input - the entry point of its bunch - and an amber one a column inside a feedback cycle. The loop guard (Settings) mutes a feed that runs away; Clear on the header flushes a chain that already has.
-  - ZH: 整张发送矩阵，而不只是一行：每个输入和每个效果返回作为声源行，每个效果作为目标列。点击单元格开关发送，上下拖动设置其电平（Shift = 精细），滚轮可微调。带斜线的对角线表示效果馈送自身，这是不允许的。\n所选效果的列会高亮，两个按钮可一次开关送入该列的所有发送。绿色徽标标记由输入馈送的列 - 即其分组的入口点 - 琥珀色徽标标记位于反馈环路内的列。环路保护（Settings）会将失控的馈送静音；标题栏上的 Clear 会清空已经失控的效果链。
+  - EN: The whole sends matrix, not one row: every input and every effect return as a source row, every effect as a destination column. Click a cell to switch a send, drag up or down to set its level (Shift = fine), right-click to type the level in dB, use the wheel to nudge. The hatched diagonal is an effect feeding itself, which is refused.\nThe selected effect's column is highlighted and the two buttons switch every send into it. A green badge marks a column fed by an input - the entry point of its bunch - and an amber one a column inside a feedback cycle. The loop guard (Settings) mutes a feed that runs away; Clear on the header flushes a chain that already has.
+  - ZH: 整张发送矩阵，而不只是一行：每个输入和每个效果返回作为声源行，每个效果作为目标列。点击单元格开关发送，上下拖动设置其电平（Shift = 精细），右键点击可直接输入 dB 电平，滚轮可微调。带斜线的对角线表示效果馈送自身，这是不允许的。\n所选效果的列会高亮，两个按钮可一次开关送入该列的所有发送。绿色徽标标记由输入馈送的列 - 即其分组的入口点 - 琥珀色徽标标记位于反馈环路内的列。环路保护（Settings）会将失控的馈送静音；标题栏上的 Clear 会清空已经失控的效果链。
   - [ ] OK    Fix: 
 
 - **`title`**
@@ -1965,8 +1965,8 @@ Walk through each section. For every entry:
 ## `help.inputEffectSends`
 
 - **`body`**
-  - EN: This input's sends into the effect channels, one strip per effect: the same cells as the Effects Matrix of the Effects tab, seen from the input.\nThe fader sets the send level (-92 to 0 dB) and the button switches the send on or off without touching the level, so a send can be muted and brought back at the level it had. The two buttons above switch every send of this input at once.\nAn effect this input feeds is an entry point of its bunch. What the effect does next - its chain, its position on stage and its sends into other effects - is set on the Effects tab.
-  - ZH: 此输入到各效果通道的发送，每个效果一条通道条：与 Effects 选项卡的 Effects Matrix相同的单元格，从输入的角度查看。\n推子设置发送电平（-92 至 0 dB），按钮在不触碰电平的情况下开关发送，因此可以将发送静音后再以原来的电平恢复。上方的两个按钮一次切换此输入的全部发送。\n此输入所馈送的效果是其组的入口。效果接下来的处理（其链路、在舞台上的位置以及到其他效果的发送）在 Effects 选项卡中设置。
+  - EN: This input's sends into the effect channels, one strip per effect: the same cells as the Effects Matrix of the Effects tab, seen from the input.\nThe fader sets the send level (-92 to 0 dB), a click on the value below it lets you type it, and the button switches the send on or off without touching the level, so a send can be muted and brought back at the level it had. The two buttons above switch every send of this input at once.\nAn effect this input feeds is an entry point of its bunch. What the effect does next - its chain, its position on stage and its sends into other effects - is set on the Effects tab.
+  - ZH: 此输入到各效果通道的发送，每个效果一条通道条：与 Effects 选项卡的 Effects Matrix相同的单元格，从输入的角度查看。\n推子设置发送电平（-92 至 0 dB），点击下方的数值可直接输入，按钮在不触碰电平的情况下开关发送，因此可以将发送静音后再以原来的电平恢复。上方的两个按钮一次切换此输入的全部发送。\n此输入所馈送的效果是其组的入口。效果接下来的处理（其链路、在舞台上的位置以及到其他效果的发送）在 Effects 选项卡中设置。
   - [ ] OK    Fix: 
 
 - **`title`**
@@ -2427,8 +2427,8 @@ Walk through each section. For every entry:
   - [ ] OK    Fix: 
 
 - **`hint`**
-  - EN: One strip per effect: the fader sets this input's send level into the effect, the button switches the send without changing the level.
-  - ZH: 每个效果一条通道条：推子设置此输入到该效果的发送电平，按钮在不改变电平的情况下开关发送。
+  - EN: One strip per effect: the fader, or a value typed below it, sets this input's send level into the effect, the button switches the send without changing the level.
+  - ZH: 每个效果一条通道条：推子或在其下方输入的数值设置此输入到该效果的发送电平，按钮在不改变电平的情况下开关发送。
   - [ ] OK    Fix: 
 
 - **`none`**
@@ -2721,8 +2721,8 @@ Walk through each section. For every entry:
   - [ ] OK    Fix: 
 
 - **`effectSendLevel`**
-  - EN: Level of this input's send into the effect (-92 to 0 dB). Drag the fader; the wheel nudges it.
-  - ZH: 此输入到效果的发送电平（-92 至 0 dB）。拖动推子；滚轮微调。
+  - EN: Level of this input's send into the effect (-92 to 0 dB). Drag the fader, or click the value to type it; the wheel nudges it.
+  - ZH: 此输入到效果的发送电平（-92 至 0 dB）。拖动推子，或点击数值直接输入；滚轮微调。
   - [ ] OK    Fix: 
 
 - **`effectSendToggle`**

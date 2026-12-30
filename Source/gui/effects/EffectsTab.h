@@ -193,6 +193,7 @@ public:
     EffectsChainPanel&     getChainPanelForTest()     { return chainPanel; }
     EffectsMovementsPanel& getMovementsPanelForTest() { return movementsPanel; }
     EffectsSettingsPanel&  getSettingsPanelForTest()  { return settingsPanel; }
+    EffectsSendsPanel&     getSendsPanelForTest()     { return sendsPanel; }
 
     /** One module panel of the Chain sub-tab, for the offscreen render. */
     EffectsModulePanel& getModulePanel (int slot) { return chainPanel.getModulePanel (slot); }
