@@ -675,15 +675,6 @@ public:
 
     int getSelectedChannel() const { return currentChannel; }
 
-    /** Re-reads the colour providers for the CURRENT selection.
-
-        Needed when the data behind the colour moves without the selection
-        moving — an output's array reassigned from the Outputs tab, from OSC,
-        by "apply to array" or by a project load. Selection changes need no
-        call: they already funnel through updateButtonText().
-    */
-    void refreshChannelColour() { applyTint(); }
-
     /** Installs a per-channel colour editor. When set, the popup grows a round colour
         swatch in its title bar, left of the close button; pressing it calls this with the
         selected channel and the swatch itself, so the caller can anchor a picker to it.
@@ -697,8 +688,11 @@ public:
 
     /** Repaints the collapsed button AND, if the grid happens to be open, its tiles.
 
-        A colour can now be changed from inside the grid, and tiles are coloured in the
-        overlay's resized(), which does not run again by itself. */
+        Needed when the data behind the colours moves without the selection moving: a
+        colour edited from inside the grid, or outputs given another array by the Outputs
+        tab, the Wizard of OutZ, OSC or a project load. Tiles are coloured in the
+        overlay's resized(), which does not run again by itself. Selection changes need no
+        call: they already funnel through updateButtonText(). */
     void refreshChannelColours()
     {
         applyTint();

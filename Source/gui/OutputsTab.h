@@ -2085,14 +2085,17 @@ private:
         updateArrayColours();
     }
 
-    /** Repaints the Array selector and the collapsed channel button in the current
-        output's array colour ("Single" clears both back to the theme).
+    /** Repaints the Array selector and the channel button in the current output's
+        array colour ("Single" clears both back to the theme), and the tiles of the
+        channel picker when it is open.
 
         Called from BOTH edit paths on purpose: saveOutputParam writes under the
         isSelfWriting gate, which suppresses the listener reload, so the tab's own
         combobox edit would otherwise not refresh its own tint. External writes
         (OSC, MCP, the Array Helper, a project load, undo) arrive through
-        valueTreePropertyChanged -> loadChannelParameters, which also lands here.
+        valueTreePropertyChanged -> loadChannelParameters, which also lands here;
+        that path is for the current output only, so an array given to any OTHER
+        output refreshes the picker through scheduleChannelColourRefresh().
         "Apply to array" is NOT among them: outputArray is not an array-linked
         parameter (WFSValueTreeState::isArrayLinkedParameter), so no other output
         can ever reassign this one's array.
@@ -2100,7 +2103,24 @@ private:
     void updateArrayColours()
     {
         WfsColouredCombo::applyTint(arraySelector, arraySelector.getSelectedId() - 1);
-        channelSelector.refreshChannelColour();
+        channelSelector.refreshChannelColours();
+    }
+
+    /** One recolouring of the channel picker for a whole burst of array changes
+        (the Wizard of OutZ and a project load write outputArray once per output). */
+    void scheduleChannelColourRefresh()
+    {
+        if (channelColourRefreshPending)
+            return;
+
+        channelColourRefreshPending = true;
+        juce::MessageManager::callAsync([safe = juce::Component::SafePointer<OutputsTab>(this)]()
+        {
+            if (safe == nullptr)
+                return;
+            safe->channelColourRefreshPending = false;
+            safe->channelSelector.refreshChannelColours();
+        });
     }
 
     void updateApplyToArrayParameter()
@@ -2710,6 +2730,11 @@ private:
             channelSelector.setChannelIds(liveOutputNumbers());   // moves off an output that is gone
         }
 
+        // An array given to any output, not only the current one, recolours its tile
+        // in the channel picker, which stays open beside the Wizard of OutZ
+        if (property == WFSParameterIDs::outputArray)
+            scheduleChannelColourRefresh();
+
         // Check if this is a parameter change for the current channel (e.g., from OSC)
         // Skip if we're already loading parameters (avoid recursion) or if this
         // tab made the write itself (its controls are already up to date).
@@ -2762,6 +2787,7 @@ private:
     juce::String labelTextBeforeEdit;      // what a value label showed when its editor opened
     bool isSelfWriting = false;         // True while this tab writes the tree itself (controls already up to date, skip reload)
     bool channelReloadPending = false;  // At most one queued loadChannelParameters at a time (external writes are coalesced)
+    bool channelColourRefreshPending = false;  // At most one queued recolouring of the channel picker
     StatusBar* statusBar = nullptr;
     std::map<juce::Component*, juce::String> helpTextMap;
     std::map<juce::Component*, juce::String> oscMethodMap;
