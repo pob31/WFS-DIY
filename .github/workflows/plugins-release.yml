@@ -143,6 +143,7 @@ jobs:
       - name: Build installer
         shell: pwsh
         run: |
+          tools\windows\stage-vc-redist.ps1              # the runtime the installer brings
           $iscc = tools\windows\install-inno-setup.ps1   # a fixed version, by its hash
           & $iscc Plugin\Installer\WFS-DIY-Plugins.iss
           if ($LASTEXITCODE -ne 0) { throw "ISCC failed with exit code $LASTEXITCODE" }

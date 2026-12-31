@@ -70,3 +70,6 @@ Source: "..\..\THIRD_PARTY_NOTICES.md"; DestDir: "{commoncf64}\VST3\WFS-DIY"; De
 
 [Icons]
 ; No Start Menu icons - plugins are scanned by host applications.
+
+; The Visual C++ runtime, installed when it is missing or too old
+#include "..\..\Installer\vc-runtime.iss"

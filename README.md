@@ -135,7 +135,7 @@ NVIDIA GPUs (GTX 9xx/10xx) keep acceleration; developing against newer toolkits
 ## Running the Application
 
 ### Windows
-- **Required**: [Microsoft Visual C++ Redistributable (x64)](https://aka.ms/vs/18/release/vc_redist.x64.exe) — may already be installed on your system
+- **Required**: the Microsoft Visual C++ runtime (x64). The installers of the app and of the DAW plugins bring it and install it when it is missing or too old; for a build of your own, or files copied by hand, it is [on Microsoft's site](https://aka.ms/vs/18/release/vc_redist.x64.exe)
 - **Recommended**: ASIO drivers for your audio interface (WASAPI is available as fallback)
 - **Video calls**: to show WFS-DIY in Zoom or a similar app, share the whole screen, or set **System Config > UI > Screen Rendering** to **Compatible** before sharing only the WFS-DIY window. Compatible draws on the CPU so that single-window capture sees every change; switch it back to Accelerated for shows (it always starts on Accelerated)
 
@@ -168,7 +168,7 @@ It speaks MCP revisions **2025-06-18** (the default), 2025-03-26 and 2024-11-05,
 ### Operator controls (Network tab, "AI / MCP Server" row)
 
 - **AI: ON / OFF** — master switch. When OFF every AI tool call is refused.
-- **AI critical actions: blocked / ALLOWED** — destructive actions (delete snapshots, reset DSP, change channel counts) are blocked by default. Click to allow them for 10 minutes; the red fill drains as the window expires, then they auto-block again.
+- **AI critical actions: blocked / ALLOWED** — destructive actions (delete snapshots, reset DSP, change channel counts) are blocked by default. Click to allow them for 5 minutes; the red fill drains as the window expires, then they auto-block again.
 - **MCP URL button** — copies the live endpoint URL to the clipboard.
 - **Open AI History** — scrollable timeline of every recent AI change, with per-row undo / redo. `Cmd/Ctrl + Alt + Z` and `Cmd/Ctrl + Alt + Y` undo / redo AI changes without affecting your manual edits (plain `Ctrl+Z` still works as usual on user actions).
 - **Help "?" → Copy Config** — copies a ready-to-paste JSON snippet that always matches the live URL.

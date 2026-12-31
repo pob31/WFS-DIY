@@ -133,6 +133,11 @@ jobs:
           if ((Get-FileHash tools\windows\prebuilt\wfs_hip.dll -Algorithm SHA256).Hash -ne $want) { throw 'prebuilt wfs_hip.dll is not the one in wfs_hip.dll.sha256' }
           Copy-Item tools\windows\prebuilt\wfs_hip.dll $app -Force
           if (-not (Test-Path "$app\wfs_cuda.dll")) { throw 'wfs_cuda.dll was not built -- GPU would silently fall back to CPU' }
+          # What it loads at runtime: the installer skips a file that is not
+          # there, and on a computer with only the driver the GPU would not work
+          foreach ($needs in 'cudart64_*.dll', 'nvrtc64_*.dll', 'nvrtc-builtins64_*.dll') {
+            if (-not (Get-ChildItem $app -Filter $needs | Where-Object Name -NotLike '*.alt.dll')) { throw "$needs was not staged next to wfs_cuda.dll" }
+          }
           Get-ChildItem $app -Filter '*.dll' | Where-Object { $_.Name -match 'wfs_|cudart|nvrtc' } | Format-Table Name,Length
       - name: Cache OpenCV prebuilt (head-tracker plugin)
         uses: actions/cache@v5
@@ -149,6 +154,7 @@ jobs:
           tools\headtrack\build-headtrack-plugin.ps1 -Config Release
           $app = 'Builds\VisualStudio2022\x64\Release\App'
           if (-not (Test-Path "$app\wfs_headtrack.dll")) { throw 'wfs_headtrack.dll was not staged' }
+          if (-not (Test-Path "$app\opencv_videoio_msmf4100_64.dll")) { throw 'opencv_videoio_msmf4100_64.dll was not staged' }
           if (-not (Test-Path "$app\face_detection_yunet_2023mar.onnx")) { throw 'YuNet model was not staged' }
       - name: Build installer (Inno Setup)
         shell: pwsh
@@ -164,6 +170,7 @@ jobs:
           $ver  = "${{ env.RELEASE_TAG }}" -replace '^v',''
           $base = "WFS-DIY-${{ env.RELEASE_TAG }}-windows-x64-Setup"
           New-Item -ItemType Directory -Force dist | Out-Null
+          tools\windows\stage-vc-redist.ps1              # the runtime the installer brings
           $iscc = tools\windows\install-inno-setup.ps1   # a fixed version, by its hash
           & $iscc "/DMyAppVersion=$ver" "/Odist" "/F$base" "Installer\WFS-DIY-Installer.iss"
           if ($LASTEXITCODE -ne 0) { throw "Inno Setup compile failed ($LASTEXITCODE)" }
