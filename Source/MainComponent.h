@@ -171,6 +171,17 @@ public:
         was launched. False for the default session a plain launch starts in. */
     bool isShowOpen() { return parameters.getFileManager().isSystemConfigSynced(); }
 
+    /** A line for whoever is at the screen, or comes to it. */
+    void sayInStatusBar (const juce::String& text, int forMs)
+    {
+        if (statusBar != nullptr)
+            statusBar->showTemporaryMessage (text, forMs);
+    }
+
+    /** Why a show that comes late (a launch whose folder was not there yet) is
+        not to be opened over what runs here; empty when it may be. */
+    juce::String whyNotOpenOver() const;
+
     /** The project folder's name in the window's title, and whether its show has
         been opened: where a store goes is nowhere else on the main screen. */
     void showProjectInTitle();
@@ -548,8 +559,13 @@ private:
     // written by the one that sends, which is the one QLab and Go.dot talk to
     bool pairPassExportUp (const juce::String& kind, const std::function<void (juce::OSCMessage&)>& fill);
     void pairExportForTheOther (const juce::OSCMessage& message);
-    juce::uint32 pairExportRelayUntilMs = 0;        // while a cue asked by the other computer is written: what is said of it goes back
-    bool pairSayingForTheOther = false;
+    bool pairExportIsForTheOther = false;           // while a cue asked by the other computer is set off
+    /** What is said of the cue being set off, now and when it is done: here, and
+        at the other computer when it was asked there. */
+    std::function<void (const juce::String&)> exportVoice();
+    static std::function<void (const juce::String&)> sayQLabFailed (std::function<void (const juce::String&)> say);
+    juce::uint32 exportSaidMs = 0;                  // when the last of it was shown
+    static constexpr int exportSaidForMs = 3000;
     juce::uint32 pairSeatSentMs = 0;                // when the show last went to the other machine
     juce::uint32 pairCommandLogMs = 0;              // the log of commands from the network: a few lines, then one every two seconds
     int pairCommandLogBudget = 6;
@@ -1195,6 +1211,7 @@ private:
     /** `recallLeavesPosition`: for a snapshot recall, whether it left this
         slot's stored position alone. Null for every other reload. */
     void handleConfigReloaded (std::function<bool (int slot)> recallLeavesPosition = nullptr);
+    void applyLightpadSetup();
 
     /** The calculation engine's delays, levels, HF and floor reflections into
         the arrays the renderers read, and the floor reflections' filters into
@@ -1247,11 +1264,30 @@ private:
     {
         explicit SamplerStateWatcher (MainComponent& o) : owner (o) {}
         void valueTreePropertyChanged (juce::ValueTree& node, const juce::Identifier& property) override;
+        void valueTreeChildAdded (juce::ValueTree& parent, juce::ValueTree&) override          { noteGradientMap (parent); }
+        void valueTreeChildRemoved (juce::ValueTree& parent, juce::ValueTree&, int) override   { noteGradientMap (parent); }
+        void valueTreeChildOrderChanged (juce::ValueTree& parent, int, int) override           { noteGradientMap (parent); }
+        void noteGradientMap (const juce::ValueTree& node);
         MainComponent& owner;
     };
     std::unique_ptr<SamplerStateWatcher> samplerStateWatcher;
     std::set<int> samplerSyncPending;
+    std::set<int> gradientMapsPending;      // slots whose gradient map changed in the tree
+    void drainGradientMaps();
+    int deckBuiltTab = -1, deckBuiltSlot = -1;      // what the Stream Deck's page was made for
+    int slotOnDeck (int mainTab, int channelNumber) const;
+    void refreshDeckIfMoved();
+    std::set<int> samplerBaseApplied;       // of those pending: the set's place is written already
     std::map<int, std::array<float, 4>> lastAppliedSamplerSetPosition;   // slot -> {set, x, y, z}
+
+    bool editedHere = false;                // something of the show was edited at this computer since launch
+    bool stoppedForTheLayout = false;       // processing: by a change of the channels, not by the operator
+    juce::uint64 pairLeaderPatch = 0;       // what the leader's audio patch comes to; 0 for not said
+    bool pairOwnPatchSaid = false;
+    juce::uint64 pairPatchSum();
+    bool pairPassRecallUp (const juce::String& snapshotName, bool withScope);
+    void pairRefuseShape (const juce::String& what);
+    juce::uint32 pairShapeRefusedMs = 0;
     void applySamplerControllerMode (int mode);
     std::map<int, int> buildZoneToInputMap() const;
 

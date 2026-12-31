@@ -547,8 +547,11 @@ public:
     }
 
     /** Beside the joystick or the Z slider, the fields it moves (PressLinks). */
-    void addControlsChangedBy (juce::Component& pressed, int, std::vector<juce::Component*>& fields) override
+    void addControlsChangedBy (juce::Component& pressed, int fingers, std::vector<juce::Component*>& fields) override
     {
+        if (fingers == 0)
+            return;     // the wheel, which moves neither of them
+
         if (&pressed == &positionJoystick)
             addPositionFieldsMoved (true, false, fields);
         else if (&pressed == &positionZSlider)
@@ -3124,22 +3127,24 @@ private:
 
         addAndMakeVisible(otomoPauseResumeAllButton);
         otomoPauseResumeAllButton.setButtonText(LOC("inputs.buttons.pauseAll"));
-        otomoPauseResumeAllButton.setClickingTogglesState(true);
         otomoPauseResumeAllButton.onClick = [this]() {
-            if (automOtionProcessor != nullptr)
-            {
-                if (otomoPauseResumeAllButton.getToggleState())
-                {
-                    automOtionProcessor->pauseAllMotion();
-                    otomoPauseResumeAllButton.setButtonText(LOC("inputs.buttons.resumeAll"));
-                }
-                else
-                {
-                    automOtionProcessor->resumeAllMotion();
-                    otomoPauseResumeAllButton.setButtonText(LOC("inputs.buttons.pauseAll"));
-                }
-            }
+            if (automOtionProcessor == nullptr)
+                return;
+            if (automOtionProcessor->isAnyPaused())
+                automOtionProcessor->resumeAllMotion();
+            else
+                automOtionProcessor->pauseAllMotion();
+            showPauseAllState();
         };
+    }
+
+    /** What the button does next: whether anything is paused is asked of the
+        movements, which are stopped, end and go on by other ways too. */
+    void showPauseAllState()
+    {
+        const bool paused = automOtionProcessor != nullptr && automOtionProcessor->isAnyPaused();
+        otomoPauseResumeAllButton.setToggleState(paused, juce::dontSendNotification);
+        otomoPauseResumeAllButton.setButtonText(LOC(paused ? "inputs.buttons.resumeAll" : "inputs.buttons.pauseAll"));
     }
 
     void setupGradientMapsTab()
@@ -6101,6 +6106,7 @@ private:
         // Toggled = paused, and the latch stores 0 for paused (1 = running)
         bool paused = getIntParam(WFSParameterIDs::inputOtomoPauseResume, 1) == 0;
         otomoPauseButton.setToggleState(paused, juce::dontSendNotification);
+        showPauseAllState();
 
         // ==================== MUTES TAB ====================
         // Every button, not just as many as the list has entries: an output the
@@ -7427,7 +7433,6 @@ private:
 
     void setupOscMethods()
     {
-        oscMethodMap[&channelSelector] = "/wfs/input/selected <ID>";
         oscMethodMap[&nameEditor] = "/wfs/input/name <ID> <value>";
         oscMethodMap[&clusterSelector] = "/wfs/input/cluster <ID> <value>";
         oscMethodMap[&attenuationSlider] = "/wfs/input/attenuation <ID> <value>";
@@ -7587,6 +7592,15 @@ private:
         // (MainComponent wires it to WFSFileManager::onProjectFolderChanged).
         if (property == juce::Identifier ("ProjectFolder"))
             return;
+
+        // The latch of any input: a movement was paused, went on, was stopped or
+        // has ended, by whatever asked for it
+        if (property == WFSParameterIDs::inputOtomoPauseResume)
+            juce::MessageManager::callAsync ([safe = juce::Component::SafePointer<InputsTab> (this)]
+            {
+                if (safe != nullptr)
+                    safe->showPauseAllState();
+            });
 
         // A channel's mono/stereo type changed (per-channel property, set by
         // the structural ops from ANY source — UI, MCP, config load): the
@@ -8323,9 +8337,12 @@ private:
             muted.push_back(muteButtons[i].getToggleState() ? 1 : 0);
         // Through the cluster-edit engine so Shift-clicking a mute copies the
         // whole mute state to the other inputs of the cluster.
+        // Over the stored row: it also has the mutes of outputs that are not
+        // there now, kept for when they come back.
         const juce::ScopedValueSetter<bool> selfWriteScope(isSelfWriting, true);
         parameters.getClusterEdit().write(channelSlot(), WFSParameterIDs::inputMutes,
-                                          parameters.getValueTreeState().perOutputRowWithSlots({}, muted));
+                                          parameters.getValueTreeState().perOutputRowWithSlots(
+                                              parameters.getValueTreeState().getInputParameter(channelSlot(), WFSParameterIDs::inputMutes), muted));
     }
 
     // ==================== MEMBER VARIABLES ====================

@@ -84,7 +84,8 @@ def parse_csv_bounds() -> dict[str, CsvBound]:
         if not path.exists():
             continue
         for row in read_csv(path):
-            v = (row.variable or "").strip()
+            # a row for each EQ band is one parameter: its constants are named without it
+            v = (row.variable or "").strip().replace("<band>", "")
             if not v:
                 continue
             t = (row.type or "").strip().upper()

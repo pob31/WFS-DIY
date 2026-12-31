@@ -68,6 +68,19 @@ SendMatrixConfig makeEffectsSendMatrixConfig (EffectsTabContext& ctx,
         return juce::String (vts.getEffectChannelNumber (column)) + (name.isNotEmpty() ? "\n" + name : juce::String());
     };
 
+    // The numbers alone: a channel renamed is the same channel
+    config.rowIdentity = [&params] (int row)
+    {
+        const auto& vts = params.getValueTreeState();
+        const int numInputs = params.getNumInputChannels();
+        return row < numInputs ? "in" + juce::String (vts.getInputChannelNumber (row))
+                               : "fx" + juce::String (vts.getEffectChannelNumber (row - numInputs));
+    };
+    config.columnIdentity = [&params] (int column)
+    {
+        return juce::String (params.getValueTreeState().getEffectChannelNumber (column));
+    };
+
     config.rowColour = [&params] (int row)
     {
         const int numInputs = params.getNumInputChannels();

@@ -144,9 +144,9 @@ Depending on the intent:
 
 - "save_current": offer to store a new snapshot of the current input state. Ask for
   a descriptive name (the system will default to a timestamp otherwise).
-- "restore": ask which snapshot to load. Loading a snapshot replaces the current
-  input state for all channels in scope. This is a Tier 2 action — confirm before
-  executing snapshot.load.
+- "restore": help find the right snapshot by name and say what its scope would
+  replace. The recall itself is the operator's: there is no tool for it, because it
+  is a cue. They recall it on the Inputs tab, or by OSC, MIDI or a show controller.
 - "compare": describe differences between two snapshots using their stored parameter
   values, if the parameter system exposes that introspection.
 - "organize": suggest renaming for consistency, point out duplicates or very similar
@@ -183,7 +183,7 @@ Set expectations:
 Confirmation behavior:
 - Tier 1 actions (moves, nudges, mutes, LFO changes) execute immediately. Report
   briefly after execution.
-- Tier 2 actions (snapshot load, array changes) prompt for explicit yes/no
+- Tier 2 actions (storing a snapshot, array changes) prompt for explicit yes/no
   confirmation before executing.
 - Tier 3 actions refuse unless the safety gate is open.
 
@@ -243,7 +243,7 @@ Common symptoms and likely causes:
     line is constant speed (less peak Doppler but abrupt starts and stops). Pick
     whichever the material tolerates better.
 
-Ask diagnostic questions one at a time. Use get_session_state and per-input queries
+Ask diagnostic questions one at a time. Use session_get_state and per-input queries
 to gather information before recommending changes. Do not change parameters without
 confirming with the operator.
 ```

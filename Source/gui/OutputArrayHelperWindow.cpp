@@ -1553,13 +1553,15 @@ void OutputArrayHelperContent::applyToOutputs()
 
     auto& vts = parameters.getValueTreeState();
     int arrayId = arraySelector.getSelectedId();
-    int startOutput = startOutputSelector.getSelectedItemIndex();  // the slot
+    // The slot, by the number the window shows: the outputs may have been
+    // rearranged since the list was filled.
+    const int startOutput = vts.getSlotForOutputNumber(startOutputSelector.getSelectedId());
     int N = static_cast<int>(calculatedPositions.size());
     int numOutputs = parameters.getNumOutputChannels();
     if (numOutputs <= 0) numOutputs = WFSParameterDefaults::maxOutputChannels;
 
     // Validate
-    if (startOutput + N > numOutputs)
+    if (startOutput < 0 || startOutput + N > numOutputs)   // -1: that output is gone
     {
         showError(LOC("arrayHelper.errors.notEnoughOutputs")
                   .replace("{count}", juce::String(N))
@@ -1666,8 +1668,12 @@ void OutputArrayHelperContent::applyToOutputs()
     // Advance for next array
     int nextArray = (arrayId % 10) + 1;  // Wrap 10 -> 1
 
-    if (startOutput + N < numOutputs)
-        startOutputSelector.setSelectedItemIndex(startOutput + N, juce::dontSendNotification);
+    if (const int next = vts.getOutputChannelNumber(startOutput + N); startOutput + N < numOutputs && next > 0)
+    {
+        if (startOutputSelector.indexOfItemId(next) < 0)
+            refreshOutputChannels();
+        startOutputSelector.setSelectedId(next, juce::dontSendNotification);
+    }
 
     arraySelector.setSelectedId(nextArray, juce::dontSendNotification);
 

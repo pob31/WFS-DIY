@@ -77,6 +77,7 @@ namespace PairText
             case Pair::Alarm::linkVersion:    return LOC ("redundancy.alarm.version");
             case Pair::Alarm::noPeerAddress:  return LOC ("redundancy.alarm.noPeer");
             case Pair::Alarm::peerStalled:    return LOC ("redundancy.alarm.peerStalled");
+            case Pair::Alarm::cannotListen:   return LOC ("redundancy.alarm.cannotListen");
             case Pair::Alarm::differs:        return LOC ("redundancy.alarm.differs").replace ("{what}", status.whatDiffers());
             case Pair::Alarm::none:           break;
         }
@@ -94,7 +95,9 @@ namespace PairText
 
         if (status.state == Pair::State::bothSending)                           { command = Pair::Command::keep; return true; }
         if (! status.sending())                                                 { command = Pair::Command::takeOver; return true; }
-        if (status.state == Pair::State::leading && status.linked)              { command = Pair::Command::handOver; return true; }
+        // (not to a computer that acts on nothing: nobody would send)
+        if (status.state == Pair::State::leading && status.linked && status.alarmKind != Pair::Alarm::peerStalled)
+                                                                                { command = Pair::Command::handOver; return true; }
         return false;
     }
 
@@ -143,6 +146,7 @@ class RedundancyPanel : public juce::Component
 public:
     /** The settings were changed here and saved: the pair is to start again with them. */
     std::function<void()> onSettingsChanged;
+    std::function<void (const juce::String&)> onMessage;     // for the status bar
 
     /** The operator's command, from the long press. */
     std::function<void (Pair::Command)> onCommand;
@@ -420,9 +424,17 @@ private:
         next.role = roleId == 2 ? Pair::Role::main : roleId == 3 ? Pair::Role::backup : Pair::Role::none;
         next.peers = juce::StringArray::fromTokens (peersEditor.getText(), " ,;", "");
         next.peers.removeEmptyStrings();
-        for (int i = next.peers.size(); --i >= 0;)
-            if (! Pair::Link::isNumericAddress (next.peers[i]))
-                next.peers.remove (i);
+
+        // A slip changes nothing, as in the port: the address left out used to
+        // break a linked pair, and to leave a main that any computer may join
+        for (const auto& address : next.peers)
+            if (! Pair::Link::isNumericAddress (address))
+            {
+                if (onMessage)
+                    onMessage (LOC ("redundancy.messages.notAnAddress").replace ("{address}", address.substring (0, 40)));
+                next.peers = settings.peers;
+                break;
+            }
 
         const int port = portEditor.getText().getIntValue();
         next.port = port > 0 && port <= 65535 ? port : settings.port;

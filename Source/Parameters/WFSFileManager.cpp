@@ -692,6 +692,8 @@ bool WFSFileManager::loadCompleteConfig()
     ScopedChannelIdentityBypass innerLoadsBypass (*this);
     const ScopedCompleteLoad oneShow (*this);
 
+    if (onBeforeShowOpens && ! takingTheOtherComputersShow)
+        onBeforeShowOpens (true);
     markFolderShowKnown();
     openedWithoutSystemFile = hasSectionFiles (projectFolder) && ! getSystemConfigFile().existsAsFile();
 
@@ -771,6 +773,7 @@ bool WFSFileManager::loadCompleteConfigFromFolder (const juce::File& folder, boo
     const juce::ScopedValueSetter<bool> knownAsItWas (folderShowKnown, folderShowKnown);
     const juce::ScopedValueSetter<bool> openedAsItWas (openedWithoutSystemFile, openedWithoutSystemFile);
     const juce::ScopedValueSetter<bool> patchOut (leavingAudioPatchOut, ! withAudioPatch);
+    const juce::ScopedValueSetter<bool> fromTheOther (takingTheOtherComputersShow, true);
 
     // The six files were written together, from one state, a moment ago:
     // there is no pair of them to check against each other
@@ -824,6 +827,8 @@ bool WFSFileManager::loadCompleteConfigBackup (int backupIndex)
 
     // Note: No undo transaction needed for config reload - changes are intentional and don't need undo
 
+    if (onBeforeShowOpens)
+        onBeforeShowOpens (true);
     markFolderShowKnown();
     if (importSystemConfig (set.system))
         systemConfigSynced = true;
@@ -1382,6 +1387,9 @@ bool WFSFileManager::importInputConfig (const juce::File& file)
 
     if (! passChannelIdentityGate (file, LoadKind::inputConfig, loadedState))
         return false;
+
+    if (onBeforeShowOpens && completeLoadDepth == 0)
+        onBeforeShowOpens (false);
 
     bool result = applyInputsSection (inputsTree);
     if (result)
@@ -2357,7 +2365,7 @@ bool WFSFileManager::saveInputSnapshotWithExtendedScope (const juce::String& sna
     auto file = getNamedXmlFile (folder, snapshotName);
     if (file == juce::File())
     {
-        setError (describeUnusableName (snapshotName));
+        setError (folder == juce::File() ? LOC ("fileManager.errors.noProjectFolder") : describeUnusableName (snapshotName));
         return false;
     }
 
@@ -2576,6 +2584,7 @@ bool WFSFileManager::loadInputSnapshotWithExtendedScope (const juce::String& sna
         const ExtendedSnapshotScope everything;
         const auto& effectsMatrix = scope.applyMode == ExtendedSnapshotScope::ApplyMode::OnRecall
                                         ? scope.effects : everything.effects;
+        const auto storedChannels = EffectsSnapshotScope::StoredChannels::of (inputsData, effectsData);
 
         for (int i = 0; i < effectsData.getNumChildren(); ++i)
         {
@@ -2591,7 +2600,7 @@ bool WFSFileManager::loadInputSnapshotWithExtendedScope (const juce::String& sna
                 continue;
             }
 
-            EffectsSnapshotScope::applyEffect (valueTreeState, slot, entry, effectsMatrix, effectsUndo);
+            EffectsSnapshotScope::applyEffect (valueTreeState, slot, entry, effectsMatrix, storedChannels, effectsUndo);
         }
     }
 
@@ -3360,6 +3369,10 @@ bool WFSFileManager::applyInputWithExtendedScope (int channelIndex, const juce::
     // Fold the global sampler master into an effective scope — same rule as extract.
     const bool samplerMasterOn = isSamplerMasterOn();
     const auto scope = scopeIn.withGlobals (samplerMasterOn, valueTreeState.getNumInputChannels());
+
+    if (onBeforePositionRecall && inputData.getChildWithName (Position).hasProperty (inputPositionX)
+        && scope.isParameterIncluded (inputPositionX, channelIndex))
+        onBeforePositionRecall (channelIndex);
 
     auto* undoManager = valueTreeState.getUndoManager();
 

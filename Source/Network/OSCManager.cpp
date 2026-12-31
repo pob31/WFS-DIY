@@ -22,6 +22,10 @@ namespace WFSNetwork
 // type tags). They now live in Source/Parameters/VarCoercion.h. Thin forwarders
 // rather than aliases, so this file's existing call sites are unchanged and the
 // default arguments survive (a function POINTER cannot carry them).
+/** Milliseconds that only go forward, for how long ago something was: the
+    computer's clock can be set back, and the tablets then lost their heartbeat. */
+static juce::int64 sinceStartMs() { return static_cast<juce::int64> (juce::Time::getMillisecondCounterHiRes()); }
+
 static float varToFloat (const juce::var& v, float defaultVal = 0.0f) { return WFSVar::toFloat (v, defaultVal); }
 static int   varToInt   (const juce::var& v, int   defaultVal = 0)    { return WFSVar::toInt   (v, defaultVal); }
 
@@ -949,7 +953,10 @@ void OSCManager::setTabletSelection(int tablet, int channelId)
 {
     for (int i = 0; i < MAX_TARGETS; ++i)
         if (i == tablet || tablet < 0)
+        {
             remoteStates[static_cast<size_t>(i)].selectedChannel = channelId;
+            remoteStates[static_cast<size_t>(i)].maybeOnInputOne = false;
+        }
 }
 
 bool OSCManager::isWhereItCameFrom(int targetIndex) const
@@ -1663,7 +1670,19 @@ void OSCManager::valueTreePropertyChanged(juce::ValueTree& tree, const juce::Ide
         // This prevents echo loops while still allowing cross-protocol forwarding.
         // An edit made on one tablet still goes to the others.
         if (isWhereItCameFrom (i))
+        {
+            // The tablet that made an edit is not told of it, but it has to be
+            // told where an input really went: into its cluster's place, with
+            // the other members, or no further than the stage
+            if (config.protocol == Protocol::Remote && isInput
+                && (property == WFSParameterIDs::inputPositionX || property == WFSParameterIDs::inputPositionY || property == WFSParameterIDs::inputPositionZ))
+            {
+                auto& remote = remoteStates[static_cast<size_t>(i)];
+                remote.placesToTell.insert (channelId);
+                remote.placesChangedMs = sinceStartMs();
+            }
             continue;
+        }
 
         if (config.protocol == Protocol::OSC)
         {
@@ -1759,7 +1778,8 @@ void OSCManager::valueTreePropertyChanged(juce::ValueTree& tree, const juce::Ide
                             sendMessage(i, *msg);
                     }
                 }
-                else if (isPositionZ || isCluster || isLabelOrAngle || channelId == remoteStates[static_cast<size_t>(i)].selectedChannel)
+                else if (isPositionZ || isCluster || isLabelOrAngle || channelId == remoteStates[static_cast<size_t>(i)].selectedChannel
+                         || (channelId == 1 && remoteStates[static_cast<size_t>(i)].maybeOnInputOne))
                 {
                     // Z position or selected channel params: send immediately. Typed by
                     // the var, except that a number held as text (after a load, a
@@ -1932,10 +1952,10 @@ void OSCManager::timerCallback()
 
     // Go.dot started after WFS-DIY did not hear the declare sent on connect:
     // say it again, every ten seconds, until it answers.
-    if (! holding && ! goDotDeclareAnswered && juce::Time::currentTimeMillis() - goDotLastDeclareMs > 10000 && hasGoDotTarget())
+    if (! holding && ! goDotDeclareAnswered && sinceStartMs() - goDotLastDeclareMs > 10000 && hasGoDotTarget())
         declareToGoDot();
 
-    auto now = juce::Time::currentTimeMillis();
+    auto now = sinceStartMs();
 
     // W4: where the other processor of the pair is, every ten seconds (a Go.dot
     // started after this one, or one that lost it, has it again by then)
@@ -2030,6 +2050,20 @@ void OSCManager::timerCallback()
                         sendRemotePing(i);
                         remoteState.lastPingSentTime = now;
 
+                        // One given by name may have come back with another address;
+                        // and a name nobody knows is said here, not by the polling
+                        // above, which leaves the tablets out
+                        if (auto* connection = connections[static_cast<size_t>(i)].get())
+                        {
+                            if (remoteState.pingAttemptsWhileConnecting % 5 == 4)
+                                connection->lookUpAgain();
+                            const bool unknown = connection->getStatus() == ConnectionStatus::Error;
+                            if (unknown && ! remoteState.noAddressSaid)
+                                WFSLogger::getInstance().logWarning ("Tablet " + juce::String (i + 1) + ": no address found for \""
+                                                                     + config.ipAddress + "\", still trying");
+                            remoteState.noAddressSaid = unknown;
+                        }
+
                         // After ~10s of unanswered pings, hint at the likely causes: no
                         // tablet at that address, WFS Control not running, or a pre-v2
                         // app that silently ignores versioned pings. None of them can
@@ -2084,6 +2118,22 @@ void OSCManager::timerCallback()
                     {
                         sendRemoteHeartbeat(i);
                         remoteState.lastPingSentTime = now;
+                    }
+                    // The tablet has let go: where its inputs are now
+                    if (! remoteState.placesToTell.empty() && now - remoteState.placesChangedMs > 250)
+                    {
+                        for (const int number : std::exchange (remoteState.placesToTell, {}))
+                        {
+                            const int slot = state.getSlotForChannelNumber (number);
+                            if (slot < 0)
+                                continue;
+                            sendMessage (i, juce::OSCMessage ("/remoteInput/positionXY", number,
+                                                              varToFloat (state.getInputParameter (slot, WFSParameterIDs::inputPositionX)),
+                                                              varToFloat (state.getInputParameter (slot, WFSParameterIDs::inputPositionY))));
+                            if (const auto z = OSCMessageBuilder::buildRemoteOutputMessage (WFSParameterIDs::inputPositionZ, number,
+                                                                                            varToFloat (state.getInputParameter (slot, WFSParameterIDs::inputPositionZ))))
+                                sendMessage (i, *z);
+                        }
                     }
                     // Ensure UI shows connected
                     if (targetStatuses[static_cast<size_t>(i)] != ConnectionStatus::Connected)
@@ -2141,7 +2191,7 @@ void OSCManager::valueTreeChildAdded(juce::ValueTree& parent, juce::ValueTree& c
     // Go.dot reads which channels exist when it is declared to
     if (parent.hasType(WFSParameterIDs::Inputs) || parent.hasType(WFSParameterIDs::Outputs)
         || parent.hasType(WFSParameterIDs::Reverbs) || parent.hasType(WFSParameterIDs::Effects))
-        goDotChannelsChangedMs = juce::Time::currentTimeMillis();
+        goDotChannelsChangedMs = sinceStartMs();
 }
 
 void OSCManager::valueTreeChildRemoved(juce::ValueTree& parent, juce::ValueTree& child, int)
@@ -2428,8 +2478,13 @@ void OSCManager::dispatchIngestedItem(const juce::MemoryBlock& data,
     }
     catch (const juce::OSCFormatError&)
     {
-        DBG("OSCManager::dispatchIngestedItem: parse error from " << senderIP);
         ++parseErrors;
+        const auto* bytes = static_cast<const char*>(data.getData());
+        juce::String address;
+        for (size_t i = 0; i < data.getSize() && i < 80 && bytes[i] >= 32 && bytes[i] < 127; ++i)
+            address << juce::String::charToString(static_cast<juce::juce_wchar>(bytes[i]));
+        logRefusalToSession(address.isNotEmpty() ? address : juce::String("a message"),
+                            "from " + senderIP + ", does not read as OSC (its values must be i, f, s or b)");
     }
 }
 
@@ -3398,19 +3453,37 @@ int OSCManager::resolveExternalInputSlot(int channelNumber)
     // latching there would burn the latch within milliseconds of any OSC-enabled
     // session starting — before the operator has addressed anything at all.
     state.markChannelNumbersUserOwned("inbound network message naming an input by number");
-    return state.getSlotForChannelNumber(channelNumber);
+    return notedSlot(state.getSlotForChannelNumber(channelNumber), "input", channelNumber);
+}
+
+int OSCManager::notedSlot(int slot, const char* family, int number)
+{
+    // Once for each number: a controller made for 64 channels goes on sending to
+    // those a show has not got for the whole evening
+    if (slot < 0 && unknownChannelsSaid.size() < 256 && unknownChannelsSaid.insert({ family, number }).second)
+        WFSLogger::getInstance().logWarning("OSC: " + juce::String(family) + " " + juce::String(number)
+                                            + " is addressed, and this show has none with that number: nothing is done (said once)");
+    return slot;
+}
+
+void OSCManager::refuseIncomplete(const juce::OSCMessage& message, const juce::String& needs)
+{
+    ++parseErrors;
+    const auto address = message.getAddressPattern().toString();
+    if (incompleteSaid.size() < 256 && incompleteSaid.insert(address).second)
+        logRefusalToSession(address, address + " needs " + needs + ": nothing is done (said once)");
 }
 
 int OSCManager::resolveExternalEffectSlot(int effectNumber)
 {
     state.markChannelNumbersUserOwned("inbound network message naming an effect by number");
-    return state.getSlotForEffectNumber(effectNumber);
+    return notedSlot(state.getSlotForEffectNumber(effectNumber), "effect", effectNumber);
 }
 
 int OSCManager::resolveExternalOutputSlot(int outputNumber)
 {
     state.markChannelNumbersUserOwned("inbound network message naming an output by number");
-    return state.getSlotForOutputNumber(outputNumber);
+    return notedSlot(state.getSlotForOutputNumber(outputNumber), "output", outputNumber);
 }
 
 void OSCManager::handleStandardOSCMessage(const juce::OSCMessage& message,
@@ -3445,7 +3518,14 @@ void OSCManager::handleStandardOSCMessage(const juce::OSCMessage& message,
                 break;
             snapshotName = snapshotName.isEmpty() ? part : snapshotName + " " + part;
         }
-        snapshotName = snapshotName.trim();
+
+        // As it was sent where there is such a one: names used to be stored with
+        // the spaces typed around them
+        if (snapshotName.trim() != snapshotName
+            && ! (snapshotNamesProvider && snapshotNamesProvider().contains (snapshotName)))
+            snapshotName = snapshotName.trim();
+        if (snapshotName.trim().isEmpty())
+            snapshotName.clear();
 
         if (snapshotName.isNotEmpty())
         {
@@ -3795,10 +3875,13 @@ void OSCManager::handleStandardOSCMessage(const juce::OSCMessage& message,
                             // Sets are numbered from 1 here and stored from 0, so this
                             // parameter has no bounds entry to gate it on the way in.
                             const double setNumber = static_cast<double> (parsed.value);
-                            if (std::isfinite (setNumber) && setNumber >= 1.0
-                                && setNumber < WFSParameterDefaults::maxSamplerSets + 1.0)
+                            const int sets = state.getNumInputSamplerSets (channelIndex);
+                            if (std::isfinite (setNumber) && setNumber >= 1.0 && setNumber < sets + 1.0)
                                 state.setInputParameter(channelIndex, parsed.paramId,
                                                         static_cast<int> (setNumber) - 1);
+                            else        // stored, it played the last set there is
+                                logRefusalToSession ("/wfs/input/samplerSet", "input " + juce::String (state.getInputChannelNumber (channelIndex))
+                                                         + " has " + juce::String (sets) + " sampler set(s), and no number " + juce::String (setNumber));
                         }
                     }
                     incomingGuard.release();
@@ -4198,8 +4281,10 @@ void OSCManager::handleRemoteInputMessage(const juce::OSCMessage& message,
             logger.logRejected (message.getAddressPattern().toString(),
                                 senderIP, port, transport, parsed.invalidReason);
             logRefusalToSession (message.getAddressPattern().toString(), parsed.invalidReason);
+            ++parseErrors;
         }
-        ++parseErrors;
+        else
+            refuseIncomplete (message, "an input number and its value");
         return;
     }
 
@@ -4647,7 +4732,7 @@ void OSCManager::handleArrayAdjustMessage(const juce::OSCMessage& message)
         auto mute = OSCMessageRouter::parseArrayMuteMessage(message);
         if (! mute.valid)
         {
-            ++parseErrors;
+            refuseIncomplete(message, "an array, 1 to 10, then 0 or 1");
             return;
         }
 
@@ -4662,7 +4747,7 @@ void OSCManager::handleArrayAdjustMessage(const juce::OSCMessage& message)
 
     if (!parsed.valid)
     {
-        ++parseErrors;
+        refuseIncomplete(message, "an array, 1 to 10, then the change of a parameter the arrays have");
         return;
     }
 
@@ -4710,7 +4795,7 @@ void OSCManager::handleClusterMoveMessage(const juce::OSCMessage& message)
 
     if (!parsed.valid)
     {
-        ++parseErrors;
+        refuseIncomplete(message, "a cluster, 1 to 10, then its two values");
         return;
     }
 
@@ -4789,19 +4874,8 @@ void OSCManager::applyClusterMove(int clusterId, const PendingClusterMove& move)
 
         if (refMode == 0)
         {
-            int refInput = trackedMember;
-            if (refInput < 0)
-            {
-                juce::String order = state.getClusterParameter (clusterId, clusterInputOrder).toString();
-                if (order.isNotEmpty())
-                {
-                    int firstInOrder = order.upToFirstOccurrenceOf (",", false, false).getIntValue();
-                    for (int m : members)
-                        if (m == firstInOrder) { refInput = m; break; }
-                }
-                if (refInput < 0)
-                    refInput = members[0];
-            }
+            const int refInput = trackedMember >= 0 ? trackedMember : state.getFirstClusterMember (clusterId);
+            if (refInput < 0) return;
             float refX = varToFloat (state.getInputParameter (refInput, inputPositionX));
             float refY = varToFloat (state.getInputParameter (refInput, inputPositionY));
             dx = targetX - refX;
@@ -4880,7 +4954,7 @@ void OSCManager::handleClusterScaleRotationMessage(const juce::OSCMessage& messa
 
     if (!parsed.valid)
     {
-        ++parseErrors;
+        refuseIncomplete(message, "a cluster, 1 to 10, then its value");
         return;
     }
 
@@ -5033,7 +5107,7 @@ void OSCManager::handleClusterScaleRotationMessage(const juce::OSCMessage& messa
 void OSCManager::handleClusterCumulativeScaleRotationMessage(const juce::OSCMessage& message, const juce::String& senderIP)
 {
     auto parsed = OSCMessageRouter::parseClusterCumulativeScaleRotationMessage(message);
-    if (!parsed.valid) { DBG("CLUSTER_GESTURE: parse failed"); ++parseErrors; return; }
+    if (!parsed.valid) { refuseIncomplete(message, "a cluster, 1 to 10, then the scale and the rotation"); return; }
 
     const int clusterId = parsed.clusterId;
 
@@ -5115,17 +5189,7 @@ void OSCManager::applyClusterGesture(int clusterId)
     int refMode = varToInt(refModeVar);
 
     if (refInput < 0 && refMode == 0)
-    {
-        juce::String order = state.getClusterParameter(clusterId, clusterInputOrder).toString();
-        if (order.isNotEmpty())
-        {
-            int firstInOrder = order.upToFirstOccurrenceOf(",", false, false).getIntValue();
-            for (int m : members)
-                if (m == firstInOrder) { refInput = m; break; }
-        }
-        if (refInput < 0)
-            refInput = members[0];
-    }
+        refInput = state.getFirstClusterMember(clusterId);
 
     // Pivot point: reference input position (mode 0) or barycenter (mode 1)
     float pivotX, pivotY;
@@ -5168,8 +5232,6 @@ void OSCManager::applyClusterGesture(int clusterId)
         }
     }
 
-    auto bounds = WFSConstraints::getStageBounds(state);
-
     // The bundle at the end has positions only: a tablet that shows the offsets of
     // a member is told of them as they are written
     if (onOffsets)
@@ -5198,10 +5260,11 @@ void OSCManager::applyClusterGesture(int clusterId)
         if (inputIndex == refInput)
             continue;
 
+        // Within the member's own constraints, where they are on
         float newX = pivotX + (initDx * cosA - initDy * sinA) * s;
         float newY = pivotY + (initDx * sinA + initDy * cosA) * s;
-        newX = juce::jlimit(bounds.minX, bounds.maxX, newX);
-        newY = juce::jlimit(bounds.minY, bounds.maxY, newY);
+        float itsZ = varToFloat(state.getInputParameter(inputIndex, inputPositionZ));
+        WFSConstraints::constrainPosition(state, inputIndex, newX, newY, itsZ);
         state.setInputParameter(inputIndex, inputPositionX, newX);
         state.setInputParameter(inputIndex, inputPositionY, newY);
     }
@@ -6147,7 +6210,7 @@ void OSCManager::handleRemotePong(int targetIndex, int sequenceNumber, int remot
         return;
     }
 
-    remoteState.lastPongReceivedTime = juce::Time::currentTimeMillis();
+    remoteState.lastPongReceivedTime = sinceStartMs();
     remoteState.pingAttemptsWhileConnecting = 0;
     remoteState.stallNotified = false;
     remoteState.reportedProtocolVersion = remoteVersion;
@@ -6191,7 +6254,7 @@ void OSCManager::handleRemoteHeartbeatAck(int targetIndex, int sequenceNumber)
         return;
     }
 
-    remoteState.lastPongReceivedTime = juce::Time::currentTimeMillis();
+    remoteState.lastPongReceivedTime = sinceStartMs();
 }
 
 void OSCManager::onRemoteConnected(int targetIndex, bool /*isReconnection*/)
@@ -6208,6 +6271,7 @@ void OSCManager::onRemoteConnected(int targetIndex, bool /*isReconnection*/)
 
     // Any pin belongs to the previous session; the tablet re-sends it on reconnect.
     remoteStates[static_cast<size_t>(targetIndex)].pinnedVisChannel = 0;
+    remoteStates[static_cast<size_t>(targetIndex)].maybeOnInputOne = true;
 
     // Delay the initial state dump to let the connection stabilize
     juce::Timer::callAfterDelay(500, [this, targetIndex]()
@@ -6875,6 +6939,11 @@ std::vector<juce::OSCMessage> OSCManager::collectStateDumpMessages(int targetInd
         messages.insert(messages.end(),
                         std::make_move_iterator(selectedMessages.begin()),
                         std::make_move_iterator(selectedMessages.end()));
+        if (const auto& remote = remoteStates[static_cast<size_t>(targetIndex)]; remote.maybeOnInputOne && remote.selectedChannel != 1)
+        {
+            auto ofInputOne = collectRemoteChannelDumpMessages(1);
+            messages.insert(messages.end(), std::make_move_iterator(ofInputOne.begin()), std::make_move_iterator(ofInputOne.end()));
+        }
     }
 
     // --- Visualisation config (protocol v3) ---
@@ -7497,7 +7566,8 @@ int OSCManager::getQLabPatchNumber() const
 }
 
 void OSCManager::sendToQLab (const QLabCueSequence& sequence,
-                              std::function<void(int sentCount)> onComplete)
+                              std::function<void(int sentCount)> onComplete,
+                              std::function<void (const juce::String& targets)> onFailed)
 {
     if (sequence.groupMessages.empty() && sequence.networkCues.empty())
     {
@@ -7542,26 +7612,28 @@ void OSCManager::sendToQLab (const QLabCueSequence& sequence,
     // One export at a time: they share the reply port. And one machine at a time:
     // a cue is moved into its group by identifiers the machine gives them, which
     // mean nothing to another one.
-    qlabExportThread.addJob ([this, sequence, qlabTargets, done = std::move (onComplete)]()
+    qlabExportThread.addJob ([this, sequence, qlabTargets, done = std::move (onComplete), notDone = std::move (onFailed)]()
     {
         int cues = 0;
         juce::StringArray failed;
         for (int target : qlabTargets)
         {
             // Each QLab row with its own network patch: they all got the first row's
-            const int made = exportToQLab (sequence.withPatch (targetConfigs[static_cast<size_t> (target)].qlabPatchNumber),
-                                           target, qlabTargets.size() > 1);
-            cues = juce::jmax (cues, made);
-            if (made == 0)
-                failed.add (targetConfigs[static_cast<size_t> (target)].ipAddress);
+            const auto made = exportToQLab (sequence.withPatch (targetConfigs[static_cast<size_t> (target)].qlabPatchNumber),
+                                            target, qlabTargets.size() > 1);
+            cues = juce::jmax (cues, made.cues);
+            if (! made.answered)
+                failed.add (targetConfigs[static_cast<size_t> (target)].ipAddress
+                            + (made.cues > 0 ? " (" + juce::String (made.cues) + "/" + juce::String (sequence.networkCues.size()) + ")"
+                                             : juce::String()));
         }
 
-        juce::MessageManager::callAsync ([this, done, cues, failed]()
+        juce::MessageManager::callAsync ([done, notDone, cues, failed]()
         {
             if (! failed.isEmpty())
             {
-                if (onQLabExportFailed)
-                    onQLabExportFailed (failed.joinIntoString (", "));
+                if (notDone)
+                    notDone (failed.joinIntoString (", "));
             }
             else if (done)
                 done (cues);
@@ -7569,20 +7641,32 @@ void OSCManager::sendToQLab (const QLabCueSequence& sequence,
     });
 }
 
-int OSCManager::exportToQLab (const QLabCueSequence& sequence, int target, bool checkSender)
+OSCManager::QLabExport OSCManager::exportToQLab (const QLabCueSequence& sequence, int target, bool checkSender)
 {
     constexpr int delayBetweenMs = 30;
     constexpr int queryTimeoutMs = 2000;
     int sentCount = 0;
 
-    const auto stopping = []
+    // Also when this machine of a pair has stopped sending: every message from
+    // here on is held back, and the export would end as if it had been written
+    const auto stopping = [this]
     {
         auto* job = juce::ThreadPoolJob::getCurrentThreadPoolJob();
-        return job != nullptr && job->shouldExit();
+        return (job != nullptr && job->shouldExit()) || pairHolding.load();
     };
-    // As replies name their sender: the field can hold a computer's name
-    const auto targetIPs = checkSender ? HostLookup::addressesOf (targetConfigs[static_cast<size_t> (target)].ipAddress)
-                                       : juce::StringArray();
+    // As replies name their sender: the field can hold a computer's name. The
+    // addresses its connection has found, never a lookup from here: one that
+    // hangs is still there when the app quits, which ended in an abort.
+    juce::StringArray targetIPs;
+    if (checkSender)
+    {
+        const auto host = targetConfigs[static_cast<size_t> (target)].ipAddress;
+        targetIPs = juce::IPAddress (host).toString() == host ? juce::StringArray (host)
+                  : connections[static_cast<size_t> (target)] != nullptr ? connections[static_cast<size_t> (target)]->getAddressesOf (host)
+                                                                         : juce::StringArray();
+        if (targetIPs.isEmpty())
+            return {};
+    }
 
     // --- Set up reply listener on port 53001 ---
     juce::String replyUID;
@@ -7684,28 +7768,39 @@ int OSCManager::exportToQLab (const QLabCueSequence& sequence, int target, bool 
             DBG ("OSCManager::sendToQLab - failed to get group uniqueID, aborting");
             logger.logText ("QLab: failed to get group cue uniqueID, aborting send");
             replyReceiver.disconnect();
-            return 0;
+            return {};
         }
     }
 
     // --- Phase 2: Create network cues and move into group (if group exists) ---
     int cueIndex = 0;
+    bool answered = true;
     for (const auto& cue : sequence.networkCues)
     {
         for (const auto& msg : cue.messages)
             sendMsg (msg);
 
+        // A cue on its own, without a group, asks nothing of QLab: whether it is
+        // there at all is asked once
+        if (groupUID.isEmpty() && cueIndex == 0 && queryUniqueID().isEmpty())
+        {
+            answered = false;
+            break;
+        }
+
         // Only query UID and move if we have a group to move into
         if (groupUID.isNotEmpty() && cue.movePosition > 0)
         {
+            // Asked twice, for a datagram that was lost; then it is not there
+            // any more, and waiting two seconds for each of the rest is no use
             auto cueUID = queryUniqueID();
+            if (cueUID.isEmpty() && ! stopping())
+                cueUID = queryUniqueID();
             if (cueUID.isEmpty())
             {
-                DBG ("OSCManager::sendToQLab - failed to get cue uniqueID for cue " << cueIndex << ", skipping move");
-                logger.logText ("QLab: failed to get uniqueID for network cue "
-                    + juce::String (cueIndex) + ", skipping move");
-                ++cueIndex;
-                continue;
+                logger.logText ("QLab: no answer for network cue " + juce::String (cueIndex + 1) + ", the export stops there");
+                answered = false;
+                break;
             }
 
             // Move cue into group: /move/{cueUID} {position} {groupUID}
@@ -7720,10 +7815,15 @@ int OSCManager::exportToQLab (const QLabCueSequence& sequence, int target, bool 
     // --- Cleanup ---
     replyReceiver.disconnect();
 
-    logger.logText ("QLab: completed - sent " + juce::String (sentCount)
+    answered = answered && ! stopping();
+    logger.logText (juce::String (answered ? "QLab: completed - sent " : "QLab: NOT completed - sent ") + juce::String (sentCount)
         + " messages, " + juce::String (cueIndex) + " cues created");
+    if (! answered)
+        WFSLogger::getInstance().logWarning ("QLab export to " + targetConfigs[static_cast<size_t> (target)].ipAddress + " stopped after "
+                                             + juce::String (cueIndex) + " of " + juce::String (sequence.networkCues.size()) + " cues: "
+                                             + (pairHolding.load() ? "this computer no longer sends" : "QLab does not answer"));
 
-    return cueIndex;
+    return { cueIndex, answered };
 }
 
 //==============================================================================
@@ -7754,7 +7854,7 @@ void OSCManager::declareToGoDot()
     // either. The long form answered is kept; the short one is tried against
     // the long form once (handleGoDotAnswer) before it is.
     if (! goDotDeclareAnswered && goDotLastDeclareMs > 0
-        && juce::Time::currentTimeMillis() - goDotLastDeclareMs > GoDot::answerTimeoutMs)
+        && sinceStartMs() - goDotLastDeclareMs > GoDot::answerTimeoutMs)
         goDotDeclareSaysBundles = ! goDotDeclareSaysBundles;
 
     const auto message = GoDot::declareMessage (globalConfig.udpReceivePort, queryPort, goDotDeclareSaysBundles);
@@ -7772,7 +7872,7 @@ void OSCManager::declareToGoDot()
 
     if (sent)
     {
-        goDotLastDeclareMs = juce::Time::currentTimeMillis();
+        goDotLastDeclareMs = sinceStartMs();
         goDotDeclareAnswered = false;
     }
 
@@ -7833,7 +7933,7 @@ void OSCManager::sendGoDotPair()
                                                                     : juce::String (", no OSCQuery")));
     }
 
-    const auto now = juce::Time::currentTimeMillis();
+    const auto now = sinceStartMs();
     goDotPairSentRepeatMs = now;    // ten seconds from the last one, whatever sent it
     goDotPairSentMs = now;
 
@@ -7904,7 +8004,7 @@ void OSCManager::sendToGoDot (const GoDot::Cue& cue, std::function<void (const G
     auto& pending = pendingGoDotCaptures[cue.id];
     pending = {};
     pending.expected = datagrams;
-    pending.deadline = juce::Time::currentTimeMillis() + GoDot::answerTimeoutMs
+    pending.deadline = sinceStartMs() + GoDot::answerTimeoutMs
                        + static_cast<juce::int64> (datagrams) * GoDot::chunkGapMs;
     pending.onDone = std::move (onDone);
 
@@ -8008,7 +8108,7 @@ void OSCManager::handleGoDotAnswer (const juce::OSCMessage& message, const juce:
 
 void OSCManager::expireGoDotCaptures()
 {
-    const auto now = juce::Time::currentTimeMillis();
+    const auto now = sinceStartMs();
 
     for (auto it = pendingGoDotCaptures.begin(); it != pendingGoDotCaptures.end();)
     {
@@ -8069,7 +8169,10 @@ void OSCManager::handleADMOSCMessage (const juce::OSCMessage& message)
 {
     auto parsed = OSCMessageRouter::parseADMOSCMessage (message);
     if (!parsed.valid)
+    {
+        refuseIncomplete (message, "an object number and a parameter this app takes (xyz, x, y, z, xy, aed, azim, elev, dist, gain, name) with its values");
         return;
+    }
 
     // ADM object ids are permanent channel numbers; resolve to the slot (the
     // list may have gaps after deletions)

@@ -184,6 +184,7 @@ public:
     void projectFolderChanged()
     {
         scopes.clear();
+        closeScopeWindow();
         juce::MessageManager::callAsync ([weak = juce::WeakReference<SnapshotSession> (this)]
         {
             if (weak != nullptr)
@@ -285,9 +286,18 @@ public:
         ChannelIdentityGate::confirmThenRecall (makeChannelIdentityContext (parent), name,
             [weak = juce::WeakReference<SnapshotSession> (this), name]
             {
-                if (weak == nullptr)
-                    return;
+                if (weak != nullptr && ! (weak->onRecallPassedUp && weak->onRecallPassedUp (name)))
+                    weak->loadWithoutScope (name);
+            });
+    }
 
+    /** On a computer that follows the other one of a pair: a recall without the
+        scope is asked of the one that leads. True when it was. */
+    std::function<bool (const juce::String& snapshotName)> onRecallPassedUp;
+
+    void loadWithoutScope (const juce::String& name)
+    {
+                auto* weak = this;
                 auto& fm = weak->parameters.getFileManager();
 
                 // A default scope (all included, both families) bypasses the filter
@@ -332,7 +342,6 @@ public:
                 }
 
                 weak->parameters.getDirtyTracker().endSuppressionAndClear();
-            });
     }
 
     bool update()
@@ -593,15 +602,34 @@ public:
     }
 
     /** The scope of the next store is by slot: keep it on its channels. */
-    void inputChannelsMoved (const std::vector<int>& cameFrom) { currentScope.inputs.rearrange (cameFrom); }
+    void inputChannelsMoved (const std::vector<int>& cameFrom)
+    {
+        currentScope.inputs.rearrange (cameFrom);
+        closeScopeWindow();
+    }
 
     /** The effects' twin: here a channel that went is a ghost of the scope from
         now on, and one that is back takes its columns again.
         cameFrom: for each column of the grid (WFSFileManager::effectScopeColumn),
         the one its channel was in, -1 for none. */
-    void effectChannelsMoved (const std::vector<int>& cameFrom) { currentScope.effects.rearrange (cameFrom); }
+    void effectChannelsMoved (const std::vector<int>& cameFrom)
+    {
+        currentScope.effects.rearrange (cameFrom);
+        closeScopeWindow();
+    }
 
 private:
+    /** The open scope window works on a copy with a column for each place in the
+        list: with other channels in those places, or another show, it would be
+        saved for channels it does not show. Closed as Cancel closes it. */
+    void closeScopeWindow()
+    {
+        if (scopeWindow == nullptr || ! scopeWindow->isVisible())
+            return;
+        scopeWindow->closeButtonPressed();
+        status (LOC ("inputs.messages.scopeWindowClosed"));
+    }
+
     WfsParameters& parameters;
     juce::ListenerList<Listener> listeners;
 
@@ -658,8 +686,11 @@ private:
     /** The store dialog's OK: capture the session scope into `name`. `select` is
         the operator's own store: an assistant's leaves the row on the snapshot
         the operator is working with. */
-    bool storeNamed (const juce::String& name, bool select = true)
+    bool storeNamed (const juce::String& nameAsTyped, bool select = true)
     {
+        // Every way of recalling it by name takes the name without them
+        const auto name = nameAsTyped.trim();
+
         // Use the session scope if configured, otherwise a default one
         Scope scope;
         if (currentScopeInitialized)

@@ -103,6 +103,13 @@ public:
     {
         auto swapped = newSet;
         juce::SpinLock::ScopedLockType lock (setLock);
+        // The same cells in the same order: a level or a position was changed, or
+        // a snapshot recalled, and the performer is in the middle of them
+        if (swapped.cellIndices == currentSet.cellIndices && swapped.playMode == currentSet.playMode)
+        {
+            swapped.currentIndex = currentSet.currentIndex;
+            swapped.shuffledOrder = currentSet.shuffledOrder;
+        }
         std::swap (currentSet, swapped);
     }
 

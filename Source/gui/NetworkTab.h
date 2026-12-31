@@ -1748,6 +1748,11 @@ public:
         // Behind the help cards, which open over this corner of the column.
         addAndMakeVisible(redundancyPanel);
         redundancyPanel.toBack();
+        redundancyPanel.onMessage = [this] (const juce::String& text)
+        {
+            if (statusBar != nullptr)
+                statusBar->showTemporaryMessage(text, 6000);
+        };
         redundancyPanel.onHelpText = [this] (const juce::String& help)
         {
             if (statusBar == nullptr)
@@ -4683,7 +4688,10 @@ private:
 
     static bool isExternalWrite()
     {
-        return WFSNetwork::getCurrentOriginTag() == WFSNetwork::OriginTag::MCP;
+        // And the other machine of a pair: its edits, and its show, reach this
+        // one's tree. Not applied, this machine would go on sending to the old
+        // targets after it has taken over.
+        return WFSNetwork::getCurrentOriginTag() == WFSNetwork::OriginTag::MCP || Pair::isPeerWrite();
     }
 
     void noteExternalNetworkWrite (const juce::ValueTree& tree, const juce::Identifier& property)
@@ -4696,7 +4704,9 @@ private:
         const bool tracking = name.startsWith ("tracking");
         const bool oscQuery = property == WFSParameterIDs::networkOscQueryEnabled
                            || property == WFSParameterIDs::networkOscQueryPort;
-        if (target || tracking || oscQuery || property == WFSParameterIDs::networkOscSourceFilter)
+        const bool ports    = property == WFSParameterIDs::networkRxUDPport
+                           || property == WFSParameterIDs::networkRxTCPport;
+        if (target || tracking || oscQuery || ports || property == WFSParameterIDs::networkOscSourceFilter)
             scheduleExternalApply (tracking, oscQuery);
     }
 
@@ -4850,10 +4860,13 @@ private:
                 return;
             }
 
-            if (&editor == &udpPortEditor)
-                parameters.setConfigParam(WFSParameterIDs::networkRxUDPport.toString(), *port);
-            else if (&editor == &tcpPortEditor)
-                parameters.setConfigParam(WFSParameterIDs::networkRxTCPport.toString(), *port);
+            // Opened too, not only written down
+            if (&editor == &udpPortEditor || &editor == &tcpPortEditor)
+            {
+                parameters.setConfigParam((&editor == &udpPortEditor ? WFSParameterIDs::networkRxUDPport
+                                                                     : WFSParameterIDs::networkRxTCPport).toString(), *port);
+                updateOSCManagerConfig();
+            }
             else if (&editor == &trackingPortEditor)
             {
                 parameters.setConfigParam("trackingPort", *port);

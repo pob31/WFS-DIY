@@ -340,6 +340,15 @@ public:
         returnsHomeLabel.setBounds (col2.removeFromTop (scaled (44)));
     }
 
+    /** What the button does next, asked of the movements themselves: they are
+        stopped, end and go on by other ways too. */
+    void showPauseAllState()
+    {
+        const bool paused = otomo != nullptr && otomo->isAnyPaused();
+        pauseResumeAllButton.setToggleState (paused, juce::dontSendNotification);
+        pauseResumeAllButton.setButtonText (LOC (paused ? "effects.buttons.resumeAll" : "effects.buttons.pauseAll"));
+    }
+
 private:
     //==========================================================================
     // LFO
@@ -776,22 +785,16 @@ private:
 
         addAndMakeVisible (pauseResumeAllButton);
         pauseResumeAllButton.setButtonText (LOC ("effects.buttons.pauseAll"));
-        pauseResumeAllButton.setClickingTogglesState (true);
         pauseResumeAllButton.onClick = [this]
         {
             if (otomo == nullptr)
                 return;
 
-            if (pauseResumeAllButton.getToggleState())
-            {
-                otomo->pauseAllMotion();
-                pauseResumeAllButton.setButtonText (LOC ("effects.buttons.resumeAll"));
-            }
-            else
-            {
+            if (otomo->isAnyPaused())
                 otomo->resumeAllMotion();
-                pauseResumeAllButton.setButtonText (LOC ("effects.buttons.pauseAll"));
-            }
+            else
+                otomo->pauseAllMotion();
+            showPauseAllState();
         };
 
         addAndMakeVisible (returnsHomeLabel);
@@ -877,6 +880,7 @@ private:
         resetValue.setText (juce::String (reset, 1), juce::dontSendNotification);
 
         pauseButton.setToggleState (ctx.readInt (effectOtomoPauseResume, 1) == 0, juce::dontSendNotification);
+        showPauseAllState();
 
         updateOtomoTriggerAppearance();
         updateOtomoCurveVisibility();

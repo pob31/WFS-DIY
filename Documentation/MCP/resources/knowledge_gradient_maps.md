@@ -16,12 +16,7 @@ Each input has its own set of maps; they are per-source, not global.
 
 Modulates **audio level** based on position.
 
-White and Black attenuation can be adjusted for the input's layer.
-Defaults:
-
-* **White = full attenuation (-∞ dB, effectively muted).**
-* **Black = no attenuation (0 dB).**
-* Gradients between white and black produce proportional attenuation.
+White and Black attenuation can be adjusted for the input's layer, from -92 dB (effectively muted) to 0 dB. **Both are 0 dB until somebody sets them: a new layer does nothing.** The usual choice is white = full attenuation and black = none. Greys between the two give the attenuation between the two.
 
 Applied as an additional attenuation on top of the normal distance-based level calculation.
 
@@ -29,9 +24,7 @@ Applied as an additional attenuation on top of the normal distance-based level c
 
 Modulates **effective height** based on position.
 
-Two modes:
-
-White and black can each be set to their respective heights.
+White and black can each be set to their respective heights, from -50 to 50 m.
 
 The height value is combined with the source's manual height setting.
 
@@ -39,7 +32,7 @@ The height value is combined with the source's manual height setting.
 
 Modulates **high-frequency attenuation** based on position.
 
-White and black can each be set to their respective HF attenuations.
+White and black can each be set to their respective HF attenuations, from -24 to 0 dB.
 
 Combined with the source's inherent HF shelf and the output-level HF damping calculation.
 
@@ -67,27 +60,26 @@ Nothing requires the map to be realistic. A map with sharp bands can cause sourc
 
 ## Gradient map editor
 
-WFS-DIY has a built-in editor for creating maps from shape primitives rather than loading image files. Shapes include rectangles, ellipses, diamonds, triangles, hexagons, and stars. Each shape has:
+Maps are drawn in the app, on the Gradient Maps sub-tab of the Inputs tab; image files are not loaded. A shape is a rectangle, an ellipse or a polygon. Each shape has:
 
-* Position (x, y in normalized coordinates).
-* Rotation, scale.
+* Position (x, y in metres from the stage origin, +y upstage).
+* Rotation in degrees, and size in metres (half-width and half-depth).
 * Fill value (0 = black, 1 = white).
 * Fill type (solid, linear gradient, radial gradient).
-* Blur (edge softness).
+* Blur (edge softness, in metres).
 * Ordering within a layer.
 
 Multiple shapes on a layer combine; multiple layers can be enabled or disabled independently. This lets you build complex maps from simple pieces without leaving the application.
 
 ## Controls
 
-Each map column has:
+Each layer has:
 
-* **Enable/disable toggle** — the left-most button at the top.
-* **Clear** — removes the loaded image.
-* **Load** — opens a file dialog.
-* **Flip X / Flip Y** — mirrors the image horizontally or vertically.
-* **Invert** — uses the negative of the image values.
-* **Current value display** — shows the instantaneous value at the source's position.
+* **An enable toggle.** A layer that is off, or has no shape in it, changes nothing.
+* **White and black** — what the two ends of the grey scale mean, in the layer's own unit.
+* **Curve** — where the middle grey falls between them (0 = halfway).
+
+The shapes have buttons for their kind, fill, order (to back, to front) and lock, and the source's own position is shown on the map. Editing a shape can be undone.
 
 ## Performance notes
 

@@ -406,6 +406,10 @@ public:
         currentChannel = channelSelector.getSelectedChannel();
 
         loadChannelParameters(currentChannel);
+
+        // It stays open while the outputs are rearranged
+        if (arrayHelperWindow != nullptr)
+            arrayHelperWindow->refreshOutputChannels();
     }
 
     /** Callback when output config is reloaded - for triggering DSP recalculation */
@@ -596,15 +600,12 @@ public:
     {
         if (originatingComponent == &nameEditor && key.getKeyCode() == juce::KeyPress::tabKey)
         {
-            int current = channelSelector.getSelectedChannel();
-            int total = channelSelector.getNumChannels();
-            if (total <= 1) return true;
+            if (channelSelector.getNumChannels() <= 1) return true;
 
             textEditorFocusLost(nameEditor);  // Save current name before switching
 
-            int next = key.getModifiers().isShiftDown()
-                ? ((current - 2 + total) % total) + 1
-                : (current % total) + 1;
+            // In the order of the list, whose numbers may have gaps
+            const int next = channelSelector.adjacentChannel(key.getModifiers().isShiftDown() ? -1 : 1);
             channelSelector.setSelectedChannelProgrammatically(next);
             nameEditor.grabKeyboardFocus();
             nameEditor.selectAll();
@@ -1951,14 +1952,16 @@ private:
             for (int i = 0; i < numEqBands; ++i)
                 refreshEqBandControls(i);
 
-            // Create EQ display component only if channel changed or doesn't exist
-            // This prevents destroying the component mid-drag when ValueTree changes trigger reload
-            if (eqDisplay == nullptr || lastEqDisplayChannel != channel)
+            // Create EQ display component only if it is bound to another node or
+            // doesn't exist: never mid-drag, when ValueTree changes trigger reload.
+            // By the node, not the number: a fresh session gives a number to
+            // another output when the list is rearranged.
+            if (eqDisplay == nullptr || eqDisplayTree != eqTree)
             {
                 eqDisplay = std::make_unique<EQDisplayComponent>(eqTree, numEqBands, EQDisplayConfig::forOutputEQ());
                 addAndMakeVisible(*eqDisplay);
                 eqDisplay->setUndoManager(parameters.getUndoManagerForDomain(UndoDomain::Output));
-                lastEqDisplayChannel = channel;
+                eqDisplayTree = eqTree;
 
                 // Set up callback for array propagation when interacting with the EQ graph
                 eqDisplay->onParameterChanged = [this](int bandIndex, const juce::Identifier& paramId, const juce::var& value) {
@@ -1987,6 +1990,8 @@ private:
         }
         else
         {
+            eqDisplay.reset();      // it would go on showing an output that is gone
+            eqDisplayTree = {};
             for (int i = 0; i < numEqBands; ++i)
                 updateEqBandAppearance(i);
         }
@@ -2654,7 +2659,6 @@ private:
     void setupOscMethods()
     {
         // Based on WFS-UI_output.csv OSC path column
-        oscMethodMap[&channelSelector] = "/wfs/output/selected <ID>";
         oscMethodMap[&nameEditor] = "/wfs/output/name <ID> <value>";
         oscMethodMap[&arraySelector] = "/wfs/output/array <ID> <value>";
         oscMethodMap[&arrayMuteButton] = "/arrayAdjust/mute <array ID> <0/1>";
@@ -2668,7 +2672,6 @@ private:
         oscMethodMap[&distanceAttenSlider] = "/wfs/output/DistanceAttenPercent <ID> <value>";
         oscMethodMap[&hParallaxEditor] = "/wfs/output/Hparallax <ID> <value>";
         oscMethodMap[&vParallaxEditor] = "/wfs/output/Vparallax <ID> <value>";
-        oscMethodMap[&coordModeSelector] = "/wfs/output/coordinateMode <ID> <value>";
         oscMethodMap[&posXEditor] = "/wfs/output/positionX <ID> <value>";
         oscMethodMap[&posYEditor] = "/wfs/output/positionY <ID> <value>";
         oscMethodMap[&posZEditor] = "/wfs/output/positionZ <ID> <value>";
@@ -2912,7 +2915,7 @@ private:
 
     // EQ Display Component
     std::unique_ptr<EQDisplayComponent> eqDisplay;
-    int lastEqDisplayChannel = -1;  // Track which channel's EQ display is shown
+    juce::ValueTree eqDisplayTree;  // the EQ node the display is bound to
 
     // Array link indicators - colored dots showing parameter is linked across array
     ArrayLinkIndicator attenuationIndicator;

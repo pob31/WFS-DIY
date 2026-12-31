@@ -110,6 +110,23 @@ namespace detail
     }
 }
 
+inline int tierByState (std::function<bool()> asksFirst);
+inline bool outputMuteSilencesTheChannel (WFSValueTreeState& state, const detail::Family& f, const juce::var& args);
+
+/** A <family>_set_output_mute, asking first when it is the last output the
+    channel is heard on, as a mute of all of them does. */
+inline ToolDescriptor askingForTheLastOutput (WFSValueTreeState& state, const juce::String& kind, ToolDescriptor d)
+{
+    d.description += " Muting the last output the channel is heard on asks for confirmation: re-call with the token it returns.";
+    if (auto* props = d.inputSchema.getProperty ("properties", {}).getDynamicObject())
+        props->setProperty ("confirm", Args::confirmArg());
+    d.tierForArgs = [&state, kind] (const juce::var& args)
+    {
+        return tierByState ([&state, kind, args] { return outputMuteSilencesTheChannel (state, detail::family (kind), args); });
+    };
+    return d;
+}
+
 //==============================================================================
 // <family>_set_output_mute
 //==============================================================================
@@ -170,26 +187,13 @@ inline ToolDescriptor describeSetOutputMute (WFSValueTreeState& state, const juc
         result->setProperty ("muted_outputs", detail::mutedOutputs (state, after));
         return ToolResult::ok (juce::var (result.release()));
     };
-    return d;
+    return askingForTheLastOutput (state, kind, std::move (d));
 }
 
 //==============================================================================
 // <family>_apply_mute_macro
 //==============================================================================
 
-/** A whole mute row with nothing left on: "1,1,1", or any other number the
-    store reads as muted. Judged by the text alone, so a short row of ones asks
-    too, though the outputs it leaves out stay on. */
-inline bool isEverythingMuted (const juce::String& row)
-{
-    auto tokens = juce::StringArray::fromTokens (row, ",", "");
-    tokens.trim();
-    tokens.removeEmptyStrings();
-    for (const auto& t : tokens)
-        if (t.getIntValue() == 0)
-            return false;
-    return ! tokens.isEmpty();
-}
 
 /** The mutes of the live outputs, by slot, as `macro` leaves them. `inArray`
     counts the outputs a *_array macro found. */
@@ -216,6 +220,44 @@ inline std::vector<uint8_t> mutesAfterMacro (WFSValueTreeState& state, const juc
     return bySlot;
 }
 
+/** Whether these mutes leave the channel on no output that plays: every live
+    output is muted, or switched off for the show. */
+inline bool isSilent (WFSValueTreeState& state, const std::vector<uint8_t>& bySlot)
+{
+    for (size_t slot = 0; slot < bySlot.size(); ++slot)
+        if (bySlot[slot] == 0 && state.isOutputEnabled (static_cast<int> (slot)))
+            return false;
+    return ! bySlot.empty();
+}
+
+/** A tool that writes a whole row: judged as it will be stored, over the row that
+    is there (entries of outputs that went are not heard, and a short row leaves
+    the rest as they are). Message thread. */
+inline bool rowSilencesTheChannel (WFSValueTreeState& state, const detail::Family& f, const juce::var& args, const juce::String& rowArg)
+{
+    juce::String ignored;
+    const int slot = detail::resolve (state, f, static_cast<int> (args.getProperty (juce::Identifier (f.idArg), 0)), ignored);
+    if (slot < 0)
+        return false;
+    const auto before = detail::readRow (state, f, slot);
+    const auto after = WFSValueTreeState::mergePackedRow (before, args.getProperty (juce::Identifier (rowArg), {}));
+    return isSilent (state, state.perOutputRowBySlot (after)) && ! isSilent (state, state.perOutputRowBySlot (before));
+}
+
+/** One output: muting the last one a channel is heard on. Message thread. */
+inline bool outputMuteSilencesTheChannel (WFSValueTreeState& state, const detail::Family& f, const juce::var& args)
+{
+    juce::String ignored;
+    const int slot = detail::resolve (state, f, static_cast<int> (args.getProperty (juce::Identifier (f.idArg), 0)), ignored);
+    const int output = MCPChannel::slotOf (state, "output", static_cast<int> (args.getProperty ("output_id", 0)));
+    if (slot < 0 || output < 0 || ! static_cast<bool> (args.getProperty ("muted", false)))
+        return false;
+    const auto before = state.perOutputRowBySlot (detail::readRow (state, f, slot));
+    auto after = before;
+    after[static_cast<size_t> (output)] = 1;
+    return isSilent (state, after) && ! isSilent (state, before);
+}
+
 /** Whether the macro would silence a channel that is still heard somewhere. Any
     of them can: "invert" on one that is muted nowhere,
     "mute_array" when all the speakers are in that array. Not for arguments the
@@ -234,11 +276,7 @@ inline bool macroSilencesTheChannel (WFSValueTreeState& state, const detail::Fam
     int inArray = 0;
     const auto before = detail::readRow (state, f, slot);
     const auto after = mutesAfterMacro (state, before, macro, static_cast<int> (args.getProperty ("array", 0)), inArray);
-    const auto allMuted = [] (const std::vector<uint8_t>& mutes)
-    {
-        return ! mutes.empty() && std::all_of (mutes.begin(), mutes.end(), [] (uint8_t m) { return m != 0; });
-    };
-    return allMuted (after) && ! allMuted (state.perOutputRowBySlot (before));
+    return isSilent (state, after) && ! isSilent (state, state.perOutputRowBySlot (before));
 }
 
 /** A tier is asked for on the server's thread, before the tool runs, and the

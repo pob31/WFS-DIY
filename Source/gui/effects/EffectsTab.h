@@ -1103,6 +1103,14 @@ private:
             return;
         }
 
+        // 2c. The pause latch of any effect: whether all are paused
+        if (property == WFSParameterIDs::effectOtomoPauseResume)
+            juce::MessageManager::callAsync ([safe = juce::Component::SafePointer<EffectsTab> (this)]
+            {
+                if (safe != nullptr)
+                    safe->movementsPanel.showPauseAllState();
+            });
+
         // 3. OUR OWN WRITES STOP HERE. Without this, every delta of a drag
         //    would schedule a full channel reload, which floods the message
         //    queue and fights the hand that is dragging.

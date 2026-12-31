@@ -45,6 +45,10 @@ public:
     /** Callback to trigger preview playback: (channelIndex, cellIndex, noteOn) */
     std::function<void (int, int, bool)> onPreviewCell;
 
+    /** On the computer of a pair that follows, a file is brought in on the other
+        one: its name would go there, and not the file. */
+    std::function<bool()> isImportHeldBack;
+
     /** Whether anything would be heard of a preview; absent, yes. */
     std::function<bool()> isPreviewHeard;
 
@@ -1267,6 +1271,13 @@ private:
 
                 AppSettings::setLastFolder ("lastSampleFolder", result.getParentDirectory());
 
+                if (isImportHeldBack && isImportHeldBack())
+                {
+                    if (statusBar != nullptr)
+                        statusBar->showTemporaryMessage (LOC ("redundancy.messages.importElsewhere"), 6000);
+                    return;
+                }
+
                 // Import to project samples/ folder
                 auto& fm = parameters.getFileManager();
                 if (! fm.hasValidProjectFolder())
@@ -1818,6 +1829,12 @@ private:
                 if (setCount == activeSetIndex)
                 {
                     parameters.getValueTreeState().writeSubTreeProperty (child, propId, value);
+
+                    // The tab's own copy too: a cell added to the set, a rename
+                    // and a copy write or take the whole set from it
+                    if (juce::isPositiveAndBelow (activeSetIndex, static_cast<int> (sets.size())))
+                        sets[static_cast<size_t> (activeSetIndex)].loadFromValueTree (child);
+
                     notifyDataChanged();
                     return;
                 }

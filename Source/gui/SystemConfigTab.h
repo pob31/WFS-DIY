@@ -23,6 +23,7 @@
 #include "HelpCard.h"
 #include "InputChannelListEditor.h"
 #include "StoreGuard.h"
+#include "ShowFilesCopy.h"
 #include "ChannelOrderListEditor.h"
 #include "ChannelIdentityGate.h"
 #include "../Parameters/InputChannelDescription.h"
@@ -4523,14 +4524,19 @@ public:
         chooser->launchAsync(chooserFlags, [this, chooser](const juce::FileChooser& fc)
         {
             auto result = fc.getResult();
-            if (result.exists() && result.isDirectory())
-            {
-                projectFolder = result;
-                parameters.setConfigParam("ProjectFolder", projectFolder.getFullPathName());
-                parameters.getFileManager().setProjectFolder(projectFolder);
-                parameters.getFileManager().createProjectFolderStructure();
-                AppSettings::setLastFolder ("lastProjectFolder", projectFolder);
-            }
+            if (! result.isDirectory())
+                return;
+
+            ShowFilesCopy::offer (*this, parameters.getFileManager(), result,
+                                  [this, result]
+                                  {
+                                      projectFolder = result;
+                                      parameters.setConfigParam("ProjectFolder", projectFolder.getFullPathName());
+                                      parameters.getFileManager().setProjectFolder(projectFolder);
+                                      parameters.getFileManager().createProjectFolderStructure();
+                                      AppSettings::setLastFolder ("lastProjectFolder", projectFolder);
+                                  },
+                                  [this] (const juce::String& message) { showStatusMessage (message, 6000); });
         });
     }
 

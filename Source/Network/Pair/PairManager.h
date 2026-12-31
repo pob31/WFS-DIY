@@ -135,7 +135,7 @@ struct Settings
 
 /** What the operator has to know, as a kind: the screen says it in its own
     language, the log and the wire in English (Status::alarm). */
-enum class Alarm { none, twoMains, waiting, peerLost, sameRole, linkVersion, noPeerAddress, peerStalled, differs };
+enum class Alarm { none, twoMains, waiting, peerLost, sameRole, linkVersion, noPeerAddress, peerStalled, differs, cannotListen };
 
 /** What the screen, the log and (stage R7) the controllers are told. */
 struct Status
@@ -211,6 +211,7 @@ public:
         ownHost = controlHost;
         ownUdpPort.store (udpReceivePort);
         ownQueryPort.store (oscQueryPort);
+        ownPortsKnown = true;
     }
 
     /** When this machine's seat last changed (juce::Time::getMillisecondCounter), 0 never. */
@@ -244,6 +245,7 @@ public:
         publishSaid();
         messageThreadRanMs.store (juce::Time::getMillisecondCounter());
 
+        startedMs = juce::Time::getMillisecondCounter();
         if (settings.role == Role::none)
             return;
 
@@ -271,8 +273,15 @@ public:
         the patch switch is taken as it is, with the show where it was. */
     void applySettings (const Settings& next)
     {
-        if (next.role == settings.role && next.peers == settings.peers && next.port == settings.port)
+        // Other addresses among which is the one it is linked to: writing the
+        // backup's address down on a main that has its backup breaks nothing
+        const auto linkedTo = link.getPeerAddress();
+        const bool sameLink = next.peers == settings.peers
+                              || (status.linked && (Link::isOneOf (next.peers, linkedTo) || (next.role == Role::main && next.peers.isEmpty())));
+
+        if (next.role == settings.role && next.port == settings.port && sameLink)
         {
+            link.setPeers (next.peers);
             settings = next;
             refreshAlarm();
             changed();
@@ -310,7 +319,11 @@ public:
         if (status.linked && status.state == State::following)
             replaySinceMs = peerActedAtMs.load();
 
-        const auto outcome = onCommand (status.role, status.state, status.linked, what);
+        auto outcome = onCommand (status.role, status.state, status.linked, what);
+
+        // Handed to a machine that acts on nothing, the show would have nobody
+        if (what == Command::handOver && ! outcome.refused() && peerStalledSaid)
+            outcome.refusal = "peer-stalled";
 
         if (outcome.refused())
         {
@@ -323,15 +336,30 @@ public:
         if (outcome.askPeerToHold)   sendAsk ("hold");
         if (outcome.askPeerToLead)   sendAsk ("lead");
 
+        // An operator gave the show to this machine: it is at work, and does not
+        // step down for one that is switched on later
+        if (sends (outcome.state))
+            acted = true;
+
         setState (outcome.state, toString (what));
         return nullptr;
     }
 
     /** This machine applied something of its own while it sends: a control
         message, an edit. From then on it has something to lose, and no longer
-        steps down for a machine that is already at work. */
-    void noteActed() noexcept
+        steps down for a machine that is already at work.
+
+        `heard`: something of the network. A main that is started again in the
+        middle of a show hears its controllers before its backup has dialled it,
+        and would come back as a second main: what it hears counts once it has
+        listened for as long as a backup with two addresses takes between two
+        tries. (Its backup acts on the same messages meanwhile.) */
+    void noteActed (bool heard = false) noexcept
     {
+        if (heard && status.role == Role::main && ! everLinked && ! connectionAnnounced
+            && static_cast<juce::int32> (juce::Time::getMillisecondCounter() - startedMs) < heardCountsAfterMs)
+            return;
+
         if (sends (status.state) && ! acted)
         {
             acted = true;
@@ -723,7 +751,8 @@ private:
                 const bool wasLinked = status.linked;
                 relinking = false;
                 status.linked = true;       // for linkLost, which ends it
-                linkLost (wasLinked ? "the connection ended" : "the connection ended, and the one after it");
+                linkLost (droppedForSilence != 0 ? "silent for " + juce::String (settings.timeoutMs) + " ms"
+                          : juce::String (wasLinked ? "the connection ended" : "the connection ended, and the one after it"));
             }
         }
         else
@@ -777,6 +806,7 @@ private:
 
             helloHeard = true;
             relinking = false;
+            droppedForSilence = 0;
             lastHeardMs.store (juce::Time::getMillisecondCounter());
             status.linked = true;
             status.peerSending = number (3) != 0;
@@ -803,7 +833,7 @@ private:
         if (! status.linked)
             return;     // nothing means anything before the hello
 
-        if (address == "/pair/summary" || address == "/pair/verdict")
+        if (address == "/pair/summary" || address == "/pair/verdict" || address == "/pair/patch")
         {
             if (onStepFrame)
                 onStepFrame (message);
@@ -871,6 +901,21 @@ private:
 
         flushTree();
 
+        if (const bool cannot = link.isUnableToListen(); cannot != cannotListen)
+        {
+            cannotListen = cannot;
+            refreshAlarm();
+            changed();
+        }
+        if (const bool another = link.isPeerAMainToo(); another != peerIsAMainToo)
+        {
+            peerIsAMainToo = another;
+            if (another)
+                WFSLogger::getInstance().logWarning ("Pair: the computer given as this main's backup is set as a main too: one must be the backup");
+            refreshAlarm();
+            changed();
+        }
+
         // Only a connection this thread has been told of
         if (! link.isConnected() || ! connectionAnnounced)
             return;
@@ -880,7 +925,7 @@ private:
             // Where this machine takes its control messages: when the link is
             // made, when it changes, and every five seconds
             const auto nowMs = juce::Time::getMillisecondCounter();
-            if (! relinking && (portsSaidMs == 0 || nowMs - portsSaidMs > 5000))
+            if (! relinking && ownPortsKnown && (portsSaidMs == 0 || nowMs - portsSaidMs > 5000))
             {
                 portsSaidMs = juce::jmax (juce::uint32 (1), nowMs);
                 juce::OSCMessage ports ("/pair/ports");
@@ -940,7 +985,16 @@ private:
 
         if (status.linked)
         {
-            if (silentMs > settings.timeoutMs)
+            if (silentMs > settings.timeoutMs && status.state == State::following)
+            {
+                // Its connection is given up, and what comes of that decides:
+                // the link's thread tries every address once, at once. With a
+                // second path to the machine that leads, the seats stay; taken
+                // for lost here, it was found again 150 ms later, as a second main.
+                if (std::exchange (droppedForSilence, announcedConnection) != announcedConnection)
+                    link.dropConnection ("the other computer was silent");
+            }
+            else if (silentMs > settings.timeoutMs)
             {
                 linkLost ("silent for " + juce::String (settings.timeoutMs) + " ms");
                 link.dropConnection ("the other computer was silent");
@@ -948,7 +1002,8 @@ private:
             }
         }
         else if (! helloHeard && helloArrivedOn.load() != announcedConnection
-                 && static_cast<juce::int32> (now - connectedAtMs) > juce::jmax (2000, settings.timeoutMs))
+                 && static_cast<juce::int32> (now - connectedAtMs)
+                        > (relinking && droppedForSilence != 0 ? 500 : juce::jmax (2000, settings.timeoutMs)))   // (it was silent for its time already)
         {
             // Something connected and never said hello: not the other machine.
             // NOT a hello that came and waits for this thread to get to it: a
@@ -983,6 +1038,7 @@ private:
         replaySinceMs = peerActedAtMs.load();
         peerStalledSaid = false;
         relinking = false;
+        droppedForSilence = 0;
 
         status.linked = false;
         status.peerSending = false;
@@ -1057,6 +1113,9 @@ private:
                                                         set (refusal, refusalText);
         else if (status.role == Role::backup && settings.peers.isEmpty())
                                                         set (Alarm::noPeerAddress, "A backup needs the address of its main.");
+        else if (cannotListen && ! status.linked)       set (Alarm::cannotListen, "Another program holds the link's port ("
+                                                                                      + juce::String (settings.port) + "): the backup cannot reach this computer.");
+        else if (peerIsAMainToo && ! status.linked)     set (Alarm::sameRole, "The other computer is set as main, as this one is: one must be the main, one the backup");
         else if (status.state == State::waiting)        set (Alarm::waiting, "Waiting for the main. This computer sends nothing.");
         else if (status.state == State::alone && everLinked)
                                                         set (Alarm::peerLost, "The other computer is lost. This one is sending.");
@@ -1097,6 +1156,12 @@ private:
     Status status;
     Link link;
 
+    static constexpr int heardCountsAfterMs = 3000;
+    juce::uint32 startedMs = 0;
+    int droppedForSilence = 0;      // the connection a machine that follows gave up for its silence
+    bool cannotListen = false;
+    bool peerIsAMainToo = false;
+    bool ownPortsKnown = false;
     bool everLinked = false;        // the other machine was met since launch
     bool acted = false;             // something of this machine's own was applied
     bool helloHeard = false;

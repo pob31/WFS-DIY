@@ -74,6 +74,18 @@ public:
         own copy of the show: message thread, after the file is in place. */
     std::function<void (const juce::File& file, bool removed)> onShowFileChanged;
 
+    /** A show's files are about to be read into the state, over what is there
+        (`whole`: the complete show; otherwise one of its files). Not for a show
+        taken from the other processor of a pair, which is the show running here. */
+    std::function<void (bool whole)> onBeforeShowOpens;
+
+    /** A snapshot is about to write the position of the input in this slot. */
+    std::function<void (int slot)> onBeforePositionRecall;
+
+    /** A copy of a snapshot file goes into the backups, before another
+        processor's version of it takes its place. False when it could not. */
+    bool backUpSnapshotFile (const juce::File& file) { return ! file.existsAsFile() || createBackupIn (file, getSnapshotBackupFolder()); }
+
     /** isUnopenedShowInFolder() may have become false: a show was opened or
         stored. In the middle of that load or store. */
     std::function<void()> onFolderShowKnown;
@@ -870,6 +882,7 @@ private:
 
     // For the time of loadCompleteConfigFromFolder (..., false): the files' audio patch is not applied
     bool leavingAudioPatchOut = false;
+    bool takingTheOtherComputersShow = false;       // for the time of loadCompleteConfigFromFolder
 
     // The show in the folder was opened, or stored, by this session
     bool folderShowKnown = false;

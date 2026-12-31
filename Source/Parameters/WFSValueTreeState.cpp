@@ -4977,7 +4977,7 @@ void WFSValueTreeState::normalizeOutputPatchRows()
         rowsArr.removeRange (total, rowsArr.size() - total);
     else
         OutputAutoPatch::growRows (rowsArr, total, static_cast<int> (patch.getProperty (cols, maxOutputChannels)),
-                                   getBinauralOutputChannel());
+                                   getBinauralOutputChannel(), static_cast<int> (patch.getProperty (activeHardwareOutputs, 0)));
 
     patch.setProperty (patchData, rowsArr.joinIntoString (";"), nullptr);
     patch.setProperty (rows, total, nullptr);

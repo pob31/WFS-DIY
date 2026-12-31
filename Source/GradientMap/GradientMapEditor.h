@@ -585,11 +585,24 @@ public:
         undoStack.clear();
         redoStack.clear();
         selectedShapeIndices.clear();
-        isDragging = false;
-        isDraggingOriginHandle = false;
+        endGesture();
         polygonVertices.clear();
         isBuildingPolygon = false;
         updateShapePropertyPanel();
+    }
+
+    /** Let go of the shape or the handle that is held: it is kept as a place in
+        the list, which has another shape in it, or none, from here on. */
+    void endGesture()
+    {
+        isDragging = false;
+        isDraggingOriginHandle = false;
+        isRotating = false;
+        rotateShapeIdx = -1;
+        draggingScaleHandle = -1;
+        scaleHandleShapeIdx = -1;
+        draggingGradientHandle = -1;
+        gradientEditShapeIdx = -1;
     }
 
     /** Set stage configuration for coordinate transforms */
@@ -2110,6 +2123,7 @@ private:
         redoStack.push_back (currentLayerData);
         currentLayerData = undoStack.back();
         undoStack.pop_back();
+        endGesture();
         selectedShapeIndices.clear();
         saveCurrentLayerToValueTree();
         updateShapePropertyPanel();
@@ -2122,6 +2136,7 @@ private:
         undoStack.push_back (currentLayerData);
         currentLayerData = redoStack.back();
         redoStack.pop_back();
+        endGesture();
         selectedShapeIndices.clear();
         saveCurrentLayerToValueTree();
         updateShapePropertyPanel();
@@ -2948,6 +2963,7 @@ private:
             return;
 
         pushUndo();
+        endGesture();
 
         // Sort descending to delete from end first
         std::sort (selectedShapeIndices.begin(), selectedShapeIndices.end(), std::greater<int>());

@@ -670,8 +670,15 @@ inline ToolDescriptor describeDelete (WFSValueTreeState& state,
         int requestedNumber = 0;
         if (args.isObject())
             if (auto* obj = args.getDynamicObject())
-                if (const juce::Identifier idArg (cfg.kindLabel + "_id"); obj->hasProperty (idArg))
-                    requestedNumber = static_cast<int> (obj->getProperty (idArg));
+                if (const auto idArg = cfg.kindLabel + "_id"; ! Args::missing (*obj, idArg.toRawUTF8()))
+                {
+                    // Not given is the highest number; a name or a 0 is not "not given"
+                    juce::String code, message;
+                    const auto id = Args::wholeNumber (obj->getProperty (juce::Identifier (idArg)), idArg.toRawUTF8(), 1, 128, code, message);
+                    if (! id.has_value())
+                        return ToolResult::error (code, message);
+                    requestedNumber = *id;
+                }
         ToolResult refusal;
         if (refuseWhileProcessing (state, "delete a " + cfg.kindLabel + " channel", refusal))
             return refusal;

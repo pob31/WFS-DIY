@@ -661,7 +661,7 @@ inline void runShow (const Check& check)
         auto theirs = build (2, 1.0, 0, "1,0;0,1");
         // The two inputs' pieces differ: theirs has a piece more, with a row of the computer in it
         juce::ValueTree extra ("Sampler");
-        extra.setProperty ("lightpadZoneId", 7, nullptr);
+        extra.setProperty ("inputSolo", 7, nullptr);
         extra.setProperty ("samplerGain", 0.5, nullptr);
         theirs.getChildWithName ("Inputs").getChildWithProperty ("id", 1).appendChild (extra, nullptr);
         const auto p = Show::pack (theirs);
@@ -672,7 +672,7 @@ inline void runShow (const Check& check)
         const auto input1 = mine.getChildWithName ("Inputs").getChildWithProperty ("id", 1);
         check (applied.reshaped == 1
                    && Show::sameValue (input1.getChildWithName ("Position")["inputSolo"], 2)
-                   && ! input1.getChildWithName ("Sampler").hasProperty ("lightpadZoneId")
+                   && ! input1.getChildWithName ("Sampler").hasProperty ("inputSolo")
                    && Show::sameValue (input1.getChildWithName ("Sampler")["samplerGain"], 0.5),
                "a replaced part keeps this computer's own rows where it had them, and takes none of the other's");
     }

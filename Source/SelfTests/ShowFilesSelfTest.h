@@ -209,6 +209,35 @@ inline void run (const Check& check, const juce::File& scratch)
         folder.deleteRecursively();
         check (a.files.autoSaveSystemConfig() == WFSFileManager::AutoSave::failed, "SF7: a folder that is gone is a failed save, not a skipped one");
     }
+
+    // SF8: a snapshot says nothing of the channels made after it. A send row has
+    // a column for every number there can be, "off" for those too.
+    {
+        const auto folder = newFolder();
+        Session a (folder);
+        setUp (a);
+        auto& s = a.state;
+        s.setEffectSendOnFromInput (0, 2, true);
+        s.setEffectSendLevelFromInput (0, 2, -6.0f);
+        const WFSFileManager::ExtendedSnapshotScope everything;
+        check (a.files.saveInputSnapshotWithExtendedScope ("old", everything), "SF8: (set-up) stored with 8 inputs and 2 effects");
+
+        s.addInputChannel (false);
+        s.addEffectChannel();
+        const int newInput = s.getHighestChannelNumber(), newEffect = s.getSlotForEffectNumber (s.getHighestEffectNumber());
+        s.setEffectSendOnFromInput (0, newInput, true);
+        s.setEffectSendLevelFromInput (0, newInput, -3.0f);
+        s.setEffectFxSendOnFromEffect (0, newEffect, true);
+        s.setEffectFxSendLevelFromEffect (0, newEffect, -9.0f);
+        s.setEffectSendOnFromInput (0, 2, false);
+        check (a.files.loadInputSnapshotWithExtendedScope ("old", everything), "SF8: recalled");
+        check (s.getEffectSendOnFromInput (0, 2) && std::abs (s.getEffectSendLevelFromInput (0, 2) + 6.0f) < 0.01f,
+               "SF8: the sends it knows are as they were stored");
+        check (s.getEffectSendOnFromInput (0, newInput) && std::abs (s.getEffectSendLevelFromInput (0, newInput) + 3.0f) < 0.01f,
+               "SF8: the send of an input made since is left alone");
+        check (s.getEffectFxSendOnFromEffect (0, newEffect) && std::abs (s.getEffectFxSendLevelFromEffect (0, newEffect) + 9.0f) < 0.01f,
+               "SF8: and that of an effect made since");
+    }
 }
 
 } // namespace ShowFilesSelfTest

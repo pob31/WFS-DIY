@@ -4,17 +4,92 @@ All notable changes to WFS DIY are documented in this file, organized by release
 
 ## Unreleased
 
+Most of what follows comes from an audit of beta76 to beta78 and of edge cases in the rest of the code (`WFS-DIY-audit_20261231.md`). What concerns Linux alone is still to come.
+
 ### Added
-- **Effect send levels can be typed.** On the Inputs tab's Effect Sends sub-tab, click the value under a fader; Tab goes on to the next effect. In the Effects Matrix, right-click a cell: Enter, or a click anywhere else, applies the level and Esc leaves it. A left click still switches the send, except the click that closes the field, which does only that.
+- **Effect send levels can be typed.** On the Inputs tab's Effect Sends sub-tab, click the value under a fader; Tab goes on to the next effect. In the Effects Matrix, right-click a cell: Enter, or a click anywhere else, applies the level and Esc leaves it. A left click still switches the send, except the click that closes the field, which does only that. Enter does nothing for a second after the field has closed: pressed twice, it switched the send.
+- **An audio interface that disappears is said, and comes back.** The output the system opens in its place is held silent and the status bar offers to play on there. When the interface is back it is opened again, at the show's rate and buffer, and the sound returns. It stays the saved device.
+- **Saving a show into another folder offers to copy its files.** Select Project Folder asks whether to take along the impulse responses, samples, SOFA files and snapshots, and changes the folder once they are there. They used to stay behind without a word, and the convolution reverb went silent.
+- **Store asks first when the folder holds a show that was not opened in this session.** Right after launch it replaced the last show with an empty one. The window's title says which show is open.
+- The Windows installers, of the app and of the DAW plugins, bring the Microsoft Visual C++ runtime and install it when it is missing or too old.
+- A launch can name the folder of a show as well as its `.wfs` file.
 
 ### Changed
+- **A recalled snapshot wins over a movement.** A recall that places an input ends the AutomOtion movement it is in, and opening a show ends all of them. The input used to go on to where the old movement was heading.
+- **Main and backup:** what adds, moves or removes a piece (map shapes, gradient shapes, sampler sets, network targets) is refused at the computer that follows, with a message; it was undone two seconds later without one. A snapshot recalled there is asked of the computer that sends. Receive ports belong to each computer. `/wfs/pair/keep` sent to two mains at once: the one set as main keeps the show.
+- AI assistants ask before any mute that leaves a channel on no output that plays, also one output at a time, and before muting a whole effect channel. An undo names the newer changes it could not take back. Changes made in the last show cannot be undone in the next.
+- `/wfs/input/samplerSet` for a set the input does not have is refused; it chose the last one.
+- In a Shared Position cluster, a movement takes all the members along, also a tracked one and one that has a sampler, and an audio trigger on one of them moves the cluster.
+- AutomOtion takes an input as tracked only when tracking is on for the show as well.
 - The cells of the Effects Matrix show one decimal when the level is not a whole number of dB.
 
 ### Fixed
-- The output channel picker takes the new colours at once when outputs are given another array while it is open, by the Wizard of OutZ for example. It had to be closed and opened again.
+
+**Sound**
+- Start with no audio device open could crash the app. It now waits for a device.
+- Start no longer plays what sounded at the last Stop, nor a sample that was previewed meanwhile.
+- Mutes and Output On/Off no longer click.
+- Digital silence, and muted routes, cost an Intel processor many times what sound does, and a large show dropped out.
+- One sample that is not a number, on one input, made every speaker silent until the device was restarted.
+- EQ: a band above half the sample rate became unstable (devices under 40 kHz), and a band switched on again played a burst of old sound.
+- The loop guard of the effects catches short sounds too: a click in a loop with gain could grow without limit.
+- A muted effect channel was heard for a moment at the first Start.
+- Path Mode follows a drawn path as fast as the hand drew it, where the speed limit allows. It went at 50 to 80 % of that, and stopped at every second step. A cue that places the input is no longer kept waiting until the old path has been walked.
+- LFO, Random: turning the phase down no longer throws the source about, and the first period moves.
+- Headphones: no more extra delay of up to three blocks after they are switched on during a show. SOFA files with their own table of ear delays put sounds on the wrong side. A damaged SOFA file could silence the headphones, or load for ever; one that cannot be used is now said.
+- Impulse responses: a Trim at the end of the file left the reverb silent, or gave back the dry sound. The last tenth of a second is always kept.
+- Sampler: a recall no longer reads every file again or starts the set from its first cell; a cue that sends a set and a position together keeps the position; pads struck during another cell do not click.
+- Relative movements that stay no longer add up past 50 m.
+
+**Shows and channels**
+- A show whose channels were changed and not stored did not open again unattended: its files disagreed about the channel list. A deleted output came back on another hardware output.
+- Reload Input Config after deleting an input put the inputs after it on their neighbours' hardware inputs.
+- A new speaker takes a free output of the interface before one it does not have.
+- Recalling a snapshot no longer resets the effect sends of inputs and effects that were added after it was stored.
+- A click on a mute of the Inputs or Effects tab keeps the mutes of outputs that are not there just now.
+- A snapshot's name is stored without the spaces typed around it: OSC, QLab and Go.dot could not recall it. On macOS, one that starts with `~` has its backups in the show's folder.
+
+**Map, tabs and controllers**
+- Dragging several inputs on the Map when one of them has Flip X or Flip Y made the others jump.
+- Cluster gestures (Map, tablet, Stream Deck, Clusters tab) keep each input's own constraints: a drag by the barycentre ignored them, and a turn or a pinch pulled inputs back into the stage whose constraints were off.
+- After channels are moved or deleted: the Clusters tab and the Stream Deck go on with the right channel, the EQ graph shows the curve of the one selected, the Wizard of OutZ writes to the outputs it shows, and the Level Meter window shows the right numbers.
+- When the first input of a cluster has left it, the Map and the tablets lead the cluster with the same input as the Clusters tab.
+- Pressure mapping edits of a sampler set were lost when a cell was added to the set, or the set renamed or copied.
+- Lightpad: two fingers on one pad no longer cut each other's note, and the split and sensitivity stored in a show are used.
+- A typed "- 12" was read as 12, the loudest a level goes.
+- Pause All after Stop All pauses again. A recall no longer drops what is being dragged on the Map. The output channel picker takes the new colours at once when outputs change arrays.
+- Stream Deck: a dial held when the cable came out no longer counts as held when it is back. With another 3Dconnexion device connected, the Space Mouse is found.
+
+**Network**
+- Nothing went out, for as long as the difference, after the computer's clock was set back.
+- A tablet or a target given by name is looked up again now and then: its address may have changed.
+- Receive ports typed in the Network tab are opened at once.
+- A QLab export that stopped half-way was reported as complete.
+- Switching a gradient layer over OSC changed the switch and not the sound.
+- Tablets are told where an input really went when the show held it back, and one whose app was restarted follows the input it shows.
+- The session log names messages that cannot be acted on: a channel the show does not have, an incomplete message of a cluster, an array or an ADM object. Once for each.
+
+**Main and backup**
+- With two network paths, losing the first no longer makes two mains; nor does a main that comes back while its backup carries the show, or a third computer set as backup by mistake.
+- Two computers both set as main are told so.
+- A patch changed on the main reaches the backup, and a backup told to keep its own keeps it.
+- Fades go on when the show arrives on the backup during one. Snapshot files it replaces are backed up first. The tablet's sampler pads work on the backup. Take over in an OSC bundle is acted on. A backup that lost its audio device says so.
+- An address with a mistake in it is refused and changes nothing. A main whose link port is taken says so on the screen.
+- What became of a cue written from the second seat is shown there however long it takes, and stays on the line.
+
+**AI assistants**
+- Reverb decay, algorithm, post EQ and wet level belong to all the reverbs, and the assistant is now told so.
+- OSC addresses that the app does not take are no longer given out, in the status bar either.
+- An undo with an index that is no number took back the oldest change; a delete with a wrong id removed the last channel. Both are refused.
+- Gradient maps are listed among what changes the sound, with their units.
+
+**DAW plugins**
+- The Master connects to the backup alone when the main is given by a name that nobody knows while it is off, and looks for the name again. It no longer waits a quarter of an hour for a main that goes away during the connection.
 
 ### Chore / Internal
 - spatcore: the send matrix has a field to type a level in (`beginCellEdit`). Self-test phase SL.
+- New self-test `WFS_TEST_SHOW_FILES`, new driver `osc_paths_check.py` (every OSC address the app gives out must be one it takes). The drivers end only the build they test, never another WFS-DIY that is open.
+- `Installer/vc-runtime.iss` and `tools/windows/stage-vc-redist.ps1`: run the script once before compiling an installer by hand.
 
 ## v1.0.0beta78 — 2026-12-29 (also tagged plugins-v0.0.15)
 
@@ -50,7 +125,7 @@ All notable changes to WFS DIY are documented in this file, organized by release
 - **Mute lists have one entry per output number** (`/wfs/input/mutes`, cues, snapshots). For the shows you have, nothing changes: their outputs are numbered in order. **Do not open a show with rearranged outputs or effects in an older version:** it reads those lists by place again.
 - Mute Odd and Mute Even go by the output's number.
 - The patch window colours each output row by its array. The rows were always grey.
-- **A reverb whose blocks keep arriving just too late plays one device block later.** A block that is late once still leaves one hole, and the reverb is on time again. After the third within a minute, the reverb plays one device block later from then on and has no more holes, until the device set-up changes. The log says so once, with the time in milliseconds.
+- **A reverb whose blocks keep arriving just too late plays one device block later.** A block that is late once still leaves one hole, and the reverb is on time again. After the third within a minute, the reverb plays one device block later from then on and has no more holes, until the device set-up changes. The log says so once, with the time in milliseconds. (For reverbs computed on the CPU. On a GPU the time is fixed: one that keeps answering late leaves a hole each time, and the log counts them as "Reverb GPU pump: ... underruns".)
 - **Each tablet follows its own input.** Which input's parameters are sent was one choice for all the tablets and the desktop. An edit on one tablet reaches the others, and not the one that made it. Names and rotations of every input go to every tablet, for its map.
 - A new IR Length or Trim is applied once the value has rested for a quarter of a second.
 

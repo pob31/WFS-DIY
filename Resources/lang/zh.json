@@ -181,9 +181,27 @@
       "logsExportFailed": "导出日志失败",
       "logDirNotFound": "未找到日志目录",
       "systemInfoCopied": "系统信息已复制到剪贴板",
-      "selectLogExportFolder": "选择日志导出目标文件夹"
+      "selectLogExportFolder": "选择日志导出目标文件夹",
+      "systemConfigSavedWithoutList": "系统配置已保存，不包括上次保存后添加或删除的通道：这些由“Store Complete Configuration”保存。",
+      "sofaNotUsable": "此 SOFA 文件无法使用，耳机继续使用原来的数据集。{status}",
+      "sofaShortened": "SOFA 文件已加载，但被截短。{status}",
+      "copyingShowFiles": "正在将 {count} 个文件复制到新文件夹。复制完成前，演出仍留在当前文件夹。",
+      "showFilesCopied": "已复制 {count} 个文件，项目文件夹已更改。“Store Complete Configuration”会将演出写入其中。",
+      "showFilesNotCopied": "有 {count} 个文件无法复制，其中包括 {file}。项目文件夹未更改。",
+      "noRoomForShowFiles": "那里没有足够的空间存放演出的文件。项目文件夹未更改。"
     },
     "dialogs": {
+      "storeOverUnopened": {
+        "title": "替换此文件夹中的演出？",
+        "message": "此文件夹中有一个自应用启动后尚未打开的演出：\n{folder}\n\n现在保存会用屏幕上的内容替换它。要编辑该演出，请取消，并先使用“Reload Complete Configuration”。\n\n被替换的文件会保留在该文件夹的备份中。",
+        "replace": "替换"
+      },
+      "copyShowFiles": {
+        "title": "也复制演出的文件吗？",
+        "message": "此演出使用保存在其项目文件夹中的文件：脉冲响应、采样、SOFA 文件和快照。新文件夹中没有这些文件。\n\n{count} 个文件，{size}，位于：\n{from}\n\n如果不复制，更改文件夹后卷积混响会立即静音，采样和快照也将找不到。",
+        "copy": "复制",
+        "leave": "不复制"
+      },
       "reduceInputChannels": {
         "title": "减少Input Channels?",
         "messageList": "显示顺序中该类型的最后几个通道将连同其设置一起被移除:\n\n{rows}\n\n会话使用后，这些编号将作为空缺保留，其余通道保留各自编号，因此跳线、快照和提示仍然有效。\n\n此操作无法撤销，并会清除所有选项卡的撤销历史。",
@@ -210,7 +228,7 @@
         "noIdentityKeep": "不添加也不移除通道",
         "noIdentityShort": "{file} 不包含可采用的通道列表（旧版本）。",
         "pairMismatch": "此项目的 system.xml 和 inputs.xml 在通道列表上不一致。system.xml 决定编号、类型和跳线；inputs.xml 随后决定设置、类型和顺序:",
-        "pairAdvice": "当其中一个被单独保存时会发生此情况。请取消并保存一次完整配置，以使两者重新一致。",
+        "pairAdvice": "当其中一个被单独保存时会发生此情况。请选择“仍然加载”，检查通道，然后保存完整配置，以使两者重新一致。在加载演出之前请勿保存，否则会将其替换。",
         "notUndoable": "这些都无法撤销，并会清除所有选项卡的撤销历史。",
         "takeNumbers": "采用文件的编号",
         "takeNumbersHw": "采用文件的编号（按硬件输入）",
@@ -223,7 +241,8 @@
         "conflictOnly": "列表存在冲突，无法安全采用任何内容。加载此文件将执行以下操作:",
         "fixed": "通道列表现已与 {file} 一致。",
         "fixFailed": "无法调和通道列表: {error}",
-        "stillDiffers": "调和后通道列表仍与 {file} 不同；加载已取消。"
+        "stillDiffers": "调和后通道列表仍与 {file} 不同；加载已取消。",
+        "lineAddedFromFile": "  #{number}（{type}）将以文件中的设置恢复"
       },
       "reduceOutputChannels": {
         "title": "减少Output Channels?",
@@ -345,6 +364,14 @@
     }
   },
   "audioPatch": {
+    "deviceLost": {
+      "silent": "{device} 已断开。在其恢复之前输出保持静音；{substitute} 已代替它。",
+      "nothing": "{device} 已断开，且没有其他输出打开。它恢复后声音也会恢复。",
+      "playingOn": "{device} 已断开。在其恢复之前，演出通过 {substitute} 播放。",
+      "playOn": "在此播放",
+      "back": "{device} 已恢复。",
+      "startWaits": "处理已开启，但没有打开的音频设备。打开设备后即开始。"
+    },
     "deviceSettings": {
       "midiTooltip": "仅用于快照调用。此端口只作为输入打开，不作其他任何用途：WFS-DIY 不会向其发送任何 MIDI，且只响应用于调用快照（输入和效果）的 Note On 消息。请在 Inputs 或 Effects 标签页的 Edit Scope 窗口中为快照绑定通道和音符；力度高于 64 的 Note On 即会调用该快照。"
     },
@@ -864,7 +891,8 @@
       "reverbShimmerAmount": "尾音中被移调的比例（0 - 100 %）。"
     },
     "sends": {
-      "hint": "点击单元格开关发送；上下拖动设置其电平（Shift = 精细），右键点击可直接输入 dB 值。行：每个输入，然后是每个效果返回。列：每个效果。带斜线的对角线表示效果馈送自身，这是不允许的。"
+      "hint": "点击单元格开关发送；上下拖动设置其电平（Shift = 精细），右键点击可直接输入 dB 值。用方向键选中单元格后：回车或空格切换开关，+ 和 - 调整电平。行：每个输入，然后是每个效果返回。列：每个效果。带斜线的对角线表示效果馈送自身，这是不允许的。",
+      "fieldClosed": "矩阵的通道已更改：正在输入的电平未应用。"
     },
     "chain": {
       "unlinked": "未链接：此效果链仅属于本通道。",
@@ -977,7 +1005,8 @@
       "trackingDisabled": "输入 {channel} 的追踪已禁用",
       "trackingSwitched": "追踪已从输入 {from} 切换到输入 {to}",
       "clusterEditRelative": "Shift 编辑：相对更改已应用到集群 {cluster} 的其他 {count} 个输入",
-      "clusterEditAbsolute": "Ctrl+Shift 编辑：值已复制到集群 {cluster} 的其他 {count} 个输入"
+      "clusterEditAbsolute": "Ctrl+Shift 编辑：值已复制到集群 {cluster} 的其他 {count} 个输入",
+      "scopeWindowClosed": "通道或项目文件夹已更改：快照范围窗口已关闭，其中的内容未保留。"
     },
     "help": {
       "effectSendLevel": "此输入到效果的发送电平（-92 至 0 dB）。拖动推子，或点击数值直接输入；滚轮微调。",
@@ -1159,6 +1188,12 @@
     "warning": "更改将应用于所有输入"
   },
   "fileManager": {
+    "warnings": {
+      "noShowAt": "未打开演出：{path} 中没有演出",
+      "noLastShow": "未打开演出：没有可打开的上一个演出。",
+      "listsDiffer": "system.xml 与 {file} 列出的通道不同（{channels}）。演出中包含全部通道：请检查它们的硬件跳线，然后保存完整配置。",
+      "notOpened": "（未打开）"
+    },
     "dialogs": {
       "selectProjectFolder": "选择项目文件夹"
     },
@@ -1201,6 +1236,9 @@
     }
   },
   "sampler": {
+    "messages": {
+      "previewNotHeard": "不会听到任何声音：请先启动处理或双耳渲染器。"
+    },
     "exportFailed": "无法将采样器配置写入 {path}。",
     "importFailed": "无法将 {file} 复制到项目的 samples 文件夹。",
     "grid": {
@@ -1379,7 +1417,7 @@
     },
     "mcp": {
       "title": "AI / MCP Server",
-      "body": "AI / MCP 服务器\n\nMCP Server允许 AI 助手 (Claude Desktop、Claude Code、带有自定义连接器的 ChatGPT) 通过本地网络连接读取和写入此 WFS-DIY 会话的参数。\n\nAI 可以做的事情:\n• 读取实时状态: 通道数、名称、位置、衰减、EQ、快照、集群、整个参数表面。\n• 移动声源、重命名通道、设置集群分配、调整阵列布局、放置输出和混响。\n• 通过预先准备的提示模板运行引导工作流 (系统调音、定位故障排查、快照管理)。\n\n此行的操作员控制:\n• AI: ON / OFF — 主开关。OFF 时拒绝每个 AI 工具调用; ON 时 AI 按照下面的规则工作。\n• AI 关键操作: 已阻止 / 已允许 — 破坏性操作 (删除快照、重置 DSP、更改通道数) 默认被阻止。点击允许 10 分钟; 红色填充随窗口到期消失，然后自动重新阻止。\n• 打开 AI 历史 — 每个最近 AI 更改的可滚动时间线。\n• MCP URL 按钮将服务器 URL 复制到剪贴板，供直接接受 URL 的 AI 客户端使用。\n\n操作员意识:\n• 每个 AI 操作都带有来源标签记录。AI 历史窗口显示完整时间线; 每行的 × 撤销操作及其依赖项。\n• 如果您手动调整了 AI 刚刚移动的参数，AI 会被通知，不会盲目重试。您始终拥有最终决定权。\n• Cmd/Ctrl+Alt+Z 和 Cmd/Ctrl+Alt+Y 快捷键撤销和重做最后的 AI 更改，不影响您的手动编辑 (使用普通 Ctrl+Z)。\n\n要将此服务器添加到 Claude Desktop:\n  1. 打开设置 → 开发者 → 编辑配置。\n  2. 将下面的 JSON 片段粘贴到 claude_desktop_config.json (如果已经有 mcpServers 块，请合并)。\n  3. 重新启动 Claude Desktop。服务器在工具菜单中显示为 'wfs-diy'。\n\n要添加到 Claude Code，运行:\n  claude mcp add wfs-diy <url> -t http\n\n如果切换Network Interface或服务器回退到不同端口，URL 会更改。此行的 URL 按钮始终反映实时 URL。",
+      "body": "AI / MCP 服务器\n\nMCP Server允许 AI 助手 (Claude Desktop、Claude Code、带有自定义连接器的 ChatGPT) 通过本地网络连接读取和写入此 WFS-DIY 会话的参数。\n\nAI 可以做的事情:\n• 读取实时状态: 通道数、名称、位置、衰减、EQ、快照、集群、整个参数表面。\n• 移动声源、重命名通道、设置集群分配、调整阵列布局、放置输出和混响。\n• 通过预先准备的提示模板运行引导工作流 (系统调音、定位故障排查、快照管理)。\n\n此行的操作员控制:\n• AI: ON / OFF — 主开关。OFF 时拒绝每个 AI 工具调用; ON 时 AI 按照下面的规则工作。\n• AI 关键操作: 已阻止 / 已允许 — 破坏性操作 (删除快照、重置 DSP、更改通道数) 默认被阻止。点击允许 5 分钟; 红色填充随窗口到期消失，然后自动重新阻止。\n• 打开 AI 历史 — 每个最近 AI 更改的可滚动时间线。\n• MCP URL 按钮将服务器 URL 复制到剪贴板，供直接接受 URL 的 AI 客户端使用。\n\n操作员意识:\n• 每个 AI 操作都带有来源标签记录。AI 历史窗口显示完整时间线; 每行的 × 撤销操作及其依赖项。\n• 如果您手动调整了 AI 刚刚移动的参数，AI 会被通知，不会盲目重试。您始终拥有最终决定权。\n• Cmd/Ctrl+Alt+Z 和 Cmd/Ctrl+Alt+Y 快捷键撤销和重做最后的 AI 更改，不影响您的手动编辑 (使用普通 Ctrl+Z)。\n\n要将此服务器添加到 Claude Desktop:\n  1. 打开设置 → 开发者 → 编辑配置。\n  2. 将下面的 JSON 片段粘贴到 claude_desktop_config.json (如果已经有 mcpServers 块，请合并)。\n  3. 重新启动 Claude Desktop。服务器在工具菜单中显示为 'wfs-diy'。\n\n要添加到 Claude Code，运行:\n  claude mcp add wfs-diy <url> -t http\n\n如果切换Network Interface或服务器回退到不同端口，URL 会更改。此行的 URL 按钮始终反映实时 URL。",
       "copyButton": "复制配置",
       "copyConfirm": "MCP 配置 JSON 已复制到剪贴板"
     },
@@ -1485,7 +1523,8 @@
       "version": "另一台计算机使用的链路版本不同。请在两台上安装相同版本的 WFS-DIY。",
       "noPeer": "Backup 计算机需要 Main 计算机的地址。",
       "peerStalled": "另一台电脑在线但没有响应。",
-      "differs": "两台电脑的演出不一致:{what}"
+      "differs": "两台电脑的演出不一致:{what}",
+      "cannotListen": "另一个程序占用了链路的 TCP 端口：备用计算机无法连接到本机。请在两台计算机上选择另一个端口。"
     },
     "help": {
       "role": "本计算机在一对处理器中的角色。 Main 计算机发送; Backup 计算机跟随它,并在它无响应时接管。保存在本计算机上,不随演出保存。",
@@ -1503,7 +1542,11 @@
     "messages": {
       "exportHeld": "未发送:这台电脑不是发送方。请在另一台电脑上操作。",
       "heldElsewhere": "另一台电脑正在操作此控件，请先在那边松开。",
-      "exportAsked": "已请发送方电脑写入该 cue。"
+      "exportAsked": "已请发送方电脑写入该 cue。",
+      "notAnAddress": "不是 IP 地址：{address}。需要四个数字，例如 192.168.1.20。未作任何更改。",
+      "recallAsked": "快照 {name}：已请求发送方计算机，由它为两台计算机调用。",
+      "shapeElsewhere": "本机为跟随方：通道、图形、采样器组和网络目标须在另一台计算机上添加、移动或删除。本机将恢复原状。",
+      "importElsewhere": "本机为跟随方：请在另一台计算机上导入文件。两台计算机之间不传送文件。"
     }
   }
 }

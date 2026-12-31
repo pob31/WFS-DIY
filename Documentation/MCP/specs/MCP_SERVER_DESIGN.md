@@ -258,7 +258,7 @@ McpResult MCPDispatcher::invoke(const ToolName& name,
 
 Tier 2's `tier2AwaitConfirmation` returns a structured response containing a confirmation token; the next call from the same client with `arguments["confirm"] == true` and the matching token executes for real. Tokens expire after 30 s.
 
-For the 12-column-layout CSVs (`WFS-UI_config.csv`, `WFS-UI_network.csv`) where the OSC-path column is absent, the dispatcher derives the OSC path from a per-CSV convention: `/wfs/config/<variable>` for config rows, `/wfs/network/<variable>` for network rows. Document any exceptions in the override file.
+For the 12-column-layout CSVs (`WFS-UI_config.csv`, `WFS-UI_network.csv`) where the OSC-path column is absent, the parameters have no OSC path: the app takes no message for them. (A path used to be made up by convention, and cues written from it did nothing. `tools/validation/control-replay/osc_paths_check.py` sends every path the manifest has.)
 
 ## Build-system integration for the generator
 

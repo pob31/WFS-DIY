@@ -4,6 +4,7 @@
 #include "../WfsParameters.h"
 #include "../Parameters/WFSParameterIDs.h"
 #include "../Parameters/WFSParameterDefaults.h"
+#include "../Parameters/WFSConstraints.h"
 #include "ColorScheme.h"
 #include "ColorUtilities.h"
 #include "../Helpers/ControlClock.h"
@@ -2631,6 +2632,14 @@ private:
         return { x, y, z };
     }
 
+    /** A member's new place in a turn or a scaling of the cluster, within its
+        constraints. */
+    void placeWithinConstraints(int inputIdx, float x, float y, float z)
+    {
+        WFSConstraints::constrainPosition(parameters.getValueTreeState(), inputIdx, x, y, z);
+        setInputPosition(inputIdx, x, y, z);
+    }
+
     void setInputOffset(int inputIdx, float x, float y, float z)
     {
         parameters.setInputParam(inputIdx, "inputOffsetX", x);
@@ -2887,7 +2896,7 @@ private:
             if (onOffsets)
                 setInputOffset(inputIdx, newX, newY, newZ);
             else
-                setInputPosition(inputIdx, newX, newY, newZ);
+                placeWithinConstraints(inputIdx, newX, newY, newZ);
         }
     }
 
@@ -2923,7 +2932,7 @@ private:
             if (onOffsets)
                 setInputOffset(inputIdx, newX, newY, newZ);
             else
-                setInputPosition(inputIdx, newX, newY, newZ);
+                placeWithinConstraints(inputIdx, newX, newY, newZ);
         }
     }
 
@@ -3107,7 +3116,14 @@ private:
         });
     }
 
-    void valueTreeChildOrderChanged(juce::ValueTree&, int, int) override {}
+    void valueTreeChildOrderChanged(juce::ValueTree&, int, int) override
+    {
+        // The list of members is by place, and the places hold other inputs now
+        juce::MessageManager::callAsync([this]() {
+            updateClusterButtonStates();
+            updateAssignedInputsList();
+        });
+    }
     void valueTreeParentChanged(juce::ValueTree&) override {}
 
     // Tab navigation circuits for LFO controls

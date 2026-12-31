@@ -417,12 +417,7 @@ public:
             for (int i = 0; i < n; ++i)
             {
                 if (static_cast<int> (parameters.getInputParam (i, "inputCluster")) == clusterNum)
-                {
-                    float mx = static_cast<float> (parameters.getInputParam (i, "inputPositionX"));
-                    float my = static_cast<float> (parameters.getInputParam (i, "inputPositionY"));
-                    parameters.setInputParam (i, "inputPositionX", mx + dx);
-                    parameters.setInputParam (i, "inputPositionY", my + dy);
-                }
+                    movePositionByDelta (i, dx, dy, 0.0f);
             }
         }
         repaint();
@@ -862,12 +857,9 @@ public:
                 touch.targetIndex = hitInput;
                 beginTouchDragStep ("Touch Drag Input " + juce::String (hitInput + 1));
 
-                // Get flip-applied position to match visual coordinate system
-                auto rawPos = getInputPosition(hitInput);
-                bool flipX = static_cast<int>(parameters.getInputParam(hitInput, "inputFlipX")) != 0;
-                bool flipY = static_cast<int>(parameters.getInputParam(hitInput, "inputFlipY")) != 0;
-                touch.startStagePos = { flipX ? -rawPos.x : rawPos.x,
-                                        flipY ? -rawPos.y : rawPos.y };
+                // The stored position, which is where the marker is drawn and what
+                // the drag writes back: the flip comes after it, in the engine.
+                touch.startStagePos = getInputPosition(hitInput);
 
                 float offsetX = static_cast<float>(parameters.getInputParam(hitInput, "inputOffsetX"));
                 float offsetY = static_cast<float>(parameters.getInputParam(hitInput, "inputOffsetY"));
@@ -893,11 +885,7 @@ public:
                 touch.targetIndex = hitRefInput;
                 beginTouchDragStep ("Touch Drag Cluster " + juce::String (hitCluster));
 
-                auto rawPos = getInputPosition(hitRefInput);
-                bool flipX = static_cast<int>(parameters.getInputParam(hitRefInput, "inputFlipX")) != 0;
-                bool flipY = static_cast<int>(parameters.getInputParam(hitRefInput, "inputFlipY")) != 0;
-                touch.startStagePos = { flipX ? -rawPos.x : rawPos.x,
-                                        flipY ? -rawPos.y : rawPos.y };
+                touch.startStagePos = getInputPosition(hitRefInput);
 
                 float offsetX = static_cast<float>(parameters.getInputParam(hitRefInput, "inputOffsetX"));
                 float offsetY = static_cast<float>(parameters.getInputParam(hitRefInput, "inputOffsetY"));
@@ -920,6 +908,7 @@ public:
             {
                 touch.type = TouchInfo::Type::Barycenter;
                 touch.targetIndex = hitBarycenter;
+                touch.startStagePos = getClusterBarycenter(hitBarycenter);
                 beginTouchDragStep ("Touch Drag Cluster " + juce::String (hitBarycenter));
                 activeTouches[sourceIndex] = touch;
 
@@ -1108,10 +1097,7 @@ public:
                     for (int idx : selectedInputs)
                     {
                         InputDragSnapshot snap;
-                        auto rawP = getInputPosition(idx);
-                        bool fX = static_cast<int>(parameters.getInputParam(idx, "inputFlipX")) != 0;
-                        bool fY = static_cast<int>(parameters.getInputParam(idx, "inputFlipY")) != 0;
-                        snap.stagePos = { fX ? -rawP.x : rawP.x, fY ? -rawP.y : rawP.y };
+                        snap.stagePos = getInputPosition(idx);   // as drawn and stored, without the flip
                         snap.offset = {
                             static_cast<float>(parameters.getInputParam(idx, "inputOffsetX")),
                             static_cast<float>(parameters.getInputParam(idx, "inputOffsetY"))
@@ -1149,11 +1135,7 @@ public:
                 parameters.getValueTreeState().beginUndoTransaction ("Map Drag Input " + juce::String (
                         parameters.getValueTreeState().getInputChannelNumber (hitRefInput)));
 
-                auto rawPos = getInputPosition(hitRefInput);
-                bool flipX = static_cast<int>(parameters.getInputParam(hitRefInput, "inputFlipX")) != 0;
-                bool flipY = static_cast<int>(parameters.getInputParam(hitRefInput, "inputFlipY")) != 0;
-                inputDragStartStagePos = { flipX ? -rawPos.x : rawPos.x,
-                                           flipY ? -rawPos.y : rawPos.y };
+                inputDragStartStagePos = getInputPosition(hitRefInput);
 
                 float offsetX = static_cast<float>(parameters.getInputParam(hitRefInput, "inputOffsetX"));
                 float offsetY = static_cast<float>(parameters.getInputParam(hitRefInput, "inputOffsetY"));
@@ -1185,7 +1167,7 @@ public:
                 selectedBarycenter = hitBarycenter;
                 isDraggingBarycenter = true;
                 isInViewGesture = false;
-                barycenterDragStartStagePos = getClusterBarycenter(hitBarycenter);
+                barycenterDragLastStagePos = getClusterBarycenter(hitBarycenter);
 
                 // Begin undo transaction for cluster barycenter drag
                 parameters.getValueTreeState().beginUndoTransaction ("Map Drag Cluster " + juce::String (hitBarycenter));
@@ -1572,31 +1554,7 @@ public:
         }
         else if (isDraggingBarycenter && selectedBarycenter > 0)
         {
-            // Barycenter dragging: move all cluster members by the delta
-            auto newStagePos = screenToStage(e.position);
-            auto currentBarycenter = getClusterBarycenter(selectedBarycenter);
-
-            float deltaX = newStagePos.x - currentBarycenter.x;
-            float deltaY = newStagePos.y - currentBarycenter.y;
-
-            // Move all cluster members
-            const bool shared = isSharedPositionCluster(selectedBarycenter);
-            if (shared)
-                moveSharedCluster(selectedBarycenter, deltaX, deltaY, 0.0f);
-
-            int numInputs = parameters.getNumInputChannels();
-            for (int i = 0; i < numInputs && ! shared; ++i)
-            {
-                int inputCluster = static_cast<int>(parameters.getInputParam(i, "inputCluster"));
-                if (inputCluster == selectedBarycenter)
-                {
-                    float memberX = static_cast<float>(parameters.getInputParam(i, "inputPositionX"));
-                    float memberY = static_cast<float>(parameters.getInputParam(i, "inputPositionY"));
-                    parameters.setInputParam(i, "inputPositionX", memberX + deltaX);
-                    parameters.setInputParam(i, "inputPositionY", memberY + deltaY);
-                }
-            }
-
+            dragClusterBarycenter(selectedBarycenter, screenToStage(e.position), barycenterDragLastStagePos);
             repaint();
         }
         // Note: Pan/zoom handled by timer in timerCallback()
@@ -1962,7 +1920,7 @@ public:
         int targetIndex = -1;  // Input index or barycenter cluster number
         juce::Point<float> startPos;  // Screen position at touch start
         juce::Point<float> currentPos;  // Current screen position
-        juce::Point<float> startStagePos;  // Stage position at touch start (for inputs)
+        juce::Point<float> startStagePos;  // Stage position at touch start (for inputs; a barycentre's follows the finger)
         juce::Point<float> startOffset;  // Initial offset (for tracked inputs)
         bool hostedSecondaryTouch = false;  // a second finger edited through this touch's marker
     };
@@ -2148,12 +2106,7 @@ public:
                     if (i == inputIdx) continue;
                     int inputCluster = static_cast<int>(parameters.getInputParam(i, "inputCluster"));
                     if (inputCluster == cluster)
-                    {
-                        float memberX = static_cast<float>(parameters.getInputParam(i, "inputPositionX"));
-                        float memberY = static_cast<float>(parameters.getInputParam(i, "inputPositionY"));
-                        parameters.setInputParam(i, "inputPositionX", memberX + instantDeltaX);
-                        parameters.setInputParam(i, "inputPositionY", memberY + instantDeltaY);
-                    }
+                        movePositionByDelta(i, instantDeltaX, instantDeltaY, 0.0f);
                 }
             }
         }
@@ -2180,25 +2133,28 @@ public:
     // Handle touch barycenter dragging
     void applyTouchBarycenterDrag(TouchInfo& touch)
     {
-        int clusterNum = touch.targetIndex;
-        auto newStagePos = screenToStage(touch.currentPos);
-        auto currentBarycenter = getClusterBarycenter(clusterNum);
+        dragClusterBarycenter(touch.targetIndex, screenToStage(touch.currentPos), touch.startStagePos);
+    }
 
-        float deltaX = newStagePos.x - currentBarycenter.x;
-        float deltaY = newStagePos.y - currentBarycenter.y;
-
-        int numInputs = parameters.getNumInputChannels();
-        for (int i = 0; i < numInputs; ++i)
+    /** Move a cluster by its barycentre marker. `lastPos` is where the pointer was
+        (the marker itself, at the press). The step is the pointer's, not what is
+        missing between the marker and the pointer: a member held at the edge of
+        the stage keeps the barycentre behind, and the others would creep on at
+        every event until they had made up for it. */
+    void dragClusterBarycenter(int clusterNum, juce::Point<float> pointer, juce::Point<float>& lastPos)
+    {
+        if (isSharedPositionCluster(clusterNum))
         {
-            int inputCluster = static_cast<int>(parameters.getInputParam(i, "inputCluster"));
-            if (inputCluster == clusterNum)
-            {
-                float memberX = static_cast<float>(parameters.getInputParam(i, "inputPositionX"));
-                float memberY = static_cast<float>(parameters.getInputParam(i, "inputPositionY"));
-                parameters.setInputParam(i, "inputPositionX", memberX + deltaX);
-                parameters.setInputParam(i, "inputPositionY", memberY + deltaY);
-            }
+            const auto delta = pointer - getClusterBarycenter(clusterNum);
+            moveSharedCluster(clusterNum, delta.x, delta.y, 0.0f);
+            return;
         }
+
+        const auto delta = pointer - std::exchange(lastPos, pointer);
+        const int numInputs = parameters.getNumInputChannels();
+        for (int i = 0; i < numInputs; ++i)
+            if (static_cast<int>(parameters.getInputParam(i, "inputCluster")) == clusterNum)
+                movePositionByDelta(i, delta.x, delta.y, 0.0f);
     }
 
     //==========================================================================
@@ -2679,16 +2635,7 @@ public:
             float relX = posX - refPos.x;
             float relY = posY - refPos.y;
 
-            float newPosX = refPos.x + relX * scaleX;
-            float newPosY = refPos.y + relY * scaleY;
-
-            // Clamp to stage bounds (shared utility)
-            auto scaleBounds = WFSConstraints::getStageBounds (parameters.getValueTreeState());
-            newPosX = juce::jlimit(scaleBounds.minX, scaleBounds.maxX, newPosX);
-            newPosY = juce::jlimit(scaleBounds.minY, scaleBounds.maxY, newPosY);
-
-            parameters.setInputParam(i, "inputPositionX", newPosX);
-            parameters.setInputParam(i, "inputPositionY", newPosY);
+            movePositionByDelta(i, refPos.x + relX * scaleX - posX, refPos.y + relY * scaleY - posY, 0.0f);
         }
     }
 
@@ -2763,16 +2710,7 @@ public:
             float newRelX = relX * cosA - relY * sinA;
             float newRelY = relX * sinA + relY * cosA;
 
-            float newPosX = refPos.x + newRelX;
-            float newPosY = refPos.y + newRelY;
-
-            // Clamp to stage bounds (shared utility)
-            auto rotBounds = WFSConstraints::getStageBounds (parameters.getValueTreeState());
-            newPosX = juce::jlimit(rotBounds.minX, rotBounds.maxX, newPosX);
-            newPosY = juce::jlimit(rotBounds.minY, rotBounds.maxY, newPosY);
-
-            parameters.setInputParam(i, "inputPositionX", newPosX);
-            parameters.setInputParam(i, "inputPositionY", newPosY);
+            movePositionByDelta(i, refPos.x + newRelX - posX, refPos.y + newRelY - posY, 0.0f);
         }
     }
 
@@ -3223,7 +3161,7 @@ private:
     // Barycenter dragging state
     int selectedBarycenter = -1;  // Cluster number (1-10), -1 if none
     bool isDraggingBarycenter = false;
-    juce::Point<float> barycenterDragStartStagePos;
+    juce::Point<float> barycenterDragLastStagePos;   // the pointer at the last step
 
     // Detached state
     bool isDetached = false;
@@ -3616,20 +3554,10 @@ private:
             clusterNum, WFSParameterIDs::clusterReferenceMode));
 
         // Mode 0 (First Input) and Mode 2 (Shared Position) both use the
-        // first-ordered member as the canonical reference handle.
+        // first-ordered member as the canonical reference handle: the store's,
+        // which passes over an input that has left but is still in the order.
         if ((refMode == 0 || refMode == 2) && !clusterMembers.empty())
-        {
-            // Respect stored input order if available
-            juce::String order = parameters.getValueTreeState().getClusterParameter(
-                clusterNum, WFSParameterIDs::clusterInputOrder).toString();
-            if (order.isNotEmpty())
-            {
-                int firstInOrder = order.upToFirstOccurrenceOf(",", false, false).getIntValue();
-                if (std::find(clusterMembers.begin(), clusterMembers.end(), firstInOrder) != clusterMembers.end())
-                    return firstInOrder;
-            }
-            return clusterMembers[0];  // Fallback to numeric order
-        }
+            return parameters.getValueTreeState().getFirstClusterMember(clusterNum);
 
         return -1;  // Barycenter mode
     }
@@ -3718,7 +3646,7 @@ private:
             return;
         }
 
-        // Move all other cluster members by updating their positions
+        // Move all other cluster members, each within its own constraints
         int numInputs = parameters.getNumInputChannels();
         for (int i = 0; i < numInputs; ++i)
         {
@@ -3726,12 +3654,7 @@ private:
 
             int inputCluster = static_cast<int>(parameters.getInputParam(i, "inputCluster"));
             if (inputCluster == clusterNum)
-            {
-                float memberX = static_cast<float>(parameters.getInputParam(i, "inputPositionX"));
-                float memberY = static_cast<float>(parameters.getInputParam(i, "inputPositionY"));
-                parameters.setInputParam(i, "inputPositionX", memberX + deltaX);
-                parameters.setInputParam(i, "inputPositionY", memberY + deltaY);
-            }
+                movePositionByDelta(i, deltaX, deltaY, 0.0f);
         }
     }
 
@@ -3752,19 +3675,16 @@ private:
             return;
         }
 
-        // Move ALL cluster members including reference by the same delta
+        // The reference first: where its constraints stop it, the others stop
+        // with it, each within its own constraints as well
+        movePositionByDelta(referenceInput, deltaX, deltaY, 0.0f);
+        deltaX = static_cast<float>(parameters.getInputParam(referenceInput, "inputPositionX")) - oldPosX;
+        deltaY = static_cast<float>(parameters.getInputParam(referenceInput, "inputPositionY")) - oldPosY;
+
         int numInputs = parameters.getNumInputChannels();
         for (int i = 0; i < numInputs; ++i)
-        {
-            int inputCluster = static_cast<int>(parameters.getInputParam(i, "inputCluster"));
-            if (inputCluster == clusterNum)
-            {
-                float memberX = static_cast<float>(parameters.getInputParam(i, "inputPositionX"));
-                float memberY = static_cast<float>(parameters.getInputParam(i, "inputPositionY"));
-                parameters.setInputParam(i, "inputPositionX", memberX + deltaX);
-                parameters.setInputParam(i, "inputPositionY", memberY + deltaY);
-            }
-        }
+            if (i != referenceInput && static_cast<int>(parameters.getInputParam(i, "inputCluster")) == clusterNum)
+                movePositionByDelta(i, deltaX, deltaY, 0.0f);
     }
 
     //==========================================================================
@@ -5452,8 +5372,9 @@ private:
         // A drawn shape coming or going is not a channel: keep the selection.
         if (MapShapesEditor::isShapeTree(parentTree) || MapShapesEditor::isShapeTree(child))
             shapeEditor.markModelDirty();
-        else
-            clearSelection();  // Clear selection if channel removed
+        else if (parentTree.hasType(WFSParameterIDs::Inputs) || parentTree.hasType(WFSParameterIDs::Outputs)
+                 || parentTree.hasType(WFSParameterIDs::Reverbs) || parentTree.hasType(WFSParameterIDs::Effects))
+            clearSelection();  // A channel was removed (not a gradient shape or a sampler set of one)
         repaintCoalescer.arm();
     }
 

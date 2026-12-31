@@ -22,7 +22,10 @@ namespace WFSNetwork::Tools::NetworkTarget
 inline juce::var describeTarget (const juce::ValueTree& t, int slot)
 {
     using namespace WFSParameterIDs;
-    static const juce::StringArray protocols { "DISABLED", "OSC", "Remote", "ADM-OSC", "QLab" };
+    // What a row of the Network tab can be, as network_set_ts_protocol names it
+    static const std::map<Protocol, const char*> protocols {
+        { Protocol::Disabled, "DISABLED" }, { Protocol::OSC, "OSC" }, { Protocol::Remote, "Remote" },
+        { Protocol::ADMOSC, "ADMOSC" }, { Protocol::QLab, "QLab" }, { Protocol::GoDot, "Godot" } };
     auto obj = std::make_unique<juce::DynamicObject>();
     obj->setProperty ("target_id", slot + 1);
     obj->setProperty ("name",      t.getProperty (networkTSname).toString());
@@ -30,8 +33,8 @@ inline juce::var describeTarget (const juce::ValueTree& t, int slot)
     obj->setProperty ("port",      t.getProperty (networkTSport));
     const int protocol = static_cast<int> (t.getProperty (networkTSProtocol));
     obj->setProperty ("protocol",  protocol);
-    if (juce::isPositiveAndBelow (protocol, protocols.size()))
-        obj->setProperty ("protocol_name", protocols[protocol]);
+    if (const auto named = protocols.find (static_cast<Protocol> (protocol)); named != protocols.end())
+        obj->setProperty ("protocol_name", named->second);
     obj->setProperty ("data_mode", t.getProperty (networkTSdataMode));
     obj->setProperty ("rx_enable", static_cast<int> (t.getProperty (networkTSrxEnable)) != 0);
     obj->setProperty ("tx_enable", static_cast<int> (t.getProperty (networkTStxEnable)) != 0);
@@ -54,8 +57,8 @@ inline ToolDescriptor describeList (WFSValueTreeState& state)
     ToolDescriptor d;
     d.name        = "network_targets_list";
     d.description = "List the Network tab's targets (up to 6): target_id (the row, 1-6), name, IP, "
-                    "port, protocol (0 DISABLED, 1 OSC, 2 Remote, 3 ADM-OSC, 4 QLab, and the newer "
-                    "ones by number), data mode, Rx/Tx switches and QLab patch. The "
+                    "port, protocol (0 DISABLED, 1 OSC, 2 Remote, 3 ADM-OSC, 7 QLab, 10 Go.dot; its name "
+                    "is in protocol_name), data mode, Rx/Tx switches and QLab patch. The "
                     "network_set_t_s* tools address these target_ids. Read-only.";
     d.inputSchema   = Args::schemaOf (std::make_unique<juce::DynamicObject>(), {});
     d.modifiesState = false;

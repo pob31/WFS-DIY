@@ -121,15 +121,7 @@ public:
         temporaryMessage = message;
         statusLabel.setText(message, juce::dontSendNotification);
         startTimer(durationMs);
-
-        if (onTemporaryMessage)
-            onTemporaryMessage (message);
     }
-
-    /** Every temporary message as it is shown. For a pair of processors: what
-        the one that sends says of a cue it writes for the other one's
-        operator is said on that operator's screen too. */
-    std::function<void (const juce::String& message)> onTemporaryMessage;
 
     DisplayMode getCurrentMode() const { return currentMode; }
 

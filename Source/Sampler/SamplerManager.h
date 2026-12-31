@@ -151,9 +151,7 @@ public:
                     if (! cell.relativeFilePath.isEmpty())
                     {
                         ++cellsWithFile;
-                        cell.audioBuffer = fileOps.loadFromProject (
-                            samplesFolder, cell.relativeFilePath,
-                            cell.sampleRate, cell.numSamples);
+                        loadAudio (samplesFolder, cell);
 
                         if (cell.audioBuffer != nullptr)
                             ++cellsLoaded;
@@ -174,6 +172,10 @@ public:
                                               + "/" + juce::String (cellsWithFile) + " cells");
 
         engines[idx]->loadCells (cells);
+
+        // What no cell plays any more
+        for (auto it = loadedFiles.begin(); it != loadedFiles.end();)
+            it = it->second.audio.expired() ? loadedFiles.erase (it) : std::next (it);
     }
 
     /** Hand a channel's engine the numbers of its cells after an edit, on every
@@ -382,6 +384,37 @@ public:
     }
 
 private:
+    /** A file already in memory is not read again: every recall of a snapshot
+        and every step of a set's level fader come through loadChannelCells. */
+    struct LoadedFile
+    {
+        juce::int64 size = 0;
+        juce::Time modified;
+        std::weak_ptr<juce::AudioBuffer<float>> audio;      // the engines own it: they free it off the audio thread
+        double sampleRate = 0.0;
+        int numSamples = 0;
+    };
+    std::map<juce::String, LoadedFile> loadedFiles;
+
+    void loadAudio (const juce::File& samplesFolder, SamplerData::SampleCell& cell)
+    {
+        const auto file = juce::File::isAbsolutePath (cell.relativeFilePath) ? juce::File (cell.relativeFilePath)
+                                                                             : samplesFolder.getChildFile (cell.relativeFilePath);
+        const auto size = file.getSize();
+        const auto modified = file.getLastModificationTime();
+        auto& known = loadedFiles[file.getFullPathName()];
+        auto audio = known.audio.lock();
+        if (audio == nullptr || known.size != size || known.modified != modified)
+        {
+            known = { size, modified, {}, 0.0, 0 };
+            audio = fileOps.loadFromProject (samplesFolder, cell.relativeFilePath, known.sampleRate, known.numSamples);
+            known.audio = audio;
+        }
+        cell.audioBuffer = audio;
+        cell.sampleRate = known.sampleRate;
+        cell.numSamples = known.numSamples;
+    }
+
     std::atomic<bool> heard { true };
     double currentSampleRate = 44100.0;
     int currentBlockSize = 512;

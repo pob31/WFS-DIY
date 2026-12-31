@@ -86,7 +86,7 @@ inline juce::String nameOf (const juce::ValueTree& node)
 inline bool isAPartOfThisComputer (const juce::ValueTree& node)
 {
     const auto type = node.getType().toString();
-    return type == "AudioPatch" || type == "Binaural" || type == "UI";
+    return type == "AudioPatch" || type == "Binaural";      // (of <UI>, value by value: the tablet's pads are the show's)
 }
 
 /** Whether two shows have the same channels, of the same kinds, in the same
@@ -167,7 +167,7 @@ inline void keepThisComputers (juce::ValueTree& incoming, const juce::ValueTree&
             for (int i = 0; i < liveNode.getNumProperties(); ++i)
             {
                 const auto property = liveNode.getPropertyName (i);
-                if (TreeMirror::isOfThisComputer (liveNode, property))
+                if (TreeMirror::isOfThisComputer (liveNode, property) && ! TreeMirror::turnsTabletPadsOn (property, node.getProperty (property)))
                     node.setProperty (property, liveNode.getProperty (property), nullptr);
             }
         }
@@ -211,6 +211,7 @@ struct Applied
     int values = 0;             // properties written or taken away
     int reshaped = 0;           // nodes whose children were replaced: not a value, a piece of structure
     juce::StringArray examples; // the first few of them, by name, for the log
+    std::function<bool (const juce::ValueTree& node, const juce::Identifier& property)> isMoving;   // left as it is
 
     void note (const juce::ValueTree& node, const juce::String& what)
     {
@@ -231,7 +232,12 @@ inline void applyDifferences (juce::ValueTree live, const juce::ValueTree& incom
     for (int i = 0; i < incoming.getNumProperties(); ++i)
     {
         const auto property = incoming.getPropertyName (i);
-        if (TreeMirror::isOfThisComputer (live, property))
+        if (TreeMirror::isOfThisComputer (live, property) && ! TreeMirror::turnsTabletPadsOn (property, incoming.getProperty (property)))
+            continue;
+
+        // On its way here, by a timed fade both computers run: the other one's
+        // value of a moment ago would be taken for a hand on it, and stop the fade
+        if (applied.isMoving != nullptr && applied.isMoving (live, property))
             continue;
 
         if (! live.hasProperty (property) || ! sameValue (live.getProperty (property), incoming.getProperty (property)))

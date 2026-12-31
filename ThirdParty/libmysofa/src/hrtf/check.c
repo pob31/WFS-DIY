@@ -67,6 +67,29 @@ MYSOFA_EXPORT int mysofa_check(struct MYSOFA_HRTF *hrtf) {
       hrtf->M == 0)
     return MYSOFA_INVALID_DIMENSIONS; // LCOV_EXCL_LINE
 
+  /* WFS-DIY: distances and sampling rates that no measurement has. The
+     neighbour search walks to the largest distance in steps of a centimetre,
+     and never ends once the float no longer grows by one. */
+  if (hrtf->DataSamplingRate.values == NULL ||
+      hrtf->DataSamplingRate.elements < 1 ||
+      !(hrtf->DataSamplingRate.values[0] >= 8000.f &&
+        hrtf->DataSamplingRate.values[0] <= 384000.f))
+    return MYSOFA_INVALID_FORMAT;
+  if (hrtf->SourcePosition.values == NULL ||
+      hrtf->SourcePosition.elements < (unsigned int)(hrtf->M * hrtf->C))
+    return MYSOFA_INVALID_DIMENSIONS;
+  {
+    int cartesian =
+        verifyAttribute(hrtf->SourcePosition.attributes, "Type", "cartesian");
+    for (unsigned int j = 0; j < (unsigned int)hrtf->M; j++) {
+      const float *p = hrtf->SourcePosition.values + j * hrtf->C;
+      float distance =
+          cartesian ? sqrtf(p[0] * p[0] + p[1] * p[1] + p[2] * p[2]) : p[2];
+      if (!(distance >= 0.01f && distance <= 100.f))
+        return MYSOFA_INVALID_FORMAT;
+    }
+  }
+
   /* verify format */
 
   if (hrtf->ListenerView.values) {

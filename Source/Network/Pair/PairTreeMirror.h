@@ -137,7 +137,8 @@ public:
 
         // The other machine's own filter said it may travel; this one's has
         // its say too: a row of this computer is never written from outside
-        if (isOfThisComputer (node, property))
+        const auto value = kind == kindSet ? juce::var::readFromStream (in) : juce::var();
+        if (isOfThisComputer (node, property) && ! turnsTabletPadsOn (property, value))
         {
             whyNot = "a row of this computer";
             return false;
@@ -148,7 +149,7 @@ public:
         if (kind == kindRemoved)
             node.removeProperty (property, nullptr);
         else
-            node.setProperty (property, juce::var::readFromStream (in), nullptr);
+            node.setProperty (property, value, nullptr);
 
         ++appliedTotal;
         return true;
@@ -158,6 +159,16 @@ public:
     /** Whether a property of a node is this computer's and not the show's. */
     static bool isOfThisComputer (const juce::ValueTree& node, const juce::Identifier& property)
     {
+        // The tablet's sampler pads are the show's, on the network as its
+        // tablets are: whether the sampler is on, the grid the tablet shows, and
+        // that the pads are the tablet's (mode 2). A Lightpad (mode 1) is on this
+        // computer's USB.
+        const auto name = property.toString();
+        if (name == "samplerEnabled" || name == "RemotePadGridLayout")
+            return false;
+        if (name == "SamplerControllerMode")
+            return static_cast<int> (node.getProperty (property)) != 2;
+
         // Whole parts of the tree
         for (auto n = node; n.isValid(); n = n.getParent())
         {
@@ -175,8 +186,12 @@ public:
             "effectsGlobalFeedGpuDevice", "effectsGlobalWorkerThreads",
             // Which of this computer's network interfaces
             "networkInterface", "networkCurrentIP", "trackingPsnInterface",
-            // This computer's monitoring and controllers, kept on the channel
-            "inputSolo", "lightpadZoneId"
+            // The ports it listens on: the two may differ, and each tells the
+            // other (`/pair/ports`). Written over from the other computer, this
+            // one stopped listening where its controllers send.
+            "networkRxUDPport", "networkRxTCPport", "networkOscQueryPort",
+            // This computer's monitoring, kept on the channel
+            "inputSolo"
         };
 
         return rows.contains (property.toString());
@@ -189,6 +204,17 @@ public:
         static const juce::StringArray rows { "id", "inputChannels", "outputChannels", "reverbChannels", "effectChannels" };
         return rows.contains (property.toString());
     }
+
+    /** The one value of SamplerControllerMode that is the show's: a computer
+        that had it off, or on its own Lightpad, takes the tablet's pads. */
+    static bool turnsTabletPadsOn (const juce::Identifier& property, const juce::var& value)
+    {
+        return property.toString() == "SamplerControllerMode" && static_cast<int> (value) == 2;
+    }
+
+    /** Something of the show was edited at this machine, linked or not: not by
+        the network, the other machine, a tracker, a movement or a file. */
+    std::function<void()> onEditHere;
 
 private:
     static constexpr char formatVersion = 1;
@@ -291,6 +317,9 @@ private:
     //==========================================================================
     void valueTreePropertyChanged (juce::ValueTree& node, const juce::Identifier& property) override
     {
+        if (onEditHere && isLocalEdit() && ! isOfThisComputer (node, property))
+            onEditHere();
+
         if (! onLocalChange || (isWanted && ! isWanted()))
             return;
 
@@ -372,6 +401,8 @@ private:
 
     void shapeChanged (const juce::String& what)
     {
+        if (onEditHere && isLocalEdit())
+            onEditHere();
         if (onShapeChanged)
             onShapeChanged (what);
     }
