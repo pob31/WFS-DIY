@@ -38,6 +38,8 @@ Most of what follows comes from an audit of beta76 to beta78 and of edge cases i
 - Path Mode follows a drawn path as fast as the hand drew it, where the speed limit allows. It went at 50 to 80 % of that, and stopped at every second step. A cue that places the input is no longer kept waiting until the old path has been walked.
 - LFO, Random: turning the phase down no longer throws the source about, and the first period moves.
 - Headphones: no more extra delay of up to three blocks after they are switched on during a show. SOFA files with their own table of ear delays put sounds on the wrong side. A damaged SOFA file could silence the headphones, or load for ever; one that cannot be used is now said.
+- SOFA files that are damaged or incomplete are refused before anything is computed from them, and the message says why. One without a table of ear delays (Data.Delay) could end the app, also each time a show that had it stored was opened.
+- Windows: a SOFA file loads from a show whose folder, or a folder above it, has an accent in its name.
 - Impulse responses: a Trim at the end of the file left the reverb silent, or gave back the dry sound. The last tenth of a second is always kept.
 - Sampler: a recall no longer reads every file again or starts the set from its first cell; a cue that sends a set and a position together keeps the position; pads struck during another cell do not click.
 - Relative movements that stay no longer add up past 50 m.

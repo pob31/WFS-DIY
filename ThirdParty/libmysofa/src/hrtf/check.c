@@ -3,6 +3,7 @@
 #include "mysofa_export.h"
 #include "tools.h"
 #include <math.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -67,6 +68,22 @@ MYSOFA_EXPORT int mysofa_check(struct MYSOFA_HRTF *hrtf) {
       hrtf->M == 0)
     return MYSOFA_INVALID_DIMENSIONS; // LCOV_EXCL_LINE
 
+  /* WFS-DIY: every table has to be there and hold as many values as the
+     dimensions say, before anything is computed from them. The dimensions first:
+     within these limits their products fit in 32 bits, where the library
+     multiplies them. */
+  if (hrtf->N == 0 || hrtf->N > MYSOFA_MAX_FILTER_LENGTH ||
+      hrtf->M > MYSOFA_MAX_MEASUREMENTS ||
+      (uint64_t)hrtf->M * hrtf->R * hrtf->N > MYSOFA_MAX_VALUES)
+    return MYSOFA_INVALID_DIMENSIONS;
+  if (hrtf->DataIR.values == NULL ||
+      hrtf->DataIR.elements != hrtf->M * hrtf->R * hrtf->N)
+    return MYSOFA_INVALID_DIMENSIONS;
+  if (hrtf->DataDelay.values == NULL ||
+      (hrtf->DataDelay.elements != hrtf->R &&
+       hrtf->DataDelay.elements != hrtf->M * hrtf->R))
+    return MYSOFA_INVALID_DIMENSIONS;
+
   /* WFS-DIY: distances and sampling rates that no measurement has. The
      neighbour search walks to the largest distance in steps of a centimetre,
      and never ends once the float no longer grows by one. */
@@ -76,7 +93,7 @@ MYSOFA_EXPORT int mysofa_check(struct MYSOFA_HRTF *hrtf) {
         hrtf->DataSamplingRate.values[0] <= 384000.f))
     return MYSOFA_INVALID_FORMAT;
   if (hrtf->SourcePosition.values == NULL ||
-      hrtf->SourcePosition.elements < (unsigned int)(hrtf->M * hrtf->C))
+      hrtf->SourcePosition.elements != hrtf->M * hrtf->C)
     return MYSOFA_INVALID_DIMENSIONS;
   {
     int cartesian =
@@ -85,7 +102,8 @@ MYSOFA_EXPORT int mysofa_check(struct MYSOFA_HRTF *hrtf) {
       const float *p = hrtf->SourcePosition.values + j * hrtf->C;
       float distance =
           cartesian ? sqrtf(p[0] * p[0] + p[1] * p[1] + p[2] * p[2]) : p[2];
-      if (!(distance >= 0.01f && distance <= 100.f))
+      if (!isfinite(p[0]) || !isfinite(p[1]) ||
+          !(distance >= 0.01f && distance <= 100.f))
         return MYSOFA_INVALID_FORMAT;
     }
   }

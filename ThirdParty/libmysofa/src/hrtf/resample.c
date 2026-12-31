@@ -11,6 +11,7 @@
 #include "tools.h"
 #include <assert.h>
 #include <math.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -33,11 +34,15 @@ MYSOFA_EXPORT int mysofa_resample(struct MYSOFA_HRTF *hrtf, float samplerate) {
   factor = samplerate / hrtf->DataSamplingRate.values[0];
   newN = ceil(hrtf->N * factor);
 
+  /* WFS-DIY: the products below are of 32 bits */
+  if ((uint64_t)newN * hrtf->R * hrtf->M > MYSOFA_MAX_VALUES)
+    return MYSOFA_INVALID_DIMENSIONS;
+
   /*
    * resample FIR filter
    */
 
-  values = malloc(newN * hrtf->R * hrtf->M * sizeof(float));
+  values = malloc((size_t)newN * hrtf->R * hrtf->M * sizeof(float));
   if (values == NULL)
     return MYSOFA_NO_MEMORY;
 
