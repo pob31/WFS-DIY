@@ -3,6 +3,7 @@
 #include <JuceHeader.h>
 #include "WFSValueTreeState.h"
 #include "InputChannelIdentity.h"
+#include "ShowFileLists.h"
 #include "../../spatcore/control/state/XmlPersistence.h"
 
 #if JUCE_MAC
@@ -72,6 +73,10 @@ public:
         other processor of a pair (Network/Pair/, stage R4), which keeps its
         own copy of the show: message thread, after the file is in place. */
     std::function<void (const juce::File& file, bool removed)> onShowFileChanged;
+
+    /** isUnopenedShowInFolder() may have become false: a show was opened or
+        stored. In the middle of that load or store. */
+    std::function<void()> onFolderShowKnown;
 
     /** Check if project folder is set and valid */
     bool hasValidProjectFolder() const;
@@ -183,6 +188,25 @@ public:
         or explicitly saved to it. A project folder that was only restored at
         launch, or one whose load was refused, reads false. */
     bool isSystemConfigSynced() const { return systemConfigSynced; }
+
+    /** True when the folder holds a show that this session has neither opened
+        nor stored: a plain launch restores the last folder without its show,
+        and Select Project Folder opens nothing. A store would replace that show
+        with whatever is in memory, so whoever stores asks first
+        (gui/StoreGuard.h) or refuses. Not isSystemConfigSynced(), which
+        holdAutoSaves() clears on a backup processor whose folder was read. */
+    bool isUnopenedShowInFolder() const { return ! folderShowKnown && hasValidProjectFolder() && hasSectionFiles (projectFolder); }
+
+    /** Whether an inputs file on its own moves each input with its patch row. */
+    bool doInputRowsFollowChannels() const { return inputRowsFollowChannels; }
+
+    /** After a store of system.xml on its own: the channels of the session are
+        not those of the files beside it, which it was therefore written with. */
+    bool didLastStoreKeepFileLists() const { return lastStoreKeptFileLists; }
+
+    /** What the last complete load found and the operator should hear, already
+        in their language; empty for nothing. */
+    juce::String getLoadNotes() const { return loadNotes.joinIntoString (" "); }
 
     /** Whether the folder holds any section file at all. */
     static bool hasSectionFiles (const juce::File& folder);
@@ -847,6 +871,38 @@ private:
     // For the time of loadCompleteConfigFromFolder (..., false): the files' audio patch is not applied
     bool leavingAudioPatchOut = false;
 
+    // The show in the folder was opened, or stored, by this session
+    bool folderShowKnown = false;
+
+    // The show in the folder was opened and had no system.xml: the one in memory
+    // is another show's, and is not auto-saved into it
+    bool openedWithoutSystemFile = false;
+
+    bool lastStoreKeptFileLists = false;
+    juce::StringArray loadNotes;
+
+    void markFolderShowKnown()
+    {
+        folderShowKnown = true;
+        if (onFolderShowKnown)
+            onFolderShowKnown();
+    }
+
+    /** Before a section file is written: a folder without a show gets this one. */
+    void noteStoreBegins();
+
+    /** For a system.xml written on its own: where the session has other channels
+        than inputs.xml, outputs.xml or effects.xml, the list of that file, with
+        its count and patch rows, takes the place of the session's. */
+    void keepListsOfSectionFiles (juce::ValueTree& systemFile);
+
+    /** After a section file was stored on its own: its list goes into the
+        system.xml beside it, if that one has another. */
+    bool bringListIntoSystemFile (const ShowFileLists::Family& family);
+
+    /** On a complete load: channels that only one of the two files has. */
+    void noteListsThatDiffer (const ShowFileLists::Family& family, const juce::ValueTree& section);
+
     bool areFilesReadable (const juce::Array<juce::File>& files);
 
     // Set by saveCompleteConfig while it writes: it has already backed up all
@@ -868,6 +924,11 @@ private:
     // Deliberately not reset by applyInputsSection: a standalone Reload Input
     // Config after a system load must honour that load's answer.
     bool channelListFromInventory = false;
+
+    // Whether row n of the input patch is the hardware of the n-th input. So in
+    // any session, and after any system config with a list; not after one
+    // without, whose rows are in the order of an inputs.xml still to come.
+    bool inputRowsFollowChannels = true;
 
     /** The `clusterInputOrder` CSVs exactly as the last-loaded system config
         wrote them, lifted off the file BEFORE the merge.

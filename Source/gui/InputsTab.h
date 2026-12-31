@@ -42,6 +42,7 @@
 #include "TriangleIndicator.h"
 #include "InlineWarning.h"
 #include "ChannelIdentityGate.h"
+#include "StoreGuard.h"
 
 #include "buttons/TransportButtons.h"
 
@@ -6827,10 +6828,13 @@ private:
             showStatusMessage(LOC("inputs.messages.selectFolderFirst"));
             return;
         }
-        if (fileManager.saveInputConfig())
-            showStatusMessage(LOC("inputs.messages.configSaved"));
-        else
-            showStatusMessage(LOC("inputs.messages.error").replace("{error}", fileManager.getLastError()));
+        StoreGuard::storeOrAsk (*this, fileManager, [this, &fileManager]
+        {
+            if (fileManager.saveInputConfig())
+                showStatusMessage(LOC("inputs.messages.configSaved"));
+            else
+                showStatusMessage(LOC("inputs.messages.error").replace("{error}", fileManager.getLastError()));
+        });
     }
 
     /** The identity gate's view of this tab; SafePointer throughout because the

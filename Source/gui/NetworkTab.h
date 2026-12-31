@@ -3,6 +3,7 @@
 #include <JuceHeader.h>
 #include <map>
 #include "../WfsParameters.h"
+#include "StoreGuard.h"
 #include "RedundancyPanel.h"
 #include "TypedTextField.h"
 #include "../Accessibility/TTSManager.h"
@@ -5724,10 +5725,13 @@ private:
         }
 
         // Backup is created automatically by file manager before overwrite
-        if (fileManager.saveNetworkConfig())
-            showStatusMessage(LOC("network.messages.configSaved"));
-        else
-            showStatusMessage(LOC("network.messages.error").replace("{error}", fileManager.getLastError()));
+        StoreGuard::storeOrAsk (*this, fileManager, [this, &fileManager]
+        {
+            if (fileManager.saveNetworkConfig())
+                showStatusMessage(LOC("network.messages.configSaved"));
+            else
+                showStatusMessage(LOC("network.messages.error").replace("{error}", fileManager.getLastError()));
+        });
     }
 
     void networkFileLoaded()

@@ -386,10 +386,16 @@
       "logsExportFailed": "Failed to export logs",
       "logDirNotFound": "Log directory not found",
       "systemInfoCopied": "System info copied to clipboard",
-      "selectLogExportFolder": "Select destination for log export"
+      "selectLogExportFolder": "Select destination for log export",
+      "systemConfigSavedWithoutList": "System configuration stored, without the channels added or deleted since the last store: Store Complete Config stores those."
     },
 
     "dialogs": {
+      "storeOverUnopened": {
+        "title": "Replace the show in this folder?",
+        "message": "This folder holds a show that has not been opened since the app was started:\n{folder}\n\nStoring now replaces it with what is on the screen. To work on that show, cancel and use Reload Complete Config first.\n\nThe files that are replaced are kept in the folder's backups.",
+        "replace": "Replace it"
+      },
       "reduceInputChannels": {
         "title": "Reduce Input Channels?",
         "messageList": "The last channel(s) of that type in the display order will be removed, with their settings:\n\n{rows}\n\nOnce the session is in use their numbers are retired and the remaining channels keep theirs, so the patch, snapshots and cues stay valid.\n\nThis cannot be undone, and it clears the undo history of every tab.",
@@ -416,7 +422,7 @@
         "noIdentityKeep": "no channel is added or removed",
         "noIdentityShort": "{file} carries no channel list to adopt (saved by an older version).",
         "pairMismatch": "system.xml and inputs.xml in this project disagree about the channel list. system.xml decides the numbers, types and hardware patch; inputs.xml then decides settings, types and order:",
-        "pairAdvice": "This happens when one of the two was stored on its own. Cancel and store the complete config once to bring them back in step.",
+        "pairAdvice": "This happens when one of the two was stored on its own. Load anyway, check the channels, then store the complete config to bring the two back in step. Do not store before the show is loaded: that would replace it.",
         "notUndoable": "None of this can be undone, and it clears the undo history of every tab.",
         "takeNumbers": "Take the file's numbers",
         "takeNumbersHw": "Take the file's numbers (by hardware input)",
@@ -429,7 +435,8 @@
         "conflictOnly": "The lists conflict, so nothing can be adopted safely. Loading this file would do the following:",
         "fixed": "Channel list now matches {file}.",
         "fixFailed": "Could not reconcile the channel list: {error}",
-        "stillDiffers": "The channel list still differs from {file} after reconciling; load cancelled."
+        "stillDiffers": "The channel list still differs from {file} after reconciling; load cancelled.",
+        "lineAddedFromFile": "  #{number} ({type}) comes back with the settings of the file"
       },
       "reduceOutputChannels": {
         "title": "Reduce Output Channels?",
@@ -2899,6 +2906,10 @@
   },
 
   "fileManager": {
+    "warnings": {
+      "listsDiffer": "system.xml and {file} list different channels ({channels}). The show has them all: check their hardware patch, then store the complete config.",
+      "notOpened": "(not opened)"
+    },
     "dialogs": {
       "selectProjectFolder": "Select Project Folder"
     },

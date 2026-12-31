@@ -22,6 +22,7 @@
 #include "../../spatcore/controllers/lightpad/LightpadTypes.h"
 #include "HelpCard.h"
 #include "InputChannelListEditor.h"
+#include "StoreGuard.h"
 #include "ChannelOrderListEditor.h"
 #include "ChannelIdentityGate.h"
 #include "../Parameters/InputChannelDescription.h"
@@ -4544,10 +4545,13 @@ public:
         }
 
         // Backup is created automatically by file manager before overwrite
-        if (fileManager.saveCompleteConfig())
-            showStatusMessage(LOC("systemConfig.messages.configSaved"));
-        else
-            showStatusMessage(LocalizationManager::getInstance().get("systemConfig.messages.error", {{"error", fileManager.getLastError()}}));
+        StoreGuard::storeOrAsk (*this, fileManager, [this, &fileManager]
+        {
+            if (fileManager.saveCompleteConfig())
+                showStatusMessage(LOC("systemConfig.messages.configSaved"));
+            else
+                showStatusMessage(LocalizationManager::getInstance().get("systemConfig.messages.error", {{"error", fileManager.getLastError()}}));
+        });
     }
 
     /** The identity gate's view of this tab. Every lambda goes through a
@@ -4603,7 +4607,9 @@ public:
                 safe->parameters.getDirtyTracker().beginSuppression();
                 bool success = fm.loadCompleteConfig();
 
-                if (success)
+                if (success && fm.getLoadNotes().isNotEmpty())
+                    safe->showStatusMessage(fm.getLoadNotes());
+                else if (success)
                     safe->showStatusMessage(LOC("systemConfig.messages.configLoaded"));
                 else
                     safe->showStatusMessage(LocalizationManager::getInstance().get("systemConfig.messages.partialLoad", {{"error", fm.getLastError()}}));
@@ -4675,10 +4681,15 @@ public:
         }
 
         // Backup is created automatically by file manager before overwrite
-        if (fileManager.saveSystemConfig())
-            showStatusMessage(LOC("systemConfig.messages.systemConfigSaved"));
-        else
-            showStatusMessage(LocalizationManager::getInstance().get("systemConfig.messages.error", {{"error", fileManager.getLastError()}}));
+        StoreGuard::storeOrAsk (*this, fileManager, [this, &fileManager]
+        {
+            if (! fileManager.saveSystemConfig())
+                showStatusMessage(LocalizationManager::getInstance().get("systemConfig.messages.error", {{"error", fileManager.getLastError()}}));
+            else if (fileManager.didLastStoreKeepFileLists())
+                showStatusMessage(LOC("systemConfig.messages.systemConfigSavedWithoutList"));
+            else
+                showStatusMessage(LOC("systemConfig.messages.systemConfigSaved"));
+        });
     }
 
     void reloadSystemConfiguration()

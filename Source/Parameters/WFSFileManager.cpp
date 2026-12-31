@@ -118,7 +118,11 @@ void WFSFileManager::setProjectFolder (const juce::File& folder)
     // A different folder means the in-memory config no longer matches what's on
     // disk there — block auto-saves until it is loaded or explicitly saved.
     if (folder != projectFolder)
+    {
         systemConfigSynced = false;
+        folderShowKnown = false;
+        openedWithoutSystemFile = false;
+    }
 
     projectFolder = folder;
 
@@ -454,6 +458,7 @@ bool WFSFileManager::saveCompleteConfig()
     }
 
     WFSLogger::getInstance().logInfo ("Saving complete config to " + projectFolder.getFullPathName());
+    lastStoreKeptFileLists = false;
 
     // Every backup first, then every write (re-audit 2026-09-29, R3). A section
     // whose backup failed used to be skipped while the others were written,
@@ -530,9 +535,111 @@ bool WFSFileManager::saveCompleteConfig()
     if (!success)
         setError (errors.joinIntoString ("; "));
     else
+    {
+        markFolderShowKnown();
         tidySectionBackups();
+    }
 
     return success;
+}
+
+//==============================================================================
+// One channel list in a folder (ShowFileLists.h)
+//==============================================================================
+
+void WFSFileManager::noteStoreBegins()
+{
+    if (! hasSectionFiles (projectFolder))
+        markFolderShowKnown();
+}
+
+void WFSFileManager::keepListsOfSectionFiles (juce::ValueTree& systemFile)
+{
+    lastStoreKeptFileLists = false;
+    const auto onDisk = persistence.readTreeFromFile (getSystemConfigFile()).tree;
+
+    const auto keep = [&] (const ShowFileLists::Family& family, const juce::File& file)
+    {
+        const auto section = file.existsAsFile() ? persistence.readTreeFromFile (file).tree : juce::ValueTree();
+        auto wanted = ShowFileLists::ofSectionFile (section, family);
+
+        // No list to keep: nothing stored yet, or a file that does not read. A
+        // show from before there were effects has no effects.xml, and none.
+        if (wanted.empty() && ! (family.section == Effects && getInputConfigFile().existsAsFile() && (section.isValid() || ! file.existsAsFile())))
+            return;
+
+        const auto session = ShowFileLists::ofSystemFile (systemFile, family);
+        if (ShowFileLists::sameChannels (session, wanted))
+            return;
+
+        const int columns = static_cast<int> (ShowFileLists::patchOf (systemFile, family).getProperty (cols, 0));
+        ShowFileLists::write (systemFile, family,
+                              ShowFileLists::withRows (wanted, session, ShowFileLists::ofSystemFile (onDisk, family), columns));
+        lastStoreKeptFileLists = true;
+        WFSLogger::getInstance().logWarning ("The channel list has changed and the show has not been stored since: system.xml keeps the channels of "
+                                             + juce::String (family.file) + " (" + ShowFileLists::describe (wanted) + "), not this session's ("
+                                             + ShowFileLists::describe (session) + "). Store Complete Configuration stores them.");
+    };
+
+    keep (ShowFileLists::inputs(),  getInputConfigFile());
+    keep (ShowFileLists::outputs(), getOutputConfigFile());
+    keep (ShowFileLists::effects(), getEffectsConfigFile());
+}
+
+bool WFSFileManager::bringListIntoSystemFile (const ShowFileLists::Family& family)
+{
+    const auto file = getSystemConfigFile();
+    if (sectionBackupsTaken || ! file.existsAsFile())
+        return true;
+
+    auto systemFile = persistence.readTreeFromFile (file).tree;
+    if (! ShowFileLists::ioOf (systemFile).isValid())
+        return true;
+
+    juce::ValueTree session ("SystemConfig");
+    session.appendChild (extractConfigSection().createCopy(), nullptr);
+    session.appendChild (extractAudioPatchSection().createCopy(), nullptr);
+    const auto channels = ShowFileLists::ofSystemFile (session, family);
+    if (ShowFileLists::sameChannels (ShowFileLists::ofSystemFile (systemFile, family), channels))
+        return true;
+
+    if (! createBackup (file))
+        return false;
+    ShowFileLists::write (systemFile, family, channels);
+    WFSLogger::getInstance().logInfo ("The channels just stored in " + juce::String (family.file) + " ("
+                                      + ShowFileLists::describe (channels) + ") also go into system.xml");
+    return writeToXmlFile (systemFile, file);
+}
+
+void WFSFileManager::noteListsThatDiffer (const ShowFileLists::Family& family, const juce::ValueTree& section)
+{
+    if (completeLoadDepth == 0)
+        return;
+
+    juce::ValueTree root ("File"), session ("SystemConfig");
+    root.appendChild (section.createCopy(), nullptr);
+    session.appendChild (extractConfigSection().createCopy(), nullptr);
+    const auto inFile = ShowFileLists::ofSectionFile (root, family), inSystem = ShowFileLists::ofSystemFile (session, family);
+
+    const auto only = [] (const ShowFileLists::Channels& a, const ShowFileLists::Channels& b)
+    {
+        ShowFileLists::Channels out;
+        for (const auto& c : a)
+            if (std::none_of (b.begin(), b.end(), [&c] (const auto& other) { return c.isSameAs (other); }))
+                out.push_back (c);
+        return out;
+    };
+    const auto back = only (inFile, inSystem), bare = only (inSystem, inFile);
+    if (back.empty() && bare.empty())
+        return;
+
+    // Opened all the same: a backup computer that refused would have no show
+    WFSLogger::getInstance().logWarning ("system.xml and " + juce::String (family.file) + " disagree about the channels: "
+                                         + ShowFileLists::describe (back) + " only in " + family.file
+                                         + " (back in the show, check the hardware outputs), " + ShowFileLists::describe (bare)
+                                         + " only in system.xml (with default settings)");
+    loadNotes.add (LOC ("fileManager.warnings.listsDiffer").replace ("{file}", family.file)
+                       .replace ("{channels}", ShowFileLists::describe (back.empty() ? bare : back)));
 }
 
 bool WFSFileManager::loadCompleteConfig()
@@ -549,6 +656,7 @@ bool WFSFileManager::loadCompleteConfig()
 
     // Clear any previous errors
     lastError = juce::String();
+    loadNotes.clear();
 
     // Before anything is applied. A damaged file used to be found half way: the
     // sections before it were this show's, the ones after it the last show's,
@@ -583,6 +691,9 @@ bool WFSFileManager::loadCompleteConfig()
     }
     ScopedChannelIdentityBypass innerLoadsBypass (*this);
     const ScopedCompleteLoad oneShow (*this);
+
+    markFolderShowKnown();
+    openedWithoutSystemFile = hasSectionFiles (projectFolder) && ! getSystemConfigFile().existsAsFile();
 
     // Load all individual configuration files
     bool success = true;
@@ -657,6 +768,8 @@ bool WFSFileManager::loadCompleteConfigFromFolder (const juce::File& folder, boo
     // whether memory matches the project's own files is what it was
     const juce::ScopedValueSetter<juce::File> elsewhere (projectFolder, folder);
     const juce::ScopedValueSetter<bool> asItWas (systemConfigSynced, systemConfigSynced);
+    const juce::ScopedValueSetter<bool> knownAsItWas (folderShowKnown, folderShowKnown);
+    const juce::ScopedValueSetter<bool> openedAsItWas (openedWithoutSystemFile, openedWithoutSystemFile);
     const juce::ScopedValueSetter<bool> patchOut (leavingAudioPatchOut, ! withAudioPatch);
 
     // The six files were written together, from one state, a moment ago:
@@ -684,6 +797,7 @@ bool WFSFileManager::loadCompleteConfigBackup (int backupIndex)
 
     WFSLogger::getInstance().logInfo ("Loading the complete backup of "
                                       + set.system.getFileName());
+    loadNotes.clear();
 
     // Same pair rule as loadCompleteConfig, against the backup set.
     if (channelIdentityBypassDepth == 0)
@@ -710,6 +824,7 @@ bool WFSFileManager::loadCompleteConfigBackup (int backupIndex)
 
     // Note: No undo transaction needed for config reload - changes are intentional and don't need undo
 
+    markFolderShowKnown();
     if (importSystemConfig (set.system))
         systemConfigSynced = true;
     else
@@ -916,6 +1031,7 @@ bool WFSFileManager::saveSystemConfig()
 
     if (!createBackup (file))
         return false;
+    noteStoreBegins();
 
     // The first save ends the fresh session: this file records the channel
     // counts, the patch and the channel inventory, so the numbers it writes are
@@ -931,16 +1047,37 @@ bool WFSFileManager::saveSystemConfig()
     systemState.appendChild (extractAudioPatchSection().createCopy(), nullptr);
     stripTransientToggles (systemState);
 
+    // On its own, not with the five others: the folder keeps one channel list
+    if (! sectionBackupsTaken)
+        keepListsOfSectionFiles (systemState);
+
     bool ok = writeToXmlFile (systemState, file);
     if (ok)
+    {
         systemConfigSynced = true;  // Explicit save re-syncs memory with the folder
+        openedWithoutSystemFile = false;
+    }
     return ok;
 }
 
 WFSFileManager::AutoSave WFSFileManager::autoSaveSystemConfig()
 {
     if (!hasValidProjectFolder())
+    {
+        if (! systemConfigSynced)
+            return AutoSave::skipped;
+
+        // The show's disk or share is gone: not a config nobody has loaded
+        setError (LOC ("fileManager.errors.noValidProjectFolder"));
+        return AutoSave::failed;
+    }
+
+    if (! systemConfigSynced && openedWithoutSystemFile)
+    {
+        WFSLogger::getInstance().logWarning ("Auto-save of system config skipped: the show was opened without its system.xml, "
+                                             "and the one in memory is not its own");
         return AutoSave::skipped;
+    }
 
     // Never clobber an existing system.xml the user hasn't loaded (or saved) this
     // session: right after selecting a work folder the in-memory state is still
@@ -1064,6 +1201,7 @@ bool WFSFileManager::saveNetworkConfig()
 
     if (!createBackup (file))
         return false;
+    noteStoreBegins();
 
     juce::ValueTree networkState ("NetworkConfig");
     networkState.setProperty (WFSParameterIDs::version, "1.0", nullptr);
@@ -1164,6 +1302,8 @@ bool WFSFileManager::saveInputConfig()
     if (!createBackup (file))
         return false;
 
+    noteStoreBegins();
+
     // Same first-save rule as saveSystemConfig: inputs.xml persists every
     // channel's number (<Input id=...>), which makes them durable on disk.
     valueTreeState.markChannelNumbersUserOwned ("input config save");
@@ -1179,7 +1319,7 @@ bool WFSFileManager::saveInputConfig()
     }
     stripTransientToggles (inputState);
 
-    return writeToXmlFile (inputState, file);
+    return writeToXmlFile (inputState, file) && bringListIntoSystemFile (ShowFileLists::inputs());
 }
 
 bool WFSFileManager::loadInputConfig()
@@ -1272,13 +1412,14 @@ bool WFSFileManager::saveOutputConfig()
     if (!createBackup (file))
         return false;
 
+    noteStoreBegins();
     valueTreeState.markChannelNumbersUserOwned ("output config save");
 
     juce::ValueTree outputState ("OutputConfig");
     outputState.setProperty (WFSParameterIDs::version, "1.0", nullptr);
     outputState.appendChild (extractOutputsSection().createCopy(), nullptr);
 
-    return writeToXmlFile (outputState, file);
+    return writeToXmlFile (outputState, file) && bringListIntoSystemFile (ShowFileLists::outputs());
 }
 
 bool WFSFileManager::loadOutputConfig()
@@ -1358,6 +1499,7 @@ bool WFSFileManager::saveReverbConfig()
 
     if (!createBackup (file))
         return false;
+    noteStoreBegins();
 
     juce::ValueTree reverbState ("ReverbConfig");
     reverbState.setProperty (WFSParameterIDs::version, "1.0", nullptr);
@@ -1441,12 +1583,13 @@ bool WFSFileManager::saveEffectsConfig()
 
     if (!createBackup (file))
         return false;
+    noteStoreBegins();
 
     juce::ValueTree effectsState ("EffectsConfig");
     effectsState.setProperty (WFSParameterIDs::version, "1.0", nullptr);
     effectsState.appendChild (extractEffectsSection().createCopy(), nullptr);
 
-    return writeToXmlFile (effectsState, file);
+    return writeToXmlFile (effectsState, file) && bringListIntoSystemFile (ShowFileLists::effects());
 }
 
 bool WFSFileManager::loadEffectsConfig()
@@ -3846,7 +3989,7 @@ bool WFSFileManager::isChannelIdentitySafe (const InputChannelIdentityDiff& diff
             // config loads no patch: rows follow their nodes only when the rows
             // are known to be aligned with them (a prior inventory load); the
             // legacy path raw-moves nodes and would leave the rows behind.
-            return kind == LoadKind::systemConfig || channelListFromInventory;
+            return kind == LoadKind::systemConfig || inputRowsFollowChannels;
 
         case R::fileHasNoIdentity:
         {
@@ -4064,6 +4207,7 @@ bool WFSFileManager::applyConfigSection (const juce::ValueTree& configTree)
             liveClusters.removeProperty (inputOrderKey, nullptr);
 
         channelListFromInventory = (inventory.isValid() && inventory.getNumChildren() > 0);
+        inputRowsFollowChannels = channelListFromInventory || leavingAudioPatchOut;
 
         if (channelListFromInventory)
         {
@@ -4071,7 +4215,7 @@ bool WFSFileManager::applyConfigSection (const juce::ValueTree& configTree)
             // one go. markChannelNumbersUserOwned() above is what makes this
             // safe: unlatched, the structural ops' tail would renumber the very
             // list being restored.
-            valueTreeState.applyInputChannelInventory (inventory);
+            valueTreeState.applyInputChannelInventory (inventory, leavingAudioPatchOut);
         }
         else
         {
@@ -4204,8 +4348,25 @@ bool WFSFileManager::applyInputsSection (const juce::ValueTree& inputsTree)
         // path has to say so on its own.
         valueTreeState.markChannelNumbersUserOwned ("inputs config load");
 
+        // The inputs the merge is about to add, with the hardware the file says
+        // they were on
+        std::vector<std::pair<int, std::vector<int>>> comingBack;
+        for (const auto& ref : InputChannelIdentity::fromInputNodes (inputsTree, 0).slots)
+            if (valueTreeState.getSlotForChannelNumber (ref.number) < 0)
+                comingBack.emplace_back (ref.number, ref.hwInputs);
+
         const auto fileInputs = takeOverInputLists (existingInputs, inputsTree);
         mergeTreeRecursive (existingInputs, fileInputs, valueTreeState.getUndoManager());
+
+        // A row each before any of them moves, on their own hardware where it is
+        // free: a node that moved without a row left every input after it on its
+        // neighbour's
+        if (inputRowsFollowChannels)
+        {
+            valueTreeState.normalizeInputPatchRows();
+            for (const auto& [number, hardware] : comingBack)
+                valueTreeState.patchInputWhereFree (valueTreeState.getSlotForChannelNumber (number), hardware);
+        }
 
         // The fingerprints rode in with the merge. They describe the file's
         // patching, not the live one, and would go stale on the next re-patch.
@@ -4300,7 +4461,7 @@ bool WFSFileManager::applyInputsSection (const juce::ValueTree& inputsTree)
                     // and the loop's job is to bring the nodes to them - so
                     // there the node moves alone. (No undo either way:
                     // structural.)
-                    if (channelListFromInventory)
+                    if (inputRowsFollowChannels)
                         valueTreeState.moveInputChannelNodeAndRow (from, target);
                     else
                         existingInputs.moveChild (from, target, nullptr);
@@ -4345,6 +4506,8 @@ bool WFSFileManager::applyOutputsSection (const juce::ValueTree& outputsTree)
     {
         // The numbers in the file are in use, as an input file's are
         valueTreeState.markChannelNumbersUserOwned ("outputs config load");
+
+        noteListsThatDiffer (ShowFileLists::outputs(), outputsTree);
 
         // The merge appends any output the file has beyond the session's, so
         // look before it: the resize decides from this which mute-list
@@ -4423,6 +4586,7 @@ bool WFSFileManager::applyEffectsSection (const juce::ValueTree& effectsTree)
 
     // The numbers in the file are in use, as an input file's are
     valueTreeState.markChannelNumbersUserOwned ("effects config load");
+    noteListsThatDiffer (ShowFileLists::effects(), effectsTree);
 
     mergeTreeRecursive (existingEffects, effectsTree, valueTreeState.getUndoManager());
     const bool renumbered = valueTreeState.migrateEffectChannelModel();     // before the rows are read: their diagonal is at the number

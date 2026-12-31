@@ -2,6 +2,7 @@
 
 #include <JuceHeader.h>
 #include "../WfsParameters.h"
+#include "StoreGuard.h"
 #include "../Parameters/WFSParameterIDs.h"
 #include "../Parameters/VarCoercion.h"
 #include "../Parameters/ProjectFileNames.h"
@@ -4678,10 +4679,13 @@ private:
             showStatusMessage (LOC("reverbs.messages.selectFolderFirst"));
             return;
         }
-        if (fileManager.saveReverbConfig())
-            showStatusMessage (LOC("reverbs.messages.configSaved"));
-        else
-            showStatusMessage (LOC("reverbs.messages.error").replace("{error}", fileManager.getLastError()));
+        StoreGuard::storeOrAsk (*this, fileManager, [this, &fileManager]
+        {
+            if (fileManager.saveReverbConfig())
+                showStatusMessage (LOC("reverbs.messages.configSaved"));
+            else
+                showStatusMessage (LOC("reverbs.messages.error").replace("{error}", fileManager.getLastError()));
+        });
     }
 
     void reloadReverbConfiguration()

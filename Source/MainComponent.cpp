@@ -20,6 +20,7 @@
 #include "Helpers/OutputAutoPatch.h"
 #include "Helpers/LaunchOptions.h"
 #include "SelfTests/ChannelOrderSelfTest.h"
+#include "SelfTests/ShowFilesSelfTest.h"
 #include "SelfTests/PairSelfTest.h"
 #include <numeric>
 #include <deque>
@@ -373,7 +374,9 @@ MainComponent::MainComponent()
             snapshotSession->projectFolderChanged();
         if (oscManager)
             oscManager->notifySnapshotsChanged();   // another project, other snapshot names
+        showProjectInTitle();
     };
+    parameters.getFileManager().onFolderShowKnown = [this] { showProjectInTitle(); };
 
     // Restore project folder from AppSettings (persists across sessions)
     {
@@ -3372,6 +3375,10 @@ MainComponent::MainComponent()
 
     if (std::getenv("WFS_TEST_CHANNEL_ORDER") != nullptr)
         runChannelOrderSelfTest();
+
+    // Hidden diagnostic: WFS_TEST_SHOW_FILES=1 - a show and its folder, on its own.
+    if (std::getenv("WFS_TEST_SHOW_FILES") != nullptr)
+        runShowFilesSelfTest();
 
     // Hidden diagnostic: WFS_TEST_STEREO_GEOMETRY=1 exercises the stereo image
     // mapping on its own. Kept out of the chain above because it shares nothing
@@ -8151,6 +8158,23 @@ void MainComponent::runMcpSurfaceSelfTest()
 
     logLine (result.deadCount() == 0 ? "SELF-TEST RESULT: ALL PASS"
                                      : "SELF-TEST RESULT: FAIL");
+}
+
+void MainComponent::runShowFilesSelfTest()
+{
+    int failures = 0;
+    const auto check = [&failures] (bool ok, const juce::String& what)
+    {
+        failures += ok ? 0 : 1;
+        WFSLogger::getInstance().logInfo (juce::String ("SELF-TEST ") + (ok ? "PASS " : "FAIL ") + what);
+    };
+
+    const auto scratch = juce::File::getSpecialLocation (juce::File::tempDirectory).getNonexistentChildFile ("wfs-show-files", {}, false);
+    ShowFilesSelfTest::run (check, scratch);
+    scratch.deleteRecursively();
+
+    WFSLogger::getInstance().logInfo (failures == 0 ? juce::String ("SELF-TEST RESULT: ALL PASS")
+                                                    : "SELF-TEST RESULT: " + juce::String (failures) + " FAILURE(S)");
 }
 
 void MainComponent::runChannelOrderSelfTest()
@@ -17693,10 +17717,24 @@ void MainComponent::applyPairCommand (const juce::OSCMessage& message)
         for (int i = 3; i < message.size(); ++i)
             stored.add (text (i));
 
+        // Files that are not what is in memory (a show taken whole from the
+        // other computer) stay out of the auto-save after one of them is stored
+        const bool held = ! files.isSystemConfigSynced();
+
         bool ok = true;
         if (stored.size() >= 6)
             ok = files.saveCompleteConfig();
+        else if (files.isUnopenedShowInFolder())
+        {
+            // Nobody has read what is in there, and one section of the main's
+            // show among five of another is no show
+            WFSLogger::getInstance().logWarning ("Pair: the other computer stored " + stored.joinIntoString (", ") + "; this computer's folder "
+                                                 + pairShowFolderName() + " holds a show that was not opened here: nothing is stored until the "
+                                                 "complete show is stored");
+            return;
+        }
         else
+        {
             for (const auto& section : stored)
             {
                 if      (section == "system.xml")   ok = files.saveSystemConfig() && ok;
@@ -17706,6 +17744,9 @@ void MainComponent::applyPairCommand (const juce::OSCMessage& message)
                 else if (section == "reverbs.xml")  ok = files.saveReverbConfig() && ok;
                 else if (section == "effects.xml")  ok = files.saveEffectsConfig() && ok;
             }
+            if (held)
+                files.holdAutoSaves();
+        }
 
         if (ok)
             WFSLogger::getInstance().logInfo ("Pair: stored as the other computer did (" + stored.joinIntoString (", ") + ")");
@@ -18608,8 +18649,7 @@ MainComponent::~MainComponent()
     // Auto-save variant: skipped if the folder's config was never loaded this
     // session, so quitting can't clobber a config selected but not yet reloaded.
     auto& fileManager = parameters.getFileManager();
-    if (fileManager.hasValidProjectFolder()
-        && fileManager.autoSaveSystemConfig() == WFSFileManager::AutoSave::failed)
+    if (fileManager.autoSaveSystemConfig() == WFSFileManager::AutoSave::failed)
         WFSLogger::getInstance().logWarning ("The system config (audio patch) could not be saved at exit: "
                                              + fileManager.getLastError());
 
@@ -20863,6 +20903,26 @@ void MainComponent::handleGpuDepthChange(int depthBlocks)
 #endif
 }
 
+void MainComponent::showProjectInTitle()
+{
+    // A turn of the message loop later: asked in the middle of a load or a
+    // store, and at launch before there is a window
+    juce::MessageManager::callAsync ([safe = juce::Component::SafePointer<MainComponent> (this)]
+    {
+        auto* window = safe != nullptr ? safe->findParentComponentOfClass<juce::DocumentWindow>() : nullptr;
+        if (window == nullptr)
+            return;
+
+        const auto& files = safe->parameters.getFileManager();
+        juce::String title (ProjectInfo::projectName);
+        if (files.getProjectFolder() != juce::File())
+            title << " - " << files.getProjectFolder().getFileName();
+        if (files.isUnopenedShowInFolder())
+            title << " " << LOC ("fileManager.warnings.notOpened");
+        window->setName (title);
+    });
+}
+
 void MainComponent::openProjectFromFile (const juce::File& folder, bool unattended)
 {
     if (!folder.isDirectory())
@@ -20947,12 +21007,11 @@ void MainComponent::openProjectFromFile (const juce::File& folder, bool unattend
             if (hadFiles && ! loaded)
                 tell ("systemConfig.messages.partialLoad");
 
+            if (hadFiles && loaded && fm.getLoadNotes().isNotEmpty() && statusBar != nullptr)
+                statusBar->showTemporaryMessage (fm.getLoadNotes(), 15000);
+
             if (hadFiles)
             {
-                // Update window title with project name
-                if (auto* window = findParentComponentOfClass<juce::DocumentWindow>())
-                    window->setName (ProjectInfo::projectName + juce::String (" - ") + folder.getFileName());
-
                 // Diagnostic hook: WFS_TEST_AUTOSTART_PROCESSING starts
                 // processing once the project is open, through the same
                 // request the Stream Deck's start key makes. It exists for an
@@ -23969,8 +24028,7 @@ void MainComponent::timerCallback()
         // way (re-audit 2026-09-29, S2). Now it is logged once and retried
         // every minute until it lands.
         auto& fm = parameters.getFileManager();
-        const auto saved = fm.hasValidProjectFolder() ? fm.autoSaveSystemConfig()
-                                                      : WFSFileManager::AutoSave::skipped;
+        const auto saved = fm.autoSaveSystemConfig();
         if (saved == WFSFileManager::AutoSave::failed)
         {
             if (! patchSaveFailing)

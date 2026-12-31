@@ -2,6 +2,7 @@
 
 #include <JuceHeader.h>
 #include "EffectsTabContext.h"
+#include "../StoreGuard.h"
 #include "EffectsFieldEditing.h"
 #include "EffectsChannelPanel.h"
 #include "EffectsMovementsPanel.h"
@@ -734,11 +735,14 @@ private:
             return;
         }
 
-        if (fileManager.saveEffectsConfig())
-            ctx.showStatusMessage (LOC ("effects.messages.configSaved"));
-        else
-            ctx.showStatusMessage (LOC ("effects.messages.error")
-                                       .replace ("{error}", fileManager.getLastError()));
+        StoreGuard::storeOrAsk (*this, fileManager, [this, &fileManager]
+        {
+            if (fileManager.saveEffectsConfig())
+                ctx.showStatusMessage (LOC ("effects.messages.configSaved"));
+            else
+                ctx.showStatusMessage (LOC ("effects.messages.error")
+                                           .replace ("{error}", fileManager.getLastError()));
+        });
     }
 
     void reloadConfiguration (bool fromBackup)

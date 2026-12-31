@@ -1196,7 +1196,7 @@ public:
 
         Caller must have latched channel numbers first — otherwise the ops'
         fresh-session tail renumbers the very list this is restoring. */
-    void applyInputChannelInventory (const juce::ValueTree& inventory);
+    void applyInputChannelInventory (const juce::ValueTree& inventory, bool rowsStay = false);
 
     /** Reconcile the input-patch row COUNT to the channel list after a
         wholesale patchData rewrite (config load): truncate extras, append
@@ -1206,6 +1206,11 @@ public:
         (compactInputPatchToDisplayOrder already emits exactly one row per live
         channel). Idempotent. */
     void normalizeInputPatchRows();
+
+    /** Puts an input's row on these hardware inputs (from 1), when it can have
+        them all: none is another row's, and they are as many as the input
+        takes. Otherwise the row stays as it is. */
+    void patchInputWhereFree (int slot, const std::vector<int>& hardwareInputs);
 
     /** Convert every cluster's `clusterInputOrder` between the SLOT keying used
         in memory and the permanent-channel-NUMBER keying used on disk.

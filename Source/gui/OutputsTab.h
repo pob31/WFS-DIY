@@ -2,6 +2,7 @@
 
 #include <JuceHeader.h>
 #include "../WfsParameters.h"
+#include "StoreGuard.h"
 #include "../Parameters/WFSParameterIDs.h"
 #include "../Accessibility/TTSManager.h"
 #include "ChannelSelector.h"
@@ -2484,10 +2485,13 @@ private:
             showStatusMessage(LOC("outputs.messages.selectFolderFirst"));
             return;
         }
-        if (fileManager.saveOutputConfig())
-            showStatusMessage(LOC("outputs.messages.configSaved"));
-        else
-            showStatusMessage(LOC("outputs.messages.error").replace("{error}", fileManager.getLastError()));
+        StoreGuard::storeOrAsk (*this, fileManager, [this, &fileManager]
+        {
+            if (fileManager.saveOutputConfig())
+                showStatusMessage(LOC("outputs.messages.configSaved"));
+            else
+                showStatusMessage(LOC("outputs.messages.error").replace("{error}", fileManager.getLastError()));
+        });
     }
 
     void reloadOutputConfiguration()

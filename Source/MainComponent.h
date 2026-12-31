@@ -166,6 +166,10 @@ public:
         was launched. False for the default session a plain launch starts in. */
     bool isShowOpen() { return parameters.getFileManager().isSystemConfigSynced(); }
 
+    /** The project folder's name in the window's title, and whether its show has
+        been opened: where a store goes is nowhere else on the main screen. */
+    void showProjectInTitle();
+
     /** The single recall-by-name seam: the Inputs tab long-press, the OSC
         address /wfs/input/snapshot/load and a MIDI note all land here.
 
@@ -954,6 +958,10 @@ private:
         order, added and taken out, on states of its own (ChannelOrderSelfTest)
         and then on the live engine, which has to follow. */
     void runChannelOrderSelfTest();
+
+    /** Hidden diagnostic (WFS_TEST_SHOW_FILES=1): what a folder holds after
+        stores and auto-saves, and what opening it gives (ShowFilesSelfTest). */
+    void runShowFilesSelfTest();
 
     /** Hidden diagnostic (WFS_TEST_STEREO_GEOMETRY=1): drives the pure
         WFSStereoImage mapping — no audio device, no GUI, no ValueTree — and
