@@ -1035,7 +1035,7 @@ def main() -> int:
                 # Records larger than the link's send buffer takes at once: none
                 # lost, none out of order, each one whole
                 before = len(peer.records())
-                big = [msg("/x/pad", [("i", i), ("b", bytes([i % 251]) * 1200)]) for i in range(1500)]
+                big = [msg("/x/pad", [("i", i), ("s", chr(48 + i % 75) * 1200)]) for i in range(1500)]
                 fast = common.OSCSender(delay=0.0)
                 for i, datagram in enumerate(big):
                     fast.send_raw(datagram)
@@ -2766,7 +2766,7 @@ def main() -> int:
                     slowest = 0.0
                     took = []
                     for i in range(count):
-                        fast.send_raw(msg("/x/pad", [("i", i), ("b", b"\x55" * 1200)]))
+                        fast.send_raw(msg("/x/pad", [("i", i), ("s", "U" * 1200)]))
                         if i % 40 == 39:
                             time.sleep(0.01)
                         if i % 1500 == 1499:
