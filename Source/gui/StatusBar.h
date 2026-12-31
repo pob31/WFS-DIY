@@ -84,6 +84,13 @@ public:
             area.removeFromRight(sc(10));
         }
 
+        // The audio interface that is gone, while it is
+        if (deviceStrip != nullptr && deviceStrip->isVisible())
+        {
+            deviceStrip->setBounds(area.removeFromRight(juce::jmin(sc(760), area.getWidth() * 70 / 100)));
+            area.removeFromRight(sc(10));
+        }
+
         // Status text on the left
         statusLabel.setBounds(area);
     }
@@ -140,6 +147,15 @@ public:
         resized();
     }
 
+    /** The same for the audio interface that is gone. */
+    void setDeviceStrip(juce::Component* strip)
+    {
+        deviceStrip = strip;
+        if (strip != nullptr)
+            addChildComponent(strip);
+        resized();
+    }
+
     void layOutAgain() { resized(); }
 
     /** "Backup - following", in the colour of how things are; empty hides it. */
@@ -185,6 +201,7 @@ private:
     juce::Label statusLabel;
     juce::Label pairLabel;
     juce::Component::SafePointer<juce::Component> pairStrip;
+    juce::Component::SafePointer<juce::Component> deviceStrip;
 
     DisplayMode currentMode = DisplayMode::Help;
     juce::String currentHelpText;

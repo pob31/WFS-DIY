@@ -356,6 +356,18 @@ MainComponent::MainComponent()
     updateBanner->onDismiss = [this]() { resized(); };
     addChildComponent (updateBanner.get());
 
+    deviceLossStrip = std::make_unique<DeviceLossStrip>();
+    deviceLossStrip->onVisibilityWanted = [this]() { if (statusBar != nullptr) statusBar->layOutAgain(); };
+    deviceLossStrip->onPlayOn = [this]
+    {
+        WFSLogger::getInstance().logWarning ("Audio device: the operator lets the show play on through the output that took the place of "
+                                             + lostDevice.name);
+        lostDevice.playOn = true;
+        substituteHeldSilent = false;
+        showLostDevice();
+    };
+    statusBar->setDeviceStrip (deviceLossStrip.get());
+
     pairBanner = std::make_unique<PairBanner>();
     pairBanner->onVisibilityWanted = [this]() { if (statusBar != nullptr) statusBar->layOutAgain(); };
     pairBanner->onCommand = [this] (Pair::Command command) { pairManager.command (command); };
@@ -850,6 +862,7 @@ MainComponent::MainComponent()
             event.type = SamplerEngine::TouchEvent::NoteOn;
             event.cellIndex = cellIndex;
             event.pressure = 1.0f;
+            event.isPreview = true;
         }
         else
         {
@@ -857,6 +870,8 @@ MainComponent::MainComponent()
         }
         samplerManager->pushTouchEvent (channelIndex, event);
     };
+
+    inputsTab->getSamplerSubTab().isPreviewHeard = [this] { return samplerManager != nullptr && samplerManager->isHeard(); };
 
     // Query callback for playing cell visual feedback
     inputsTab->getSamplerSubTab().getPlayingCellIndex = [this] (int channelIndex) -> int
@@ -18886,6 +18901,11 @@ void MainComponent::changeListenerCallback(juce::ChangeBroadcaster* source)
             // User has successfully selected a device - allow saving from now on
             // This enables saving when user manually selects ASIO after startup failure
             deviceRestoreComplete = true;
+            followAudioDevice();
+
+            // Processing switched on while there was no device to run it on
+            if (processingEnabled && ! audioEngineStarted && getDeviceFormat().usable)
+                startAudioEngine();
 
             // If audio callbacks weren't attached (e.g., startup with no device),
             // try to attach them now
@@ -18905,8 +18925,121 @@ void MainComponent::changeListenerCallback(juce::ChangeBroadcaster* source)
             // Let the patch trees fall back to the no-device policy
             // (cols = max(64, highest patched channel)).
             parameters.updateHardwareChannelCount (0, 0);
+            followAudioDevice();
         }
     }
+}
+
+MainComponent::DeviceFormat MainComponent::getDeviceFormat() const
+{
+    DeviceFormat format;
+    if (auto* device = deviceManager.getCurrentAudioDevice())
+        if (device->getCurrentSampleRate() > 0.0 && device->getCurrentBufferSizeSamples() > 0)
+            format = { true, device->getCurrentSampleRate(), device->getCurrentBufferSizeSamples() };
+    return format;
+}
+
+bool MainComponent::isProcessingHeard()
+{
+    auto* device = deviceManager.getCurrentAudioDevice();
+    return isProcessingActive() && getDeviceFormat().usable && device->isPlaying() && ! substituteHeldSilent;
+}
+
+bool MainComponent::isChosenDeviceOpen (juce::String& chosenType, juce::String& chosenName)
+{
+    // The device manager writes this down when a device is chosen, and not when
+    // it opens the system's default because the chosen one has gone
+    const auto state = deviceManager.createStateXml();
+    if (state == nullptr)
+        return false;
+    chosenType = state->getStringAttribute ("deviceType");
+    chosenName = state->getStringAttribute ("audioOutputDeviceName", state->getStringAttribute ("audioDeviceName"));
+    const bool byInput = chosenName.isEmpty();
+    if (byInput)
+        chosenName = state->getStringAttribute ("audioInputDeviceName");
+
+    const auto setup = deviceManager.getAudioDeviceSetup();
+    return deviceManager.getCurrentAudioDevice() != nullptr && chosenName.isNotEmpty()
+        && deviceManager.getCurrentAudioDeviceType() == chosenType
+        && (byInput ? setup.inputDeviceName : setup.outputDeviceName) == chosenName;
+}
+
+void MainComponent::followAudioDevice()
+{
+    juce::String type, name;
+    if (isChosenDeviceOpen (type, name))
+    {
+        chosenDeviceWasOpen = true;
+        substituteHeldSilent = false;
+        if (lostDevice.name.isNotEmpty())
+        {
+            WFSLogger::getInstance().logInfo ("Audio device: " + name + " is open" + (name == lostDevice.name ? " again" : "")
+                                              + (isProcessingActive() ? ", the show plays on it" : ""));
+            if (statusBar != nullptr)
+                statusBar->showTemporaryMessage (LOC ("audioPatch.deviceLost.back").replace ("{device}", name), 6000);
+            lostDevice = {};
+            showLostDevice();
+        }
+        return;
+    }
+
+    if (! chosenDeviceWasOpen || name.isEmpty())
+        return;     // never had it this session: openSavedAudioDevice looks after that
+
+    if (lostDevice.name != name || lostDevice.type != type)
+    {
+        lostDevice = {};
+        lostDevice.type = type;
+        lostDevice.name = name;
+        lostDevice.state = deviceManager.createStateXml();
+        WFSLogger::getInstance().logWarning ("Audio device: " + name + " has gone. "
+                                             + (deviceManager.getCurrentAudioDevice() != nullptr
+                                                    ? "The system opened " + deviceManager.getAudioDeviceSetup().outputDeviceName
+                                                          + " in its place, which is held silent until the interface is back or the operator agrees to it"
+                                                    : juce::String ("No other output is open")));
+    }
+
+    // Silent already, from prepareToPlay(): this message comes a moment after
+    // the substitute has started
+    substituteHeldSilent = ! lostDevice.playOn && deviceManager.getCurrentAudioDevice() != nullptr;
+    showLostDevice();
+
+    // This change may be the list saying that it is there again
+    juce::MessageManager::callAsync ([safe = juce::Component::SafePointer<MainComponent> (this)]
+    {
+        if (safe != nullptr)
+            safe->reopenLostDevice();
+    });
+}
+
+void MainComponent::showLostDevice()
+{
+    if (deviceLossStrip != nullptr)
+        deviceLossStrip->show (lostDevice.name,
+                               deviceManager.getCurrentAudioDevice() != nullptr ? deviceManager.getAudioDeviceSetup().outputDeviceName : juce::String(),
+                               lostDevice.playOn);
+}
+
+bool MainComponent::reopenLostDevice()
+{
+    if (lostDevice.name.isEmpty() || lostDevice.state == nullptr)
+        return false;
+
+    for (auto* type : deviceManager.getAvailableDeviceTypes())
+        if (type != nullptr && type->getTypeName() == lostDevice.type
+            && (type->getDeviceNames (false).contains (lostDevice.name) || type->getDeviceNames (true).contains (lostDevice.name)))
+        {
+            WFSLogger::getInstance().logInfo ("Audio device: " + lostDevice.name + " is there again, opening it as it was");
+
+            // From the state, not by the name: at the rate and the block size
+            // of the show, which openNamedDevice would leave to the device
+            const juce::XmlElement state (*lostDevice.state);
+            const auto error = deviceHost.restoreFromXml (&state, false);
+            if (error.isNotEmpty())
+                WFSLogger::getInstance().logWarning ("Audio device: " + lostDevice.name + " did not open: " + error);
+            return true;
+        }
+    return false;
 }
 
 void MainComponent::logAudioDeviceListChanges()
@@ -19364,7 +19497,7 @@ void MainComponent::stopProcessingForConfigurationChange()
 
     if (reverbEngine)
         reverbEngine->stopProcessing();
-    clearReverbTails();
+    clearHeldSound();
 
     if (binauralWorkerWasRunning)
         binauralProcessor->startProcessing();
@@ -19999,6 +20132,16 @@ void MainComponent::meterRenderSourceInputs (int startSample, int numSamples) no
             sumSquares += v * v;
         }
 
+        // One sample that is not a number, from a program on a virtual device or
+        // a float file in a sampler cell, stays in the filter of every speaker
+        // for good. The block goes, before anything has read it.
+        if (! std::isfinite (sumSquares))
+        {
+            patchedInputBuffer.clear (src, startSample, numSamples);
+            maxAbs = sumSquares = 0.0f;
+            nonFiniteSource.store (src, std::memory_order_relaxed);
+        }
+
         levelMeteringManager->pushRenderSourceBlockLevels (
             src, maxAbs, sumSquares / (float) numSamples, decay);
     }
@@ -20226,12 +20369,29 @@ void MainComponent::applyOutputPatch(const juce::AudioSourceChannelInfo& bufferT
     }
 }
 
-void MainComponent::clearReverbTails()
+void MainComponent::clearHeldSound()
 {
     // What was playing when processing stopped, however long ago, came out of the
-    // speakers at nearly its old level at the next start: the reverb's own state,
-    // and up to a second in the delay lines before and after it.
+    // speakers at nearly its old level at the next start: the direct sound in the
+    // delay lines, the effects' last block, the reverb's own state, and up to a
+    // second in the delay lines before and after it.
     const ScopedAudioStructureChange structureChange (*this);   // the callback reads these
+
+    if (getDeviceFormat().usable)
+    {
+        if (currentAlgorithm == ProcessingAlgorithm::InputBuffer)
+            inputAlgorithm.clearHistory();
+        else if (currentAlgorithm == ProcessingAlgorithm::OutputBuffer)
+            outputAlgorithm.clearHistory();
+#if WFS_GPU_NATIVE
+        else if (currentAlgorithm == ProcessingAlgorithm::NativeGpuWfs)
+            nativeGpuAlgorithm.clearHistory();
+        else if (currentAlgorithm == ProcessingAlgorithm::NativeGpuOutputBuffer)
+            nativeGpuOutputAlgorithm.clearHistory();
+#endif
+    }
+    if (effectsHost)
+        effectsHost->forgetReturns();
 
     if (reverbEngine)
         reverbEngine->reset();
@@ -20276,7 +20436,16 @@ void MainComponent::handleProcessingChange(bool enabled)
             testSignalGenerator->reset();
     }
 
-    if (processingEnabled && !audioEngineStarted)
+    if (processingEnabled && ! getDeviceFormat().usable)
+    {
+        // The request stays on: the engine starts when a device opens
+        // (changeListenerCallback, prepareToPlay), and the other machine of a
+        // pair does not take this for a stop
+        WFSLogger::getInstance().logWarning ("Processing is on and there is no audio device to run it on: it starts when one opens");
+        if (statusBar != nullptr)
+            statusBar->showTemporaryMessage (LOC ("audioPatch.deviceLost.startWaits"), 8000);
+    }
+    else if (processingEnabled && !audioEngineStarted)
     {
         // Start audio engine on first activation
         startAudioEngine();
@@ -20337,7 +20506,7 @@ void MainComponent::handleProcessingChange(bool enabled)
         // Stop reverb engine thread to save CPU
         if (reverbEngine)
             reverbEngine->stopProcessing();
-        clearReverbTails();
+        clearHeldSound();
 
         // The effects engine stays prepared (the rings persist) but stops being
         // notified; clear it so a tail frozen at the stop does not resume stale
@@ -20488,8 +20657,7 @@ void MainComponent::handleChannelCountChange()
     followEffectOrder (true);
 
     {
-        auto* device = deviceManager.getCurrentAudioDevice();
-        double sr = device ? device->getCurrentSampleRate() : 48000.0;
+        const double sr = getDeviceFormat().sampleRate;
         resizeOutputAttenuation(numOutputChannels, sr);
         resizeReverbAttenuation(reverbs, sr);
     }
@@ -20586,10 +20754,9 @@ void MainComponent::handleChannelCountChange()
     if (binauralProcessor)
     {
         binauralProcessor->stopProcessing();
-        auto* device = deviceManager.getCurrentAudioDevice();
-        double sr = device ? device->getCurrentSampleRate() : 48000.0;
-        int bs = device ? device->getCurrentBufferSizeSamples() : 512;
+        const auto [usable, sr, bs] = getDeviceFormat();
         binauralProcessor->prepareToPlay(sr, bs, numRenderSources);
+        juce::ignoreUnused (usable);
         // The reverb count is one of the counts that may have moved. The taps
         // used to be built only on a device start, which at launch comes before
         // the project opens: headphones got no Reverb-tab reverb at all.
@@ -22648,7 +22815,9 @@ void MainComponent::setupSharedInputFeed (int blockSize, double sampleRate)
     }
 
     // Wire binaural processor to shared input buffers (reads directly, no push needed)
-    if (binauralProcessor && ! sharedInputBuffers.empty())
+    // While processing runs only: stopped, the callback feeds the headphones
+    // through rings of their own, and nobody would write these
+    if (binauralProcessor && processingEnabled && ! sharedInputBuffers.empty())
         binauralProcessor->setSharedInputBuffers (sharedInputBuffers);
 
     // Start the effects engine: the chains run off the audio callback on their
@@ -22666,6 +22835,11 @@ void MainComponent::setupSharedInputFeed (int blockSize, double sampleRate)
                                       numEffects, sharedInputBuffers))
             {
                 effectsHost->setFeedMatrices (*calculationEngine, numRenderSources);
+                // Before the first batch: the chains ran on their defaults until
+                // the next tick, a muted channel was heard, the others without
+                // their effects
+                if (juce::MessageManager::getInstance()->isThisTheMessageThread())
+                    effectsHost->publishDirty();
                 effectsHost->startRealtimeThread (juce::Thread::RealtimeOptions{}
                                                       .withApproximateAudioProcessingTime (blockSize, sampleRate));
             }
@@ -22709,6 +22883,11 @@ void MainComponent::startAudioEngine()
     {
         WFSLogger::getInstance().logWarning ("startAudioEngine: no audio device available");
         DBG("ERROR: No audio device available!");
+        return;
+    }
+    if (! getDeviceFormat().usable)
+    {
+        WFSLogger::getInstance().logWarning ("startAudioEngine: " + device->getName() + " says 0 Hz or a block of 0, and is not used");
         return;
     }
 
@@ -23122,6 +23301,16 @@ void MainComponent::prepareToPlay (int samplesPerBlockExpected, double sampleRat
     // Separate time constants: delays need slower smoothing to avoid Doppler artifacts
     // on fast position changes; levels can change faster without audible issues.
     double callbackIntervalSec = samplesPerBlockExpected / sampleRate;
+    // The count of a device that has just opened starts at 0 again
+    if (auto* device = deviceManager.getCurrentAudioDevice())
+        lastXRunCount = device->getXRunCount();
+
+    // Not the interface the operator chose, which was open before: the system has
+    // put its own output in its place. Silent from its first block; the message
+    // that says so comes later (followAudioDevice).
+    if (juce::String type, name; chosenDeviceWasOpen && ! isChosenDeviceOpen (type, name) && name.isNotEmpty() && ! lostDevice.playOn)
+        substituteHeldSilent = true;
+
     delaySmoothingFactor = static_cast<float>(1.0 - std::exp(-callbackIntervalSec / 0.100));  // 100ms
     levelSmoothingFactor = static_cast<float>(1.0 - std::exp(-callbackIntervalSec / 0.050));  // 50ms
 
@@ -23156,6 +23345,17 @@ void MainComponent::getNextAudioBlock (const juce::AudioSourceChannelInfo& buffe
         return;
     }
     audioBlocksProcessed.fetch_add (1, std::memory_order_relaxed);
+
+    // Silence after sound ends in denormals, in every recursive filter of this
+    // callback (the shelves of the reverb returns, the speakers' EQ)
+    const juce::ScopedNoDenormals noDenormals;
+
+    // Whatever is rendered below, by whichever branch
+    const juce::ScopeGuard substitute { [this, &bufferToFill]
+    {
+        if (substituteHeldSilent.load (std::memory_order_relaxed))
+            bufferToFill.clearActiveBufferRegion();
+    } };
 
     // Xrun detection (lock-free, deferred logging)
     if (auto* device = deviceManager.getCurrentAudioDevice())
@@ -23321,11 +23521,18 @@ void MainComponent::getNextAudioBlock (const juce::AudioSourceChannelInfo& buffe
         if (processingEnabled)
         {
             int matrixSize = numRenderSources * numOutputChannels;
+            // A fade to 0 ends there. By itself it stops at the smallest number
+            // there is, and a muted route went on being rendered.
+            constexpr float silent = 1.0e-6f;
             for (int i = 0; i < matrixSize; ++i)
             {
                 delayTimesMs[i] += (targetDelayTimesMs[i] - delayTimesMs[i]) * delaySmoothingFactor;
                 levels[i] += (targetLevels[i] - levels[i]) * levelSmoothingFactor;
                 frLevels[i] += (targetFRLevels[i] - frLevels[i]) * levelSmoothingFactor;
+                if (levels[i] < silent && targetLevels[i] == 0.0f)
+                    levels[i] = 0.0f;
+                if (frLevels[i] < silent && targetFRLevels[i] == 0.0f)
+                    frLevels[i] = 0.0f;
 
                 // A value gone non-finite never came back: the ramp from a
                 // NaN stays NaN. The calculation engine no longer publishes
@@ -23769,6 +23976,11 @@ void MainComponent::saveSettings()
     props.setValue("numInputChannels", numInputChannels);
     props.setValue("numOutputChannels", numOutputChannels);
 
+    // With the interface gone, the one it is about is still the operator's
+    // choice, not the output the system opened in its place: saved, that one was
+    // opened without a word at the next launch, and the interface forgotten
+    const bool lost = lostDevice.name.isNotEmpty();
+
     // Save full audio device state as XML for fast restoration on next startup
     // This allows JUCE to restore the exact device configuration without full enumeration
     if (auto xml = deviceManager.createStateXml())
@@ -23777,11 +23989,13 @@ void MainComponent::saveSettings()
     }
 
     // Also save type/name for logging and fallback purposes
-    juce::String currentDeviceType = deviceManager.getCurrentAudioDeviceType();
+    juce::String currentDeviceType = lost ? lostDevice.type : deviceManager.getCurrentAudioDeviceType();
     if (currentDeviceType.isNotEmpty())
         props.setValue("audioDeviceType", currentDeviceType);
 
-    if (auto* device = deviceManager.getCurrentAudioDevice())
+    if (lost)
+        props.setValue("audioDeviceName", lostDevice.name);
+    else if (auto* device = deviceManager.getCurrentAudioDevice())
     {
         juce::String deviceName = device->getName();
         if (deviceName.isNotEmpty())
@@ -24516,7 +24730,7 @@ void MainComponent::timerCallback()
                 // with the device closed), so refuse instead — the enable is
                 // retried every tick and succeeds once a device is running.
                 auto* device = deviceManager.getCurrentAudioDevice();
-                if (device == nullptr)
+                if (device == nullptr || ! getDeviceFormat().usable)
                 {
                     if (!binauralNoDeviceWarned)
                     {
@@ -25205,7 +25419,36 @@ void MainComponent::timerCallback()
 
     // Check for device changes every 200 ticks (once per second) to avoid overhead
     // Only save after device restoration is complete to avoid saving fallback device
-    if (deviceRestoreComplete && timerTicksSinceLastRandom % 200 == 0)
+    if (timerTicksSinceLastRandom % 200 == 0)
+    {
+        if (const int source = nonFiniteSource.exchange (-1); source >= 0)
+        {
+            static int saidFor = -1;
+            if (std::exchange (saidFor, source) != source)
+                WFSLogger::getInstance().logWarning ("Input " + (source < numInputChannels ? juce::String (parameters.getValueTreeState().getInputChannelNumber (source))
+                                                                                          : "source " + juce::String (source + 1))
+                                                     + " sent samples that are not numbers; those blocks are left out");
+        }
+
+        // An interface that is gone: the types that say nothing when a device
+        // comes back are looked through again
+        if (lostDevice.name.isNotEmpty() && --lostDevice.secondsToNextLook <= 0)
+        {
+            lostDevice.secondsToNextLook = 5;
+            if (! lostDevice.type.startsWith ("Windows Audio") && lostDevice.type != "CoreAudio")
+                for (auto* type : deviceManager.getAvailableDeviceTypes())
+                    if (type != nullptr && type->getTypeName() == lostDevice.type)
+                        type->scanForDevices();
+            reopenLostDevice();
+        }
+    }
+
+    // What the sampler engines are given is heard, or refused
+    if (samplerManager != nullptr)
+        samplerManager->setHeard (getDeviceFormat().usable
+                                  && (isProcessingActive() || (binauralProcessor != nullptr && binauralProcessor->isEnabled())));
+
+    if (deviceRestoreComplete && lostDevice.name.isEmpty() && timerTicksSinceLastRandom % 200 == 0)
     {
         juce::String currentDeviceType = deviceManager.getCurrentAudioDeviceType();
         juce::String currentDeviceName;

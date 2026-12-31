@@ -236,11 +236,27 @@ public:
     }
 
     //==========================================================================
+    /** Whether the audio callback runs the engines: processing or the headphones
+        are on. While it does not, a pad or a preview would wait in the queue and
+        play on the PA at the next start, and a note under way would go on from
+        where it stopped. So nothing is taken meanwhile, and what is there ends.
+        Message thread. */
+    void setHeard (bool shouldBeHeard)
+    {
+        if (heard.exchange (shouldBeHeard) == shouldBeHeard || shouldBeHeard)
+            return;
+        for (int ch = 0; ch < getNumChannels(); ++ch)
+            engines[static_cast<size_t> (ch)]->requestReset();
+    }
+
+    bool isHeard() const noexcept { return heard.load(); }
+
+    //==========================================================================
     /** Trigger the next cell from the active set for a channel (message thread) */
     bool triggerNextCell (int channelIndex, float pressure)
     {
         auto idx = static_cast<size_t> (channelIndex);
-        if (! has (idx))
+        if (! has (idx) || ! isHeard())
             return false;
 
         int cellIdx = engines[idx]->getNextCellFromSet();
@@ -262,7 +278,7 @@ public:
     bool releaseChannel (int channelIndex)
     {
         auto idx = static_cast<size_t> (channelIndex);
-        if (! has (idx))
+        if (! has (idx) || ! isHeard())
             return false;
 
         // The engine clears the position override itself when the note's
@@ -279,7 +295,7 @@ public:
     bool pushTouchEvent (int channelIndex, const SamplerEngine::TouchEvent& event)
     {
         auto idx = static_cast<size_t> (channelIndex);
-        if (! has (idx))
+        if (! has (idx) || ! isHeard())
             return false;
 
         return engines[idx]->pushEvent (event);
@@ -290,7 +306,7 @@ public:
     void updatePosition (int channelIndex, float scaledDx, float scaledDy)
     {
         auto idx = static_cast<size_t> (channelIndex);
-        if (has (idx))
+        if (has (idx) && isHeard())
         {
             SamplerEngine::TouchEvent event;
             event.type = SamplerEngine::TouchEvent::XYMove;
@@ -310,7 +326,7 @@ public:
 
         // A deactivated channel is no longer processed, so its engine never
         // ends the note: its override must not hold the input.
-        if (! engines[idx]->active)
+        if (! engines[idx]->active || ! isHeard())
             return false;
 
         if (! engines[idx]->hasPositionOverride())
@@ -327,7 +343,7 @@ public:
     bool isChannelPlaying (int channelIndex) const
     {
         auto idx = static_cast<size_t> (channelIndex);
-        if (! has (idx) || ! isChannelActive (channelIndex))
+        if (! has (idx) || ! isChannelActive (channelIndex) || ! isHeard())
             return false;
         return engines[idx]->isPlaying();
     }
@@ -366,6 +382,7 @@ public:
     }
 
 private:
+    std::atomic<bool> heard { true };
     double currentSampleRate = 44100.0;
     int currentBlockSize = 512;
 

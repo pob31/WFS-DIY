@@ -300,7 +300,7 @@ def main() -> int:
                 run = Launch(exe, ["--unattended"], common.fixture_wfs(project),
                              {"WFS_TEST_AUDIO_DEVICE_LATE": "2", "WFS_TEST_AUTOSTART_PROCESSING": "1"},
                              ["Starting audio engine:"], 60.0, force_close=True)
-                refused = run.text.find("startAudioEngine: no audio device available")
+                refused = run.text.find("there is no audio device to run it on")
                 opened = run.text.find("opened at try 3")
                 started = run.text.find("Starting audio engine:")
                 check(refused >= 0, "late-processing: processing asked for with no device does not start the engine")

@@ -45,6 +45,9 @@ public:
     /** Callback to trigger preview playback: (channelIndex, cellIndex, noteOn) */
     std::function<void (int, int, bool)> onPreviewCell;
 
+    /** Whether anything would be heard of a preview; absent, yes. */
+    std::function<bool()> isPreviewHeard;
+
     /** Query callback: returns the cell index currently playing on a channel (-1 if none) */
     std::function<int (int channelIndex)> getPlayingCellIndex;
 
@@ -653,8 +656,16 @@ public:
             playingCell = getPlayingCellIndex (currentChannel);
 
         // Auto-stop preview when playback ends
-        if (previewingCellIndex >= 0 && playingCell < 0 && playEndTime == 0)
+        // (once it has been seen: the note starts with the next audio block, and
+        // this timer can be there first. One that never starts is given up, with
+        // its note-off, or it would play whenever it could)
+        if (previewingCellIndex >= 0 && playingCell >= 0)
+            previewSeenPlaying = true;
+        if (previewingCellIndex >= 0 && playingCell < 0 && playEndTime == 0
+            && (previewSeenPlaying || juce::Time::getMillisecondCounter() - previewStartedMs > 500))
         {
+            if (! previewSeenPlaying && onPreviewCell)
+                onPreviewCell (currentChannel, previewingCellIndex, false);
             previewingCellIndex = -1;
             previewButton.setButtonText (LOC ("sampler.cell.preview"));
         }
@@ -1344,12 +1355,21 @@ private:
         }
         else
         {
+            if (isPreviewHeard && ! isPreviewHeard())
+            {
+                if (statusBar != nullptr)
+                    statusBar->showTemporaryMessage (LOC ("sampler.messages.previewNotHeard"), 5000);
+                return;
+            }
+
             // Stop any previous preview
             if (previewingCellIndex >= 0)
                 onPreviewCell (currentChannel, previewingCellIndex, false);
 
             // Start new preview
             previewingCellIndex = idx;
+            previewSeenPlaying = false;
+            previewStartedMs = juce::Time::getMillisecondCounter();
             onPreviewCell (currentChannel, idx, true);
             previewButton.setButtonText (LOC ("sampler.cell.previewStop"));
             startPlaybackMonitor();
@@ -1885,6 +1905,8 @@ private:
     std::vector<int> selectedCells;
     int activeSetIndex = 0;
     int previewingCellIndex = -1;
+    bool previewSeenPlaying = false;
+    juce::uint32 previewStartedMs = 0;
     int lastPlayingCell = -1;
     juce::int64 playEndTime = 0;
 

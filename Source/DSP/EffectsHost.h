@@ -341,6 +341,9 @@ public:
         source, so a block or two may drop - it is an emergency button). */
     void requestClear (int fx = -1) noexcept { engine.requestClear (fx); }
 
+    /** What a stop left in the return rings goes; the callback held out. */
+    void forgetReturns() noexcept { engine.forgetReturns(); }
+
     void setLoopGuardEnabled (bool enabled) noexcept
     {
         if (isPrepared())

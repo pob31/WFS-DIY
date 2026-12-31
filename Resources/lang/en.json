@@ -685,6 +685,14 @@
   },
 
   "audioPatch": {
+    "deviceLost": {
+      "silent": "{device} is gone. The output is silent until it is back; {substitute} took its place.",
+      "nothing": "{device} is gone, and no other output is open. The sound comes back with it.",
+      "playingOn": "{device} is gone. The show plays on {substitute} until it is back.",
+      "playOn": "Play on here",
+      "back": "{device} is back.",
+      "startWaits": "Processing is on, but no audio device is open. It starts when one opens."
+    },
     "windowTitle": "Audio Interface and Patching",
 
     "labels": {
@@ -2953,6 +2961,9 @@
   },
 
   "sampler": {
+    "messages": {
+      "previewNotHeard": "Nothing would be heard: start processing or the binaural renderer first."
+    },
     "placeholder": "Sampler — coming soon",
     "section": {
       "cell": "CELL PROPERTIES",

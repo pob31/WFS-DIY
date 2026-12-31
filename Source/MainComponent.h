@@ -46,6 +46,7 @@
 #include "gui/UpdateBanner.h"
 #include "gui/SystemConfigTab.h"
 #include "gui/NetworkTab.h"
+#include "gui/DeviceLossStrip.h"
 #include "gui/OutputsTab.h"
 #include "gui/InputsTab.h"
 #include "gui/snapshots/SnapshotSession.h"
@@ -155,6 +156,10 @@ public:
 
     // Processing state query (for quit confirmation)
     bool isProcessingActive() const { return processingEnabled && audioEngineStarted; }
+
+    /** Processing, and something to hear of it: a device that plays, and not a
+        substitute held silent (what the other machine of a pair has to know). */
+    bool isProcessingHeard();
 
     /** Open a project from its folder (auto-loads config). `unattended`: nobody
         asked for this just now (a launch that opens the last show, or one
@@ -283,6 +288,31 @@ private:
     std::unique_ptr<GettingStartedWizard> gettingStartedWizard;
     std::unique_ptr<UpdateBanner> updateBanner;
     std::unique_ptr<PairBanner> pairBanner;     // a main + backup pair with something to say
+    std::unique_ptr<DeviceLossStrip> deviceLossStrip;
+
+    // The audio interface the operator chose, as the device manager keeps it,
+    // while another output, or none, is open in its place
+    struct LostDevice
+    {
+        juce::String type, name;            // empty: nothing is lost
+        std::unique_ptr<juce::XmlElement> state;
+        bool playOn = false;                // the operator agreed to the substitute
+        int secondsToNextLook = 0;
+    };
+    LostDevice lostDevice;
+    bool chosenDeviceWasOpen = false;
+    std::atomic<bool> substituteHeldSilent { false };
+
+    /** The device's rate and block size; of one that is not there, or that says
+        0 (a JACK server that has gone), 48 kHz and 512. */
+    struct DeviceFormat { bool usable = false; double sampleRate = 48000.0; int blockSize = 512; };
+    DeviceFormat getDeviceFormat() const;
+
+    bool isChosenDeviceOpen (juce::String& chosenType, juce::String& chosenName);
+    void followAudioDevice();               // after every change of the device or of the list
+    void showLostDevice();
+    bool reopenLostDevice();                // true when it was there to be opened
+    std::atomic<int> nonFiniteSource { -1 };    // a render source that sent NaN or infinity, for the log
 
     /** What the pair says of itself, to the banner, the status bar and the Network tab. */
     void showPairStatus();
@@ -1124,8 +1154,9 @@ private:
     // Handlers for callbacks from System Config tab
     void handleProcessingChange(bool enabled);
 
-    /** Silence what the reverb path still holds, once processing has stopped. */
-    void clearReverbTails();
+    /** Silence what the delay lines, the rings and the reverb still hold, once
+        processing has stopped. */
+    void clearHeldSound();
 
     /** The one funnel every structural channel edit reaches - add, remove,
         move, type flip, count edit, config load. It reads all four channel
