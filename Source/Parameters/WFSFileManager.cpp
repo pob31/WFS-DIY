@@ -4507,6 +4507,10 @@ bool WFSFileManager::applyInputsSection (const juce::ValueTree& inputsTree)
         // reads the order to pick each shared cluster's reference member.
         flushPendingClusterOrders();
 
+        // From here on a row belongs to its node, also in a show whose
+        // system.xml says nothing of its channels
+        inputRowsFollowChannels = true;
+
         return true;
     }
     return false;

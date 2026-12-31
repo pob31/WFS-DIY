@@ -2467,7 +2467,13 @@ void OSCManager::dispatchIngestedItem(const juce::MemoryBlock& data,
 
         if (dataSize >= 8 && std::memcmp(dataPtr, "#bundle", 7) == 0)
         {
-            auto bundle = OSCParser::parseBundle(dataPtr, dataSize, pos);
+            juce::StringArray unread;
+            auto bundle = OSCParser::parseBundle(dataPtr, dataSize, pos, 0, &unread);
+            for (const auto& address : unread)
+            {
+                ++parseErrors;
+                sayOnceOf(address, "in a bundle from " + senderIP + ", does not read as OSC: left out, the rest of the bundle is taken");
+            }
             handleIncomingBundle(bundle, senderIP, port, transport);
         }
         else
@@ -2515,10 +2521,11 @@ void OSCManager::handleIncomingMessage(const juce::OSCMessage& message,
     // jlimit asserts (e.g. NaN stageWidth -> NaN constraint bounds).
     {
         juce::String rejectReason;
-        if (! OSCMessageRouter::hasOnlyFiniteFloats(message, rejectReason))
+        if (! OSCMessageRouter::hasOnlyUsableValues(message, rejectReason))
         {
             logger.logRejected(message.getAddressPattern().toString(),
                               senderIP, port, transport, rejectReason);
+            sayOnceOf(message.getAddressPattern().toString(), rejectReason);
             return;
         }
     }
@@ -2809,9 +2816,10 @@ void OSCManager::handleIncomingBundle(const juce::OSCBundle& bundle,
             // Reject NaN/Inf floats before dispatch (matches handleIncomingMessage).
             {
                 juce::String rejectReason;
-                if (! OSCMessageRouter::hasOnlyFiniteFloats(message, rejectReason))
+                if (! OSCMessageRouter::hasOnlyUsableValues(message, rejectReason))
                 {
                     logger.logRejected(address, senderIP, port, transport, rejectReason);
+                    sayOnceOf(address, rejectReason);
                     continue;
                 }
             }
@@ -3470,8 +3478,13 @@ void OSCManager::refuseIncomplete(const juce::OSCMessage& message, const juce::S
 {
     ++parseErrors;
     const auto address = message.getAddressPattern().toString();
-    if (incompleteSaid.size() < 256 && incompleteSaid.insert(address).second)
-        logRefusalToSession(address, address + " needs " + needs + ": nothing is done (said once)");
+    sayOnceOf(address, address + " needs " + needs + ": nothing is done");
+}
+
+void OSCManager::sayOnceOf(const juce::String& address, const juce::String& what)
+{
+    if (incompleteSaid.size() < 256 && incompleteSaid.insert(address + "|" + what).second)
+        logRefusalToSession(address, what + " (said once)");
 }
 
 int OSCManager::resolveExternalEffectSlot(int effectNumber)
@@ -3580,6 +3593,8 @@ void OSCManager::handleStandardOSCMessage(const juce::OSCMessage& message,
                 return;
             }
             const float newValue = OSCMessageRouter::extractFloatLenient(message[1]);
+            if (message.size() >= 3)
+                sayOnceOf(address, paramName + " has no fade: it goes there at once, and the fade time is ignored");
             // channelId is a permanent channel NUMBER; the list may have gaps
             // after deletions, so resolve through the state (never id - 1).
             int channelIndex = resolveExternalInputSlot(channelId);
@@ -3783,8 +3798,11 @@ void OSCManager::handleStandardOSCMessage(const juce::OSCMessage& message,
             // A trailing numeric arg was sent for a parameter that is not
             // fade-capable — tell the user instead of silently jumping.
             if (parsed.rampArgIgnored)
+            {
                 logger.logText ("Fade time ignored: " + parsed.paramId.toString()
                                 + " is not fade-capable (see WFS-UI_input.csv)");
+                sayOnceOf (address, parsed.paramId.toString() + " has no fade: it goes there at once, and the fade time is ignored");
+            }
 
             // The per-output mute list: every message applies, in order. The
             // coalescer below keeps only the newest value per param+channel,
@@ -3936,6 +3954,7 @@ void OSCManager::handleStandardOSCMessage(const juce::OSCMessage& message,
         if (parsed.valid)
         {
             int channelIndex = parsed.channelId - 1;
+            notedSlot (juce::isPositiveAndBelow (channelIndex, state.getNumReverbChannels()) ? channelIndex : -1, "reverb", parsed.channelId);
             if (parsed.paramId == WFSParameterIDs::reverbMuteMacro)
             {
                 queueMuteMacro (parsed.paramId, channelIndex, parsed.value, senderIP);
@@ -7713,7 +7732,8 @@ OSCManager::QLabExport OSCManager::exportToQLab (const QLabCueSequence& sequence
         catch (const juce::OSCFormatError&) {}
     });
 
-    if (!replyReceiver.connect (DEFAULT_QLAB_REPLY_PORT))
+    const bool hearsReplies = replyReceiver.connect (DEFAULT_QLAB_REPLY_PORT);
+    if (! hearsReplies)
     {
         DBG ("OSCManager::sendToQLab - failed to bind reply listener on port "
              << DEFAULT_QLAB_REPLY_PORT);
@@ -7781,8 +7801,9 @@ OSCManager::QLabExport OSCManager::exportToQLab (const QLabCueSequence& sequence
             sendMsg (msg);
 
         // A cue on its own, without a group, asks nothing of QLab: whether it is
-        // there at all is asked once
-        if (groupUID.isEmpty() && cueIndex == 0 && queryUniqueID().isEmpty())
+        // there at all is asked once. Not when another program holds the port the
+        // answer comes to: it is sent, and nobody can say more.
+        if (groupUID.isEmpty() && cueIndex == 0 && hearsReplies && queryUniqueID().isEmpty())
         {
             answered = false;
             break;

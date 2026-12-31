@@ -36,7 +36,9 @@ namespace Pair
 class Link : private juce::Thread
 {
 public:
-    static constexpr int protocolVersion = 1;
+    // 2 since beta 79: the two count other properties as the show's than beta 78
+    // did (the sampler's pads, the UI part, the ports), and would never be in step
+    static constexpr int protocolVersion = 2;
     static constexpr int defaultPort = 8002;
     static constexpr int maxFrameBytes = 4 << 20;      // a snapshot's file, packed, is the largest thing sent
 

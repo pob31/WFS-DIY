@@ -22,6 +22,7 @@
 #include "SelfTests/ChannelOrderSelfTest.h"
 #include "SelfTests/ShowFilesSelfTest.h"
 #include "SelfTests/PairSelfTest.h"
+#include "SelfTests/FakeAudioDevices.h"
 #include <numeric>
 #include <deque>
 #include "Helpers/CoordinateConverter.h"
@@ -3681,6 +3682,17 @@ MainComponent::MainComponent()
         });
     }
 
+    // Hidden diagnostic: WFS_TEST_DEVICE_LOSS=1 takes the audio interface away.
+    // After the launch has opened its own.
+    if (std::getenv ("WFS_TEST_DEVICE_LOSS") != nullptr)
+    {
+        juce::Timer::callAfterDelay (4000, [safe = juce::Component::SafePointer<MainComponent> (this)]
+        {
+            if (safe != nullptr)
+                safe->runDeviceLossSelfTest();
+        });
+    }
+
     // Hidden diagnostic: WFS_TEST_TOUCH_INJECT=1 drives two injected touch
     // fingers across the Map, 8 s after launch so the window is on screen.
     if (std::getenv("WFS_TEST_TOUCH_INJECT") != nullptr)
@@ -6879,10 +6891,10 @@ void MainComponent::runValueGatesSelfTest()
                 used.add (juce::String (juce::StringArray::fromTokens (rows[r], ",", "").indexOf ("1") + 1));   // 0: unpatched
             return used.joinIntoString (" ");
         };
-        const auto grow = [&] (juce::StringArray rows, int count, int binaural)
+        const auto grow = [&] (juce::StringArray rows, int count, int binaural, int open = 0)
         {
             const int before = rows.size();
-            OutputAutoPatch::growRows (rows, count, hardware, binaural);
+            OutputAutoPatch::growRows (rows, count, hardware, binaural, open);
             return columns (rows, before);
         };
 
@@ -6898,6 +6910,10 @@ void MainComponent::runValueGatesSelfTest()
         check (got == "7 8 9", "G19: the headphones on 5-6 are left alone (got " + got + ")");
         got = grow (patchTo (0, 63), 66, -1);
         check (got == "64 0 0", "G19: with none left, unpatched (got " + got + ")");
+        got = grow (patchTo (4, 4), 6, -1, 8);
+        check (got == "1 2", "G19: 1-4 on 5-8 of an interface with 8, its free ones first (got " + got + ")");
+        got = grow (patchTo (8, 8), 11, -1, 2);
+        check (got == "17 18 19", "G19: 1-8 on 9-16, on a laptop with 2: the show's own offset (got " + got + ")");
     }
 
     // G14: re-audit A1. A sampler switched on or a set chosen by OSC, MCP, a
@@ -6967,6 +6983,24 @@ void MainComponent::runValueGatesSelfTest()
             handleConfigReloaded ([] (int) { return true; });
             check (std::abs (positionX() + 4.0f) < 1.0e-4f, "G14 audio-R7: a cue with another set alone moves it there (got x = "
                                                                 + juce::String (positionX(), 3) + ")");
+
+            // An undo of a set's cue: the input goes back to where it was moved
+            // to, not to the place of the set it is back on
+            {
+                const auto domain = vts.getActiveDomain();
+                vts.setActiveDomain (UndoDomain::Input);
+                vts.setParameter (inputPositionX, 2.5f, slot);
+                vts.beginUndoTransaction ("G14 set");
+                vts.setParameter (inputSamplerActiveSet, firstNew, slot);
+                drainSamplerSync();
+                const float moved = positionX();
+                vts.undo();
+                drainSamplerSync();
+                check (std::abs (moved - 3.0f) < 1.0e-4f && std::abs (positionX() - 2.5f) < 1.0e-4f,
+                       "G14: an undone set puts the input back where it was (went to x = " + juce::String (moved, 3)
+                           + ", back at " + juce::String (positionX(), 3) + ")");
+                vts.setActiveDomain (domain);
+            }
 
             vts.setParameter (inputSamplerActive, 0, slot);
             drainSamplerSync();
@@ -8167,6 +8201,162 @@ void MainComponent::runMcpSurfaceSelfTest()
 
     logLine (result.deadCount() == 0 ? "SELF-TEST RESULT: ALL PASS"
                                      : "SELF-TEST RESULT: FAIL");
+}
+
+void MainComponent::runDeviceLossSelfTest()
+{
+    int failures = 0;
+    const auto check = [&failures] (bool ok, const juce::String& what)
+    {
+        failures += ok ? 0 : 1;
+        WFSLogger::getInstance().logInfo (juce::String ("SELF-TEST ") + (ok ? "PASS " : "FAIL ") + what);
+    };
+
+    static FakeAudioDevices::Behaviour fake;        // static: the device manager keeps the type
+    auto type = std::make_unique<FakeAudioDevices> (fake);
+    auto& devices = *type;
+    const auto before = deviceManager.createStateXml();
+    const auto typeBefore = deviceManager.getCurrentAudioDeviceType();
+    deviceManager.addAudioDeviceType (std::move (type));
+
+    // The messages this thread would take now, in their order: what the device
+    // manager says, and the look that followAudioDevice asks for
+    const auto messages = [this] (int times = 1)
+    {
+        for (int i = 0; i < times; ++i)
+        {
+            deviceManager.dispatchPendingMessages();
+            reopenLostDevice (false);
+        }
+        deviceManager.dispatchPendingMessages();
+    };
+    const auto seconds = [&] (int count)
+    {
+        for (int i = 0; i < count; ++i)
+        {
+            FakeAudioDevices::pump (fake);
+            watchAudioDevice();
+            messages();
+        }
+    };
+    const auto openNow = [this] { auto* d = deviceManager.getCurrentAudioDevice(); return d != nullptr && d->isOpen() ? d->getName() : juce::String ("nothing"); };
+    const auto state = [&] { return " (open: " + openNow() + ", lost: " + (lostDevice.name.isEmpty() ? "none" : lostDevice.name)
+                                    + ", tries " + juce::String (fake.tries) + ")"; };
+    const auto isPlaying = [&] { return openNow() == FakeAudioDevices::show && lostDevice.name.isEmpty() && ! substituteHeldSilent; };
+
+    // Chosen by hand, at 256 samples
+    deviceChosenByHand();
+    deviceManager.setCurrentAudioDeviceType (FakeAudioDevices::typeName, true);
+    deviceHost.setDeviceAllChannels (FakeAudioDevices::show);
+    auto setup = deviceManager.getAudioDeviceSetup();
+    setup.bufferSize = 256;
+    deviceManager.setAudioDeviceSetup (setup, true);
+    messages();
+    seconds (8);
+    check (isPlaying() && chosenDeviceWasOpen, "DL1: an interface chosen by hand is open, and is followed" + state());
+
+    // A driver that is always in the list, as an ASIO one: another block size, refused
+    {
+        fake.opens = false;
+        setup = deviceManager.getAudioDeviceSetup();
+        setup.bufferSize = 512;
+        deviceManager.setAudioDeviceSetup (setup, true);
+        const int tries = fake.tries;
+        messages (50);
+        check (openNow() == "nothing" && lostDevice.name == FakeAudioDevices::show && fake.tries - tries == 1,
+               "DL2: refused, it is tried once more at once, and not over and over" + state());
+        seconds (120);
+        check (fake.tries - tries >= 4 && fake.tries - tries <= 8, "DL2: then by the clock, further and further apart: "
+                                                                       + juce::String (fake.tries - tries) + " tries in two minutes");
+        fake.opens = true;
+        seconds (31);
+        check (isPlaying() && deviceManager.getAudioDeviceSetup().bufferSize == 256, "DL2: once it opens, it plays again with the block size it had" + state());
+    }
+
+    // Unplugged: the system puts another output in its place
+    {
+        fake.listed = false;
+        devices.listChanged();
+        messages (3);
+        check (openNow() == FakeAudioDevices::laptop && lostDevice.name == FakeAudioDevices::show && substituteHeldSilent,
+               "DL3: gone, what took its place is held silent" + state());
+
+        // Listed again, and not to be opened yet
+        fake.listed = true;
+        fake.opens = false;
+        const int tries = fake.tries;
+        devices.listChanged();
+        messages (50);
+        check (openNow() == FakeAudioDevices::laptop && substituteHeldSilent && fake.tries - tries == 1,
+               "DL3: back in the list and not opening, it is tried once, and what took its place is open again" + state());
+
+        // The operator lets the show play on there
+        deviceLossStrip->onPlayOn();
+        seconds (300);
+        check (openNow() == FakeAudioDevices::laptop && ! substituteHeldSilent && fake.tries - tries == 3,
+               "DL3: with the show on the other output, it is not interrupted without end" + state());
+
+        fake.opens = true;
+        fake.listed = false;
+        devices.listChanged();
+        messages();
+        fake.listed = true;
+        devices.listChanged();
+        messages();
+        check (isPlaying() && deviceManager.getAudioDeviceSetup().bufferSize == 256, "DL3: plugged in again, the show plays on it" + state());
+    }
+
+    // The driver closed it and could not open it again: the object is there still
+    {
+        fake.resetInVain = true;
+        check (openNow() == "nothing" && ! isADeviceOpen(), "DL4: a driver that closed its interface has none open");
+        fake.opens = false;
+        seconds (2);
+        check (openNow() == "nothing" && lostDevice.name == FakeAudioDevices::show, "DL4: ...and is found to be gone" + state());
+        fake.opens = true;
+        seconds (31);
+        check (isPlaying(), "DL4: and is opened again" + state());
+    }
+
+    // It stops asking for sound, and nothing says so
+    {
+        const int tries = fake.tries;
+        fake.keepsAsking = false;
+        seconds (4);
+        check (isPlaying() && fake.tries == tries, "DL5: four seconds without a block, it is left alone" + state());
+        seconds (1);
+        check (fake.tries == tries + 1, "DL5: after five it is opened again" + state());
+        fake.keepsAsking = true;
+        seconds (8);
+        check (isPlaying() && fake.tries == tries + 1, "DL5: and it plays on" + state());
+    }
+
+    // Another one chosen by hand, which does not open
+    {
+        deviceChosenByHand();
+        deviceHost.setDeviceAllChannels (FakeAudioDevices::laptop);
+        messages();
+        check (openNow() == FakeAudioDevices::laptop && lostDevice.name.isEmpty() && ! substituteHeldSilent, "DL6: another chosen by hand is not a substitute" + state());
+        fake.opens = false;
+        deviceChosenByHand();
+        deviceHost.setDeviceAllChannels (FakeAudioDevices::show);
+        const int tries = fake.tries;
+        messages (5);
+        seconds (60);
+        check (openNow() == "nothing" && lostDevice.name.isEmpty() && fake.tries == tries,
+               "DL6: one that is refused leaves the choice to the operator" + state());
+        fake.opens = true;
+    }
+
+    // As it was
+    deviceChosenByHand();
+    deviceManager.setCurrentAudioDeviceType (typeBefore, false);
+    if (before != nullptr)
+        deviceHost.restoreFromXml (before.get(), false);
+    messages();
+
+    WFSLogger::getInstance().logInfo (failures == 0 ? juce::String ("SELF-TEST RESULT: ALL PASS")
+                                                    : "SELF-TEST RESULT: " + juce::String (failures) + " FAILURE(S)");
 }
 
 void MainComponent::runShowFilesSelfTest()
@@ -16441,6 +16631,7 @@ void MainComponent::applyPairProcessing (bool on, bool withAShow)
 {
     const bool leaderChanged = pairLeaderProcessing != (on ? 1 : 0);
     pairLeaderProcessing = on ? 1 : 0;
+    stoppedForTheLayout = false;        // answered here: the next Stop is the operator's
 
     // What the operator switched at this machine stands against a show that
     // only says what the leader's processing already was
@@ -17613,7 +17804,7 @@ void MainComponent::applyPairSnapshotList (const juce::OSCMessage& message)
         if (! isAPairSnapshotPath (path))
             continue;       // not a snapshot inside the show: never looked at
         theirs.add (path);
-        if (pairPrintOf (folder.getChildFile (path)) != text (i + 1))
+        if (Pair::Show::isTheOthersWanted (pairPrintOf (folder.getChildFile (path)), text (i + 1)))
             wanted.add (path);
     }
 
@@ -17898,20 +18089,13 @@ void MainComponent::applyPairFile (const juce::String& action, const juce::Strin
         // into the file by the computer that exports. A copy stored on the other
         // one has none, and the next export made new cues instead of updating.
         if (const auto before = juce::parseXML (target); before != nullptr)
-            if (auto after = juce::parseXML (bytes.toString()); after != nullptr && after->getTagName() == before->getTagName())
+            if (const auto after = juce::parseXML (bytes.toString()); after != nullptr && after->getTagName() == before->getTagName())
             {
-                bool kept = false;
-                for (const auto& id : { juce::Identifier ("godotCueId"), juce::Identifier ("godotLoadCueId") })
-                    if (before->hasAttribute (id) && ! after->hasAttribute (id))
-                    {
-                        after->setAttribute (id, before->getStringAttribute (id));
-                        kept = true;
-                    }
-                if (kept)
-                {
-                    const auto text = after->toString();
-                    bytes.replaceAll (text.toRawUTF8(), text.getNumBytesAsUTF8());
-                }
+                juce::StringPairArray kept;
+                for (const auto& name : Pair::Show::cueIdAttributes())
+                    if (WFSNetwork::GoDot::isCueId (before->getStringAttribute (name)) && ! after->hasAttribute (name))
+                        kept.set (name, before->getStringAttribute (name));
+                bytes = Pair::Show::withCueIds (bytes, kept);
             }
 
         if (bytes.isEmpty() || ! target.getParentDirectory().createDirectory()
@@ -19174,10 +19358,18 @@ MainComponent::DeviceFormat MainComponent::getDeviceFormat() const
 bool MainComponent::isProcessingHeard()
 {
     auto* device = deviceManager.getCurrentAudioDevice();
-    return isProcessingActive() && getDeviceFormat().usable && device->isPlaying() && ! substituteHeldSilent;
+    return isProcessingActive() && getDeviceFormat().usable && isADeviceOpen() && device->isPlaying() && ! substituteHeldSilent;
 }
 
-bool MainComponent::isChosenDeviceOpen (juce::String& chosenType, juce::String& chosenName)
+bool MainComponent::isADeviceOpen() const
+{
+    // An ASIO driver that asked for a reset and did not open again keeps its
+    // device object, which even says that it plays
+    auto* device = deviceManager.getCurrentAudioDevice();
+    return device != nullptr && device->isOpen();
+}
+
+bool MainComponent::isTheChosenDevice (juce::String& chosenType, juce::String& chosenName)
 {
     // The device manager writes this down when a device is chosen, and not when
     // it opens the system's default because the chosen one has gone
@@ -19199,7 +19391,7 @@ bool MainComponent::isChosenDeviceOpen (juce::String& chosenType, juce::String& 
 void MainComponent::followAudioDevice()
 {
     juce::String type, name;
-    if (isChosenDeviceOpen (type, name))
+    if (isTheChosenDevice (type, name) && isADeviceOpen())
     {
         chosenDeviceWasOpen = true;
         substituteHeldSilent = false;
@@ -19216,7 +19408,15 @@ void MainComponent::followAudioDevice()
     }
 
     if (! chosenDeviceWasOpen || name.isEmpty())
-        return;     // never had it this session: openSavedAudioDevice looks after that
+        return;     // never had it this session (openSavedAudioDevice looks after that), or the operator is choosing
+
+    // There and not open: closed, or the device manager takes it for open
+    if (deviceManager.getCurrentAudioDevice() != nullptr && ! isADeviceOpen())
+    {
+        deviceManager.closeAudioDevice();
+        deviceManager.sendChangeMessage();      // which leads here again, and tells the windows
+        return;
+    }
 
     if (lostDevice.name != name || lostDevice.type != type)
     {
@@ -19224,7 +19424,7 @@ void MainComponent::followAudioDevice()
         lostDevice.type = type;
         lostDevice.name = name;
         lostDevice.state = deviceManager.createStateXml();
-        WFSLogger::getInstance().logWarning ("Audio device: " + name + " has gone. "
+        WFSLogger::getInstance().logWarning ("Audio device: " + name + " is not open any more. "
                                              + (deviceManager.getCurrentAudioDevice() != nullptr
                                                     ? "The system opened " + deviceManager.getAudioDeviceSetup().outputDeviceName
                                                           + " in its place, which is held silent until the interface is back or the operator agrees to it"
@@ -19236,12 +19436,60 @@ void MainComponent::followAudioDevice()
     substituteHeldSilent = ! lostDevice.playOn && deviceManager.getCurrentAudioDevice() != nullptr;
     showLostDevice();
 
-    // This change may be the list saying that it is there again
+    // This change may be the list saying that it is there again. It may also be
+    // the try just made: only what is newly listed is opened from here.
     juce::MessageManager::callAsync ([safe = juce::Component::SafePointer<MainComponent> (this)]
     {
         if (safe != nullptr)
-            safe->reopenLostDevice();
+            safe->reopenLostDevice (false);
     });
+}
+
+void MainComponent::watchAudioDevice()
+{
+    const auto blocks = audioBlocksProcessed.load() + audioBlocksHeldOut.load();
+    const bool moved = std::exchange (audioBlocksSeen, blocks) != blocks;
+    auto* device = deviceManager.getCurrentAudioDevice();
+    const bool choosing = audioInterfaceWindow != nullptr && audioInterfaceWindow->isVisible();
+
+    // A device that is open, plays, and asks for no sound: some drivers say
+    // nothing at all when their interface is unplugged
+    const bool still = ! moved && ! choosing && device != nullptr && device->isPlaying() && audioCallbacksAttached
+                       && deviceHost.getNumActiveInputs() + deviceHost.getNumActiveOutputs() > 0;
+    secondsWithoutABlock = still ? secondsWithoutABlock + 1 : 0;
+
+    if (lostDevice.name.isNotEmpty())
+    {
+        if (--lostDevice.secondsToNextLook <= 0 && ! choosing)
+        {
+            lostDevice.secondsToNextLook = 5;
+            // The types that say nothing when a device comes back are looked through again
+            if (! lostDevice.type.startsWith ("Windows Audio") && lostDevice.type != "CoreAudio")
+                for (auto* type : deviceManager.getAvailableDeviceTypes())
+                    if (type != nullptr && type->getTypeName() == lostDevice.type)
+                        type->scanForDevices();
+            reopenLostDevice (true);
+        }
+    }
+    else if (chosenDeviceWasOpen && secondsWithoutABlock >= 5)
+    {
+        secondsWithoutABlock = 0;
+        WFSLogger::getInstance().logWarning ("Audio device: " + device->getName() + " has asked for no sound for 5 s, closing it");
+        deviceManager.closeAudioDevice();
+        deviceManager.sendChangeMessage();
+    }
+    else if (chosenDeviceWasOpen && ! isADeviceOpen())
+    {
+        followAudioDevice();
+    }
+}
+
+void MainComponent::deviceChosenByHand()
+{
+    chosenDeviceWasOpen = false;
+    lostDevice = {};
+    substituteHeldSilent = false;
+    showLostDevice();
 }
 
 void MainComponent::showLostDevice()
@@ -19252,26 +19500,61 @@ void MainComponent::showLostDevice()
                                lostDevice.playOn);
 }
 
-bool MainComponent::reopenLostDevice()
+void MainComponent::reopenLostDevice (bool onTheClock)
 {
     if (lostDevice.name.isEmpty() || lostDevice.state == nullptr)
-        return false;
+        return;
 
+    bool listed = false;
     for (auto* type : deviceManager.getAvailableDeviceTypes())
-        if (type != nullptr && type->getTypeName() == lostDevice.type
-            && (type->getDeviceNames (false).contains (lostDevice.name) || type->getDeviceNames (true).contains (lostDevice.name)))
-        {
-            WFSLogger::getInstance().logInfo ("Audio device: " + lostDevice.name + " is there again, opening it as it was");
+        if (type != nullptr && type->getTypeName() == lostDevice.type)
+            listed = listed || type->getDeviceNames (false).contains (lostDevice.name) || type->getDeviceNames (true).contains (lostDevice.name);
 
-            // From the state, not by the name: at the rate and the block size
-            // of the show, which openNamedDevice would leave to the device
-            const juce::XmlElement state (*lostDevice.state);
-            const auto error = deviceHost.restoreFromXml (&state, false);
-            if (error.isNotEmpty())
-                WFSLogger::getInstance().logWarning ("Audio device: " + lostDevice.name + " did not open: " + error);
-            return true;
-        }
-    return false;
+    const bool newlyListed = listed && ! lostDevice.listed;
+    lostDevice.listed = listed;
+    if (newlyListed)
+        lostDevice.triesInVain = 0;
+
+    // Every try, in vain or not, sends the message that leads here: one try when
+    // it is newly listed, and from then on by the clock. An ASIO driver is always
+    // listed, its interface connected or not, and can hold this thread for seconds.
+    if (! listed || ! (newlyListed || onTheClock))
+        return;
+
+    // A try closes what plays in its place. With the show on that by the
+    // operator's word, not over and over.
+    if (lostDevice.playOn && lostDevice.triesInVain >= 3)
+        return;
+
+    WFSLogger::getInstance().logInfo ("Audio device: " + lostDevice.name + " is listed, opening it as it was");
+
+    const auto substituteType = deviceManager.getCurrentAudioDeviceType();
+    const auto substitute = deviceManager.getAudioDeviceSetup();
+    const bool hadSubstitute = isADeviceOpen();
+
+    // From the state, not by the name: at the rate and the block size
+    // of the show, which openNamedDevice would leave to the device
+    const juce::XmlElement state (*lostDevice.state);
+    auto error = deviceHost.restoreFromXml (&state, false);
+    if (error.isEmpty() && isADeviceOpen())
+    {
+        // To followAudioDevice. JUCE sends none when the setup is the one it had.
+        deviceManager.sendChangeMessage();
+        return;
+    }
+
+    ++lostDevice.triesInVain;
+    lostDevice.secondsToNextLook = juce::jmin (30, 5 << juce::jmin (3, lostDevice.triesInVain - 1));
+    WFSLogger::getInstance().logWarning ("Audio device: " + lostDevice.name + " did not open: "
+                                         + (error.isNotEmpty() ? error : juce::String ("no reason given")));
+
+    if (hadSubstitute)
+    {
+        deviceManager.setCurrentAudioDeviceType (substituteType, false);
+        error = deviceManager.setAudioDeviceSetup (substitute, false);      // not the operator's choice
+        if (error.isNotEmpty())
+            WFSLogger::getInstance().logWarning ("Audio device: " + substitute.outputDeviceName + " did not open again either: " + error);
+    }
 }
 
 void MainComponent::logAudioDeviceListChanges()
@@ -19864,8 +20147,10 @@ void MainComponent::SamplerStateWatcher::valueTreePropertyChanged (juce::ValueTr
             // an undo, which puts back the one there was.
             auto& state = owner.parameters.getValueTreeState();
             const auto* undo = state.getUndoManager();
-            if (WFSNetwork::getCurrentOriginTag() != WFSNetwork::OriginTag::Snapshot && ! Pair::isShowLoad()
-                && (undo == nullptr || ! undo->isPerformingUndoRedo())
+            // An undo puts the place back by itself, with the set
+            if (undo != nullptr && undo->isPerformingUndoRedo())
+                owner.samplerBaseApplied.insert (slot);
+            else if (WFSNetwork::getCurrentOriginTag() != WFSNetwork::OriginTag::Snapshot && ! Pair::isShowLoad()
                 && WFSVar::toInt (owner.parameters.getInputParam (slot, "inputSamplerActive"), 0) != 0)
             {
                 const auto sampler = state.getInputSamplerSection (slot);
@@ -21744,6 +22029,10 @@ juce::String MainComponent::goDotCueIdFor (const juce::String& snapshotName, boo
         if (! fileManager.setSnapshotGoDotCueId (snapshotName, loadCue, id))
             WFSLogger::getInstance().logWarning ("Go.dot: could not keep the cue identifier in snapshot '"
                                                  + snapshotName + "': " + fileManager.getLastError());
+        else if (Pair::isPeerWrite() && pairManager.getStatus().state == Pair::State::leading)
+            // Asked for by the operator of the other computer: its copy needs the
+            // identifier too, and what is written at its word is not sent to it
+            pairSendSnapshotFile (WFSFileManager::getNamedXmlFile (fileManager.getInputSnapshotsFolder(), snapshotName), false);
     }
 
     return id;
@@ -22027,7 +22316,10 @@ void MainComponent::handleConfigReloaded (std::function<bool (int slot)> recallL
     // push the corrected assignment to the pads — neither LightpadManager rebuild
     // path is triggered by a recall, so without this the hardware would keep the
     // pre-recall mapping while the tree says otherwise.
-    resolveLightpadZoneCollisions();
+    {
+        const Pair::ShowLoadScope ofTheLoad;    // a repair of what was read, not an edit made here
+        resolveLightpadZoneCollisions();
+    }
     applyLightpadSetup();       // the splits first: they say which zones there are
     if (lightpadManager != nullptr)
         lightpadManager->assignZones (buildZoneToInputMap());
@@ -22634,6 +22926,11 @@ void MainComponent::openAudioInterfaceWindow()
             testSignalGenerator.get(),
             midiSnapshotTrigger.get()
         );
+
+        // Another device chosen by hand: the one before it is not lost, and is
+        // not opened again in place of one that is refused
+        if (auto* content = audioInterfaceWindow->getContent())
+            content->setOnDeviceChoice ([this] { deviceChosenByHand(); });
 
         // Wire Stream Deck+ focus callbacks
         audioInterfaceWindow->onWindowFocused = [this]()
@@ -23652,7 +23949,7 @@ void MainComponent::prepareToPlay (int samplesPerBlockExpected, double sampleRat
     // Not the interface the operator chose, which was open before: the system has
     // put its own output in its place. Silent from its first block; the message
     // that says so comes later (followAudioDevice).
-    if (juce::String type, name; chosenDeviceWasOpen && ! isChosenDeviceOpen (type, name) && name.isNotEmpty() && ! lostDevice.playOn)
+    if (juce::String type, name; chosenDeviceWasOpen && ! isTheChosenDevice (type, name) && name.isNotEmpty() && ! lostDevice.playOn)
         substituteHeldSilent = true;
 
     delaySmoothingFactor = static_cast<float>(1.0 - std::exp(-callbackIntervalSec / 0.100));  // 100ms
@@ -25781,17 +26078,7 @@ void MainComponent::timerCallback()
                                                      + " sent samples that are not numbers; those blocks are left out");
         }
 
-        // An interface that is gone: the types that say nothing when a device
-        // comes back are looked through again
-        if (lostDevice.name.isNotEmpty() && --lostDevice.secondsToNextLook <= 0)
-        {
-            lostDevice.secondsToNextLook = 5;
-            if (! lostDevice.type.startsWith ("Windows Audio") && lostDevice.type != "CoreAudio")
-                for (auto* type : deviceManager.getAvailableDeviceTypes())
-                    if (type != nullptr && type->getTypeName() == lostDevice.type)
-                        type->scanForDevices();
-            reopenLostDevice();
-        }
+        watchAudioDevice();
     }
 
     // What the sampler engines are given is heard, or refused
@@ -26938,6 +27225,7 @@ void MainComponent::rebuildGradientMapForInput (int channelIndex)
     // Drawn already, from these shapes on this stage: every recall asks for all
     // of them, and a blurred shape takes from fifty milliseconds to a second
     auto& evaluator = *gradientMapEvaluators[static_cast<size_t> (channelIndex)];
+    updateGradientMapStageBounds();     // the stage below, which may have changed in the same message
     const auto from = Pair::Digest::mix (Pair::Digest::of (gmTree, nullptr), Pair::Digest::of (vts.getStageState(), nullptr));
     if (std::exchange (evaluator.drawnFrom, from) == from)
         return;
@@ -26954,7 +27242,6 @@ void MainComponent::repaintActiveTab()
 
 void MainComponent::rebuildAllGradientMaps()
 {
-    updateGradientMapStageBounds();
     for (int i = 0; i < static_cast<int> (gradientMapEvaluators.size()); ++i)
         rebuildGradientMapForInput (i);
 }

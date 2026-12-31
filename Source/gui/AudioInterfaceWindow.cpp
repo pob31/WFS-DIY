@@ -582,6 +582,8 @@ void DeviceSettingsPanel::deviceTypeChanged()
 
     if (index >= 0 && index < static_cast<int>(types.size()))
     {
+        if (onDeviceChoice)
+            onDeviceChoice();
         deviceManager.setCurrentAudioDeviceType(types[index]->getTypeName(), true);
         // After changing type, enable all channels on the new default device
         enableAllChannels();
@@ -606,6 +608,9 @@ void DeviceSettingsPanel::deviceChanged()
 
     if (index >= 0 && index < deviceNames.size())
     {
+        if (onDeviceChoice)
+            onDeviceChoice();
+
         // Opens the device with every channel enabled, at its own default
         // sample rate and buffer size.
         auto error = deviceHost.setDeviceAllChannels(deviceNames[index]);

@@ -16,8 +16,10 @@ namespace OutputAutoPatch
         @param binauralFirst  first output of the headphones' pair, from 0; -1 for none
         @param openOutputs    outputs of the interface that is open, 0 when none is:
                               one of those that is free goes before one the
-                              interface has not got. Only before: on a laptop a
-                              show is prepared for an interface with more. */
+                              interface has not got. Not when the show already
+                              uses outputs it has not got: on a laptop a show is
+                              prepared for an interface with more, and the offset
+                              of its speakers says where the next one is. */
     inline void growRows (juce::StringArray& rows, int numRows, int numHardwareOutputs, int binauralFirst, int openOutputs = 0)
     {
         std::vector<std::pair<int, int>> patched;   // row, column
@@ -46,10 +48,11 @@ namespace OutputAutoPatch
 
         const auto isFree = [&] (int c) { return juce::isPositiveAndBelow (c, numHardwareOutputs) && taken.count (c) == 0; };
 
+        const int open = last < openOutputs ? juce::jmin (openOutputs, numHardwareOutputs) : 0;
+
         for (int r = rows.size(); r < numRows; ++r)
         {
             int column = sharedOffset && isFree (r + offset) ? r + offset : -1;
-            const int open = juce::jmin (openOutputs, numHardwareOutputs);
             if (open > 0 && (column < 0 || column >= open))
                 for (int i = 1; i <= open; ++i)
                     if (const int candidate = (juce::jmin (last, open - 1) + i) % open; isFree (candidate))

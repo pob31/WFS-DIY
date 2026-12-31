@@ -1068,6 +1068,8 @@ private:
         does not hold what it needs. In the log once for each address: these are
         sent many times a second, by programs that go on doing it. */
     void refuseIncomplete (const juce::OSCMessage& message, const juce::String& needs);
+    /** In the session log the first time this is said of this address. */
+    void sayOnceOf (const juce::String& address, const juce::String& what);
     std::set<juce::String> incompleteSaid;
     /** The same for an output and an effect: their numbers are permanent too. */
     int resolveExternalOutputSlot(int outputNumber);

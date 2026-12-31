@@ -1,6 +1,6 @@
 # WFS-DIY: audit of beta76 to beta78, and of edge cases in the rest of the code (2026-12-31)
 
-`main` @ `7468c86` (after v1.0.0beta78), spatcore @ `8145022`, JUCE 9.0.6 @ `654bdbc`. Follows `WFS-DIY-audit_20261227.md`, which ended at `8569f78`. **Nothing in the code was changed.**
+`main` @ `7468c86` (after v1.0.0beta78), spatcore @ `8145022`, JUCE 9.0.6 @ `654bdbc`. Follows `WFS-DIY-audit_20261227.md`, which ended at `8569f78`. **Nothing in the code was changed by the audit itself;** what has been fixed since is under Status, in section 1.
 
 Two parts:
 
@@ -24,6 +24,25 @@ What matters most:
 **Recent fixes:** most hold. Section 6 lists the 21 fixes and promises that do not, or that leave a neighbouring case open.
 
 Security findings are not in this file. They are reported to the maintainer separately.
+
+### Status: what has been fixed since
+
+2026-12-31, branch `fix/audit-2026-12-31` in the app and in spatcore. **149 of the 158 are fixed.** What changed for a user is in the change log.
+
+- **Decided by the maintainer:** a recall wins over a movement (state-C4); a substitute output is held silent until somebody agrees (audio-C9); shape edits are refused at the computer that follows, to be carried later, and a snapshot recalled there goes up as a command (pair-C8); the mute clicks were cured together with audio-C1, C4 and C5 (audio-C6).
+- **Taken as suggested, not asked:** a show whose files list different channels opens, and the log and the status bar say so (state-C3); a backup waits 400 ms with `/wfs/pair/keep` (pair-C14).
+- **Waiting for the Linux computer:** launch-C1, launch-C2, launch-C4, state-C11, state-C14, build-C10, build-C11, build-C12, build-C13. Also there: audio-C11 with a JACK server that goes (fixed, tried without JACK), the part of build-C14 that is in `build-app-tarball.sh`, the Linux offline-render baselines, a new `wfs_hip.dll` (`WfsFrHostState.h` has changed) and a full test run.
+- **Fixed otherwise than proposed:**
+  - pair-C28: a main that is alone looks whether its peer's address listens on the link's port, instead of saying hello.
+  - audio-C16: both parts, the newest block at a start and the slow shrink (after 5 s in which the extra blocks were not needed).
+  - audio-C23: the tracked member goes along, as on the Map.
+- **Closed with less than the finding describes:**
+  - audio-C24: the change log says that the rule is for reverbs on the CPU. A GPU reverb that keeps answering late still leaves a hole each time.
+  - pair-C28: two computers both set as backup are not told; each says that it waits.
+  - mcp-C3: an undo still steps over what cannot be undone, and now names it.
+  - gui-C14: the labels are right. The moment of wrong routing when a show of the same size but another order is opened during processing (read by both readers, never heard) is as it was.
+- **The fixes were read again** the same day by three readers who had not written them, one part of the code each. They found 23 defects in them, all fixed. The one that mattered: an interface that is listed and does not open was tried over and over without a pause (audio-C9; now `WFS_TEST_DEVICE_LOSS`). Because of what the two computers of a pair now compare, a main and its backup have to be updated together: the link's version is 2.
+- **Not tried by hand:** a real interface pulled out during a show (tried with a made-up one), a Stream Deck, a Lightpad, a Space Mouse beside another 3Dconnexion device, tablets, QLab and Go.dot (their stand-ins only), a DAW, two real computers as a pair, listening. The Windows installers compile, and the runtime check was run on a computer that has the runtime; the installation of the runtime itself was not.
 
 ## 2. Order of work
 

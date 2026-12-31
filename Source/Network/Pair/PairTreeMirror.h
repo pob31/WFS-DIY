@@ -138,7 +138,7 @@ public:
         // The other machine's own filter said it may travel; this one's has
         // its say too: a row of this computer is never written from outside
         const auto value = kind == kindSet ? juce::var::readFromStream (in) : juce::var();
-        if (isOfThisComputer (node, property) && ! turnsTabletPadsOn (property, value))
+        if (isOfThisComputer (node, property))
         {
             whyNot = "a row of this computer";
             return false;
@@ -146,10 +146,10 @@ public:
 
         const PeerWriteScope fromPeer;
 
-        if (kind == kindRemoved)
+        if (kind == kindRemoved && property.toString() != padsProperty())
             node.removeProperty (property, nullptr);
         else
-            node.setProperty (property, value, nullptr);
+            node.setProperty (property, valueTaken (property, node.getProperty (property), value), nullptr);
 
         ++appliedTotal;
         return true;
@@ -161,13 +161,10 @@ public:
     {
         // The tablet's sampler pads are the show's, on the network as its
         // tablets are: whether the sampler is on, the grid the tablet shows, and
-        // that the pads are the tablet's (mode 2). A Lightpad (mode 1) is on this
-        // computer's USB.
+        // whether the pads are the tablet's (see valueTaken)
         const auto name = property.toString();
-        if (name == "samplerEnabled" || name == "RemotePadGridLayout")
+        if (name == "samplerEnabled" || name == "RemotePadGridLayout" || name == padsProperty())
             return false;
-        if (name == "SamplerControllerMode")
-            return static_cast<int> (node.getProperty (property)) != 2;
 
         // Whole parts of the tree
         for (auto n = node; n.isValid(); n = n.getParent())
@@ -205,11 +202,27 @@ public:
         return rows.contains (property.toString());
     }
 
-    /** The one value of SamplerControllerMode that is the show's: a computer
-        that had it off, or on its own Lightpad, takes the tablet's pads. */
-    static bool turnsTabletPadsOn (const juce::Identifier& property, const juce::var& value)
+    /** What drives the sampler: 0 nothing, 1 a Lightpad, 2 the tablet's pads.
+        Of the show is only whether it is the tablet's; a Lightpad is on this
+        computer's USB. */
+    static const char* padsProperty() noexcept      { return "SamplerControllerMode"; }
+
+    /** The value a property has here after the other computer's was taken: that
+        one, but for the sampler's controller, where a computer on its own
+        Lightpad stays there unless the pads are the tablet's. */
+    static juce::var valueTaken (const juce::Identifier& property, const juce::var& here, const juce::var& theirs)
     {
-        return property.toString() == "SamplerControllerMode" && static_cast<int> (value) == 2;
+        if (property.toString() != padsProperty())
+            return theirs;
+        if (static_cast<int> (theirs) == 2)
+            return 2;
+        return static_cast<int> (here) == 2 ? 0 : static_cast<int> (here);
+    }
+
+    /** What of a value is the show's, for comparing the two. */
+    static juce::var valueCounted (const juce::Identifier& property, const juce::var& value)
+    {
+        return property.toString() != padsProperty() ? value : juce::var (static_cast<int> (value) == 2 ? 2 : 0);
     }
 
     /** Something of the show was edited at this machine, linked or not: not by

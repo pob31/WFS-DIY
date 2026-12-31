@@ -7,6 +7,7 @@
 #include "../Helpers/ControlClock.h"
 #include "../Network/Pair/PairDigest.h"
 #include "../Network/Pair/PairGate.h"
+#include "../Network/Pair/PairManager.h"
 #include "../Network/Pair/PairSeat.h"
 #include "../Network/Pair/PairShow.h"
 #include "../Network/Pair/PairStream.h"
@@ -574,6 +575,83 @@ inline void runShow (const Check& check)
     {
         return show.getChildWithName ("Inputs").getChildWithProperty ("id", id).getChildWithName ("Position");
     };
+
+    // The sampler's controller: of the show is whether the pads are the tablet's
+    {
+        const juce::Identifier pads ("SamplerControllerMode");
+        const auto withPads = [&] (int mode)
+        {
+            auto show = build (1, 1.0, 1, "1");
+            show.getChildWithName ("Config").getChildWithName ("IO").setProperty (pads, mode, nullptr);
+            return show;
+        };
+        const auto modeOf = [&] (const juce::ValueTree& show) { return static_cast<int> (show.getChildWithName ("Config").getChildWithName ("IO")[pads]); };
+        juce::String taken;
+        bool agree = true, saidSame = true;
+        for (int theirs = 0; theirs <= 2; ++theirs)
+            for (int here = 0; here <= 2; ++here)
+            {
+                auto mine = withPads (here);
+                const auto other = withPads (theirs);
+                const bool same = Digest::of (mine, nullptr) == Digest::of (other, nullptr);
+                saidSame = saidSame && same == ((here == 2) == (theirs == 2));
+                Show::Applied applied;
+                Show::applyDifferences (mine, other, false, applied);
+                agree = agree && Digest::of (mine, nullptr) == Digest::of (other, nullptr);
+                taken << modeOf (mine);
+            }
+        check (taken == "010" "010" "222" && agree && saidSame,
+               "the tablet's pads are taken and given up with the show, a Lightpad stays its computer's (" + taken + ")");
+    }
+
+    // A snapshot's file and the identifiers of its Go.dot cues
+    {
+        const auto folder = juce::File::createTempFile ({});
+        folder.createDirectory();
+        const auto file = [&] (const char* name, const juce::MemoryBlock& bytes)
+        {
+            const auto f = folder.getChildFile (name);
+            f.replaceWithData (bytes.getData(), bytes.getSize());
+            return Show::fingerprintOf (f);
+        };
+        juce::XmlElement snapshot ("InputSnapshot");
+        for (int i = 0; i < 6; ++i)
+            snapshot.setAttribute ("anAttributeOfTheRoot" + juce::String (i), "a value of some length > " + juce::String (i));
+        snapshot.createNewChildElement ("Inputs")->setAttribute ("x", 1);
+        const auto asBytes = [] (const juce::XmlElement& xml) { const auto text = xml.toString(); return juce::MemoryBlock (text.toRawUTF8(), text.getNumBytesAsUTF8()); };
+        const auto plain = file ("a.xml", asBytes (snapshot));
+
+        // As the computer that exports writes it, and as the other one keeps it
+        auto exported = std::make_unique<juce::XmlElement> (snapshot);
+        exported->setAttribute ("godotCueId", "ABCD1234");
+        const auto withId = file ("b.xml", asBytes (*exported));
+        juce::StringPairArray kept;
+        kept.set ("godotCueId", "ABCD1234");
+        const auto spliced = Show::withCueIds (asBytes (snapshot), kept);
+        const auto keptPrint = file ("c.xml", spliced);
+        const auto reread = juce::parseXML (spliced.toString());
+        check (reread != nullptr && reread->isEquivalentTo (exported.get(), true), "the identifiers a computer kept are in the file it is sent");
+        check (withId == keptPrint && ! Show::isTheOthersWanted (withId, plain) && ! Show::isTheOthersWanted (withId, keptPrint)
+                   && Show::isTheOthersWanted (plain, withId),
+               "two copies that differ by a cue's identifier alone are the same, but the one without it asks for it");
+        snapshot.getFirstChildElement()->setAttribute ("x", 2);
+        check (Show::isTheOthersWanted (withId, file ("d.xml", asBytes (snapshot))), "and one that holds something else is asked for");
+        folder.deleteRecursively();
+    }
+
+    // Worked on before it was given a role
+    {
+        Manager manager;
+        Settings settings;
+        manager.start (settings);
+        manager.noteActed();
+        settings.role = Role::backup;
+        manager.start (settings);
+        const auto asBackup = manager.getStatus().state;
+        settings.role = Role::none;
+        manager.start (settings);
+        check (asBackup == State::waiting, "a computer that was worked on and is then made the backup waits for its main, and does not send");
+    }
 
     // There and back: text, as a show file
     const auto leader = build (3, 1.0, 0, "1,0;0,1");

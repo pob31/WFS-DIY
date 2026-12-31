@@ -383,7 +383,9 @@ public:
      * NaN stage geometry → asserts in jlimit at every later constraint
      * application).
      */
-    static bool hasOnlyFiniteFloats(const juce::OSCMessage& message,
+    // Binary data is turned away with them: no message of ours has any, and
+    // every reader of a number takes what is none for 0, on a level the loudest.
+    static bool hasOnlyUsableValues(const juce::OSCMessage& message,
                                     juce::String& outReason);
 
     /** Remote address map: paramName -> parameterID, for bulk state dump */

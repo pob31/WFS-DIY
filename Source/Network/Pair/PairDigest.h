@@ -110,7 +110,7 @@ namespace Digest
             if (TreeMirror::isOfThisComputer (node, property) || (leftOut != nullptr && leftOut (node, property)))
                 continue;
 
-            properties += mix (mix (start, property.toString()), ofValue (node.getProperty (property)));
+            properties += mix (mix (start, property.toString()), ofValue (TreeMirror::valueCounted (property, node.getProperty (property))));
         }
 
         auto sum = mix (mix (start, node.getType().toString()), properties);
@@ -224,7 +224,7 @@ public:
                 if (TreeMirror::isOfThisComputer (section.node, property) || (leftOut != nullptr && leftOut (section.node, property)))
                     continue;
                 properties += Digest::mix (Digest::mix (Digest::start, property.toString()),
-                                           Digest::ofValue (section.node.getProperty (property)));
+                                           Digest::ofValue (TreeMirror::valueCounted (property, section.node.getProperty (property))));
             }
 
             auto sum = Digest::mix (Digest::mix (Digest::start, section.node.getType().toString()), properties);

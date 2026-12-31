@@ -58,6 +58,9 @@ if (-not (Test-Path $InnoSetup)) {
     exit 0
 }
 
+Write-Host "==> Fetching the Visual C++ runtime the installer brings"
+& (Join-Path $RepoRoot "tools/windows/stage-vc-redist.ps1")
+
 Write-Host "==> Running Inno Setup compiler"
 $IssFile = Join-Path $PluginDir "Installer/WFS-DIY-Plugins.iss"
 & $InnoSetup $IssFile

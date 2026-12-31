@@ -1188,11 +1188,16 @@ float OSCMessageRouter::extractFloatLenient(const juce::OSCArgument& arg)
     return extractFloat(arg);
 }
 
-bool OSCMessageRouter::hasOnlyFiniteFloats(const juce::OSCMessage& message,
+bool OSCMessageRouter::hasOnlyUsableValues(const juce::OSCMessage& message,
                                            juce::String& outReason)
 {
     for (int i = 0; i < message.size(); ++i)
     {
+        if (message[i].isBlob())
+        {
+            outReason = "binary data at arg " + juce::String(i) + ": a number or a text is wanted";
+            return false;
+        }
         if (message[i].isFloat32())
         {
             const float v = message[i].getFloat32();

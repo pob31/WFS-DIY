@@ -64,6 +64,9 @@ public:
     /** Enable/disable the panel (disabled during processing) */
     void setEnabled(bool shouldBeEnabled);
 
+    /** Just before another device, or another type of device, is opened by hand */
+    std::function<void()> onDeviceChoice;
+
 private:
     void changeListenerCallback(juce::ChangeBroadcaster* source) override;
     void midiPortStateChanged() override { updateMidiInputs(); }
@@ -188,6 +191,7 @@ public:
 
     /** Set callback for tab changes (bidirectional StreamDeck+ sync). */
     void setOnTabChanged(std::function<void(int)> callback) { externalTabChangedCallback = std::move(callback); }
+    void setOnDeviceChoice(std::function<void()> callback) { deviceSettingsPanel->onDeviceChoice = std::move(callback); }
 
 private:
     juce::AudioDeviceManager& deviceManager;

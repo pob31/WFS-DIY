@@ -1,5 +1,10 @@
 #include "../../../spatcore/control/osc/HostLookup.h"     // first
 
+#include <thread>
+#if ! defined (_WIN32)
+ #include <dlfcn.h>
+#endif
+
 #include "MasterProcessor.h"
 #include "MasterEditor.h"
 
@@ -545,10 +550,45 @@ namespace wfs::plugin
         inventoryWorker.trigger();
     }
 
+    /** HostLookup::addressesOf, given up when `cancel` is set. The lookup itself
+        cannot be stopped and may take many seconds, for which the DAW would
+        stand still while a project is closed: it is on a thread left behind, and
+        the plugin's code stays loaded for as long as that thread runs. */
+    static juce::StringArray addressesUnlessCancelled (const juce::String& host, const std::atomic<bool>& cancel)
+    {
+        using namespace spatcore::control::osc;
+
+       #if ! JUCE_WINDOWS     // there the C runtime holds the module of each thread it starts
+        static const bool codeStays = []
+        {
+            Dl_info info {};
+            return dladdr (reinterpret_cast<const void*> (&addressesUnlessCancelled), &info) != 0 && info.dli_fname != nullptr
+                   && dlopen (info.dli_fname, RTLD_NOW | RTLD_NOLOAD | RTLD_NODELETE) != nullptr;
+        }();
+        if (! codeStays)
+            return HostLookup::addressesOf (host);
+       #endif
+
+        struct Lookup { juce::StringArray addresses; std::atomic<bool> done { false }; };
+        const auto lookup = std::make_shared<Lookup>();
+        std::thread ([lookup, name = host.toStdString()]
+        {
+            lookup->addresses = HostLookup::addressesOf (juce::String::fromUTF8 (name.c_str()));
+            lookup->done = true;
+        }).detach();
+
+        while (! lookup->done)
+        {
+            if (cancel.load())
+                return {};
+            juce::Thread::sleep (20);
+        }
+        return lookup->addresses;
+    }
+
     void MasterProcessor::lookForMissing()
     {
-        // Now and then: a lookup nobody answers can take seconds, and a
-        // disconnection has to wait for it
+        // Now and then: a lookup nobody answers can take seconds
         const auto now = juce::Time::getMillisecondCounter();
         if (now - lastLookupMs < 20000)
             return;
@@ -559,7 +599,7 @@ namespace wfs::plugin
             if (where.nameToFind.isEmpty() || pairWatcher.cancel.load())
                 continue;
 
-            const auto found = spatcore::control::osc::HostLookup::addressesOf (where.nameToFind);
+            const auto found = addressesUnlessCancelled (where.nameToFind, pairWatcher.cancel);
             lastLookupMs = juce::Time::getMillisecondCounter();
             if (found.isEmpty() || pairWatcher.cancel.load())
                 continue;

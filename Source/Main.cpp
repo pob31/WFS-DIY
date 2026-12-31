@@ -168,7 +168,7 @@ public:
             else
             {
                 WFSLogger::getInstance().logWarning ("Open last show at launch: there is no last show to open");
-                nothingOpened = LOC ("fileManager.warnings.noLastShow");
+                noLastShow = true;
             }
         }
 
@@ -187,6 +187,8 @@ public:
         handover.listen ([this] (const juce::String& commandLineOfTheOther) { anotherInstanceStarted (commandLineOfTheOther); });
        #endif
 
+        if (noLastShow)
+            nothingOpened = LOC ("fileManager.warnings.noLastShow");    // now that the window has loaded the language
         if (nothingOpened.isNotEmpty())
             if (auto* mainComp = dynamic_cast<MainComponent*> (mainWindow->getContentComponent()))
                 mainComp->sayInStatusBar (nothingOpened, 60000);
@@ -556,6 +558,7 @@ private:
     }
 
     juce::String nothingOpened;     // what to say on the screen once there is one
+    bool noLastShow = false;        // told to open the last show, and there is none
 };
 
 //==============================================================================

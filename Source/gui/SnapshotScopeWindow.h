@@ -1445,13 +1445,14 @@ private:
                            parameters.getFileManager().getScopeTemplateNames(),
                            LOC("snapshotScope.templates.overwriteWarning"));
 
+        // The window can be closed from outside meanwhile: channels moved, another show
         ScreenShareRendering::apply (*dialog);
         dialog->enterModalState (true, juce::ModalCallbackFunction::create (
-            [this, dialog, warning](int result)
+            [this, safe = juce::Component::SafePointer<juce::Component> (this), dialog, warning](int result)
             {
-                if (result == 1)
+                if (result == 1 && safe != nullptr)
                 {
-                    auto templateName = dialog->getTextEditorContents ("name");
+                    auto templateName = dialog->getTextEditorContents ("name").trim();
                     if (templateName.isNotEmpty())
                     {
                         auto& fileManager = parameters.getFileManager();

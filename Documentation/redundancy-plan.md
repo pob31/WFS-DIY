@@ -138,7 +138,7 @@ Each stage is one PR against `main`. New code in `Source/Network/Pair/`; queue-l
 
 **R1. Pair settings, link, seat** (W1 hello, beat, lead, hold, ask) - built
 - `Source/Network/Pair/`: `PairSeat.h` (the rules, pure), `PairLink.h` (the TCP connection, the framing of `spatcore/control/osc/OSCTCPReceiver.cpp`), `PairManager.h` (settings, hello, beats, timeout, commands).
-- As built on the wire: `/pair/hello ,issiiii` (link version, app version, role, sending, fresh, UDP port, OSCQuery port); `/pair/beat ,ii` every 20 ms both ways; `/pair/lead ,s` and `/pair/hold ,s` when a machine starts or stops sending; `/pair/ask ,s` with `hold` or `lead` for an operator's command on the other machine.
+- As built on the wire: `/pair/hello ,issiiii` (link version, 2 since beta 79: main and backup are updated together; app version, role, sending, fresh, UDP port, OSCQuery port); `/pair/beat ,ii` every 20 ms both ways; `/pair/lead ,s` and `/pair/hold ,s` when a machine starts or stops sending; `/pair/ask ,s` with `hold` or `lead` for an operator's command on the other machine.
 - "Fresh" is a machine that has not been linked and has applied nothing since launch: it follows one that is at work. A main that restarts follows its backup; two that were both at work stay two mains until an operator chooses.
 - Settings in `WFS-DIY.settings`: `pairRole`, `pairPeers`, `pairPort`, `pairTimeoutMs`, `pairTakePatch`. Launch options over them: `--role=`, `--peer=`, `--link-port=`, `--link-timeout=` (seconds).
 - Screen: `Source/gui/RedundancyPanel.h` (the section on the Network tab and the banner), the seat in the status bar. The command button is a long press and shows the one command that fits the seat. Texts in `redundancy.*` of the 17 language files.

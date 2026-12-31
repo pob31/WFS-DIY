@@ -473,10 +473,10 @@ void OSCConnection::run()
         {
             // A name stands for another address when its computer or tablet has
             // been given one: looked up again every minute, and when asked to
-            if (openedAt.isNotEmpty() && ! addressAskedFor.exchange(false)
-                && juce::Time::getMillisecondCounter() - lookedUpMs < nameAgainMs)
+            const auto sinceMs = juce::Time::getMillisecondCounter() - lookedUpMs;      // once: wait() of less than 0 is for ever
+            if (openedAt.isNotEmpty() && ! addressAskedFor.exchange(false) && sinceMs < nameAgainMs)
             {
-                wait(nameAgainMs - static_cast<int>(juce::Time::getMillisecondCounter() - lookedUpMs));
+                wait(nameAgainMs - static_cast<int>(sinceMs));
                 continue;
             }
 

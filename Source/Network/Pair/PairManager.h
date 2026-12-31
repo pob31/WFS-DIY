@@ -219,6 +219,11 @@ public:
 
     void start (const Settings& toUse)
     {
+        // What was done here before this computer was made the backup of
+        // another is what the operator gives up by making it one
+        if (settings.role == Role::none && toUse.role == Role::backup && ! everLinked)
+            acted = false;
+
         stop();
         differsSinceMs = 0;
         differsAlarmed = false;

@@ -165,8 +165,10 @@ public:
         // Switched on again: what was left from before is old
         if (discardOutput.exchange (false, std::memory_order_acq_rel))
         {
-            skip (*outputBufferL, outputBufferL->getAvailableData());
-            skip (*outputBufferR, outputBufferR->getAvailableData());
+            // As many on both sides: the worker may be between the two
+            const int old = juce::jmin (outputBufferL->getAvailableData(), outputBufferR->getAvailableData());
+            skip (*outputBufferL, old);
+            skip (*outputBufferR, old);
             unusedReserve = -1;
         }
 
@@ -340,9 +342,12 @@ private:
         up to three blocks, another amount each time. Under sharedInputsLock. */
     void goToNewestInput()
     {
-        sharedReadPositions.resize (sharedInputs.size());
-        for (size_t i = 0; i < sharedInputs.size(); ++i)
-            sharedReadPositions[i] = sharedInputs[i] != nullptr ? sharedInputs[i]->getAvailableAt (0) : 0;
+        // One place for them all, that of the ring the callback writes last: it may
+        // be half way through them now, and an input that starts a block before the
+        // others stays a block apart
+        const auto last = std::find_if (sharedInputs.rbegin(), sharedInputs.rend(), [] (const auto* ring) { return ring != nullptr; });
+        const int newest = last != sharedInputs.rend() ? (*last)->getAvailableAt (0) : 0;
+        sharedReadPositions.assign (sharedInputs.size(), newest);
     }
 
     //==========================================================================
@@ -377,8 +382,10 @@ private:
         if (reserveWatched < static_cast<juce::int64> (reserveSeconds * sampleRate))
             return;
 
+        // All but one: that one is the block's time the worker has to make the
+        // next in, once it was found to need it
         const int drop = numSamples > 0 && numSamples <= laterBlock.getNumSamples()
-                             ? (unusedReserve / numSamples) * numSamples : 0;
+                             ? juce::jmax (0, unusedReserve / numSamples - 1) * numSamples : 0;
         unusedReserve = -1;
         if (drop <= 0)
             return;
@@ -447,8 +454,15 @@ private:
                         const juce::SpinLock::ScopedLockType lock (sharedInputsLock);
                         goToNewestInput();
                     }
-                    for (auto& own : inputBuffers)
-                        while (own->read (inputBlock.getWritePointer (0), inputBlock.getNumSamples()) > 0) {}
+                    // As many from each as the one written last holds
+                    int waiting = inputBuffers.empty() ? 0 : inputBuffers.back()->getAvailableData();
+                    while (waiting > 0)
+                    {
+                        const int now = juce::jmin (waiting, inputBlock.getNumSamples());
+                        for (auto& own : inputBuffers)
+                            own->read (inputBlock.getWritePointer (0), now);
+                        waiting -= now;
+                    }
                 }
 
                 // Snapshot the shared-input triplet under the lock so we never

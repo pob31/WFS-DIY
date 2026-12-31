@@ -2,6 +2,7 @@
 
 #include <JuceHeader.h>
 #include "ChannelOrderSelfTest.h"
+#include "../gui/ShowFilesCopy.h"
 #include "../Parameters/WFSFileManager.h"
 #include "../Parameters/WFSValueTreeState.h"
 
@@ -237,6 +238,58 @@ inline void run (const Check& check, const juce::File& scratch)
                "SF8: the send of an input made since is left alone");
         check (s.getEffectFxSendOnFromEffect (0, newEffect) && std::abs (s.getEffectFxSendLevelFromEffect (0, newEffect) + 9.0f) < 0.01f,
                "SF8: and that of an effect made since");
+    }
+
+    // SF9: a show whose system.xml says nothing of its channels (an old one). Once
+    // its inputs are read, a row belongs to its input, and the next file read
+    // must not move an input without its row
+    {
+        const auto folder = newFolder();
+        {
+            Session a (folder);
+            setUp (a);
+            check (a.files.saveCompleteConfig(), "SF9: (set-up) stored");
+        }
+        const auto systemFile = folder.getChildFile ("system.xml");
+        if (auto xml = juce::parseXML (systemFile))
+        {
+            if (auto* io = xml->getChildByName ("Config") != nullptr ? xml->getChildByName ("Config")->getChildByName ("IO") : xml->getChildByName ("IO"))
+                io->deleteAllChildElementsWithTagName ("InputChannelList");
+            xml->writeTo (systemFile);
+        }
+        Session b (folder);
+        check (! systemFile.loadFileAsString().contains ("InputChannelList") && b.files.loadCompleteConfig() && b.files.doInputRowsFollowChannels(),
+               "SF9: read from a show without a list of its channels, the rows follow the inputs from then on");
+    }
+
+    // SF10: the files of a show copied into a new folder while the show goes on
+    {
+        const auto from = newFolder(), to = newFolder();
+        const auto put = [] (const juce::File& file, const juce::String& text) { return file.create().wasOk() && file.replaceWithText (text); };
+        const auto snapshots = from.getChildFile ("snapshots");
+        const auto tilde = snapshots.getChildFile ("./~intro.xml");
+        check (put (from.getChildFile ("samples/bell.wav"), "bell") && put (snapshots.getChildFile ("one.xml"), "<a/>")
+                   && put (tilde, "<b/>") && to.createDirectory().wasOk(), "SF10: (set-up) a show with three files");
+
+        ShowFilesCopy::Copied copied;
+        const auto left = [&] (juce::Time since = {}) { return ShowFilesCopy::missing (from, to, copied, since).files.size(); };
+        check (left() == 3 && ShowFilesCopy::copy (ShowFilesCopy::missing (from, to, copied), from, to, copied).isEmpty() && left() == 0,
+               "SF10: all of them are copied, one whose name begins with ~ too, and then none is missing");
+        check (to.getChildFile ("snapshots").getChildFile ("./~intro.xml").loadFileAsString() == "<b/>"
+                   && to.getNumberOfChildFiles (juce::File::findFiles, "*.part") == 0, "SF10: under its own name, and nothing half made is left");
+
+        const auto before = juce::Time::getCurrentTime() - juce::RelativeTime::seconds (3.0);
+        put (snapshots.getChildFile ("one.xml"), "<c/>");       // the same length
+        put (snapshots.getChildFile ("two.xml"), "<d/>");
+        tilde.deleteFile();
+        check (left (before) == 2 && ShowFilesCopy::missing (from, to, {}).files.size() == 2,
+               "SF10: a snapshot stored again and one stored since are missing, for this copy and for one tried again later");
+        ShowFilesCopy::copy (ShowFilesCopy::missing (from, to, copied), from, to, copied);
+        ShowFilesCopy::removeWhatWent (from, to, copied);
+        check (left() == 0 && to.getChildFile ("snapshots/one.xml").loadFileAsString() == "<c/>"
+                   && ! to.getChildFile ("snapshots").getChildFile ("./~intro.xml").existsAsFile()
+                   && to.getChildFile ("samples/bell.wav").loadFileAsString() == "bell",
+               "SF10: they are copied over, and one deleted meanwhile does not come back");
     }
 }
 

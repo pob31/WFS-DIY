@@ -74,7 +74,10 @@ begin
     SuppressibleMsgBox(FmtMessage(CustomMessage('VcRuntimeFailed'), [IntToStr(ResultCode), '{#MyAppName}']), mbError, MB_OK, IDOK);
 end;
 
+// A very silent install restarts the computer without asking when this says so
 function NeedRestart(): Boolean;
 begin
-  Result := VcNeedsRestart;
+  Result := VcNeedsRestart and not WizardSilent();
+  if VcNeedsRestart and WizardSilent() then
+    Log('The Visual C++ runtime asks for a restart of the computer: left to whoever installs');
 end;

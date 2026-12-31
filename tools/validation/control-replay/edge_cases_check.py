@@ -93,6 +93,34 @@ def check_addresses(c: Checker, before: set[Path]) -> None:
                  soon(lambda: any(address in line and why in line for line in log_since(before).splitlines())))
         time.sleep(0.2)
 
+    # What was dropped, or read as 0, without a word until 2026-12-31 (network-C10)
+    def packet(address: str, tags: str, body: bytes) -> bytes:
+        padded = [s.encode() + b"\0" * (4 - len(s) % 4) for s in (address, "," + tags)]
+        return b"".join(padded) + body
+
+    def level() -> float:
+        return round(float(value("/wfs/input/2/attenuation")), 3)
+
+    wide = packet("/wfs/input/attenuation", "hd", struct.pack(">qd", 2, -11.0))
+    osc.send_raw(wide)
+    c.expect("64-bit numbers are numbers", soon(lambda: level() == -11.0), level())
+    osc.send_raw(packet("/wfs/input/attenuation", "ib", struct.pack(">ii", 2, 4) + b"abcd"))
+    c.expect("binary data is refused by name", soon(lambda: "binary data at arg 1" in log_since(before)))
+    c.expect("...and is not a level of 0 dB", level() == -11.0, level())
+    odd = packet("/wfs/input/odd", "t", bytes(8))
+    good = packet("/wfs/input/attenuation", "if", struct.pack(">if", 2, -13.0))
+    osc.send_raw(b"#bundle\0" + bytes(7) + b"\1" + b"".join(struct.pack(">i", len(m)) + m for m in (odd, good)))
+    c.expect("one message that does not read leaves the rest of its bundle", soon(lambda: level() == -13.0), level())
+    for address, args, why in (("/wfs/input/positionR", [("i", 1), ("f", 2.0), ("f", 3.0)], "has no fade"),
+                               ("/wfs/output/attenuation", [("i", 99), ("f", -3.0)], "output 99"),
+                               ("/wfs/reverb/attenuation", [("i", 31), ("f", -3.0)], "reverb 31"),
+                               ("/cluster/move", [("i", 1)], "needs a cluster"),
+                               ("/arrayAdjust/hfDamping", [("i", 1)], "needs an array"),
+                               ("/adm/obj/1/dref", [("f", 1.0)], "needs an object number")):
+        osc.send(address, args)
+        c.expect(f"{address} {args} is not dropped without a word", soon(lambda: why in log_since(before)))
+        time.sleep(0.2)
+
     for address, number in (("/wfs/cluster/lfoPeriod", 7.0), ("/wfs/cluster/LFOperiod", 9.0)):
         osc.send(address, [("i", 2), ("f", number)])
         c.expect(address, soon(lambda: float(c.get("clusterLFOperiod", 2)) == number))

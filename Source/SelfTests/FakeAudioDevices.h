@@ -1,0 +1,155 @@
+#pragma once
+
+#include <JuceHeader.h>
+
+/** Two audio interfaces that do not exist, for WFS_TEST_DEVICE_LOSS: one that
+    can be taken away, refuse to open or stop asking for sound, and one the
+    system falls back to. They play when pump() is called, on the caller's
+    thread, and never by themselves. */
+class FakeAudioDevices : public juce::AudioIODeviceType
+{
+public:
+    static constexpr const char* typeName = "Self-test";
+    static constexpr const char* show = "Show interface";
+    static constexpr const char* laptop = "Laptop speakers";
+
+    struct Behaviour
+    {
+        bool listed = true;         // the show's interface is in the list
+        bool opens = true;          // and opens when asked to
+        bool keepsAsking = true;    // its driver goes on calling back
+        bool resetInVain = false;   // its driver has closed it and left the object there
+        int tries = 0;              // to open it
+        std::atomic<juce::AudioIODeviceCallback*> showCallback { nullptr };
+        juce::AudioIODevice* showDevice = nullptr;
+    };
+
+    explicit FakeAudioDevices (Behaviour& b) : juce::AudioIODeviceType (typeName), behaviour (b) {}
+
+    void scanForDevices() override {}
+    juce::StringArray getDeviceNames (bool) const override
+    {
+        return behaviour.listed ? juce::StringArray { laptop, show } : juce::StringArray { laptop };
+    }
+    int getDefaultDeviceIndex (bool) const override { return 0; }
+    int getIndexOfDevice (juce::AudioIODevice* device, bool) const override
+    {
+        return device != nullptr ? getDeviceNames (false).indexOf (device->getName()) : -1;
+    }
+    bool hasSeparateInputsAndOutputs() const override { return false; }
+    juce::AudioIODevice* createDevice (const juce::String& output, const juce::String& input) override
+    {
+        const auto name = output.isNotEmpty() ? output : input;
+        return getDeviceNames (false).contains (name) ? new Device (name, behaviour) : nullptr;
+    }
+
+    /** What the system says when a device comes or goes. */
+    void listChanged() { callDeviceChangeListeners(); }
+
+    /** The interface asks for some blocks, if it still does. */
+    static void pump (Behaviour& b, int blocks = 2)
+    {
+        auto* callback = b.showCallback.load();
+        if (callback == nullptr || ! b.keepsAsking)
+            return;
+        const int size = b.showDevice->getCurrentBufferSizeSamples();
+        juce::AudioBuffer<float> in (channels, size), out (channels, size);
+        in.clear();
+        for (int i = 0; i < blocks; ++i)
+            callback->audioDeviceIOCallbackWithContext (in.getArrayOfReadPointers(), channels, out.getArrayOfWritePointers(), channels, size, {});
+    }
+
+private:
+    static constexpr int channels = 8;
+
+    class Device : public juce::AudioIODevice
+    {
+    public:
+        Device (const juce::String& called, Behaviour& b) : juce::AudioIODevice (called, FakeAudioDevices::typeName), behaviour (b), isTheShows (called == FakeAudioDevices::show)
+        {
+            if (isTheShows)
+                behaviour.showDevice = this;
+        }
+        ~Device() override
+        {
+            close();
+            if (behaviour.showDevice == this)
+                behaviour.showDevice = nullptr;
+        }
+
+        juce::StringArray getOutputChannelNames() override { return names(); }
+        juce::StringArray getInputChannelNames() override { return names(); }
+        juce::Array<double> getAvailableSampleRates() override { return { 48000.0, 96000.0 }; }
+        juce::Array<int> getAvailableBufferSizes() override { return { 128, 256, 512 }; }
+        int getDefaultBufferSize() override { return 512; }
+
+        juce::String open (const juce::BigInteger& in, const juce::BigInteger& out, double rate, int size) override
+        {
+            close();
+            if (isTheShows)
+            {
+                ++behaviour.tries;
+                behaviour.resetInVain = false;
+            }
+            error = isTheShows && ! (behaviour.opens && behaviour.listed) ? "it is in use" : "";
+            if (error.isEmpty())
+            {
+                sampleRate = rate;
+                bufferSize = size;
+                inputs = in;
+                outputs = out;
+                inputs.setRange (channels, juce::jmax (0, inputs.getHighestBit() + 1 - channels), false);
+                outputs.setRange (channels, juce::jmax (0, outputs.getHighestBit() + 1 - channels), false);
+                opened = true;
+            }
+            return error;
+        }
+        void close() override { stop(); opened = false; }
+        bool isOpen() override { return opened && ! (isTheShows && behaviour.resetInVain); }
+        void start (juce::AudioIODeviceCallback* wanted) override
+        {
+            if (! opened || wanted == nullptr)
+                return;
+            wanted->audioDeviceAboutToStart (this);
+            callback = wanted;
+            if (isTheShows)
+                behaviour.showCallback = wanted;
+        }
+        void stop() override
+        {
+            if (isTheShows)
+                behaviour.showCallback = nullptr;
+            if (auto* last = std::exchange (callback, nullptr))
+                last->audioDeviceStopped();
+        }
+        bool isPlaying() override { return callback != nullptr; }
+        juce::String getLastError() override { return error; }
+        int getCurrentBufferSizeSamples() override { return bufferSize; }
+        double getCurrentSampleRate() override { return sampleRate; }
+        int getCurrentBitDepth() override { return 24; }
+        juce::BigInteger getActiveOutputChannels() const override { return outputs; }
+        juce::BigInteger getActiveInputChannels() const override { return inputs; }
+        int getOutputLatencyInSamples() override { return 0; }
+        int getInputLatencyInSamples() override { return 0; }
+
+    private:
+        static juce::StringArray names()
+        {
+            juce::StringArray all;
+            for (int i = 1; i <= channels; ++i)
+                all.add (juce::String (i));
+            return all;
+        }
+
+        Behaviour& behaviour;
+        const bool isTheShows;
+        bool opened = false;
+        juce::AudioIODeviceCallback* callback = nullptr;
+        juce::String error;
+        double sampleRate = 0.0;
+        int bufferSize = 0;
+        juce::BigInteger inputs, outputs;
+    };
+
+    Behaviour& behaviour;
+};

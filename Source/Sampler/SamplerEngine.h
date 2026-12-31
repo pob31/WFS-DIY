@@ -108,7 +108,7 @@ public:
         if (swapped.cellIndices == currentSet.cellIndices && swapped.playMode == currentSet.playMode)
         {
             swapped.currentIndex = currentSet.currentIndex;
-            swapped.shuffledOrder = currentSet.shuffledOrder;
+            std::swap (swapped.shuffledOrder, currentSet.shuffledOrder);     // a copy would allocate under the lock
         }
         std::swap (currentSet, swapped);
     }

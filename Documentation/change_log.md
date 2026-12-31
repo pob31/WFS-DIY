@@ -8,13 +8,14 @@ Most of what follows comes from an audit of beta76 to beta78 and of edge cases i
 
 ### Added
 - **Effect send levels can be typed.** On the Inputs tab's Effect Sends sub-tab, click the value under a fader; Tab goes on to the next effect. In the Effects Matrix, right-click a cell: Enter, or a click anywhere else, applies the level and Esc leaves it. A left click still switches the send, except the click that closes the field, which does only that. Enter does nothing for a second after the field has closed: pressed twice, it switched the send.
-- **An audio interface that disappears is said, and comes back.** The output the system opens in its place is held silent and the status bar offers to play on there. When the interface is back it is opened again, at the show's rate and buffer, and the sound returns. It stays the saved device.
+- **An audio interface that disappears is said, and comes back.** The output the system opens in its place is held silent and the status bar offers to play on there. When the interface is back it is opened again, at the show's rate and buffer, and the sound returns. It stays the saved device. So is one whose driver stops asking for sound, or closes it, without a word.
 - **Saving a show into another folder offers to copy its files.** Select Project Folder asks whether to take along the impulse responses, samples, SOFA files and snapshots, and changes the folder once they are there. They used to stay behind without a word, and the convolution reverb went silent.
 - **Store asks first when the folder holds a show that was not opened in this session.** Right after launch it replaced the last show with an empty one. The window's title says which show is open.
 - The Windows installers, of the app and of the DAW plugins, bring the Microsoft Visual C++ runtime and install it when it is missing or too old.
 - A launch can name the folder of a show as well as its `.wfs` file.
 
 ### Changed
+- **A main and its backup have to be updated together.** beta78 and this version do not take each other as the other computer, and both screens say so.
 - **A recalled snapshot wins over a movement.** A recall that places an input ends the AutomOtion movement it is in, and opening a show ends all of them. The input used to go on to where the old movement was heading.
 - **Main and backup:** what adds, moves or removes a piece (map shapes, gradient shapes, sampler sets, network targets) is refused at the computer that follows, with a message; it was undone two seconds later without one. A snapshot recalled there is asked of the computer that sends. Receive ports belong to each computer. `/wfs/pair/keep` sent to two mains at once: the one set as main keeps the show.
 - AI assistants ask before any mute that leaves a channel on no output that plays, also one output at a time, and before muting a whole effect channel. An undo names the newer changes it could not take back. Changes made in the last show cannot be undone in the next.
@@ -67,7 +68,8 @@ Most of what follows comes from an audit of beta76 to beta78 and of edge cases i
 - A QLab export that stopped half-way was reported as complete.
 - Switching a gradient layer over OSC changed the switch and not the sound.
 - Tablets are told where an input really went when the show held it back, and one whose app was restarted follows the input it shows.
-- The session log names messages that cannot be acted on: a channel the show does not have, an incomplete message of a cluster, an array or an ADM object. Once for each.
+- The session log names messages that cannot be acted on: a channel the show does not have, an incomplete message of a cluster, an array or an ADM object, a fade time where there is no fade. Once for each.
+- OSC: 64-bit numbers are taken, as Max and scripts send them. Binary data is refused; as a level it was read as 0 dB. One message that cannot be read no longer takes the rest of its bundle with it.
 
 **Main and backup**
 - With two network paths, losing the first no longer makes two mains; nor does a main that comes back while its backup carries the show, or a third computer set as backup by mistake.
@@ -75,6 +77,8 @@ Most of what follows comes from an audit of beta76 to beta78 and of edge cases i
 - A patch changed on the main reaches the backup, and a backup told to keep its own keeps it.
 - Fades go on when the show arrives on the backup during one. Snapshot files it replaces are backed up first. The tablet's sampler pads work on the backup. Take over in an OSC bundle is acted on. A backup that lost its audio device says so.
 - An address with a mistake in it is refused and changes nothing. A main whose link port is taken says so on the screen.
+- A computer that was worked on before it was set as Backup waits for its main; it came up as a second main.
+- Switching the sampler from the tablet's pads to a Lightpad on the main takes the tablet's pads off on the backup too.
 - What became of a cue written from the second seat is shown there however long it takes, and stays on the line.
 
 **AI assistants**
@@ -88,7 +92,7 @@ Most of what follows comes from an audit of beta76 to beta78 and of edge cases i
 
 ### Chore / Internal
 - spatcore: the send matrix has a field to type a level in (`beginCellEdit`). Self-test phase SL.
-- New self-test `WFS_TEST_SHOW_FILES`, new driver `osc_paths_check.py` (every OSC address the app gives out must be one it takes). The drivers end only the build they test, never another WFS-DIY that is open.
+- New self-tests `WFS_TEST_SHOW_FILES` and `WFS_TEST_DEVICE_LOSS` (two made-up audio interfaces: one goes, refuses to open, comes back, stops asking for sound), new driver `osc_paths_check.py` (every OSC address the app gives out must be one it takes). The drivers end only the build they test, never another WFS-DIY that is open.
 - `Installer/vc-runtime.iss` and `tools/windows/stage-vc-redist.ps1`: run the script once before compiling an installer by hand.
 
 ## v1.0.0beta78 — 2026-12-29 (also tagged plugins-v0.0.15)

@@ -129,7 +129,7 @@ from remote_tablet_mock import MockTablet, OSC_TARGET_PORT, add_remote_target, f
 from unattended_check import LOG_DIR, NO_DEVICE, SETTINGS, set_value, write_settings
 
 PORT = 8102          # not the default 8002: a real pair may be running there
-LINK_VERSION = 1
+LINK_VERSION = 2
 
 
 # --- OSC, the little of it the link uses ------------------------------------
@@ -692,7 +692,7 @@ def main() -> int:
             check(peer.connect(), "refused: another peer dials")
             peer.wait_frame("/pair/hello")
             peer.hello("backup", sending=0, fresh=1, version=LINK_VERSION + 1)
-            check(run.wait("it speaks link version 2"), "refused: a peer that speaks another version of the link is not taken")
+            check(run.wait(f"it speaks link version {LINK_VERSION + 1}"), "refused: a peer that speaks another version of the link is not taken")
             check(peer.wait_closed(), "refused: and its connection is ended too")
             run.end()
             peer.close()

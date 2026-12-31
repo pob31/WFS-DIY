@@ -308,10 +308,14 @@ private:
         juce::String type, name;            // empty: nothing is lost
         std::unique_ptr<juce::XmlElement> state;
         bool playOn = false;                // the operator agreed to the substitute
+        bool listed = false;                // at the last look: there, whether or not it opens
+        int triesInVain = 0;                // since it was listed
         int secondsToNextLook = 0;
     };
     LostDevice lostDevice;
-    bool chosenDeviceWasOpen = false;
+    bool chosenDeviceWasOpen = false;       // false again while the operator chooses another by hand
+    uint32_t audioBlocksSeen = 0;
+    int secondsWithoutABlock = 0;
     std::atomic<bool> substituteHeldSilent { false };
 
     /** The device's rate and block size; of one that is not there, or that says
@@ -319,10 +323,13 @@ private:
     struct DeviceFormat { bool usable = false; double sampleRate = 48000.0; int blockSize = 512; };
     DeviceFormat getDeviceFormat() const;
 
-    bool isChosenDeviceOpen (juce::String& chosenType, juce::String& chosenName);
+    bool isTheChosenDevice (juce::String& chosenType, juce::String& chosenName);
+    bool isADeviceOpen() const;             // and not only there: a driver that reset itself in vain is there
     void followAudioDevice();               // after every change of the device or of the list
+    void watchAudioDevice();                // once a second: what no message tells of
     void showLostDevice();
-    bool reopenLostDevice();                // true when it was there to be opened
+    void reopenLostDevice (bool onTheClock);
+    void deviceChosenByHand();              // just before another one is opened in the Audio Interface window
     std::atomic<int> nonFiniteSource { -1 };    // a render source that sent NaN or infinity, for the log
 
     /** What the pair says of itself, to the banner, the status bar and the Network tab. */
@@ -1008,6 +1015,11 @@ private:
     /** Hidden diagnostic (WFS_TEST_SHOW_FILES=1): what a folder holds after
         stores and auto-saves, and what opening it gives (ShowFilesSelfTest). */
     void runShowFilesSelfTest();
+
+    /** Hidden diagnostic (WFS_TEST_DEVICE_LOSS=1): the audio interface goes,
+        refuses to open again, comes back, or stops asking for sound. With two
+        interfaces that do not exist (FakeAudioDevices). */
+    void runDeviceLossSelfTest();
 
     /** Hidden diagnostic (WFS_TEST_STEREO_GEOMETRY=1): drives the pure
         WFSStereoImage mapping — no audio device, no GUI, no ValueTree — and
