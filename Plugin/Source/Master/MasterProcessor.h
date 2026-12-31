@@ -158,8 +158,17 @@ namespace wfs::plugin
             MasterProcessor& owner;
         };
         PairWatcher pairWatcher { *this };
-        struct Destination { juce::String address; int httpPort = 0; };
-        Destination destinations[2];                // 0 the main, 1 the backup; set by connectToApp
+        struct Destination
+        {
+            juce::String address;                   // numeric; empty while nobody knows its name
+            int httpPort = 0;
+            juce::String nameToFind;                // the name that nobody knew, looked up again by the watcher
+            int udpPort = 0;
+        };
+        Destination destinations[2];                // 0 the main, 1 the backup; set by connectToApp, then the watcher's thread
+        std::atomic<bool> watchesFeedback { false };    // values are taken from the app (not an open-loop profile)
+        void lookForMissing();                      // the watcher's thread
+        juce::uint32 lastLookupMs = 0;
         std::atomic<int> feedbackFrom { 0 };
         bool sendsAt (int which);                   // whether that processor says it sends (the watcher's thread)
         void moveFeedbackTo (int which);            // the watcher's thread

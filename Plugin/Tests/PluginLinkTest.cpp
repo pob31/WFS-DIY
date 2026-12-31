@@ -412,6 +412,23 @@ namespace
         check (eventually ([&] { return master.getConnectionStatus() == "Connected"; }),
                "which is used once (" + master.getConnectionStatus() + ")");
         master.disconnectFromApp();
+
+        // The main by a name that nobody knows while it is off, as a .local one
+        // after a takeover: the backup alone, at once
+        backup.set ("/wfs/pair/sending", 1);
+        check (master.connectToApp ("no-such-main.invalid", FakeApp::oscPort, FakeApp::httpPort, 45643, backupAt),
+               "a main whose name nobody knows: connects to the backup");
+        check (eventually ([&] { return master.getConnectionStatus() == "Connected (the backup sends)"; }) && master.isConnected(),
+               "and says so (" + master.getConnectionStatus() + ")");
+        setParam (track, "positionX", 8.0f);
+        check (eventually ([&] { return std::abs (backup.last ("/wfs/input/positionX 1") - 8.0f) < 0.01f; }), "a move reaches it");
+        backup.change ("/wfs/input/1/attenuation", -33.0f);
+        check (eventually ([&] { return std::abs (getParam (track, "attenuation") + 33.0f) < 0.05f; }), "its changes arrive");
+        master.disconnectFromApp();
+        check (! master.isConnected(), "and it disconnects");
+        check (! master.connectToApp ("no-such-main.invalid", FakeApp::oscPort, FakeApp::httpPort, 45643, "no-such-backup.invalid")
+                   && ! master.isConnected(),
+               "two names nobody knows: no connection");
     }
 
     void secondTrack()

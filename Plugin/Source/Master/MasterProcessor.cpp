@@ -1,3 +1,5 @@
+#include "../../../spatcore/control/osc/HostLookup.h"     // first
+
 #include "MasterProcessor.h"
 #include "MasterEditor.h"
 
@@ -308,7 +310,10 @@ namespace wfs::plugin
         // (it borrows the main one's socket: gone before that one is made anew)
         backupTransport.disconnect();
 
-        if (! transport.connect (host, udpPort))
+        // A name can be known only while the computer that has it is on (.local):
+        // with a backup to go on with, that is no reason not to connect
+        const bool mainFound = transport.connect (host, udpPort);
+        if (! mainFound && (backupHost.trim().isEmpty() || ! transport.open()))
         {
             diagLog.add ("Cannot send to " + host + ":" + juce::String (udpPort) + " - is the host name right?");
             return false;
@@ -318,7 +323,7 @@ namespace wfs::plugin
         // main's ports unless it is written "host:oscPort:httpPort". One that
         // cannot be had is said, and the main alone is used.
         feedbackFrom.store (0);
-        destinations[0] = { transport.getAddress(), httpPort };
+        destinations[0] = { transport.getAddress(), httpPort, mainFound ? juce::String() : host.trim(), udpPort };
         destinations[1] = {};
         if (backupHost.trim().isNotEmpty())
         {
@@ -335,21 +340,35 @@ namespace wfs::plugin
             const bool reachable = parts[0].isNotEmpty() && parts.size() <= 3
                                    && backupTransport.connectSharing (transport, parts[0], backupUdp);
 
-            if (reachable && backupTransport.getAddress() == transport.getAddress() && backupUdp == udpPort)
+            if (reachable && mainFound && backupTransport.getAddress() == transport.getAddress() && backupUdp == udpPort)
             {
                 backupTransport.disconnect();
                 diagLog.add ("The backup host is the main one: it is used once");
             }
             else if (reachable)
             {
-                destinations[1] = { backupTransport.getAddress(), backupHttp };
-                diagLog.add ("Backup processor at " + parts[0] + ":" + juce::String (backupUdp) + ": every move goes to both");
+                destinations[1] = { backupTransport.getAddress(), backupHttp, {}, backupUdp };
+                diagLog.add ("Backup processor at " + parts[0] + ":" + juce::String (backupUdp)
+                             + (mainFound ? juce::String (": every move goes to both")
+                                          : ": every move goes to it alone. Nobody knows the main one, \"" + host.trim()
+                                                + "\", just now: it gets them too once its name is found"));
             }
             else
             {
+                const bool isAName = parts[0].isNotEmpty() && parts.size() <= 3;
+                if (isAName)
+                    destinations[1] = { {}, backupHttp, parts[0], backupUdp };
                 diagLog.add ("Cannot send to the backup processor at \"" + backupHost.trim()
-                             + "\" - a name or an IPv4 address is expected. The main one alone is used.");
+                             + "\" - a name or an IPv4 address is expected. The main one alone is used"
+                             + (isAName ? " until that name is found." : "."));
             }
+        }
+
+        if (! mainFound && ! backupTransport.isConnected())
+        {
+            transport.disconnect();
+            diagLog.add ("Cannot send to " + host + ":" + juce::String (udpPort) + " - is the host name right?");
+            return false;
         }
 
         rateLimiter.forgetSentValues();
@@ -365,7 +384,7 @@ namespace wfs::plugin
             query.setOscSourcePort (transport.getSourcePort());
             // At the address the moves leave for: the app knows them by it, and by
             // name this one could go to another (IPv6), and hear its moves again
-            if (! query.connect (transport.getAddress(), httpPort))
+            if (! mainFound || ! query.connect (transport.getAddress(), httpPort))
             {
                 // The main does not answer: with a backup that does, this is a
                 // project opened after a takeover, and the backup is the one
@@ -434,8 +453,12 @@ namespace wfs::plugin
                 subscribeInput (inputId, tag);
         }
 
-        // Two processors: which one sends is asked of both from now on
-        if (wantOscQuery && backupTransport.isConnected())
+        // Two processors: which one sends is asked of both from now on, and one
+        // whose name nobody knew is looked for
+        watchesFeedback.store (wantOscQuery);
+        lastLookupMs = juce::Time::getMillisecondCounter();
+        if ((wantOscQuery && backupTransport.isConnected())
+            || destinations[0].nameToFind.isNotEmpty() || destinations[1].nameToFind.isNotEmpty())
         {
             pairWatcher.cancel.store (false);
             pairWatcher.startThread();
@@ -522,21 +545,78 @@ namespace wfs::plugin
         inventoryWorker.trigger();
     }
 
+    void MasterProcessor::lookForMissing()
+    {
+        // Now and then: a lookup nobody answers can take seconds, and a
+        // disconnection has to wait for it
+        const auto now = juce::Time::getMillisecondCounter();
+        if (now - lastLookupMs < 20000)
+            return;
+
+        for (int which = 0; which < 2; ++which)
+        {
+            auto& where = destinations[which];
+            if (where.nameToFind.isEmpty() || pairWatcher.cancel.load())
+                continue;
+
+            const auto found = spatcore::control::osc::HostLookup::addressesOf (where.nameToFind);
+            lastLookupMs = juce::Time::getMillisecondCounter();
+            if (found.isEmpty() || pairWatcher.cancel.load())
+                continue;
+
+            const auto& other = destinations[1 - which];
+            const auto name = std::exchange (where.nameToFind, juce::String());
+            if (found[0] == other.address && where.udpPort == other.udpPort)
+            {
+                diagLog.add ("\"" + name + "\" is the other processor's address: it is used once");
+                continue;
+            }
+            if (! (which == 0 ? transport.connectHere (found[0], where.udpPort)
+                              : backupTransport.connectSharing (transport, found[0], where.udpPort)))
+            {
+                where.nameToFind = name;
+                continue;
+            }
+
+            where.address = found[0];
+            rateLimiter.forgetSentValues();
+            diagLog.add (juce::String (which == 0 ? "The main" : "The backup") + " processor \"" + name + "\" is at "
+                         + found[0] + ": every move goes to both now");
+        }
+    }
+
     void MasterProcessor::PairWatcher::run()
     {
+        juce::uint32 connectingSinceMs = 0;     // 0: it is not being made
+
         while (! threadShouldExit())
         {
             wait (2000);
             if (threadShouldExit() || cancel.load())
                 break;
 
+            owner.lookForMissing();
+            if (threadShouldExit() || cancel.load())
+                break;
+            if (! owner.watchesFeedback.load())
+                continue;       // an open-loop profile takes no values
+
             const int current = owner.feedbackFrom.load();
             const int other = 1 - current;
 
-            // A connection that is being made is not one that was lost
+            // A connection that is being made is not one that was lost; one that
+            // has been for five seconds is: a computer that goes just then leaves
+            // it waiting for a quarter of an hour
             const auto state = owner.query.getState();
             if (state == OscQueryClient::State::Connecting || state == OscQueryClient::State::Handshaking)
-                continue;
+            {
+                const auto now = juce::jmax (juce::uint32 (1), juce::Time::getMillisecondCounter());
+                if (connectingSinceMs == 0)
+                    connectingSinceMs = now;
+                if (now - connectingSinceMs < 5000)
+                    continue;
+            }
+            connectingSinceMs = 0;
 
             // The one listened to is asked first, and the other one only when
             // it no longer sends: two that both say they send, or a backup
@@ -598,7 +678,7 @@ namespace wfs::plugin
 
     bool MasterProcessor::isConnected() const
     {
-        return transport.isConnected();
+        return transport.isConnected() || backupTransport.isConnected();
     }
 
     bool MasterProcessor::isOpenLoop() const
@@ -615,7 +695,7 @@ namespace wfs::plugin
     juce::String MasterProcessor::getConnectionStatus() const
     {
         if (profileRegistry.snapshot()->flow == ProfileFlow::SendOnly)
-            return transport.isConnected() ? "Open loop (one-way)" : "Disconnected";
+            return isConnected() ? "Open loop (one-way)" : "Disconnected";
 
         switch (query.getState())
         {
