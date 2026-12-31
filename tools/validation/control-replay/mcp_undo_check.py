@@ -19,7 +19,11 @@
                    was deleted is refused once, and does not block undo or redo
   shifted          a shape is undone as itself after an earlier one was deleted
   overrides        what the assistant is told an operator changed of its own
-  silence          a macro that leaves a channel on no output asks first
+  arguments        (audit 2026-12-31) an index or a channel that is no number is
+                   refused, what an undo steps over is named, and a mute row
+                   that has grown by an output is still the same one
+  silence          a mute that leaves a channel on no output asks first, by
+                   whatever name
   tracking IDs     those above 32 survive a recall
 
 Usage:
@@ -373,6 +377,44 @@ def check_overrides(c: Checker) -> None:
     c.expect("a value a later call of its own moved is not blamed on the operator",
              "non-MCP" not in said and "later AI call" in said, said[:300])
 
+    # The same parameter of two channels: both are told
+    for channel, value in ((5, -4.0), (6, -5.0)):
+        write(c, variable="inputAttenuation", channel_id=channel, value=value)
+    notes()
+    operator(("/wfs/input/attenuation", [("i", 5), ("f", -14.0)]), ("/wfs/input/attenuation", [("i", 6), ("f", -15.0)]))
+    heard = told("inputAttenuation")
+    c.expect("an operator's change of two channels is told as two", sorted(n.get("channel_id") for n in heard) == [5, 6], heard)
+
+
+def check_arguments(c: Checker) -> None:
+    """An index or a number that is not one is refused: read as 0, it was the
+    oldest change of all, or the highest channel."""
+    write(c, variable="inputAttenuation", channel_id=5, value=-8.0)
+    c.refused("an index that is a word", "mcp_undo_last_ai_change", {"record_index": "last"})
+    c.expect("...and nothing was undone", float(c.get("inputAttenuation", 5)) == -8.0)
+    c.ok("mcp_undo_last_ai_change", {"record_index": None})
+    c.expect("null is 'not given': the last change goes back", float(c.get("inputAttenuation", 5)) != -8.0)
+    c.expect("a null limit is all of the history", c.ok("mcp_get_ai_change_history", {"limit": None})["count"] > 0)
+
+    for kind in ("output", "effect", "input"):
+        for wrong in ("Front Left", 0, 2.7):
+            c.refused(f"{kind}_delete of {wrong!r}", f"{kind}_delete", {f"{kind}_id": wrong}, confirm=True)
+
+    # What is stepped over is named
+    write(c, variable="inputAttenuation", channel_id=5, value=-9.0)
+    c.ok("channels_shift", {"kinds": ["outputs"], "dx": 0.5}, confirm=True)
+    said = c.ok("mcp_undo_last_ai_change")
+    c.expect("an undo names the newer change it could not take back", len(said.get("stepped_over", [])) == 1, said)
+    c.ok("channels_shift", {"kinds": ["outputs"], "dx": -0.5}, confirm=True)
+
+    # A row that has grown by an output since is the same row
+    c.ok("input_set_output_mute", {"input_id": 6, "output_id": 2, "muted": True})
+    c.ok("output_create", {}, confirm=True)
+    said = str(c.ok("mcp_undo_last_ai_change"))
+    muted = str(c.get("inputMutes", 6)).split(",")
+    c.expect("a mute is undone after an output was added", "is_stale" not in said and muted[1] == "0", (said[:200], muted))
+    c.ok("output_delete", {}, confirm=True)
+
 
 def check_silence(c: Checker) -> None:
     def asks(tool: str, args: dict) -> bool:
@@ -391,6 +433,28 @@ def check_silence(c: Checker) -> None:
     c.expect("muting the array every speaker is in asks", asks(macro, {"input_id": 3, "macro": "mute_array", "array": 2}))
     c.ok(macro, {"input_id": 3, "macro": "invert"}, confirm=True)
     c.expect("confirmed, it is done", not asks(macro, {"input_id": 3, "macro": "mute_odd"}))   # nothing left to silence
+
+    # One output at a time, an output that is switched off, a whole row, the
+    # effect's own mute: other names for the same thing
+    one = "input_set_output_mute"
+    c.ok(macro, {"input_id": 3, "macro": "unmute_all"})
+    for o in range(1, outputs - 1):
+        c.ok(one, {"input_id": 3, "output_id": o, "muted": True})
+    c.ok(one, {"input_id": 3, "output_id": outputs, "muted": True})
+    last = {"input_id": 3, "output_id": outputs - 1, "muted": True}
+    c.expect("muting the last output of a channel asks", asks(one, last))
+    c.ok(one, {"input_id": 3, "output_id": outputs, "muted": False})
+    c.expect("with another one open it does not", not asks(one, last))
+    c.ok(one, {"input_id": 3, "output_id": outputs - 1, "muted": False})
+    write(c, variable="outputEnabled", channel_id=outputs, value=0)
+    c.expect("...unless that one is switched off for the show", asks(one, last))
+    c.expect("a row that leaves only that one open asks",
+             asks("input_set_mutes", {"input_id": 3, "value": ",".join(["1"] * (outputs - 1) + ["0"])}))
+    write(c, variable="outputEnabled", channel_id=outputs, value=1)
+    c.expect("with it on again it does not",
+             not asks("input_set_mutes", {"input_id": 3, "value": ",".join(["1"] * (outputs - 1) + ["0"])}))
+    c.expect("muting a whole effect channel asks", asks("effect_channel_set_mute", {"effect_id": 1, "value": "MUTE"}))
+    c.expect("unmuting it does not", not asks("effect_channel_set_mute", {"effect_id": 1, "value": "unmute"}))
 
     c.refused("true for a level of at most 0 dB", "wfs_set_parameter",
               {"variable": "inputAttenuation", "channel_id": 3, "value": True}, confirm=True)
@@ -422,7 +486,7 @@ def main() -> int:
         app.wait_for_mcp()
         c = Checker(app)
         for part in (check_eq, check_effects, check_records, check_operator, check_shared,
-                     check_what_is_gone, check_shifted, check_overrides, check_silence, check_tracking_ids):
+                     check_what_is_gone, check_shifted, check_overrides, check_arguments, check_silence, check_tracking_ids):
             try:
                 part(c)
             except Exception as error:  # noqa: BLE001 - the other parts still run

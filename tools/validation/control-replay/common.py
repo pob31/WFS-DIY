@@ -37,6 +37,7 @@ EXIT_PASS = 0
 EXIT_MISMATCH = 1
 EXIT_USAGE = 2
 EXIT_APP_START = 3
+EXIT_OTHER_APP = 4        # somebody else's WFS-DIY is open
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 FIXTURE_DIR = Path(__file__).resolve().parent / "fixtures" / "golden-project"
@@ -62,15 +63,21 @@ EXE_CANDIDATES = (
 )
 
 
+_exe_under_test: Path | None = None      # what find_exe() gave, for kill_stale_instances()
+
+
 def find_exe(cli_value: str | None) -> Path:
+    global _exe_under_test
     if cli_value:
         p = Path(cli_value)
         if not p.is_file():
             print(f"[common] --exe not found: {p}", file=sys.stderr)
             raise SystemExit(EXIT_USAGE)
+        _exe_under_test = p
         return p
     for c in EXE_CANDIDATES:
         if c.is_file():
+            _exe_under_test = c
             return c
     print("[common] no built WFS-DIY.exe found; build the app or pass --exe",
           file=sys.stderr)
@@ -84,13 +91,44 @@ def find_exe(cli_value: str | None) -> Path:
 WM_CLOSE = 0x0010
 
 
+def _running_instances() -> list[tuple[int, str]]:
+    """(pid, path) of every WFS-DIY.exe that runs. Windows only."""
+    k32, psapi = ctypes.windll.kernel32, ctypes.windll.psapi
+    k32.OpenProcess.restype = ctypes.c_void_p
+    k32.QueryFullProcessImageNameW.argtypes = [ctypes.c_void_p, ctypes.c_ulong, ctypes.c_wchar_p,
+                                               ctypes.POINTER(ctypes.c_ulong)]
+    k32.CloseHandle.argtypes = [ctypes.c_void_p]
+    pids, needed = (ctypes.c_ulong * 8192)(), ctypes.c_ulong()
+    psapi.EnumProcesses(pids, ctypes.sizeof(pids), ctypes.byref(needed))
+    running = []
+    for pid in pids[:needed.value // ctypes.sizeof(ctypes.c_ulong)]:
+        handle = k32.OpenProcess(0x1000, False, pid)        # PROCESS_QUERY_LIMITED_INFORMATION
+        if not handle:
+            continue
+        path, length = ctypes.create_unicode_buffer(32768), ctypes.c_ulong(32768)
+        if k32.QueryFullProcessImageNameW(handle, 0, path, ctypes.byref(length)) \
+                and path.value.lower().endswith("\\wfs-diy.exe"):
+            running.append((pid, path.value))
+        k32.CloseHandle(handle)
+    return running
+
+
 def kill_stale_instances() -> None:
     """WFS-DIY is single-instance; a stale copy would swallow our launch
-    (anotherInstanceStarted) and hold ports 7400/8000/8001."""
-    result = subprocess.run(
-        ["taskkill", "/IM", "WFS-DIY.exe", "/F"],
-        capture_output=True, text=True)
-    if result.returncode == 0:
+    (anotherInstanceStarted) and hold ports 7400/8000/8001.
+
+    Only copies of the build under test are ours to end. Any other one is
+    somebody's: with it open nothing can be tested, and it is left alone."""
+    ours = str(_exe_under_test.resolve()).lower() if _exe_under_test else ""
+    killed = False
+    for pid, path in _running_instances():
+        if str(Path(path).resolve()).lower() != ours:
+            print(f"[common] {path} is open (process {pid}): close it first, "
+                  "only one WFS-DIY runs at a time", file=sys.stderr)
+            raise SystemExit(EXIT_OTHER_APP)
+        subprocess.run(["taskkill", "/PID", str(pid), "/F"], capture_output=True, text=True)
+        killed = True
+    if killed:
         print("[common] killed stale WFS-DIY.exe instance(s)")
         time.sleep(1.0)  # let the OS release the listening sockets
 
