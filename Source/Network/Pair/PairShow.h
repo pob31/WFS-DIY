@@ -86,7 +86,7 @@ inline juce::String nameOf (const juce::ValueTree& node)
 inline bool isAPartOfThisComputer (const juce::ValueTree& node)
 {
     const auto type = node.getType().toString();
-    return type == "AudioPatch" || type == "Binaural" || type == "UI";
+    return type == "AudioPatch" || type == "Binaural";      // (of <UI>, value by value: the tablet's pads are the show's)
 }
 
 /** Whether two shows have the same channels, of the same kinds, in the same
@@ -170,6 +170,10 @@ inline void keepThisComputers (juce::ValueTree& incoming, const juce::ValueTree&
                 if (TreeMirror::isOfThisComputer (liveNode, property))
                     node.setProperty (property, liveNode.getProperty (property), nullptr);
             }
+
+            const juce::Identifier pads (TreeMirror::padsProperty());
+            if (node.hasProperty (pads) || liveNode.hasProperty (pads))
+                node.setProperty (pads, TreeMirror::valueTaken (pads, liveNode.getProperty (pads), node.getProperty (pads)), nullptr);
         }
 
         // The computer's own parts, whole; the rest, further down
@@ -211,6 +215,7 @@ struct Applied
     int values = 0;             // properties written or taken away
     int reshaped = 0;           // nodes whose children were replaced: not a value, a piece of structure
     juce::StringArray examples; // the first few of them, by name, for the log
+    std::function<bool (const juce::ValueTree& node, const juce::Identifier& property)> isMoving;   // left as it is
 
     void note (const juce::ValueTree& node, const juce::String& what)
     {
@@ -234,11 +239,17 @@ inline void applyDifferences (juce::ValueTree live, const juce::ValueTree& incom
         if (TreeMirror::isOfThisComputer (live, property))
             continue;
 
-        if (! live.hasProperty (property) || ! sameValue (live.getProperty (property), incoming.getProperty (property)))
+        // On its way here, by a timed fade both computers run: the other one's
+        // value of a moment ago would be taken for a hand on it, and stop the fade
+        if (applied.isMoving != nullptr && applied.isMoving (live, property))
+            continue;
+
+        const auto wanted = TreeMirror::valueTaken (property, live.getProperty (property), incoming.getProperty (property));
+        if (! live.hasProperty (property) || ! sameValue (live.getProperty (property), wanted))
         {
             applied.note (live, property.toString() + " (" + live.getProperty (property).toString().substring (0, 24) + " -> "
-                                    + incoming.getProperty (property).toString().substring (0, 24) + ")");
-            live.setProperty (property, incoming.getProperty (property), nullptr);
+                                    + wanted.toString().substring (0, 24) + ")");
+            live.setProperty (property, wanted, nullptr);
             ++applied.values;
         }
     }
@@ -246,7 +257,8 @@ inline void applyDifferences (juce::ValueTree live, const juce::ValueTree& incom
     for (int i = live.getNumProperties(); --i >= 0;)
     {
         const auto property = live.getPropertyName (i);
-        if (! incoming.hasProperty (property) && ! TreeMirror::isOfThisComputer (live, property))
+        if (! incoming.hasProperty (property) && ! TreeMirror::isOfThisComputer (live, property)
+            && property.toString() != TreeMirror::padsProperty())
         {
             applied.note (live, property.toString() + " (taken away)");
             live.removeProperty (property, nullptr);
@@ -419,9 +431,67 @@ inline void applyDifferences (juce::ValueTree live, const juce::ValueTree& incom
     }
 }
 
-/** A file's fingerprint: its size and a 64-bit sum of its bytes. For telling
-    that two copies of a snapshot differ, not for anything that must resist
-    somebody. */
+/** The first tag of an XML text: where it starts, where its name ends, and one
+    past its '>'. JUCE writes a '>' inside a value as an entity. */
+struct FirstTag
+{
+    size_t start = 0, nameEnd = 0, end = 0;
+
+    FirstTag (const char* text, size_t size)
+    {
+        size_t at = 0;
+        while (at + 1 < size && ! (text[at] == '<' && text[at + 1] != '?' && text[at + 1] != '!'))
+            ++at;
+        if (at + 1 >= size)
+            return;
+        auto name = at + 1;
+        while (name < size && text[name] != ' ' && text[name] != '>' && text[name] != '/' && text[name] != '\r' && text[name] != '\n')
+            ++name;
+        auto last = name;
+        while (last < size && text[last] != '>')
+            ++last;
+        if (last < size)
+        {
+            start = at;
+            nameEnd = name;
+            end = last + 1;
+        }
+    }
+
+    bool found() const noexcept { return end > start; }
+};
+
+/** The identifiers of the Go.dot cues made from a snapshot, on its first tag:
+    written by the computer that exports, and nothing of what the snapshot holds. */
+inline const juce::StringArray& cueIdAttributes()
+{
+    static const juce::StringArray names { "godotCueId", "godotLoadCueId" };
+    return names;
+}
+
+/** A snapshot that came from the other computer, with the identifiers `kept`
+    (attribute, value) written into its first tag, and not a byte else changed. */
+inline juce::MemoryBlock withCueIds (const juce::MemoryBlock& text, const juce::StringPairArray& kept)
+{
+    const FirstTag tag (static_cast<const char*> (text.getData()), text.getSize());
+    if (! tag.found() || kept.size() == 0)
+        return text;
+
+    juce::String added;
+    for (const auto& name : kept.getAllKeys())
+        added << " " << name << "=\"" << kept[name] << "\"";     // letters and digits: nothing to escape
+
+    juce::MemoryBlock out (text.getData(), tag.nameEnd);
+    out.append (added.toRawUTF8(), added.getNumBytesAsUTF8());
+    out.append (static_cast<const char*> (text.getData()) + tag.nameEnd, text.getSize() - tag.nameEnd);
+    return out;
+}
+
+/** A snapshot file's fingerprint: a 64-bit sum of what it holds, and of how
+    much that is. For telling that two copies differ, not for anything that must
+    resist somebody. The identifiers of its Go.dot cues do not count: two copies
+    that differed by those alone were fetched and written again at every seat.
+    That it has some is said, by a "+" at the end. */
 inline juce::String fingerprintOf (const juce::File& file)
 {
     juce::MemoryBlock bytes;
@@ -429,14 +499,56 @@ inline juce::String fingerprintOf (const juce::File& file)
         return {};
 
     juce::uint64 sum = 1469598103934665603ull;
-    const auto* p = static_cast<const unsigned char*> (bytes.getData());
-    for (size_t i = 0; i < bytes.getSize(); ++i)
+    juce::int64 counted = 0;
+    const auto count = [&] (const void* data, size_t size)
     {
-        sum ^= p[i];
-        sum *= 1099511628211ull;
+        const auto* p = static_cast<const unsigned char*> (data);
+        for (size_t i = 0; i < size; ++i)
+        {
+            sum ^= p[i];
+            sum *= 1099511628211ull;
+        }
+        counted += static_cast<juce::int64> (size);
+    };
+
+    const auto* text = static_cast<const char*> (bytes.getData());
+    const FirstTag tag (text, bytes.getSize());
+    bool hasCueIds = false;
+    count (text, tag.start);
+
+    if (tag.found())
+    {
+        // By what it says: an attribute more moves the line breaks JUCE puts in
+        const auto first = juce::String::fromUTF8 (text + tag.start, static_cast<int> (tag.end - tag.start - 1)).trimCharactersAtEnd ("/ ") + "/>";
+        if (const auto root = juce::parseXML (first))
+        {
+            juce::StringArray attributes;
+            for (int i = 0; i < root->getNumAttributes(); ++i)
+                if (cueIdAttributes().contains (root->getAttributeName (i)))
+                    hasCueIds = true;
+                else
+                    attributes.add (root->getAttributeName (i) + "=" + root->getAttributeValue (i));
+            attributes.sort (false);
+            const auto said = root->getTagName() + "\n" + attributes.joinIntoString ("\n");
+            count (said.toRawUTF8(), said.getNumBytesAsUTF8());
+        }
+        else
+        {
+            count (text + tag.start, tag.end - tag.start);
+        }
     }
 
-    return juce::String (static_cast<juce::int64> (bytes.getSize())) + ":" + juce::String::toHexString (static_cast<juce::int64> (sum));
+    count (text + tag.end, bytes.getSize() - tag.end);
+    return juce::String (counted) + ":" + juce::String::toHexString (static_cast<juce::int64> (sum)) + (hasCueIds ? "+" : "");
+}
+
+/** Whether the other computer's copy of a file is wanted here, by the two
+    fingerprints: it holds something else, or it has the identifiers of the
+    cues made from it and this one has none. */
+inline bool isTheOthersWanted (const juce::String& mine, const juce::String& theirs)
+{
+    return mine.trimCharactersAtEnd ("+") != theirs.trimCharactersAtEnd ("+")
+        || (theirs.endsWithChar ('+') && ! mine.endsWithChar ('+'));
 }
 
 } // namespace Pair::Show

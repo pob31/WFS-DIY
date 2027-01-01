@@ -57,7 +57,8 @@
     no box of their own. */
 class PressLayer : public juce::Component,
                    private juce::Timer,
-                   private juce::FocusChangeListener
+                   private juce::FocusChangeListener,
+                   private juce::TextEditor::Listener
 {
 public:
     PressLayer()
@@ -72,6 +73,7 @@ public:
 
     ~PressLayer() override
     {
+        listenToField (nullptr);
         juce::Desktop::getInstance().removeFocusChangeListener (this);
         juce::Desktop::getInstance().removeGlobalMouseListener (&presses);
     }
@@ -389,7 +391,7 @@ private:
         bool dims = true;               // not a field whose value is to be read while it moves
         bool otherSeat = false;         // the other computer's: its colour, kept while it fades
         juce::uint32 activeMs = juce::Time::getMillisecondCounter();    // last held, or last typed in
-        juce::String typed;             // what its field read when last looked at
+
         bool inUse = false;             // held, or its list is open, or it is being typed in
         juce::uint32 releasedMs = 0;    // when it stopped being held
         juce::uint32 idleMs = 0;        // when it stopped being in use
@@ -763,13 +765,11 @@ private:
             {
                 typingSeenMs = now;
 
-                //  Typed in, as far as the other seat is told, while its text moves.
+                //  Typed in, as far as the other seat is told, while somebody types:
+                //  its text also moves with a fade or a tracker, the caret in it
                 if (auto* field = dynamic_cast<juce::TextEditor*> (juce::Component::getCurrentlyFocusedComponent()))
-                    if (const auto text = field->getText(); text != entry.typed)
-                    {
-                        entry.typed = text;
+                    if (listenToField (field) || std::exchange (typedInField, false))
                         entry.activeMs = now;
-                    }
             }
 
             if (entry.isHeld())
@@ -810,6 +810,26 @@ private:
     }
 
     void timerCallback() override { refresh(); }
+
+    /** Hear what is typed in this field, and in no other. True for a new one. */
+    bool listenToField (juce::TextEditor* field)
+    {
+        if (listenedField == field)
+            return false;
+        if (listenedField != nullptr)
+            listenedField->removeListener (this);
+        listenedField = field;
+        typedInField = false;
+        if (field != nullptr)
+            field->addListener (this);
+        return field != nullptr;
+    }
+
+    // Typed: a value shown from outside is set without telling
+    void textEditorTextChanged (juce::TextEditor&) override { typedInField = true; }
+
+    juce::Component::SafePointer<juce::TextEditor> listenedField;
+    bool typedInField = false;
 
     static constexpr int lingerMs = 180;                // a click stays long enough to be seen
     static constexpr int wheelHoldMs = 500;             // after the wheel's last turn

@@ -2,6 +2,7 @@
 
 #include "OSCConnection.h"
 #include "Pair/PairGate.h"
+#include "../WFSLogger.h"
 #include "../../spatcore/control/osc/OSCSerializer.h"
 #include <thread>
 #include <cerrno>
@@ -373,10 +374,42 @@ juce::String OSCConnection::lookUp(const juce::String& host, int generation)
     return lookup->addresses[0];
 }
 
+juce::StringArray OSCConnection::getAddressesOf(const juce::String& name) const
+{
+    const juce::ScopedLock sl(knownNameLock);
+    return name.isNotEmpty() && knownName == name ? knownAddresses : juce::StringArray();
+}
+
 bool OSCConnection::isAddressOf(const juce::String& name, const juce::String& numeric) const
 {
     const juce::ScopedLock sl(knownNameLock);
     return name.isNotEmpty() && knownName == name && knownAddresses.contains(numeric);
+}
+
+void OSCConnection::waitFor(int ms, int generation)
+{
+    // A message that is queued wakes the thread, and what is waited for here is
+    // the time: one queued while a target took the connection and closed it had
+    // it dialled again at once, many times a second
+    const auto began = juce::Time::getMillisecondCounter();
+    while (! threadShouldExit())
+    {
+        const int left = ms - static_cast<int>(juce::Time::getMillisecondCounter() - began);
+        if (left <= 0)
+            return;
+        {
+            const juce::ScopedLock sl(tcpLock);
+            if (generation != tcpGeneration)
+                return;
+        }
+        wait(left);
+    }
+}
+
+void OSCConnection::lookUpAgain()
+{
+    addressAskedFor.store(true);
+    notify();
 }
 
 void OSCConnection::run()
@@ -385,6 +418,8 @@ void OSCConnection::run()
     int generation = -1;
     int retryMs = 0;
     juce::uint32 connectedMs = 0;
+    juce::String openedAt;                  // the address a named UDP target is sent to
+    juce::uint32 lookedUpMs = 0;
 
     while (! threadShouldExit())
     {
@@ -399,6 +434,7 @@ void OSCConnection::run()
                 generation = tcpGeneration;
                 socket.reset();
                 retryMs = 0;
+                openedAt.clear();
             }
             wanted = wantedNow;
             address = tcpAddress;
@@ -435,7 +471,23 @@ void OSCConnection::run()
 
         if (wanted == Wanted::udpByName)
         {
+            // A name stands for another address when its computer or tablet has
+            // been given one: looked up again every minute, and when asked to
+            const auto sinceMs = juce::Time::getMillisecondCounter() - lookedUpMs;      // once: wait() of less than 0 is for ever
+            if (openedAt.isNotEmpty() && ! addressAskedFor.exchange(false) && sinceMs < nameAgainMs)
+            {
+                wait(nameAgainMs - static_cast<int>(sinceMs));
+                continue;
+            }
+
             const auto numeric = lookUp(address, generation);
+            lookedUpMs = juce::Time::getMillisecondCounter();
+            if (openedAt.isNotEmpty() && (numeric.isEmpty() || numeric == openedAt || isAddressOf(address, openedAt)))
+                continue;       // as it was, or nobody answers for the name just now
+            if (openedAt.isNotEmpty())
+                WFSLogger::getInstance().logInfo("OSC target " + juce::String(targetIndex + 1) + ": \"" + address
+                                                 + "\" is at " + numeric + " now, no longer at " + openedAt);
+
             bool open = false;
             if (numeric.isNotEmpty())
             {
@@ -446,7 +498,8 @@ void OSCConnection::run()
                 open = createSender() && sender->connect(numeric, port);
                 if (open)
                 {
-                    wantedNow = Wanted::nothing;
+                    openedAt = numeric;
+                    retryMs = 0;
                     senderName = address + ":" + juce::String(port);
                     resetStats();
                     setStatus(ConnectionStatus::Connected);
@@ -455,7 +508,7 @@ void OSCConnection::run()
             if (! open)
             {
                 report(ConnectionStatus::Error);
-                wait(retryMs = juce::jlimit(1000, 15000, retryMs * 2));
+                waitFor(retryMs = juce::jlimit(1000, 15000, retryMs * 2), generation);
             }
             continue;
         }
@@ -478,7 +531,7 @@ void OSCConnection::run()
 
             report(ConnectionStatus::Error);
             retryMs = juce::jlimit(1000, 15000, retryMs * 2);
-            wait(retryMs);
+            waitFor(retryMs, generation);
             continue;
         }
 
@@ -505,7 +558,7 @@ void OSCConnection::run()
             // One that takes the connection only to close it is not tried at once for ever
             const bool lasted = juce::Time::getMillisecondCounter() - connectedMs > lastingMs;
             retryMs = lasted ? 0 : juce::jlimit(500, 15000, retryMs * 2);
-            wait(juce::jmax(500, retryMs));
+            waitFor(juce::jmax(500, retryMs), generation);
             continue;
         }
 

@@ -55,7 +55,7 @@ namespace DuplicateNameWarning
         auto validate = [editor, warning, existingNames, warningText,
                          warningColour, normalTextColour, normalOutline, normalOutlineFocus]()
         {
-            const bool exists = existingNames.contains (editor->getText(), true);  // case-insensitive
+            const bool exists = existingNames.contains (editor->getText().trim(), true);    // as it is stored; case-insensitive
 
             editor->applyColourToAllText (exists ? warningColour : normalTextColour, true);
             editor->setColour (juce::TextEditor::outlineColourId,        exists ? warningColour : normalOutline);

@@ -153,6 +153,14 @@ inline ToolResult save (WFSFileManager& fileManager, ChangeRecord* record)
                                   "No valid project folder is open - load or create a "
                                   "project before calling session_save.");
 
+    // The operator is asked on the screen; an assistant has nobody to ask
+    if (fileManager.isUnopenedShowInFolder())
+        return ToolResult::error ("show_not_opened",
+                                  "The project folder (" + fileManager.getProjectFolder().getFullPathName()
+                                  + ") holds a show that has not been opened since the app was started. Saving would "
+                                  "replace it with the present session. Ask the operator to open it (Reload Complete "
+                                  "Config on the System Config tab), or to store from there if it is to be replaced.");
+
     if (! fileManager.saveCompleteConfig())
         return ToolResult::error ("save_failed", fileManager.getLastError());
 

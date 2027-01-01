@@ -8,6 +8,7 @@
   "common": {
     "ok": "확인",
     "importFailed": "{file}을(를) 프로젝트 폴더에 복사할 수 없습니다.",
+    "replaceFile": "이 폴더에 {file} 파일이 이미 있습니다. 바꾸시겠습니까?",
     "cancel": "취소",
     "channelDescription": "#{number} \"{name}\" ({type})",
     "channelDescriptionUnnamed": "#{number} ({type})",
@@ -163,6 +164,7 @@
       "systemConfigLoaded": "시스템 설정이 로드되었습니다.",
       "systemConfigFileNotFound": "시스템 설정 파일을 찾을 수 없습니다.",
       "configLoadedFromBackup": "백업에서 설정이 로드되었습니다.",
+      "configLoadedFromOlderBackup": "가장 최근 백업을 읽을 수 없습니다. {time}의 백업을 로드했습니다.",
       "systemConfigLoadedFromBackup": "백업에서 시스템 설정이 로드되었습니다.",
       "noBackupFilesFound": "백업 파일을 찾을 수 없습니다.",
       "systemConfigImported": "시스템 설정을 가져왔습니다.",
@@ -178,9 +180,27 @@
       "logsExportFailed": "로그 내보내기 실패",
       "logDirNotFound": "로그 디렉터리를 찾을 수 없습니다",
       "systemInfoCopied": "시스템 정보가 클립보드에 복사되었습니다",
-      "selectLogExportFolder": "로그 내보내기 대상 폴더를 선택하세요"
+      "selectLogExportFolder": "로그 내보내기 대상 폴더를 선택하세요",
+      "systemConfigSavedWithoutList": "시스템 설정을 저장했습니다. 마지막 저장 이후 추가하거나 삭제한 채널은 포함되지 않습니다. 해당 채널은 “Store Complete Configuration”(으)로 저장됩니다.",
+      "sofaNotUsable": "이 SOFA 파일은 사용할 수 없습니다. 헤드폰은 기존 세트를 계속 사용합니다. {status}",
+      "sofaShortened": "SOFA 파일을 줄여서 불러왔습니다. {status}",
+      "copyingShowFiles": "파일 {count}개를 새 폴더로 복사하는 중입니다. 복사가 끝날 때까지 쇼는 현재 폴더에 남아 있습니다.",
+      "showFilesCopied": "파일 {count}개를 복사하고 프로젝트 폴더를 변경했습니다. “Store Complete Configuration”(으)로 쇼를 그 폴더에 저장하세요.",
+      "showFilesNotCopied": "{file}을(를) 포함해 파일 {count}개를 복사하지 못했습니다. 프로젝트 폴더는 변경되지 않았습니다.",
+      "noRoomForShowFiles": "쇼의 파일을 저장할 공간이 부족합니다. 프로젝트 폴더는 변경되지 않았습니다."
     },
     "dialogs": {
+      "storeOverUnopened": {
+        "title": "이 폴더의 쇼를 바꿀까요?",
+        "message": "이 폴더에는 앱을 시작한 뒤 아직 열지 않은 쇼가 있습니다:\n{folder}\n\n지금 저장하면 화면의 내용으로 바뀝니다. 그 쇼에서 작업하려면 취소하고 먼저 “Reload Complete Configuration”을(를) 사용하세요.\n\n바뀐 파일은 폴더의 백업에 보관됩니다.",
+        "replace": "바꾸기"
+      },
+      "copyShowFiles": {
+        "title": "쇼의 파일도 복사할까요?",
+        "message": "이 쇼는 프로젝트 폴더에 있는 파일(임펄스 응답, 샘플, SOFA 파일, 스냅샷)을 사용합니다. 새 폴더에는 이 파일이 없습니다.\n\n파일 {count}개, {size}, 위치:\n{from}\n\n복사하지 않으면 폴더를 변경하는 즉시 컨볼루션 리버브가 무음이 되고, 샘플과 스냅샷을 찾을 수 없습니다.",
+        "copy": "복사",
+        "leave": "복사 안 함"
+      },
       "reduceInputChannels": {
         "title": "Input Channels을 줄이시겠습니까?",
         "messageList": "표시 순서에서 해당 유형의 마지막 채널이 설정과 함께 제거됩니다:\n\n{rows}\n\n세션 사용 후에는 해당 번호가 폐기되고 나머지 채널은 번호를 유지하므로 패치·스냅샷·큐는 유효합니다.\n\n이 작업은 되돌릴 수 없으며 모든 탭의 실행 취소 기록을 지웁니다.",
@@ -207,7 +227,7 @@
         "noIdentityKeep": "채널이 추가되거나 제거되지 않습니다",
         "noIdentityShort": "{file}에는 가져올 채널 목록이 없습니다(이전 버전).",
         "pairMismatch": "이 프로젝트의 system.xml과 inputs.xml이 채널 목록에 대해 서로 다릅니다. system.xml이 번호·유형·패치를 결정하고 inputs.xml이 설정·유형·순서를 결정합니다:",
-        "pairAdvice": "둘 중 하나만 따로 저장했을 때 생깁니다. 취소하고 전체 설정을 한 번 저장하여 다시 맞추세요.",
+        "pairAdvice": "둘 중 하나만 따로 저장했을 때 생깁니다. “그래도 불러오기”을(를) 선택하고 채널을 확인한 다음 전체 설정을 저장하여 다시 맞추세요. 쇼를 불러오기 전에는 저장하지 마세요. 쇼가 바뀝니다.",
         "notUndoable": "이 작업은 되돌릴 수 없으며 모든 탭의 실행 취소 기록을 지웁니다.",
         "takeNumbers": "파일의 번호 가져오기",
         "takeNumbersHw": "파일의 번호 가져오기(하드웨어 입력 기준)",
@@ -220,7 +240,8 @@
         "conflictOnly": "목록이 충돌하여 안전하게 가져올 수 있는 것이 없습니다. 이 파일을 불러오면 다음이 수행됩니다:",
         "fixed": "채널 목록이 이제 {file}과(와) 일치합니다.",
         "fixFailed": "채널 목록을 조정할 수 없습니다: {error}",
-        "stillDiffers": "조정 후에도 채널 목록이 {file}과(와) 다릅니다. 불러오기를 취소했습니다."
+        "stillDiffers": "조정 후에도 채널 목록이 {file}과(와) 다릅니다. 불러오기를 취소했습니다.",
+        "lineAddedFromFile": "  #{number} ({type})이(가) 파일의 설정으로 돌아옵니다"
       },
       "reduceOutputChannels": {
         "title": "Output Channels을 줄이시겠습니까?",
@@ -342,6 +363,14 @@
     }
   },
   "audioPatch": {
+    "deviceLost": {
+      "silent": "{device}이(가) 사라졌습니다. 돌아올 때까지 출력은 무음입니다. {substitute}이(가) 대신 열려 있습니다.",
+      "nothing": "{device}이(가) 사라졌고 열려 있는 다른 출력이 없습니다. 장치가 돌아오면 소리도 돌아옵니다.",
+      "playingOn": "{device}이(가) 사라졌습니다. 돌아올 때까지 쇼는 {substitute}(으)로 재생됩니다.",
+      "playOn": "여기서 재생",
+      "back": "{device}이(가) 돌아왔습니다.",
+      "startWaits": "프로세싱이 켜져 있지만 열려 있는 오디오 장치가 없습니다. 장치가 열리면 시작합니다."
+    },
     "deviceSettings": {
       "midiTooltip": "스냅샷 호출 전용입니다. 이 포트는 입력으로만 열리며 다른 용도로는 전혀 쓰이지 않습니다: WFS-DIY는 이 포트로 MIDI를 보내지 않고, 반응하는 메시지는 스냅샷(입력 및 이펙트)을 호출하는 노트 온뿐입니다. Inputs 또는 Effects 탭의 Edit Scope 창에서 스냅샷에 채널과 노트를 할당하면, 벨로시티가 64를 넘는 노트 온이 그 스냅샷을 호출합니다."
     },
@@ -846,7 +875,8 @@
       "reverbShimmerAmount": "테일 중 피치 시프트되는 비율 (0 - 100 %)."
     },
     "sends": {
-      "hint": "셀을 클릭하면 센드를 켜거나 끄고, 위아래로 드래그하면 레벨을 설정합니다 (Shift = 미세 조정). 마우스 오른쪽 버튼으로 클릭하면 레벨을 dB로 입력할 수 있습니다. 행: 모든 입력과 모든 이펙트 리턴. 열: 모든 이펙트. 빗금 친 대각선은 이펙트가 자기 자신에게 신호를 보내는 경우로, 허용되지 않습니다."
+      "hint": "셀을 클릭하면 센드를 켜거나 끄고, 위아래로 드래그하면 레벨을 설정합니다 (Shift = 미세 조정). 마우스 오른쪽 버튼으로 클릭하면 레벨을 dB로 입력할 수 있습니다. 화살표 키로 고른 셀에서는 Enter 또는 스페이스로 전환하고 + 와 - 로 레벨을 바꿉니다. 행: 모든 입력과 모든 이펙트 리턴. 열: 모든 이펙트. 빗금 친 대각선은 이펙트가 자기 자신에게 신호를 보내는 경우로, 허용되지 않습니다.",
+      "fieldClosed": "매트릭스의 채널이 바뀌었습니다. 입력 중이던 레벨은 적용되지 않았습니다."
     },
     "chain": {
       "unlinked": "링크 없음: 이 체인은 이 채널만의 것입니다.",
@@ -959,7 +989,8 @@
       "trackingDisabled": "입력 {channel}의 트래킹이 비활성화됨",
       "trackingSwitched": "트래킹이 입력 {from}에서 입력 {to}(으)로 전환됨",
       "clusterEditRelative": "Shift 편집: 클러스터 {cluster}의 다른 입력 {count}개에 상대 변경 적용",
-      "clusterEditAbsolute": "Ctrl+Shift 편집: 클러스터 {cluster}의 다른 입력 {count}개에 값 복사"
+      "clusterEditAbsolute": "Ctrl+Shift 편집: 클러스터 {cluster}의 다른 입력 {count}개에 값 복사",
+      "scopeWindowClosed": "채널 또는 프로젝트 폴더가 바뀌어 스냅샷 범위 창을 닫았습니다. 창의 내용은 보관되지 않았습니다."
     },
     "help": {
       "effectSendLevel": "이 입력에서 이펙트로 가는 센드 레벨(-92~0 dB). 페이더를 드래그하거나 값을 클릭해 입력하고, 휠로 미세 조정합니다.",
@@ -1130,6 +1161,12 @@
     "clearSelectionTooltip": "스냅샷 선택을 해제합니다. 이 그리드가 현재 상태 그대로 다음에 저장할 스냅샷의 필터가 됩니다."
   },
   "fileManager": {
+    "warnings": {
+      "noShowAt": "열린 쇼가 없습니다: {path}에 쇼가 없습니다",
+      "noLastShow": "열린 쇼가 없습니다: 마지막으로 연 쇼가 없습니다.",
+      "listsDiffer": "system.xml과 {file}의 채널 목록이 다릅니다({channels}). 쇼에는 모두 들어 있습니다. 하드웨어 패치를 확인한 다음 전체 설정을 저장하세요.",
+      "notOpened": "(열지 않음)"
+    },
     "dialogs": {
       "selectProjectFolder": "프로젝트 폴더 선택"
     },
@@ -1166,6 +1203,9 @@
     }
   },
   "sampler": {
+    "messages": {
+      "previewNotHeard": "아무 소리도 나지 않습니다. 먼저 프로세싱이나 바이노럴 렌더러를 시작하세요."
+    },
     "exportFailed": "{path}에 Sampler 설정을 쓸 수 없습니다.",
     "importFailed": "{file}을(를) 프로젝트의 samples 폴더에 복사할 수 없습니다.",
     "grid": {
@@ -1343,7 +1383,7 @@
     },
     "mcp": {
       "title": "AI / MCP Server",
-      "body": "AI / MCP 서버\n\nMCP Server는 AI 어시스턴트(Claude Desktop, Claude Code, 사용자 정의 커넥터가 있는 ChatGPT)가 로컬 네트워크 연결을 통해 이 WFS-DIY 세션의 매개변수를 읽고 쓸 수 있게 해줍니다.\n\nAI가 할 수 있는 일:\n• 라이브 상태 읽기: 채널 수, 이름, 위치, 감쇠, EQ, 스냅샷, 클러스터, 전체 매개변수.\n• 소스 이동, 채널 이름 변경, 클러스터 할당 설정, 어레이 레이아웃 조정, 출력 및 리버브 배치.\n• 준비된 프롬프트 템플릿을 통해 가이드 워크플로 실행 (시스템 튜닝, 위치 문제 해결, 스냅샷 관리).\n\n이 행의 운영자 컨트롤:\n• AI: ON / OFF — 메인 스위치. OFF일 때 모든 AI 도구 호출이 거부됩니다. ON일 때 AI는 아래 규칙에 따라 작동합니다.\n• 중요 AI 동작: 차단됨 / 허용됨 — 파괴적인 동작(스냅샷 삭제, DSP 재설정, 채널 수 변경)은 기본적으로 차단됩니다. 클릭하여 10분 동안 허용. 빨간색 채우기는 윈도우 만료에 따라 줄어들고 자동으로 다시 차단됩니다.\n• AI 기록 열기 — 최근 모든 AI 변경의 스크롤 가능한 타임라인.\n• MCP URL 버튼은 URL을 직접 받는 AI 클라이언트용으로 서버 URL을 클립보드에 복사합니다.\n\n운영자 인지:\n• 모든 AI 동작은 출처 태그와 함께 기록됩니다. AI 기록 창은 전체 타임라인을 보여줍니다. 행별 ×는 종속성을 포함하여 동작을 되돌립니다.\n• AI가 방금 이동한 매개변수를 수동으로 조정하면 AI에 알림이 가고 무작정 재시도하지 않습니다. 항상 마지막 결정은 당신이 합니다.\n• Cmd/Ctrl+Alt+Z 및 Cmd/Ctrl+Alt+Y 단축키는 수동 편집(일반 Ctrl+Z 사용)에 영향을 주지 않고 마지막 AI 변경을 실행 취소/다시 실행합니다.\n\n이 서버를 Claude Desktop에 추가하려면:\n  1. 설정 → 개발자 → 구성 편집을 엽니다.\n  2. 아래 JSON 스니펫을 claude_desktop_config.json에 붙여넣습니다 (이미 있는 mcpServers 블록에 병합).\n  3. Claude Desktop을 다시 시작합니다. 서버가 도구 메뉴에 'wfs-diy'로 표시됩니다.\n\nClaude Code에 추가하려면 실행:\n  claude mcp add wfs-diy <url> -t http\n\nNetwork Interface를 전환하거나 서버가 다른 포트로 폴백하면 URL이 변경됩니다. 이 행의 URL 버튼은 항상 라이브 URL을 반영합니다.",
+      "body": "AI / MCP 서버\n\nMCP Server는 AI 어시스턴트(Claude Desktop, Claude Code, 사용자 정의 커넥터가 있는 ChatGPT)가 로컬 네트워크 연결을 통해 이 WFS-DIY 세션의 매개변수를 읽고 쓸 수 있게 해줍니다.\n\nAI가 할 수 있는 일:\n• 라이브 상태 읽기: 채널 수, 이름, 위치, 감쇠, EQ, 스냅샷, 클러스터, 전체 매개변수.\n• 소스 이동, 채널 이름 변경, 클러스터 할당 설정, 어레이 레이아웃 조정, 출력 및 리버브 배치.\n• 준비된 프롬프트 템플릿을 통해 가이드 워크플로 실행 (시스템 튜닝, 위치 문제 해결, 스냅샷 관리).\n\n이 행의 운영자 컨트롤:\n• AI: ON / OFF — 메인 스위치. OFF일 때 모든 AI 도구 호출이 거부됩니다. ON일 때 AI는 아래 규칙에 따라 작동합니다.\n• 중요 AI 동작: 차단됨 / 허용됨 — 파괴적인 동작(스냅샷 삭제, DSP 재설정, 채널 수 변경)은 기본적으로 차단됩니다. 클릭하여 5분 동안 허용. 빨간색 채우기는 윈도우 만료에 따라 줄어들고 자동으로 다시 차단됩니다.\n• AI 기록 열기 — 최근 모든 AI 변경의 스크롤 가능한 타임라인.\n• MCP URL 버튼은 URL을 직접 받는 AI 클라이언트용으로 서버 URL을 클립보드에 복사합니다.\n\n운영자 인지:\n• 모든 AI 동작은 출처 태그와 함께 기록됩니다. AI 기록 창은 전체 타임라인을 보여줍니다. 행별 ×는 종속성을 포함하여 동작을 되돌립니다.\n• AI가 방금 이동한 매개변수를 수동으로 조정하면 AI에 알림이 가고 무작정 재시도하지 않습니다. 항상 마지막 결정은 당신이 합니다.\n• Cmd/Ctrl+Alt+Z 및 Cmd/Ctrl+Alt+Y 단축키는 수동 편집(일반 Ctrl+Z 사용)에 영향을 주지 않고 마지막 AI 변경을 실행 취소/다시 실행합니다.\n\n이 서버를 Claude Desktop에 추가하려면:\n  1. 설정 → 개발자 → 구성 편집을 엽니다.\n  2. 아래 JSON 스니펫을 claude_desktop_config.json에 붙여넣습니다 (이미 있는 mcpServers 블록에 병합).\n  3. Claude Desktop을 다시 시작합니다. 서버가 도구 메뉴에 'wfs-diy'로 표시됩니다.\n\nClaude Code에 추가하려면 실행:\n  claude mcp add wfs-diy <url> -t http\n\nNetwork Interface를 전환하거나 서버가 다른 포트로 폴백하면 URL이 변경됩니다. 이 행의 URL 버튼은 항상 라이브 URL을 반영합니다.",
       "copyButton": "구성 복사",
       "copyConfirm": "MCP 구성 JSON이 클립보드에 복사됨"
     },
@@ -1385,7 +1425,8 @@
       "version": "다른 컴퓨터의 링크 버전이 다릅니다. 두 컴퓨터에 같은 버전의 WFS-DIY를 설치하세요.",
       "noPeer": "Backup 컴퓨터에는 Main 컴퓨터의 주소가 필요합니다.",
       "peerStalled": "다른 컴퓨터가 연결되어 있지만 반응하지 않습니다.",
-      "differs": "두 컴퓨터의 쇼가 같지 않습니다: {what}"
+      "differs": "두 컴퓨터의 쇼가 같지 않습니다: {what}",
+      "cannotListen": "다른 프로그램이 링크의 TCP 포트를 사용하고 있어 백업 컴퓨터가 이 컴퓨터에 연결할 수 없습니다. 두 컴퓨터에서 다른 포트를 선택하세요."
     },
     "help": {
       "role": "프로세서 한 쌍에서 이 컴퓨터가 맡는 역할입니다. Main 컴퓨터가 송신하고, Backup 컴퓨터는 이를 따라가다가 응답이 없으면 넘겨받습니다. 이 컴퓨터에 저장되며 쇼에는 저장되지 않습니다.",
@@ -1403,7 +1444,11 @@
     "messages": {
       "exportHeld": "전송되지 않음: 이 컴퓨터는 전송하는 쪽이 아닙니다. 다른 컴퓨터에서 실행하세요.",
       "heldElsewhere": "다른 컴퓨터에서 조작 중입니다. 먼저 그쪽에서 놓으세요.",
-      "exportAsked": "송신하는 컴퓨터에 요청했습니다. 큐는 그 컴퓨터가 작성합니다."
+      "exportAsked": "송신하는 컴퓨터에 요청했습니다. 큐는 그 컴퓨터가 작성합니다.",
+      "notAnAddress": "IP 주소가 아닙니다: {address}. 192.168.1.20처럼 숫자 네 개가 필요합니다. 아무것도 변경되지 않았습니다.",
+      "recallAsked": "스냅샷 {name}: 송신 컴퓨터에 요청했습니다. 두 컴퓨터 모두에서 불러옵니다.",
+      "shapeElsewhere": "이 컴퓨터는 따라가는 쪽입니다. 채널, 도형, 샘플러 세트, 네트워크 대상의 추가, 이동, 삭제는 다른 컴퓨터에서 하세요. 이 컴퓨터는 원래대로 돌아갑니다.",
+      "importElsewhere": "이 컴퓨터는 따라가는 쪽입니다. 파일은 다른 컴퓨터에서 가져오세요. 두 컴퓨터 사이에 파일은 전송되지 않습니다."
     }
   }
 }

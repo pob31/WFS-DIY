@@ -21,6 +21,7 @@ public:
         float pressure = 0.0f;       // 0..1 normalized
         float deltaX = 0.0f;         // Normalized XY delta from strike origin
         float deltaY = 0.0f;
+        bool isPreview = false;      // NoteOn: without the set's pressure mappings, one of which may turn full pressure into silence
     };
 
     SamplerEngine() = default;
@@ -45,6 +46,7 @@ public:
         currentBuffer = nullptr;
         fadeOutRemaining = 0;
         fadeInRemaining = 0;
+        tail = {};
         hfFilter.reset();
         clearPositionOverride();
     }
@@ -101,6 +103,13 @@ public:
     {
         auto swapped = newSet;
         juce::SpinLock::ScopedLockType lock (setLock);
+        // The same cells in the same order: a level or a position was changed, or
+        // a snapshot recalled, and the performer is in the middle of them
+        if (swapped.cellIndices == currentSet.cellIndices && swapped.playMode == currentSet.playMode)
+        {
+            swapped.currentIndex = currentSet.currentIndex;
+            std::swap (swapped.shuffledOrder, currentSet.shuffledOrder);     // a copy would allocate under the lock
+        }
         std::swap (currentSet, swapped);
     }
 
@@ -157,6 +166,72 @@ public:
         while (eventFifo.pop (evt))
             handleEvent (evt);
 
+        renderNote (output, numSamples);
+        mixTail (output, numSamples);
+    }
+
+    //==========================================================================
+    /** Get current position override values (read by 50Hz timer on message thread) */
+    float getPositionX() const noexcept { return posX.load (std::memory_order_relaxed); }
+    float getPositionY() const noexcept { return posY.load (std::memory_order_relaxed); }
+    float getPositionZ() const noexcept { return posZ.load (std::memory_order_relaxed); }
+    bool  isPlaying()    const noexcept { return playing.load (std::memory_order_relaxed); }
+    int   getCurrentCellIndex() const noexcept { return currentCellIndex.load (std::memory_order_relaxed); }
+    bool  hasPositionOverride() const noexcept { return positionOverrideActive.load (std::memory_order_relaxed); }
+
+    /** Number of triggers rejected (empty/invalid cell) since the last call.
+        Written on the audio thread, drained by a message-thread timer for logging. */
+    int fetchAndClearRejectedTriggers() noexcept
+    {
+        return rejectedTriggerCount.exchange (0, std::memory_order_relaxed);
+    }
+
+    /** Whether the channel plays the sampler (message thread; the audio thread reads it). */
+    std::atomic<bool> active { false };
+
+private:
+    //==========================================================================
+    /** What is left of a note that another one has cut: a few milliseconds of
+        fade, or the edge is heard as a click. */
+    struct Tail
+    {
+        std::shared_ptr<juce::AudioBuffer<float>> buffer;
+        double position = 0.0, step = 1.0;
+        float gain = 0.0f;
+        int remaining = 0, total = 0;
+    };
+
+    void leaveTail()
+    {
+        tail = {};
+        if (! playing || currentBuffer == nullptr)
+            return;
+        tail.buffer = currentBuffer;
+        tail.position = playbackPos;
+        tail.step = currentBufferRate > 0.0 && sampleRate > 0.0 ? currentBufferRate / sampleRate : 1.0;
+        tail.gain = envelopeGain * lastLevelGain;
+        tail.total = tail.remaining = juce::jmax (1, static_cast<int> (sampleRate * 0.005));
+    }
+
+    void mixTail (float* output, int numSamples) noexcept
+    {
+        if (tail.remaining <= 0 || tail.buffer == nullptr)
+            return;
+
+        const float* src = tail.buffer->getReadPointer (0);
+        const int total = tail.buffer->getNumSamples();
+        for (int i = 0; i < numSamples && tail.remaining > 0 && tail.position < total; ++i)
+        {
+            output[i] += readAt (src, total, tail.position) * tail.gain
+                         * static_cast<float> (--tail.remaining) / static_cast<float> (tail.total);
+            tail.position += tail.step;
+        }
+        if (tail.remaining <= 0 || tail.position >= total)
+            tail = {};
+    }
+
+    void renderNote (float* output, int numSamples)
+    {
         if (! playing)
         {
             juce::FloatVectorOperations::clear (output, numSamples);
@@ -191,8 +266,8 @@ public:
             juce::SpinLock::ScopedLockType lock (setLock);
             setLevelLin       = gainOf (currentSet.level);
             pressLevelMod     = currentSet.pressLevel.apply (currentPressure);
-            pressLevelEnabled = currentSet.pressLevel.enabled;
-            pressHFGain = currentSet.pressHF.enabled
+            pressLevelEnabled = currentSet.pressLevel.enabled && ! previewing;
+            pressHFGain = currentSet.pressHF.enabled && ! previewing
                               ? -12.0f * currentSet.pressHF.apply (currentPressure)  // Up to -12dB HF cut
                               : 0.0f;
             pressZEnabled = currentSet.pressZ.enabled;
@@ -216,6 +291,7 @@ public:
         float levelGain = baseLevelLin;
         if (pressLevelEnabled)
             levelGain *= juce::jlimit (0.0f, 1.0f, pressLevelMod);
+        lastLevelGain = levelGain;
 
         // Update HF shelf with pressure
         hfFilter.setGainDb (pressHFGain);
@@ -263,26 +339,6 @@ public:
         }
     }
 
-    //==========================================================================
-    /** Get current position override values (read by 50Hz timer on message thread) */
-    float getPositionX() const noexcept { return posX.load (std::memory_order_relaxed); }
-    float getPositionY() const noexcept { return posY.load (std::memory_order_relaxed); }
-    float getPositionZ() const noexcept { return posZ.load (std::memory_order_relaxed); }
-    bool  isPlaying()    const noexcept { return playing.load (std::memory_order_relaxed); }
-    int   getCurrentCellIndex() const noexcept { return currentCellIndex.load (std::memory_order_relaxed); }
-    bool  hasPositionOverride() const noexcept { return positionOverrideActive.load (std::memory_order_relaxed); }
-
-    /** Number of triggers rejected (empty/invalid cell) since the last call.
-        Written on the audio thread, drained by a message-thread timer for logging. */
-    int fetchAndClearRejectedTriggers() noexcept
-    {
-        return rejectedTriggerCount.exchange (0, std::memory_order_relaxed);
-    }
-
-    /** Whether the channel plays the sampler (message thread; the audio thread reads it). */
-    std::atomic<bool> active { false };
-
-private:
     /** Between two samples: the cubic through the four around it. On one: that one. */
     static float readAt (const float* src, int total, double position) noexcept
     {
@@ -367,7 +423,7 @@ private:
         switch (evt.type)
         {
             case TouchEvent::NoteOn:
-                triggerCell (evt.cellIndex, evt.pressure);
+                triggerCell (evt.cellIndex, evt.pressure, evt.isPreview);
                 break;
 
             case TouchEvent::NoteOff:
@@ -388,7 +444,7 @@ private:
         }
     }
 
-    void triggerCell (int cellIndex, float pressure)
+    void triggerCell (int cellIndex, float pressure, bool isPreview)
     {
         juce::SpinLock::ScopedLockType lock (cellLock);
 
@@ -405,6 +461,8 @@ private:
             return;
         }
 
+        leaveTail();
+        previewing = isPreview;
         currentBuffer = cell.audioBuffer;
         currentBufferRate = cell.sampleRate;
         currentCellIndex = cellIndex;
@@ -515,6 +573,9 @@ private:
     double currentBufferRate = 0.0;             // of the file playing; 0: the device's
     std::atomic<int> currentCellIndex { -1 };   // read by the message thread
     float currentPressure = 0.0f;
+    bool previewing = false;
+    float lastLevelGain = 0.0f;
+    Tail tail;
     float envelopeGain = 0.0f;
     float fadeOutStartGain = 1.0f;              // envelope level when the release began
     float currentCellOffsetZ = 0.0f;            // the playing cell's Z offset, for the Height mapping

@@ -36,7 +36,9 @@ namespace Pair
 class Link : private juce::Thread
 {
 public:
-    static constexpr int protocolVersion = 1;
+    // 2 since beta 79: the two count other properties as the show's than beta 78
+    // did (the sampler's pads, the UI part, the ports), and would never be in step
+    static constexpr int protocolVersion = 2;
     static constexpr int defaultPort = 8002;
     static constexpr int maxFrameBytes = 4 << 20;      // a snapshot's file, packed, is the largest thing sent
 
@@ -88,8 +90,14 @@ public:
         stop();
 
         role = roleToPlay;
-        peers = peerAddresses;
         port = portToUse;
+        {
+            const juce::ScopedLock lock (socketLock);
+            peers = peerAddresses;
+            lastPeerAddress.clear();
+        }
+        cannotListen.store (false);
+        peerListensToo.store (false);
 
         if (role == Role::none)
             return;
@@ -123,6 +131,31 @@ public:
         const juce::ScopedLock lock (outboxLock);
         outbox.clear();
     }
+
+    /** Other addresses for the same link, taken from the next connection on:
+        the one there is stays. */
+    void setPeers (const juce::StringArray& peerAddresses)
+    {
+        const juce::ScopedLock lock (socketLock);
+        peers = peerAddresses;
+    }
+
+    /** Whether `address` is one of `peerAddresses`, "address" or "address:port". */
+    static bool isOneOf (const juce::StringArray& peerAddresses, const juce::String& address)
+    {
+        return std::any_of (peerAddresses.begin(), peerAddresses.end(), [&address] (const juce::String& peer)
+        {
+            return peer.upToLastOccurrenceOf (":", false, false).trim() == address;
+        });
+    }
+
+    /** A main whose port another program holds: no backup can reach it. */
+    bool isUnableToListen() const noexcept { return cannotListen.load(); }
+
+    /** A main that is alone, whose peer's address takes connections on the link's
+        port: that computer listens, so it is a main too. Only a main listens and
+        only a backup dials, so two of a kind never meet to say so. */
+    bool isPeerAMainToo() const noexcept { return peerListensToo.load(); }
 
     bool isConnected() const noexcept { return connected.load(); }
 
@@ -257,7 +290,10 @@ private:
 
             if (next == nullptr)
             {
-                wait (1000);
+                // Not after a stranger that was turned away: it paid that second
+                // for the backup, whose connection waits behind
+                if (! std::exchange (strangerTurnedAway, false))
+                    wait (1000);
                 continue;
             }
 
@@ -267,6 +303,7 @@ private:
                 const juce::ScopedLock lock (socketLock);
                 socket = std::shared_ptr<juce::StreamingSocket> (std::move (next));
                 peerAddress = socket->getHostName();
+                lastPeerAddress = peerAddress;
                 peer = peerAddress;
                 serial = ++connectionSerial;
                 connected = true;
@@ -293,9 +330,16 @@ private:
             droppedBecause.store (nullptr);
             readFrames (serial);
             beatsFor.store (0);
+            const bool lasted = juce::Time::getMillisecondCounter() - began >= 2000;
             if (! threadShouldExit())
-                WFSLogger::getInstance().logInfo ("Pair: the connection to " + peer + " ended: "
-                                                  + (endedBecause.isNotEmpty() ? endedBecause : juce::String ("its reading stopped")));
+            {
+                // Once for one that is turned away at every try, each second
+                const auto ended = "Pair: the connection to " + peer + " ended: "
+                                 + (endedBecause.isNotEmpty() ? endedBecause : juce::String ("its reading stopped"));
+                if (lasted || ended != lastEndLogged)
+                    WFSLogger::getInstance().logInfo (ended);
+                lastEndLogged = lasted ? juce::String() : ended;
+            }
 
             {
                 const juce::ScopedLock lock (socketLock);
@@ -305,7 +349,15 @@ private:
                 socket.reset();
             }
 
-            const bool lasted = juce::Time::getMillisecondCounter() - began >= 2000;
+            // The other machine has dialled again while this connection still
+            // seemed to be there: that one is in place already
+            if (replacement != nullptr)
+            {
+                next = std::move (replacement);
+                endedSerial = serial;
+                endedPeer = peer;
+                continue;
+            }
 
             // A BREAK IS NOT A MACHINE LOST. The one that dials tries once
             // more, at once, before it tells of the end, and the one that
@@ -328,9 +380,10 @@ private:
             notifyConnection (false, peer, serial);
 
             // A connection that ended at once (a peer that was refused, something
-            // else on that port) is not tried again in a tight loop
+            // else on that port) is not tried again in a tight loop. The one that
+            // listens does not try: it waits to be dialled.
             if (! lasted)
-                wait (1000);
+                wait (role == Role::main ? 50 : 1000);
         }
     }
 
@@ -350,10 +403,12 @@ private:
                         WFSLogger::getInstance().logWarning ("Pair: cannot listen on TCP port " + juce::String (port)
                                                              + ", still trying");
                     listenFailureLogged = true;
+                    cannotListen.store (true);
                     return nullptr;
                 }
 
                 listenFailureLogged = false;
+                cannotListen.store (false);
                 listener = std::move (fresh);
             }
         }
@@ -371,34 +426,124 @@ private:
             listener.reset();
         }
 
-        // A main that names its backup takes nobody else: the link's port is
-        // open to the whole network, and whoever holds the one connection
-        // can ask this machine to hold
-        if (accepted != nullptr && ! peers.isEmpty())
+        // Everything that waits, and the best of it: a computer that was not
+        // taken gives up after two seconds and dials again, and each try leaves
+        // a dead connection here. Taken oldest first, they kept the backup out
+        // for good.
+        std::unique_ptr<juce::StreamingSocket> best;
+        for (int bestRank = 0; accepted != nullptr && ! threadShouldExit();)
         {
-            const auto from = accepted->getHostName();
-            bool known = false;
-
-            for (const auto& peer : peers)
-                known = known || peer.upToLastOccurrenceOf (":", false, false).trim() == from;
-
-            if (! known)
+            if (const int rank = rankOf (accepted->getHostName()); rank > 0 && rank >= bestRank)
             {
-                if (from != lastStrangerLogged)
-                    WFSLogger::getInstance().logWarning ("Pair: a connection from " + from
-                                                         + " is refused, it is not the backup's address");
-                lastStrangerLogged = from;
-                accepted->close();
-                return nullptr;
+                best = std::move (accepted);
+                bestRank = rank;
             }
+            else if (rank == 0)
+                turnAway (*accepted);
+            accepted.reset (listener->waitUntilReady (true, 0) > 0 ? listener->waitForNextConnection() : nullptr);
         }
 
-        return accepted;
+        strangerTurnedAway = strangerTurnedAway && best == nullptr;
+        return best;
+    }
+
+    /** 0 for a connection that is not taken. A main that names its backup takes
+        nobody else: the link's port is open to the whole network, and whoever
+        holds the one connection can ask this machine to hold. One that names
+        nobody prefers the computer it was linked to. */
+    int rankOf (const juce::String& address) const
+    {
+        const juce::ScopedLock lock (socketLock);
+        if (! peers.isEmpty())
+            return isOneOf (peers, address) ? 1 : 0;
+        return address == lastPeerAddress ? 2 : 1;
+    }
+
+    void turnAway (juce::StreamingSocket& stranger)
+    {
+        const auto from = stranger.getHostName();
+        if (from != lastStrangerLogged)
+            WFSLogger::getInstance().logWarning ("Pair: a connection from " + from
+                                                 + " is refused, " + (connected.load() ? "another computer is linked already"
+                                                                                       : "it is not the backup's address"));
+        lastStrangerLogged = from;
+        stranger.close();
+        strangerTurnedAway = true;
+    }
+
+    /** A main that is linked is dialled: by its own backup, which only dials when
+        it has given up the connection there is (perhaps from its other network
+        path), or by a computer that has no business here. Left waiting, that one
+        would stand between the backup and this machine after the next break.
+        True when the connection there is should be left for the new one. */
+    bool lookForAnother()
+    {
+        juce::StreamingSocket* l = nullptr;
+        {
+            const juce::ScopedLock lock (socketLock);
+            l = listener.get();
+        }
+        if (l == nullptr || l->waitUntilReady (true, 0) <= 0)
+            return false;
+
+        std::unique_ptr<juce::StreamingSocket> dialled (l->waitForNextConnection());
+        if (dialled == nullptr)
+            return false;
+
+        const auto from = dialled->getHostName();
+        const bool silent = static_cast<juce::int32> (juce::Time::getMillisecondCounter() - lastFrameMs) > 300;
+        juce::StringArray named;
+        juce::String current;
+        {
+            const juce::ScopedLock lock (socketLock);
+            named = peers;
+            current = peerAddress;
+        }
+        if (from == current || isOneOf (named, from) || (named.isEmpty() && silent))
+        {
+            replacement = std::move (dialled);
+            return true;
+        }
+        turnAway (*dialled);
+        strangerTurnedAway = false;
+        return false;
+    }
+
+    /** Whether anybody listens where a main's backup should be. The connection is
+        closed at once: nothing is said on it. On the writer's thread, which has
+        nothing to write while there is no link. */
+    void lookForAnotherMain()
+    {
+        juce::StringArray addresses;
+        {
+            const juce::ScopedLock lock (socketLock);
+            addresses = peers;
+        }
+        bool listens = false;
+        for (const auto& peer : addresses)
+        {
+            const auto host = peer.upToLastOccurrenceOf (":", false, false).trim();
+            const int peerPort = peer.containsChar (':') ? peer.fromLastOccurrenceOf (":", false, false).getIntValue() : port;
+            if (! isNumericAddress (peer) || threadShouldExit())
+                continue;
+            if (peerPort == port && (host.startsWith ("127.") || juce::IPAddress::getAllAddresses().contains (juce::IPAddress (host))))
+                continue;       // that would be this one
+
+            juce::StreamingSocket probe;
+            listens = listens || probe.connect (host, peerPort, 200);
+        }
+        if (beatsFor.load() == 0)
+            peerListensToo.store (listens);
     }
 
     std::unique_ptr<juce::StreamingSocket> dialOne (int timeoutMs)
     {
-        for (const auto& peer : peers)
+        juce::StringArray addresses;
+        {
+            const juce::ScopedLock lock (socketLock);
+            addresses = peers;
+        }
+        for (const auto& peer : addresses)
         {
             if (threadShouldExit())
                 break;
@@ -421,9 +566,21 @@ private:
     void readFrames (int serial)
     {
         juce::HeapBlock<char> buffer (maxFrameBytes);
+        lastFrameMs = juce::Time::getMillisecondCounter();
+        auto lookedMs = lastFrameMs;
 
         while (! threadShouldExit())
         {
+            if (const auto now = juce::Time::getMillisecondCounter(); role == Role::main && now - lookedMs >= 100)
+            {
+                lookedMs = now;
+                if (lookForAnother())
+                {
+                    endedBecause = "the other computer has made another";
+                    return;
+                }
+            }
+
             juce::StreamingSocket* s = nullptr;
             {
                 const juce::ScopedLock lock (socketLock);
@@ -450,6 +607,7 @@ private:
             }
             if (ready == 0)
                 continue;
+            lastFrameMs = juce::Time::getMillisecondCounter();
 
             juce::uint8 lengthBytes[4];
             if (! readExactly (*s, lengthBytes, 4))
@@ -620,6 +778,8 @@ private:
         void run() override
         {
             auto nextBeat = juce::Time::getMillisecondCounter();
+            auto aloneSinceMs = nextBeat, connectedSinceMs = nextBeat;
+            auto probedMs = nextBeat - 15000u;
 
             while (! threadShouldExit())
             {
@@ -631,7 +791,23 @@ private:
                 // was, it would be behind the counter's half turn after 25
                 // days without a backup, and no beat would ever be due again
                 if (beatsFor == 0)
+                {
                     nextBeat = now;
+                    connectedSinceMs = now;
+                }
+                else if (now - connectedSinceMs > 2000)
+                {
+                    // (Not for the moment the other main's own look here takes)
+                    aloneSinceMs = now;
+                    link.peerListensToo.store (false);
+                }
+
+                // Alone for a while: now and then, whether the peer is a main too
+                if (beatsFor == 0 && link.role == Role::main && now - aloneSinceMs > 5000 && now - probedMs > 15000)
+                {
+                    link.lookForAnotherMain();
+                    probedMs = juce::Time::getMillisecondCounter();
+                }
 
                 if (beatsFor != 0 && static_cast<juce::int32> (now - nextBeat) >= 0)
                 {
@@ -697,6 +873,13 @@ private:
     std::atomic<const char*> droppedBecause { nullptr };    // set by whoever closes the connection from another thread
     bool listenFailureLogged = false;
     juce::String lastStrangerLogged;
+    juce::String lastEndLogged;
+    juce::String lastPeerAddress;           // of the last connection taken; under socketLock, as peers
+    std::unique_ptr<juce::StreamingSocket> replacement;     // the link's thread: the backup's next connection, while this one ends
+    juce::uint32 lastFrameMs = 0;           // the link's thread
+    bool strangerTurnedAway = false;        // the link's thread
+    std::atomic<bool> cannotListen { false };
+    std::atomic<bool> peerListensToo { false };
 
     JUCE_DECLARE_WEAK_REFERENCEABLE (Link)
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (Link)

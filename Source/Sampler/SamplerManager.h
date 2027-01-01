@@ -151,9 +151,7 @@ public:
                     if (! cell.relativeFilePath.isEmpty())
                     {
                         ++cellsWithFile;
-                        cell.audioBuffer = fileOps.loadFromProject (
-                            samplesFolder, cell.relativeFilePath,
-                            cell.sampleRate, cell.numSamples);
+                        loadAudio (samplesFolder, cell);
 
                         if (cell.audioBuffer != nullptr)
                             ++cellsLoaded;
@@ -174,6 +172,10 @@ public:
                                               + "/" + juce::String (cellsWithFile) + " cells");
 
         engines[idx]->loadCells (cells);
+
+        // What no cell plays any more
+        for (auto it = loadedFiles.begin(); it != loadedFiles.end();)
+            it = it->second.audio.expired() ? loadedFiles.erase (it) : std::next (it);
     }
 
     /** Hand a channel's engine the numbers of its cells after an edit, on every
@@ -236,11 +238,27 @@ public:
     }
 
     //==========================================================================
+    /** Whether the audio callback runs the engines: processing or the headphones
+        are on. While it does not, a pad or a preview would wait in the queue and
+        play on the PA at the next start, and a note under way would go on from
+        where it stopped. So nothing is taken meanwhile, and what is there ends.
+        Message thread. */
+    void setHeard (bool shouldBeHeard)
+    {
+        if (heard.exchange (shouldBeHeard) == shouldBeHeard || shouldBeHeard)
+            return;
+        for (int ch = 0; ch < getNumChannels(); ++ch)
+            engines[static_cast<size_t> (ch)]->requestReset();
+    }
+
+    bool isHeard() const noexcept { return heard.load(); }
+
+    //==========================================================================
     /** Trigger the next cell from the active set for a channel (message thread) */
     bool triggerNextCell (int channelIndex, float pressure)
     {
         auto idx = static_cast<size_t> (channelIndex);
-        if (! has (idx))
+        if (! has (idx) || ! isHeard())
             return false;
 
         int cellIdx = engines[idx]->getNextCellFromSet();
@@ -262,7 +280,7 @@ public:
     bool releaseChannel (int channelIndex)
     {
         auto idx = static_cast<size_t> (channelIndex);
-        if (! has (idx))
+        if (! has (idx) || ! isHeard())
             return false;
 
         // The engine clears the position override itself when the note's
@@ -279,7 +297,7 @@ public:
     bool pushTouchEvent (int channelIndex, const SamplerEngine::TouchEvent& event)
     {
         auto idx = static_cast<size_t> (channelIndex);
-        if (! has (idx))
+        if (! has (idx) || ! isHeard())
             return false;
 
         return engines[idx]->pushEvent (event);
@@ -290,7 +308,7 @@ public:
     void updatePosition (int channelIndex, float scaledDx, float scaledDy)
     {
         auto idx = static_cast<size_t> (channelIndex);
-        if (has (idx))
+        if (has (idx) && isHeard())
         {
             SamplerEngine::TouchEvent event;
             event.type = SamplerEngine::TouchEvent::XYMove;
@@ -310,7 +328,7 @@ public:
 
         // A deactivated channel is no longer processed, so its engine never
         // ends the note: its override must not hold the input.
-        if (! engines[idx]->active)
+        if (! engines[idx]->active || ! isHeard())
             return false;
 
         if (! engines[idx]->hasPositionOverride())
@@ -327,7 +345,7 @@ public:
     bool isChannelPlaying (int channelIndex) const
     {
         auto idx = static_cast<size_t> (channelIndex);
-        if (! has (idx) || ! isChannelActive (channelIndex))
+        if (! has (idx) || ! isChannelActive (channelIndex) || ! isHeard())
             return false;
         return engines[idx]->isPlaying();
     }
@@ -366,6 +384,38 @@ public:
     }
 
 private:
+    /** A file already in memory is not read again: every recall of a snapshot
+        and every step of a set's level fader come through loadChannelCells. */
+    struct LoadedFile
+    {
+        juce::int64 size = 0;
+        juce::Time modified;
+        std::weak_ptr<juce::AudioBuffer<float>> audio;      // the engines own it: they free it off the audio thread
+        double sampleRate = 0.0;
+        int numSamples = 0;
+    };
+    std::map<juce::String, LoadedFile> loadedFiles;
+
+    void loadAudio (const juce::File& samplesFolder, SamplerData::SampleCell& cell)
+    {
+        const auto file = juce::File::isAbsolutePath (cell.relativeFilePath) ? juce::File (cell.relativeFilePath)
+                                                                             : samplesFolder.getChildFile (cell.relativeFilePath);
+        const auto size = file.getSize();
+        const auto modified = file.getLastModificationTime();
+        auto& known = loadedFiles[file.getFullPathName()];
+        auto audio = known.audio.lock();
+        if (audio == nullptr || known.size != size || known.modified != modified)
+        {
+            known = { size, modified, {}, 0.0, 0 };
+            audio = fileOps.loadFromProject (samplesFolder, cell.relativeFilePath, known.sampleRate, known.numSamples);
+            known.audio = audio;
+        }
+        cell.audioBuffer = audio;
+        cell.sampleRate = known.sampleRate;
+        cell.numSamples = known.numSamples;
+    }
+
+    std::atomic<bool> heard { true };
     double currentSampleRate = 44100.0;
     int currentBlockSize = 512;
 

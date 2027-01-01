@@ -77,7 +77,11 @@ static struct MYSOFA_EASY *easy_processing(struct MYSOFA_HRTF *hrtf,
   *filterlength = easy->hrtf->N;
 
   easy->fir = (float *)malloc(easy->hrtf->N * easy->hrtf->R * sizeof(float));
-  assert(easy->fir);
+  if (easy->neighborhood == NULL || easy->fir == NULL) {
+    *err = MYSOFA_NO_MEMORY;
+    mysofa_close(easy);
+    return NULL;
+  }
 
   return easy;
 }

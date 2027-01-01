@@ -8,6 +8,7 @@
   "common": {
     "ok": "OK",
     "importFailed": "{file} konnte nicht in den Projektordner kopiert werden.",
+    "replaceFile": "In diesem Ordner gibt es schon eine Datei namens {file}. Ersetzen?",
     "cancel": "Abbrechen",
     "channelDescription": "#{number} „{name}“ ({type})",
     "channelDescriptionUnnamed": "#{number} ({type})",
@@ -347,6 +348,7 @@
       "systemConfigLoaded": "Systemkonfiguration geladen.",
       "systemConfigFileNotFound": "Systemkonfigurationsdatei nicht gefunden.",
       "configLoadedFromBackup": "Konfiguration aus Backup geladen.",
+      "configLoadedFromOlderBackup": "Das neueste Backup ist nicht lesbar. Geladen wurde das vom {time}.",
       "systemConfigLoadedFromBackup": "Systemkonfiguration aus Backup geladen.",
       "noBackupFilesFound": "Keine Backup-Dateien gefunden.",
       "systemConfigImported": "Systemkonfiguration importiert.",
@@ -362,9 +364,27 @@
       "logDirNotFound": "Protokollverzeichnis nicht gefunden",
       "systemInfoCopied": "Systeminfo in die Zwischenablage kopiert",
       "selectLogExportFolder": "Zielordner für den Protokollexport auswählen",
-      "translationTierChanged": "Übersetzung auf {tier} gesetzt (Neustart für vollständige Wirkung erforderlich)"
+      "translationTierChanged": "Übersetzung auf {tier} gesetzt (Neustart für vollständige Wirkung erforderlich)",
+      "systemConfigSavedWithoutList": "Systemkonfiguration gespeichert, ohne die seit dem letzten Speichern hinzugefügten oder gelöschten Kanäle: Diese speichert Gesamtkonfiguration speichern.",
+      "sofaNotUsable": "Die SOFA-Datei ist nicht verwendbar, der Kopfhörer behält den bisherigen Satz. {status}",
+      "sofaShortened": "SOFA-Datei geladen, gekürzt. {status}",
+      "copyingShowFiles": "{count} Dateien werden in den neuen Ordner kopiert. Die Show bleibt im jetzigen, bis sie dort sind.",
+      "showFilesCopied": "{count} Dateien kopiert, der Projektordner ist gewechselt. Gesamtkonfiguration speichern schreibt die Show hinein.",
+      "showFilesNotCopied": "{count} Dateien konnten nicht kopiert werden, darunter {file}. Der Projektordner ist nicht gewechselt.",
+      "noRoomForShowFiles": "Dort ist nicht genug Platz für die Dateien der Show. Der Projektordner ist nicht gewechselt."
     },
     "dialogs": {
+      "storeOverUnopened": {
+        "title": "Die Show in diesem Ordner ersetzen?",
+        "message": "Dieser Ordner enthält eine Show, die seit dem Start der App nicht geöffnet wurde:\n{folder}\n\nSpeichern ersetzt sie jetzt durch das, was auf dem Bildschirm ist. Um an dieser Show zu arbeiten, abbrechen und zuerst Gesamtkonfiguration neu laden verwenden.\n\nDie ersetzten Dateien bleiben in den Sicherungen des Ordners erhalten.",
+        "replace": "Ersetzen"
+      },
+      "copyShowFiles": {
+        "title": "Auch die Dateien der Show kopieren?",
+        "message": "Die Show verwendet Dateien aus ihrem Projektordner: Impulsantworten, Samples, SOFA-Dateien und Snapshots. Der neue Ordner enthält keine davon.\n\n{count} Dateien, {size}, in:\n{from}\n\nOhne sie verstummt der Faltungshall, sobald der Ordner gewechselt ist, und Samples und Snapshots werden nicht gefunden.",
+        "copy": "Kopieren",
+        "leave": "Zurücklassen"
+      },
       "reduceInputChannels": {
         "title": "Eingangskanäle reduzieren?",
         "messageList": "Die letzten Kanäle dieses Typs in der Anzeigereihenfolge werden mitsamt ihren Einstellungen entfernt:\n\n{rows}\n\nSobald die Session in Benutzung ist, werden ihre Nummern stillgelegt und die übrigen Kanäle behalten ihre, damit Patch, Snapshots und Cues gültig bleiben.\n\nDies kann nicht rückgängig gemacht werden und löscht die Undo-Historie aller Tabs.",
@@ -392,7 +412,7 @@
         "noIdentityKeep": "kein Kanal wird hinzugefügt oder entfernt",
         "noIdentityShort": "{file} enthält keine Kanalliste zum Übernehmen (ältere Version).",
         "pairMismatch": "system.xml und inputs.xml dieses Projekts sind sich über die Kanalliste uneinig. system.xml bestimmt Nummern, Typen und Patch; inputs.xml bestimmt danach Einstellungen, Typen und Reihenfolge:",
-        "pairAdvice": "Das passiert, wenn eine der beiden allein gespeichert wurde. Abbrechen und einmal die komplette Konfiguration speichern, um beide wieder abzugleichen.",
+        "pairAdvice": "Das passiert, wenn eine der beiden allein gespeichert wurde. „Trotzdem laden“ wählen, die Kanäle prüfen und dann die komplette Konfiguration speichern, um beide wieder abzugleichen. Nicht speichern, bevor die Show geladen ist: Das würde sie ersetzen.",
         "notUndoable": "Nichts davon kann rückgängig gemacht werden, und die Undo-Historie aller Tabs wird gelöscht.",
         "takeNumbers": "Nummern der Datei übernehmen",
         "takeNumbersHw": "Nummern der Datei übernehmen (nach Hardware-Eingang)",
@@ -405,7 +425,8 @@
         "conflictOnly": "Die Listen stehen im Konflikt, nichts kann sicher übernommen werden. Diese Datei zu laden würde Folgendes tun:",
         "fixed": "Kanalliste entspricht jetzt {file}.",
         "fixFailed": "Kanalliste konnte nicht abgeglichen werden: {error}",
-        "stillDiffers": "Die Kanalliste weicht nach dem Abgleich weiterhin von {file} ab; Laden abgebrochen."
+        "stillDiffers": "Die Kanalliste weicht nach dem Abgleich weiterhin von {file} ab; Laden abgebrochen.",
+        "lineAddedFromFile": "  #{number} ({type}) kommt mit den Einstellungen der Datei zurück"
       },
       "reduceOutputChannels": {
         "title": "Ausgangskanäle reduzieren?",
@@ -647,6 +668,14 @@
     "ttsDisabled": "Bildschirmleser deaktiviert"
   },
   "audioPatch": {
+    "deviceLost": {
+      "silent": "{device} ist weg. Der Ausgang bleibt stumm, bis es wieder da ist; {substitute} ist an seine Stelle getreten.",
+      "nothing": "{device} ist weg, und kein anderer Ausgang ist offen. Der Ton kommt mit ihm zurück.",
+      "playingOn": "{device} ist weg. Die Show läuft über {substitute}, bis es wieder da ist.",
+      "playOn": "Hier abspielen",
+      "back": "{device} ist wieder da.",
+      "startWaits": "Die Verarbeitung ist eingeschaltet, aber kein Audiogerät ist offen. Sie startet, sobald eines geöffnet wird."
+    },
     "windowTitle": "Audio-Interface und Patch",
     "labels": {
       "processorInputs": "Prozessor-Eingänge",
@@ -1743,7 +1772,7 @@
       "effectPrefix": "Fx",
       "allOn": "Alle Sends EIN (dieser Effekt)",
       "allOff": "Alle Sends AUS (dieser Effekt)",
-      "hint": "Auf eine Zelle klicken, um einen Send zu schalten; nach oben oder unten ziehen, um seinen Pegel einzustellen (Umschalt = fein), oder rechtsklicken, um ihn in dB einzugeben. Zeilen: jeder Eingang, dann jeder Effekt-Return. Spalten: jeder Effekt. Die schraffierte Diagonale ist ein Effekt, der sich selbst speist; das wird abgelehnt.",
+      "hint": "Auf eine Zelle klicken, um einen Send zu schalten; nach oben oder unten ziehen, um seinen Pegel einzustellen (Umschalt = fein), oder rechtsklicken, um ihn in dB einzugeben. Mit den Pfeiltasten: Eingabe oder Leertaste schaltet, + und - verändern den Pegel. Zeilen: jeder Eingang, dann jeder Effekt-Return. Spalten: jeder Effekt. Die schraffierte Diagonale ist ein Effekt, der sich selbst speist; das wird abgelehnt.",
       "gesture": {
         "toggle": "Effekt-Send-Schalter",
         "level": "Effekt-Send-Pegel"
@@ -1753,7 +1782,8 @@
         "on": "ein",
         "off": "aus",
         "forbidden": "ein Effekt kann sich nicht selbst speisen"
-      }
+      },
+      "fieldClosed": "Die Kanäle der Matrix haben sich geändert: Der gerade eingegebene Pegel wurde nicht übernommen."
     },
     "lfo": {
       "shapes": {
@@ -2338,7 +2368,8 @@
       "clusterEditRelative": "Shift-Bearbeitung: relative Änderung auf {count} weitere Eingänge von Cluster {cluster} angewendet",
       "clusterEditAbsolute": "Strg+Shift-Bearbeitung: Wert auf {count} weitere Eingänge von Cluster {cluster} kopiert",
       "snapshotEffectsSkipped": "Snapshot „{name}“: {n} Effekt-Einträge übersprungen, kein Effektkanal {ids}",
-      "snapshotPatchMismatchApplied": "Snapshot „{name}“ angewendet, aber er wurde unter einem anderen Patch gespeichert ({n} Kanäle weichen ab) — Kanalliste prüfen"
+      "snapshotPatchMismatchApplied": "Snapshot „{name}“ angewendet, aber er wurde unter einem anderen Patch gespeichert ({n} Kanäle weichen ab) — Kanalliste prüfen",
+      "scopeWindowClosed": "Die Kanäle oder der Projektordner haben sich geändert: Das Fenster für den Snapshot-Umfang wurde geschlossen, nichts davon wurde behalten."
     },
     "help": {
       "effectSendLevel": "Pegel des Sends dieses Eingangs in den Effekt (-92 bis 0 dB). Fader ziehen oder auf den Wert klicken, um ihn einzugeben; das Mausrad justiert fein.",
@@ -2614,6 +2645,12 @@
     }
   },
   "fileManager": {
+    "warnings": {
+      "noShowAt": "Keine Show geöffnet: In {path} ist keine",
+      "noLastShow": "Keine Show geöffnet: Es gibt keine letzte Show, die geöffnet werden könnte.",
+      "listsDiffer": "system.xml und {file} führen verschiedene Kanäle auf ({channels}). Die Show hat sie alle: Hardware-Patch prüfen und dann die komplette Konfiguration speichern.",
+      "notOpened": "(nicht geöffnet)"
+    },
     "dialogs": {
       "selectProjectFolder": "Projektordner auswählen"
     },
@@ -2656,6 +2693,9 @@
     }
   },
   "sampler": {
+    "messages": {
+      "previewNotHeard": "Es wäre nichts zu hören: zuerst die Verarbeitung oder den Binaural-Renderer starten."
+    },
     "placeholder": "Sampler — demnächst verfügbar",
     "labels": {
       "lightpadZone": "Lightpad-Zone",
@@ -3243,7 +3283,7 @@
     },
     "mcp": {
       "title": "KI / MCP-Server",
-      "body": "Der MCP-Server ermöglicht es einem KI-Assistenten (Claude Desktop, Claude Code, ChatGPT mit benutzerdefinierten Konnektoren), die Parameter dieser WFS-DIY-Sitzung über eine lokale Netzwerkverbindung zu lesen und zu schreiben.\n\nWas die KI tun kann:\n• Live-Status lesen: Kanalanzahl, Namen, Positionen, Dämpfungen, EQs, Snapshots, Cluster, die gesamte Parameteroberfläche.\n• Quellen verschieben, Kanäle umbenennen, Cluster-Zuweisungen festlegen, Array-Layout anpassen, Ausgänge und Hall platzieren.\n• Geführte Workflows ausführen (Systemabstimmung, Lokalisations-Fehlersuche, Snapshot-Verwaltung) über vorbereitete Prompt-Vorlagen.\n\nBedienelemente in dieser Zeile:\n• KI: EIN / AUS — Hauptschalter. Im AUS-Zustand wird jeder KI-Tool-Aufruf abgelehnt; im EIN-Zustand arbeitet die KI nach den unten stehenden Regeln.\n• Kritische KI-Aktionen: gesperrt / ERLAUBT — destruktive Aktionen (Snapshots löschen, DSP zurücksetzen, Kanalanzahl ändern) sind standardmässig gesperrt. Klicken, um sie 10 Minuten lang zu erlauben; die rote Füllung läuft mit dem Ablauf des Fensters ab und wird dann automatisch wieder gesperrt.\n• KI-Verlauf öffnen — scrollbare Chronik aller jüngsten KI-Änderungen mit Rückgängig/Wiederherstellen pro Zeile.\n• Die MCP-URL-Schaltfläche kopiert die Server-URL in die Zwischenablage für KI-Clients, die eine URL direkt akzeptieren.\n\nBetreiber-Aufmerksamkeit:\n• Jede KI-Aktion wird mit Herkunfts-Tags aufgezeichnet. Das KI-Verlaufsfenster zeigt die vollständige Chronik; das × pro Zeile macht eine Aktion mit ihren Abhängigkeiten rückgängig.\n• Wenn Sie einen Parameter manuell anpassen, den die KI gerade verschoben hat, wird die KI benachrichtigt und versucht es nicht blindlings erneut. Sie haben immer das letzte Wort.\n• Die Tastenkombinationen Cmd/Strg+Alt+Z und Cmd/Strg+Alt+Y machen die letzte KI-Änderung rückgängig bzw. stellen sie wieder her, ohne Ihre manuellen Änderungen zu beeinflussen (die wie üblich Strg+Z verwenden).\n\nUm diesen Server zu Claude Desktop hinzuzufügen:\n  1. Einstellungen → Entwickler → Konfiguration bearbeiten öffnen.\n  2. Den JSON-Ausschnitt unten in claude_desktop_config.json einfügen (in den vorhandenen mcpServers-Block einfügen, falls bereits vorhanden).\n  3. Claude Desktop neu starten. Der Server erscheint als 'wfs-diy' im Tools-Menü.\n\nFür Claude Code ausführen:\n  claude mcp add wfs-diy <url> -t http\n\nDie URL ändert sich, wenn Sie die Netzwerkschnittstelle wechseln oder der Server auf einen anderen Port ausweicht. Die URL-Schaltfläche in dieser Zeile zeigt immer die aktuelle Live-URL.",
+      "body": "Der MCP-Server ermöglicht es einem KI-Assistenten (Claude Desktop, Claude Code, ChatGPT mit benutzerdefinierten Konnektoren), die Parameter dieser WFS-DIY-Sitzung über eine lokale Netzwerkverbindung zu lesen und zu schreiben.\n\nWas die KI tun kann:\n• Live-Status lesen: Kanalanzahl, Namen, Positionen, Dämpfungen, EQs, Snapshots, Cluster, die gesamte Parameteroberfläche.\n• Quellen verschieben, Kanäle umbenennen, Cluster-Zuweisungen festlegen, Array-Layout anpassen, Ausgänge und Hall platzieren.\n• Geführte Workflows ausführen (Systemabstimmung, Lokalisations-Fehlersuche, Snapshot-Verwaltung) über vorbereitete Prompt-Vorlagen.\n\nBedienelemente in dieser Zeile:\n• KI: EIN / AUS — Hauptschalter. Im AUS-Zustand wird jeder KI-Tool-Aufruf abgelehnt; im EIN-Zustand arbeitet die KI nach den unten stehenden Regeln.\n• Kritische KI-Aktionen: gesperrt / ERLAUBT — destruktive Aktionen (Snapshots löschen, DSP zurücksetzen, Kanalanzahl ändern) sind standardmässig gesperrt. Klicken, um sie 5 Minuten lang zu erlauben; die rote Füllung läuft mit dem Ablauf des Fensters ab und wird dann automatisch wieder gesperrt.\n• KI-Verlauf öffnen — scrollbare Chronik aller jüngsten KI-Änderungen mit Rückgängig/Wiederherstellen pro Zeile.\n• Die MCP-URL-Schaltfläche kopiert die Server-URL in die Zwischenablage für KI-Clients, die eine URL direkt akzeptieren.\n\nBetreiber-Aufmerksamkeit:\n• Jede KI-Aktion wird mit Herkunfts-Tags aufgezeichnet. Das KI-Verlaufsfenster zeigt die vollständige Chronik; das × pro Zeile macht eine Aktion mit ihren Abhängigkeiten rückgängig.\n• Wenn Sie einen Parameter manuell anpassen, den die KI gerade verschoben hat, wird die KI benachrichtigt und versucht es nicht blindlings erneut. Sie haben immer das letzte Wort.\n• Die Tastenkombinationen Cmd/Strg+Alt+Z und Cmd/Strg+Alt+Y machen die letzte KI-Änderung rückgängig bzw. stellen sie wieder her, ohne Ihre manuellen Änderungen zu beeinflussen (die wie üblich Strg+Z verwenden).\n\nUm diesen Server zu Claude Desktop hinzuzufügen:\n  1. Einstellungen → Entwickler → Konfiguration bearbeiten öffnen.\n  2. Den JSON-Ausschnitt unten in claude_desktop_config.json einfügen (in den vorhandenen mcpServers-Block einfügen, falls bereits vorhanden).\n  3. Claude Desktop neu starten. Der Server erscheint als 'wfs-diy' im Tools-Menü.\n\nFür Claude Code ausführen:\n  claude mcp add wfs-diy <url> -t http\n\nDie URL ändert sich, wenn Sie die Netzwerkschnittstelle wechseln oder der Server auf einen anderen Port ausweicht. Die URL-Schaltfläche in dieser Zeile zeigt immer die aktuelle Live-URL.",
       "copyButton": "Konfiguration kopieren",
       "copyConfirm": "MCP-Konfigurations-JSON in die Zwischenablage kopiert"
     },
@@ -3443,7 +3483,8 @@
       "version": "Der andere Rechner verwendet eine andere Version des Links. Installieren Sie auf beiden dieselbe Version von WFS-DIY.",
       "noPeer": "Der Backup-Rechner braucht die Adresse des Hauptrechners.",
       "peerStalled": "Der andere Rechner ist da, reagiert aber nicht.",
-      "differs": "Die beiden Rechner haben nicht dieselbe Show: {what}"
+      "differs": "Die beiden Rechner haben nicht dieselbe Show: {what}",
+      "cannotListen": "Ein anderes Programm belegt den TCP-Port der Verbindung: Der Backup-Computer kann diesen nicht erreichen. Auf beiden einen anderen Port wählen."
     },
     "help": {
       "role": "Die Rolle dieses Rechners in einem Prozessorpaar. Der Hauptrechner sendet; der Backup-Rechner folgt ihm und übernimmt, wenn er verstummt. Auf diesem Rechner gespeichert, nie in der Show.",
@@ -3461,7 +3502,11 @@
     "messages": {
       "exportHeld": "Nicht gesendet: Dieser Computer ist nicht der sendende. Führen Sie es auf dem anderen Computer aus.",
       "heldElsewhere": "Wird am anderen Rechner gehalten: dort zuerst loslassen.",
-      "exportAsked": "An den sendenden Rechner weitergegeben, der den Cue schreibt."
+      "exportAsked": "An den sendenden Rechner weitergegeben, der den Cue schreibt.",
+      "notAnAddress": "Keine IP-Adresse: {address}. Nötig sind vier Zahlen, wie in 192.168.1.20. Es wurde nichts geändert.",
+      "recallAsked": "Snapshot {name}: beim sendenden Computer angefragt, der ihn für beide abruft.",
+      "shapeElsewhere": "Dieser Computer folgt: Kanäle, Formen, Sampler-Sets und Netzwerkziele werden auf dem anderen hinzugefügt, verschoben oder entfernt. Er wird wieder angeglichen.",
+      "importElsewhere": "Dieser Computer folgt: die Datei auf dem anderen importieren. Dateien werden zwischen den beiden nicht übertragen."
     }
   }
 }

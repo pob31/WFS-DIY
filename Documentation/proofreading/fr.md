@@ -1,6 +1,6 @@
 # Proofreading checklist — French (Français)
 
-Locale: `fr`  |  Total keys: 1223  |  Source: `Resources/lang/en.json` vs `Resources/lang/fr.json`
+Locale: `fr`  |  Total keys: 1258  |  Source: `Resources/lang/en.json` vs `Resources/lang/fr.json`
 
 ## How to use this file
 
@@ -109,6 +109,38 @@ Walk through each section. For every entry:
 - **`ready`**
   - EN: Ready
   - FR: Prêt
+  - [ ] OK    Fix: 
+
+## `audioPatch.deviceLost`
+
+- **`back`**
+  - EN: {device} is back.
+  - FR: {device} est de retour.
+  - [ ] OK    Fix: 
+
+- **`nothing`**
+  - EN: {device} is gone, and no other output is open. The sound comes back with it.
+  - FR: {device} a disparu et aucune autre sortie n'est ouverte. Le son reviendra avec elle.
+  - [ ] OK    Fix: 
+
+- **`playOn`**
+  - EN: Play on here
+  - FR: Jouer ici
+  - [ ] OK    Fix: 
+
+- **`playingOn`**
+  - EN: {device} is gone. The show plays on {substitute} until it is back.
+  - FR: {device} a disparu. Le spectacle joue sur {substitute} jusqu'à son retour.
+  - [ ] OK    Fix: 
+
+- **`silent`**
+  - EN: {device} is gone. The output is silent until it is back; {substitute} took its place.
+  - FR: {device} a disparu. La sortie reste muette jusqu'à son retour ; {substitute} a pris sa place.
+  - [ ] OK    Fix: 
+
+- **`startWaits`**
+  - EN: Processing is on, but no audio device is open. It starts when one opens.
+  - FR: Le traitement est activé, mais aucune interface audio n'est ouverte. Il démarre dès qu'il s'en ouvre une.
   - [ ] OK    Fix: 
 
 ## `audioPatch.deviceSettings`
@@ -500,6 +532,11 @@ Walk through each section. For every entry:
 - **`remove`**
   - EN: Remove
   - FR: Retirer
+  - [ ] OK    Fix: 
+
+- **`replaceFile`**
+  - EN: There is already a file named {file} in this folder. Replace it?
+  - FR: Un fichier nommé {file} existe déjà dans ce dossier. Le remplacer ?
   - [ ] OK    Fix: 
 
 - **`reset`**
@@ -1576,6 +1613,11 @@ Walk through each section. For every entry:
   - FR: (missing — falls back to English)
   - [ ] OK    Fix: 
 
+- **`fieldClosed`**
+  - EN: The channels of the matrix have changed: the level being typed was not applied.
+  - FR: Les canaux de la matrice ont changé : le niveau en cours de saisie n'a pas été appliqué.
+  - [ ] OK    Fix: 
+
 - **`gesture.level`**
   - EN: Effect Send Level
   - FR: (missing — falls back to English)
@@ -1587,8 +1629,8 @@ Walk through each section. For every entry:
   - [ ] OK    Fix: 
 
 - **`hint`**
-  - EN: Click a cell to switch a send; drag up or down to set its level (Shift = fine), or right-click to type it in dB. Rows: every input, then every effect return. Columns: every effect. The hatched diagonal is an effect feeding itself, which is refused.
-  - FR: Cliquez sur une cellule pour activer ou couper un envoi ; glissez vers le haut ou le bas pour régler son niveau (Maj = fin), ou faites un clic droit pour le saisir en dB. Lignes : chaque entrée, puis chaque retour d'effet. Colonnes : chaque effet. La diagonale hachurée est un effet qui s'alimente lui-même, ce qui est refusé.
+  - EN: Click a cell to switch a send; drag up or down to set its level (Shift = fine), or right-click to type it in dB. With the arrow keys: Enter or Space switches, + and - move the level. Rows: every input, then every effect return. Columns: every effect. The hatched diagonal is an effect feeding itself, which is refused.
+  - FR: Cliquez sur une cellule pour activer ou couper un envoi ; glissez vers le haut ou le bas pour régler son niveau (Maj = fin), ou faites un clic droit pour le saisir en dB. Avec les flèches du clavier : Entrée ou Espace active ou coupe, + et - déplacent le niveau. Lignes : chaque entrée, puis chaque retour d'effet. Colonnes : chaque effet. La diagonale hachurée est un effet qui s'alimente lui-même, ce qui est refusé.
   - [ ] OK    Fix: 
 
 ## `effects.settings`
@@ -1792,6 +1834,28 @@ Walk through each section. For every entry:
 - **`unusableSnapshotName`**
   - EN: Not a usable snapshot name: {name}. A name cannot contain /, \ or :
   - FR: (missing — falls back to English)
+  - [ ] OK    Fix: 
+
+## `fileManager.warnings`
+
+- **`listsDiffer`**
+  - EN: system.xml and {file} list different channels ({channels}). The show has them all: check their hardware patch, then store the complete config.
+  - FR: system.xml et {file} n'ont pas la même liste de canaux ({channels}). Le spectacle les a tous : vérifiez leur patch matériel, puis enregistrez la configuration complète.
+  - [ ] OK    Fix: 
+
+- **`noLastShow`**
+  - EN: No show is opened: there is no last show to open.
+  - FR: Aucun spectacle n'est ouvert : il n'y a pas de dernier spectacle à ouvrir.
+  - [ ] OK    Fix: 
+
+- **`noShowAt`**
+  - EN: No show is opened: there is none at {path}
+  - FR: Aucun spectacle n'est ouvert : il n'y en a pas à {path}
+  - [ ] OK    Fix: 
+
+- **`notOpened`**
+  - EN: (not opened)
+  - FR: (pas ouvert)
   - [ ] OK    Fix: 
 
 ## `help.admOsc`
@@ -2094,8 +2158,8 @@ Walk through each section. For every entry:
 ## `help.mcp`
 
 - **`body`**
-  - EN: The MCP server lets an AI assistant (Claude Desktop, Claude Code, ChatGPT with custom connectors) read and write the parameters of this WFS-DIY session over a local network connection.\n\nWhat the AI can do:\n• Read live state: channel counts, names, positions, attenuations, EQs, snapshots, clusters, the full parameter surface.\n• Move sources, rename channels, set cluster assignments, adjust the array layout, place outputs and reverbs.\n• Run guided workflows (system tuning walkthroughs, troubleshooting localization, snapshot management) via prepared prompt templates.\n\nOperator controls on this row:\n• AI: ON / OFF — master switch. When OFF every AI tool call is refused; when ON the AI works under the rules below.\n• AI critical actions: blocked / ALLOWED — the destructive actions (deleting snapshots, resetting DSP, changing channel counts) are blocked by default. Click to allow them for 10 minutes; the red fill drains as the window expires, then they auto-block again.\n• Open AI History — scrollable timeline of every recent AI change with per-row undo / redo and a step-by-step cursor.\n• The MCP URL button copies the server URL to the clipboard for AI clients that take a URL directly.\n\nOperator awareness:\n• Every AI action is recorded with origin tags. The AI History window shows the full timeline; per-row × reverses an action with its dependents.\n• If you manually adjust a parameter the AI just moved, the AI is notified and will not blindly retry. You always have the last word.\n• The Cmd/Ctrl+Alt+Z and Cmd/Ctrl+Alt+Y shortcuts undo and redo the last AI change without affecting your manual edits (which use plain Ctrl+Z as usual).\n\nTo add this server to Claude Desktop:\n  1. Open Settings → Developer → Edit Config.\n  2. Paste the JSON snippet below into claude_desktop_config.json (merge into the existing mcpServers block if you already have one).\n  3. Restart Claude Desktop. The server appears as 'wfs-diy' in the tools menu.\n\nTo add to Claude Code, run:\n  claude mcp add wfs-diy <url> -t http\n\nThe URL changes if you switch network interface or if the server falls back to a different port. The URL button on this row always reflects the live URL.
-  - FR: Serveur IA / MCP\n\nLe MCP Server permet à un assistant IA (Claude Desktop, Claude Code, ChatGPT avec connecteurs personnalisés) de lire et d'écrire les paramètres de cette session WFS-DIY via une connexion réseau locale.\n\nCe que l'IA peut faire :\n• Lire l'état en direct : nombres de canaux, noms, positions, atténuations, EQ, snapshots, clusters, l'ensemble des paramètres.\n• Déplacer des sources, renommer des canaux, définir des assignations de clusters, ajuster la disposition des arrays, placer sorties et réverbérations.\n• Exécuter des workflows guidés (assistants d'accord système, dépannage de localisation, gestion des snapshots) via des modèles de prompts préparés.\n\nContrôles opérateur sur cette ligne :\n• IA : ON / OFF — interrupteur principal. Sur OFF, tout appel d'outil IA est refusé ; sur ON, l'IA fonctionne selon les règles ci-dessous.\n• Actions IA critiques : bloquées / AUTORISÉES — les actions destructrices (suppression de snapshots, réinitialisation DSP, changement du nombre de canaux) sont bloquées par défaut. Cliquer pour les autoriser pendant 10 minutes ; le remplissage rouge s'écoule à l'expiration, puis se bloque à nouveau automatiquement.\n• Ouvrir Historique IA — chronologie déroulante de chaque modification IA récente avec annulation/rétablissement par ligne et curseur pas à pas.\n• Le bouton URL MCP copie l'URL du serveur dans le presse-papiers pour les clients IA qui acceptent une URL directement.\n\nVigilance opérateur :\n• Chaque action IA est enregistrée avec des tags d'origine. La fenêtre Historique IA affiche la chronologie complète ; le × par ligne annule une action avec ses dépendances.\n• Si vous ajustez manuellement un paramètre que l'IA vient de modifier, l'IA est notifiée et ne réessayera pas aveuglément. Vous avez toujours le dernier mot.\n• Les raccourcis Cmd/Ctrl+Alt+Z et Cmd/Ctrl+Alt+Y annulent et rétablissent la dernière modification IA sans affecter vos modifications manuelles (qui utilisent Ctrl+Z classique).\n\nPour ajouter ce serveur à Claude Desktop :\n  1. Ouvrir Réglages → Développeur → Modifier la configuration.\n  2. Coller l'extrait JSON ci-dessous dans claude_desktop_config.json (fusionner dans le bloc mcpServers existant si vous en avez déjà un).\n  3. Redémarrer Claude Desktop. Le serveur apparaît sous le nom 'wfs-diy' dans le menu outils.\n\nPour l'ajouter à Claude Code, exécuter :\n  claude mcp add wfs-diy <url> -t http\n\nL'URL change si vous changez de Network Interface ou si le serveur bascule sur un port différent. Le bouton URL sur cette ligne reflète toujours l'URL en direct.
+  - EN: The MCP server lets an AI assistant (Claude Desktop, Claude Code, ChatGPT with custom connectors) read and write the parameters of this WFS-DIY session over a local network connection.\n\nWhat the AI can do:\n• Read live state: channel counts, names, positions, attenuations, EQs, snapshots, clusters, the full parameter surface.\n• Move sources, rename channels, set cluster assignments, adjust the array layout, place outputs and reverbs.\n• Run guided workflows (system tuning walkthroughs, troubleshooting localization, snapshot management) via prepared prompt templates.\n\nOperator controls on this row:\n• AI: ON / OFF — master switch. When OFF every AI tool call is refused; when ON the AI works under the rules below.\n• AI critical actions: blocked / ALLOWED — the destructive actions (deleting snapshots, resetting DSP, changing channel counts) are blocked by default. Click to allow them for 5 minutes; the red fill drains as the window expires, then they auto-block again.\n• Open AI History — scrollable timeline of every recent AI change with per-row undo / redo and a step-by-step cursor.\n• The MCP URL button copies the server URL to the clipboard for AI clients that take a URL directly.\n\nOperator awareness:\n• Every AI action is recorded with origin tags. The AI History window shows the full timeline; per-row × reverses an action with its dependents.\n• If you manually adjust a parameter the AI just moved, the AI is notified and will not blindly retry. You always have the last word.\n• The Cmd/Ctrl+Alt+Z and Cmd/Ctrl+Alt+Y shortcuts undo and redo the last AI change without affecting your manual edits (which use plain Ctrl+Z as usual).\n\nTo add this server to Claude Desktop:\n  1. Open Settings → Developer → Edit Config.\n  2. Paste the JSON snippet below into claude_desktop_config.json (merge into the existing mcpServers block if you already have one).\n  3. Restart Claude Desktop. The server appears as 'wfs-diy' in the tools menu.\n\nTo add to Claude Code, run:\n  claude mcp add wfs-diy <url> -t http\n\nThe URL changes if you switch network interface or if the server falls back to a different port. The URL button on this row always reflects the live URL.
+  - FR: Serveur IA / MCP\n\nLe MCP Server permet à un assistant IA (Claude Desktop, Claude Code, ChatGPT avec connecteurs personnalisés) de lire et d'écrire les paramètres de cette session WFS-DIY via une connexion réseau locale.\n\nCe que l'IA peut faire :\n• Lire l'état en direct : nombres de canaux, noms, positions, atténuations, EQ, snapshots, clusters, l'ensemble des paramètres.\n• Déplacer des sources, renommer des canaux, définir des assignations de clusters, ajuster la disposition des arrays, placer sorties et réverbérations.\n• Exécuter des workflows guidés (assistants d'accord système, dépannage de localisation, gestion des snapshots) via des modèles de prompts préparés.\n\nContrôles opérateur sur cette ligne :\n• IA : ON / OFF — interrupteur principal. Sur OFF, tout appel d'outil IA est refusé ; sur ON, l'IA fonctionne selon les règles ci-dessous.\n• Actions IA critiques : bloquées / AUTORISÉES — les actions destructrices (suppression de snapshots, réinitialisation DSP, changement du nombre de canaux) sont bloquées par défaut. Cliquer pour les autoriser pendant 5 minutes ; le remplissage rouge s'écoule à l'expiration, puis se bloque à nouveau automatiquement.\n• Ouvrir Historique IA — chronologie déroulante de chaque modification IA récente avec annulation/rétablissement par ligne et curseur pas à pas.\n• Le bouton URL MCP copie l'URL du serveur dans le presse-papiers pour les clients IA qui acceptent une URL directement.\n\nVigilance opérateur :\n• Chaque action IA est enregistrée avec des tags d'origine. La fenêtre Historique IA affiche la chronologie complète ; le × par ligne annule une action avec ses dépendances.\n• Si vous ajustez manuellement un paramètre que l'IA vient de modifier, l'IA est notifiée et ne réessayera pas aveuglément. Vous avez toujours le dernier mot.\n• Les raccourcis Cmd/Ctrl+Alt+Z et Cmd/Ctrl+Alt+Y annulent et rétablissent la dernière modification IA sans affecter vos modifications manuelles (qui utilisent Ctrl+Z classique).\n\nPour ajouter ce serveur à Claude Desktop :\n  1. Ouvrir Réglages → Développeur → Modifier la configuration.\n  2. Coller l'extrait JSON ci-dessous dans claude_desktop_config.json (fusionner dans le bloc mcpServers existant si vous en avez déjà un).\n  3. Redémarrer Claude Desktop. Le serveur apparaît sous le nom 'wfs-diy' dans le menu outils.\n\nPour l'ajouter à Claude Code, exécuter :\n  claude mcp add wfs-diy <url> -t http\n\nL'URL change si vous changez de Network Interface ou si le serveur bascule sur un port différent. Le bouton URL sur cette ligne reflète toujours l'URL en direct.
   - [ ] OK    Fix: 
 
 - **`copyButton`**
@@ -3332,6 +3396,11 @@ Walk through each section. For every entry:
   - FR: Portée du snapshot enregistrée.
   - [ ] OK    Fix: 
 
+- **`scopeWindowClosed`**
+  - EN: The channels or the project folder have changed: the snapshot scope window was closed and nothing of it was kept.
+  - FR: Les canaux ou le dossier de projet ont changé : la fenêtre de portée du snapshot a été fermée et rien n'en a été gardé.
+  - [ ] OK    Fix: 
+
 - **`selectFolderFirst`**
   - EN: Please select a project folder in System Config first.
   - FR: Veuillez d'abord sélectionner un dossier projet dans System Config.
@@ -4445,6 +4514,11 @@ Walk through each section. For every entry:
 
 ## `redundancy.alarm`
 
+- **`cannotListen`**
+  - EN: Another program holds the link's TCP port: the backup computer cannot reach this one. Choose another port on both.
+  - FR: Un autre programme occupe le port TCP de la liaison : l'ordinateur de secours ne peut pas joindre celui-ci. Choisissez un autre port sur les deux.
+  - [ ] OK    Fix: 
+
 - **`differs`**
   - EN: The two computers do not hold the same show: {what}
   - FR: Les deux ordinateurs n'ont pas le même spectacle : {what}
@@ -4557,6 +4631,26 @@ Walk through each section. For every entry:
 - **`heldElsewhere`**
   - EN: Held at the other computer: let go there first.
   - FR: Tenu sur l'autre ordinateur : à relâcher là-bas d'abord.
+  - [ ] OK    Fix: 
+
+- **`importElsewhere`**
+  - EN: This computer follows: bring the file in on the other one. Files are not sent between the two.
+  - FR: Cet ordinateur suit : importez le fichier sur l'autre. Les fichiers ne sont pas envoyés de l'un à l'autre.
+  - [ ] OK    Fix: 
+
+- **`notAnAddress`**
+  - EN: Not an IP address: {address}. Four numbers are needed, as in 192.168.1.20. Nothing was changed.
+  - FR: Ce n'est pas une adresse IP : {address}. Il faut quatre nombres, comme dans 192.168.1.20. Rien n'a été changé.
+  - [ ] OK    Fix: 
+
+- **`recallAsked`**
+  - EN: Snapshot {name}: asked of the computer that sends, which recalls it for both.
+  - FR: Snapshot {name} : demandé à l'ordinateur qui envoie, qui le rappelle pour les deux.
+  - [ ] OK    Fix: 
+
+- **`shapeElsewhere`**
+  - EN: This computer follows: channels, shapes, sampler sets and network targets are added, moved or removed on the other one. It is put back.
+  - FR: Cet ordinateur suit : les canaux, les formes, les sets de sampler et les cibles réseau s'ajoutent, se déplacent ou se suppriment sur l'autre. Il est remis en accord.
   - [ ] OK    Fix: 
 
 ## `reverbs`
@@ -5033,6 +5127,13 @@ Walk through each section. For every entry:
   - FR: Clic = sélection\nMaj = multi\nCtrl = basculer le set\nDblClic = charger
   - [ ] OK    Fix: 
 
+## `sampler.messages`
+
+- **`previewNotHeard`**
+  - EN: Nothing would be heard: start processing or the binaural renderer first.
+  - FR: Rien ne s'entendrait : démarrez d'abord le traitement ou le rendu binaural.
+  - [ ] OK    Fix: 
+
 ## `sampler.tooltips`
 
 - **`addSet`**
@@ -5408,6 +5509,11 @@ Walk through each section. For every entry:
   - FR:   #{number} ({type}) est créé avec les réglages par défaut
   - [ ] OK    Fix: 
 
+- **`channelIdentity.lineAddedFromFile`**
+  - EN:   #{number} ({type}) comes back with the settings of the file
+  - FR:   #{number} ({type}) revient avec les réglages du fichier
+  - [ ] OK    Fix: 
+
 - **`channelIdentity.lineMore`**
   - EN:   ... and {n} more
   - FR:   ... et {n} de plus
@@ -5479,8 +5585,8 @@ Walk through each section. For every entry:
   - [ ] OK    Fix: 
 
 - **`channelIdentity.pairAdvice`**
-  - EN: This happens when one of the two was stored on its own. Cancel and store the complete config once to bring them back in step.
-  - FR: Cela arrive quand l'un des deux a été enregistré seul. Annulez et enregistrez une fois la configuration complète pour les remettre en accord.
+  - EN: This happens when one of the two was stored on its own. Load anyway, check the channels, then store the complete config to bring the two back in step. Do not store before the show is loaded: that would replace it.
+  - FR: Cela arrive quand l'un des deux a été enregistré seul. Choisissez « Charger quand même », vérifiez les canaux, puis enregistrez la configuration complète pour les remettre en accord. N'enregistrez pas avant d'avoir chargé le spectacle : cela le remplacerait.
   - [ ] OK    Fix: 
 
 - **`channelIdentity.pairLine`**
@@ -5541,6 +5647,26 @@ Walk through each section. For every entry:
 - **`channelIdentity.title`**
   - EN: Channel list differs from the file
   - FR: La liste des canaux diffère du fichier
+  - [ ] OK    Fix: 
+
+- **`copyShowFiles.copy`**
+  - EN: Copy them
+  - FR: Les copier
+  - [ ] OK    Fix: 
+
+- **`copyShowFiles.leave`**
+  - EN: Leave them
+  - FR: Les laisser
+  - [ ] OK    Fix: 
+
+- **`copyShowFiles.message`**
+  - EN: The show uses files that are kept in its project folder: impulse responses, samples, SOFA files and snapshots. The new folder has none of them.\n\n{count} files, {size}, in:\n{from}\n\nLeft behind, the convolution reverb goes silent as soon as the folder is changed, and samples and snapshots are not found.
+  - FR: Le spectacle utilise des fichiers rangés dans son dossier de projet : réponses impulsionnelles, échantillons, fichiers SOFA et snapshots. Le nouveau dossier n'en contient aucun.\n\n{count} fichiers, {size}, dans :\n{from}\n\nSans eux, la réverbération à convolution devient muette dès le changement de dossier, et les échantillons et les snapshots sont introuvables.
+  - [ ] OK    Fix: 
+
+- **`copyShowFiles.title`**
+  - EN: Copy the show's files too?
+  - FR: Copier aussi les fichiers du spectacle ?
   - [ ] OK    Fix: 
 
 - **`exportSystemConfig`**
@@ -5606,6 +5732,21 @@ Walk through each section. For every entry:
 - **`selectProjectFolder`**
   - EN: Select Project Folder
   - FR: Sélectionner dossier projet
+  - [ ] OK    Fix: 
+
+- **`storeOverUnopened.message`**
+  - EN: This folder holds a show that has not been opened since the app was started:\n{folder}\n\nStoring now replaces it with what is on the screen. To work on that show, cancel and use Reload Complete Configuration first.\n\nThe files that are replaced are kept in the folder's backups.
+  - FR: Ce dossier contient un spectacle qui n'a pas été ouvert depuis le lancement de l'application :\n{folder}\n\nEnregistrer maintenant le remplace par ce qui est à l'écran. Pour travailler sur ce spectacle, annulez et utilisez d'abord Reload Complete Configuration.\n\nLes fichiers remplacés sont gardés dans les sauvegardes du dossier.
+  - [ ] OK    Fix: 
+
+- **`storeOverUnopened.replace`**
+  - EN: Replace it
+  - FR: Le remplacer
+  - [ ] OK    Fix: 
+
+- **`storeOverUnopened.title`**
+  - EN: Replace the show in this folder?
+  - FR: Remplacer le spectacle de ce dossier ?
   - [ ] OK    Fix: 
 
 ## `systemConfig.effectList`
@@ -6079,9 +6220,19 @@ Walk through each section. For every entry:
   - FR: Configuration chargée depuis la sauvegarde.
   - [ ] OK    Fix: 
 
+- **`configLoadedFromOlderBackup`**
+  - EN: The newest backup cannot be read. Loaded the one of {time}.
+  - FR: La sauvegarde la plus récente est illisible. Celle du {time} a été chargée.
+  - [ ] OK    Fix: 
+
 - **`configSaved`**
   - EN: Complete configuration saved.
   - FR: Configuration complète enregistrée.
+  - [ ] OK    Fix: 
+
+- **`copyingShowFiles`**
+  - EN: Copying {count} files to the new folder. The show stays in the present one until they are there.
+  - FR: Copie de {count} fichiers dans le nouveau dossier. Le spectacle reste dans l'actuel jusqu'à ce qu'ils y soient.
   - [ ] OK    Fix: 
 
 - **`error`**
@@ -6114,6 +6265,11 @@ Walk through each section. For every entry:
   - FR: Aucun fichier de sauvegarde trouvé.
   - [ ] OK    Fix: 
 
+- **`noRoomForShowFiles`**
+  - EN: There is not enough room for the show's files there. The project folder is not changed.
+  - FR: Il n'y a pas assez de place à cet endroit pour les fichiers du spectacle. Le dossier de projet n'est pas changé.
+  - [ ] OK    Fix: 
+
 - **`partialLoad`**
   - EN: Partial load: {error}
   - FR: Chargement partiel : {error}
@@ -6144,6 +6300,26 @@ Walk through each section. For every entry:
   - FR: Sélectionner la destination pour l'exportation des journaux
   - [ ] OK    Fix: 
 
+- **`showFilesCopied`**
+  - EN: {count} files copied, and the project folder is changed. Store Complete Configuration writes the show into it.
+  - FR: {count} fichiers copiés, le dossier de projet est changé. Store Complete Configuration y écrit le spectacle.
+  - [ ] OK    Fix: 
+
+- **`showFilesNotCopied`**
+  - EN: {count} files could not be copied, {file} among them. The project folder is not changed.
+  - FR: {count} fichiers n'ont pas pu être copiés, dont {file}. Le dossier de projet n'est pas changé.
+  - [ ] OK    Fix: 
+
+- **`sofaNotUsable`**
+  - EN: The SOFA file cannot be used, the headphones go on with the set they had. {status}
+  - FR: Le fichier SOFA est inutilisable, le casque garde le jeu qu'il avait. {status}
+  - [ ] OK    Fix: 
+
+- **`sofaShortened`**
+  - EN: SOFA file loaded, shortened. {status}
+  - FR: Fichier SOFA chargé, raccourci. {status}
+  - [ ] OK    Fix: 
+
 - **`systemConfigExported`**
   - EN: System configuration exported.
   - FR: Configuration système exportée.
@@ -6172,6 +6348,11 @@ Walk through each section. For every entry:
 - **`systemConfigSaved`**
   - EN: System configuration saved.
   - FR: Configuration système enregistrée.
+  - [ ] OK    Fix: 
+
+- **`systemConfigSavedWithoutList`**
+  - EN: System configuration stored, without the channels added or deleted since the last store: Store Complete Configuration stores those.
+  - FR: Configuration système enregistrée, sans les canaux ajoutés ou supprimés depuis le dernier enregistrement : Store Complete Configuration enregistre ceux-ci.
   - [ ] OK    Fix: 
 
 - **`systemInfoCopied`**

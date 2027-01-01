@@ -7,6 +7,7 @@
 #include "../Sampler/SamplerData.h"
 #include "../Sampler/SamplerFileOps.h"
 #include "../Localization/LocalizationManager.h"
+#include "../Helpers/ExportFile.h"
 #include "../Helpers/TypedValue.h"
 #include "TypedTextField.h"
 #include "../AppSettings.h"
@@ -20,6 +21,7 @@
 #include "sliders/WfsBidirectionalSlider.h"
 #include "StatusBar.h"
 #include "HelpCard.h"
+#include "MessageBoxes.h"
 
 /**
  * Sampler subtab for InputsTab.
@@ -44,6 +46,13 @@ public:
 
     /** Callback to trigger preview playback: (channelIndex, cellIndex, noteOn) */
     std::function<void (int, int, bool)> onPreviewCell;
+
+    /** On the computer of a pair that follows, a file is brought in on the other
+        one: its name would go there, and not the file. */
+    std::function<bool()> isImportHeldBack;
+
+    /** Whether anything would be heard of a preview; absent, yes. */
+    std::function<bool()> isPreviewHeard;
 
     /** Query callback: returns the cell index currently playing on a channel (-1 if none) */
     std::function<int (int channelIndex)> getPlayingCellIndex;
@@ -653,8 +662,16 @@ public:
             playingCell = getPlayingCellIndex (currentChannel);
 
         // Auto-stop preview when playback ends
-        if (previewingCellIndex >= 0 && playingCell < 0 && playEndTime == 0)
+        // (once it has been seen: the note starts with the next audio block, and
+        // this timer can be there first. One that never starts is given up, with
+        // its note-off, or it would play whenever it could)
+        if (previewingCellIndex >= 0 && playingCell >= 0)
+            previewSeenPlaying = true;
+        if (previewingCellIndex >= 0 && playingCell < 0 && playEndTime == 0
+            && (previewSeenPlaying || juce::Time::getMillisecondCounter() - previewStartedMs > 500))
         {
+            if (! previewSeenPlaying && onPreviewCell)
+                onPreviewCell (currentChannel, previewingCellIndex, false);
             previewingCellIndex = -1;
             previewButton.setButtonText (LOC ("sampler.cell.preview"));
         }
@@ -1256,6 +1273,13 @@ private:
 
                 AppSettings::setLastFolder ("lastSampleFolder", result.getParentDirectory());
 
+                if (isImportHeldBack && isImportHeldBack())
+                {
+                    if (statusBar != nullptr)
+                        statusBar->showTemporaryMessage (LOC ("redundancy.messages.importElsewhere"), 6000);
+                    return;
+                }
+
                 // Import to project samples/ folder
                 auto& fm = parameters.getFileManager();
                 if (! fm.hasValidProjectFolder())
@@ -1292,7 +1316,7 @@ private:
                 {
                     WFSLogger::getInstance().logWarning ("Sampler: copying " + result.getFullPathName()
                                                          + " into " + samplesFolder.getFullPathName() + " failed");
-                    juce::AlertWindow::showAsync (juce::MessageBoxOptions()
+                    MessageBoxes::showAsync (juce::MessageBoxOptions()
                                                       .withIconType (juce::MessageBoxIconType::WarningIcon)
                                                       .withTitle (LOC ("sampler.cell.loadTitle"))
                                                       .withMessage (LOC ("sampler.importFailed")
@@ -1344,12 +1368,21 @@ private:
         }
         else
         {
+            if (isPreviewHeard && ! isPreviewHeard())
+            {
+                if (statusBar != nullptr)
+                    statusBar->showTemporaryMessage (LOC ("sampler.messages.previewNotHeard"), 5000);
+                return;
+            }
+
             // Stop any previous preview
             if (previewingCellIndex >= 0)
                 onPreviewCell (currentChannel, previewingCellIndex, false);
 
             // Start new preview
             previewingCellIndex = idx;
+            previewSeenPlaying = false;
+            previewStartedMs = juce::Time::getMillisecondCounter();
             onPreviewCell (currentChannel, idx, true);
             previewButton.setButtonText (LOC ("sampler.cell.previewStop"));
             startPlaybackMonitor();
@@ -1724,30 +1757,33 @@ private:
         fileChooser = std::make_unique<juce::FileChooser> (
             LOC ("sampler.exportTitle"), lastFolder.getChildFile ("sampler_config.xml"), "*.xml");
 
-        fileChooser->launchAsync (juce::FileBrowserComponent::saveMode,
+        fileChooser->launchAsync (exportChooserFlags,
             [this] (const juce::FileChooser& fc)
             {
-                auto result = fc.getResult();
-                if (result == juce::File()) return;
+                const auto chosen = fc.getResult();
+                if (chosen == juce::File()) return;
 
-                AppSettings::setLastFolder ("lastSampleFolder", result.getParentDirectory());
-
-                // Its result was ignored: a read-only folder or a full disk
-                // exported nothing and said nothing.
-                auto xml = samplerTree.createXml();
-                if (xml == nullptr || ! xml->writeTo (result))
+                exportAsXml (chosen, this, [this] (const juce::File& result)
                 {
-                    WFSLogger::getInstance().logWarning ("Sampler config export to "
-                                                         + result.getFullPathName() + " failed");
-                    juce::AlertWindow::showAsync (juce::MessageBoxOptions()
-                                                      .withIconType (juce::MessageBoxIconType::WarningIcon)
-                                                      .withTitle (LOC ("sampler.exportTitle"))
-                                                      .withMessage (LOC ("sampler.exportFailed")
-                                                                        .replace ("{path}", result.getFullPathName()))
-                                                      .withButton (LOC ("common.ok"), 0)
-                                                      .withAssociatedComponent (this),
-                                                  nullptr);
-                }
+                    AppSettings::setLastFolder ("lastSampleFolder", result.getParentDirectory());
+
+                    // Its result was ignored: a read-only folder or a full disk
+                    // exported nothing and said nothing.
+                    auto xml = samplerTree.createXml();
+                    if (xml == nullptr || ! xml->writeTo (result))
+                    {
+                        WFSLogger::getInstance().logWarning ("Sampler config export to "
+                                                             + result.getFullPathName() + " failed");
+                        MessageBoxes::showAsync (juce::MessageBoxOptions()
+                                                          .withIconType (juce::MessageBoxIconType::WarningIcon)
+                                                          .withTitle (LOC ("sampler.exportTitle"))
+                                                          .withMessage (LOC ("sampler.exportFailed")
+                                                                            .replace ("{path}", result.getFullPathName()))
+                                                          .withButton (LOC ("common.ok"), 0)
+                                                          .withAssociatedComponent (this),
+                                                      nullptr);
+                    }
+                });
             });
     }
 
@@ -1798,6 +1834,12 @@ private:
                 if (setCount == activeSetIndex)
                 {
                     parameters.getValueTreeState().writeSubTreeProperty (child, propId, value);
+
+                    // The tab's own copy too: a cell added to the set, a rename
+                    // and a copy write or take the whole set from it
+                    if (juce::isPositiveAndBelow (activeSetIndex, static_cast<int> (sets.size())))
+                        sets[static_cast<size_t> (activeSetIndex)].loadFromValueTree (child);
+
                     notifyDataChanged();
                     return;
                 }
@@ -1885,6 +1927,8 @@ private:
     std::vector<int> selectedCells;
     int activeSetIndex = 0;
     int previewingCellIndex = -1;
+    bool previewSeenPlaying = false;
+    juce::uint32 previewStartedMs = 0;
     int lastPlayingCell = -1;
     juce::int64 playEndTime = 0;
 

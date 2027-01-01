@@ -56,6 +56,10 @@ public:
         hand-written tools, and Phase 2 the auto-generated ones. */
     MCPToolRegistry& getToolRegistry() noexcept { return *registry; }
 
+    /** Whether this computer follows the other one of a pair: what adds, moves
+        or removes a piece of the show is then done on the other one. */
+    std::function<bool()> isFollowing;
+
     /** Ring buffer of recent state-modifying tool calls. Phase 5 surfaces
         these via the AI-undo overlay + keyboard shortcuts; Phase 1 just
         populates it. Read-only tool calls do NOT produce records. */

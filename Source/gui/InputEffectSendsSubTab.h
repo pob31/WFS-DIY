@@ -111,7 +111,16 @@ public:
         detachListeners();
         attachListeners();
         rebuildStripsIfNeeded();
+
+        // A level that was being typed is for the effect its strip showed: not
+        // applied to the one that has the place now
+        for (auto* strip : strips)
+            if (strip->valueLabel.isBeingEdited()
+                && strip->editedEffect != parameters.getValueTreeState().getEffectChannelNumber (strip->effectIndex))
+                strip->valueLabel.hideEditor (true);
+
         loadValues();
+        setupHelpText();        // the addresses name the effects by their number
     }
 
     void setStatusBar (StatusBar* bar)
@@ -198,6 +207,8 @@ private:
 
     struct Strip : public juce::Component
     {
+        int editedEffect = -1;      // the number of the effect whose level is typed
+
         Strip()
             : fader (0.0f, 1.0f, WfsSliderBase::Orientation::vertical)
         {
@@ -331,6 +342,7 @@ private:
             };
             strip->valueLabel.onEditorShow = [this, strip]
             {
+                strip->editedEffect = parameters.getValueTreeState().getEffectChannelNumber (strip->effectIndex);
                 if (auto* editor = strip->valueLabel.getCurrentTextEditor())
                     editor->addKeyListener (this);
             };
@@ -401,7 +413,9 @@ private:
             return;
 
         auto& vts = parameters.getValueTreeState();
-        const auto typed = TypedValue::number (strip.valueLabel.getText());
+        auto typed = TypedValue::number (strip.valueLabel.getText());
+        if (strip.editedEffect != vts.getEffectChannelNumber (strip.effectIndex))
+            typed.reset();      // the effects were rearranged while it was typed
         if (typed.has_value())
         {
             vts.beginUndoTransaction (LOC ("effects.sends.gesture.level"));

@@ -1013,7 +1013,10 @@ private:
         for (int i = 0; i < numOutputs; ++i)
             muted.push_back (muteButtons[i].getToggleState() ? 1 : 0);
 
-        ctx.write (WFSParameterIDs::effectMutes, ctx.parameters.getValueTreeState().perOutputRowWithSlots ({}, muted));
+        // Over the stored row, which also has the mutes of outputs that went
+        auto& vts = ctx.parameters.getValueTreeState();
+        ctx.write (WFSParameterIDs::effectMutes,
+                   vts.perOutputRowWithSlots (vts.getEffectParameter (ctx.slot(), WFSParameterIDs::effectMutes), muted));
     }
 
     void applyMuteMacro (int macro)

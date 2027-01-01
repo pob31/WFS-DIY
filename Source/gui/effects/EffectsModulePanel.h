@@ -1414,11 +1414,20 @@ private:
     void loadEq()
     {
         // The display binds to the <FxEqN> node of ONE channel, so it is
-        // rebuilt when the channel changes and never mid-drag (OutputsTab's guard).
+        // rebuilt when that node is another one and never mid-drag (OutputsTab's
+        // guard). By the node, not the slot: when an effect is deleted the next
+        // one takes its slot.
         auto& vts = ctx.parameters.getValueTreeState();
         auto eqTree = vts.getEffectEQSection (ctx.slot(), eqInstance());
 
-        if (eqTree.isValid() && (eqDisplay == nullptr || eqDisplayChannel != ctx.slot()))
+        if (! eqTree.isValid() && eqDisplay != nullptr)
+        {
+            ctx.removeHover (eqDisplay.get());
+            eqDisplay.reset();
+            eqDisplayTree = {};
+            resized();
+        }
+        else if (eqTree.isValid() && (eqDisplay == nullptr || eqDisplayTree != eqTree))
         {
             // The old graph is destroyed here: its map keys go with it, or a
             // new component at the same address inherits a dead entry.
@@ -1435,7 +1444,7 @@ private:
             // Built after the tab attached its hover listener, so addHover
             // attaches it to this one too.
             ctx.addHover (eqDisplay.get(), LOC ("effects.help.eqDisplay"));
-            eqDisplayChannel = ctx.slot();
+            eqDisplayTree = eqTree;
             resized();
         }
 
@@ -1617,7 +1626,7 @@ private:
     LongPressButton eqFlattenButton { 800 };
     std::array<Band, static_cast<size_t> (WFSParameterDefaults::numEffectEQBands)> bands;
     std::unique_ptr<EQDisplayComponent> eqDisplay;
-    int eqDisplayChannel = -1;
+    juce::ValueTree eqDisplayTree;      // the node it is bound to
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (EffectsModulePanel)
 };

@@ -517,7 +517,7 @@ Notes: For each target/server (up to 6 targets/servers). Stored values: 0=DISABL
 Hover: Select the Protocol: DISABLED, OSC, REMOTE, or ADM-OSC.
 ```
 
-**Expected JSON output** (the generator constructs the OSC path from convention since the 12-column layout doesn't carry one explicitly — `/wfs/config/network/<variable>` for config CSV, `/wfs/network/<variable>` for network CSV):
+**Expected JSON output** (the 12-column layout carries no OSC path, and the app takes no message for these parameters, so there is none):
 
 ```json
 {
@@ -535,7 +535,7 @@ Hover: Select the Protocol: DISABLED, OSC, REMOTE, or ADM-OSC.
     "required": ["target_index", "protocol"]
   },
   "tier": 2,
-  "internal_osc_path": "/wfs/network/targetProtocol",
+  "internal_osc_path": "",
   "internal_variable": "networkTSProtocol",
   "enum_string_to_int": {
     "DISABLED": 0, "OSC": 1, "Remote": 2, "ADM-OSC": 3, "QLab": 7

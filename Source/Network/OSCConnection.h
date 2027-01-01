@@ -129,6 +129,13 @@ public:
         address: a message that comes from there does not say the name. */
     bool isAddressOf(const juce::String& name, const juce::String& numeric) const;
 
+    /** A UDP target given by name that does not answer: its name is looked up
+        once more, on this connection's own thread. */
+    void lookUpAgain();
+
+    /** The numeric addresses last found for that name; none when it was not looked up. */
+    juce::StringArray getAddressesOf(const juce::String& name) const;
+
 private:
     //==========================================================================
     // Private Members
@@ -174,6 +181,9 @@ private:
     juce::String tcpAddress;
     int tcpPort = 0;
     int tcpGeneration = 0;               // goes up with every change of the three above
+    std::atomic<bool> addressAskedFor { false };
+    static constexpr int nameAgainMs = 60000;
+    void waitFor(int ms, int generation);
     std::vector<juce::MemoryBlock> tcpQueue;
     size_t tcpQueuedBytes = 0;
 

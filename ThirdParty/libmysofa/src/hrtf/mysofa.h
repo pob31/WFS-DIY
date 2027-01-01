@@ -19,6 +19,12 @@ extern "C" {
 #define MYSOFA_DEFAULT_NEIGH_STEP_ANGLE 0.5f
 #define MYSOFA_DEFAULT_NEIGH_STEP_RADIUS 0.01f
 
+/* WFS-DIY: the largest set that is taken. The largest ones published have some
+   12,000 measurements, and responses of 2,048 values. */
+#define MYSOFA_MAX_MEASUREMENTS 200000
+#define MYSOFA_MAX_FILTER_LENGTH 65536
+#define MYSOFA_MAX_VALUES 0x10000000 /* in all the responses, 1 GB of floats */
+
 /** debugging output */
 #ifdef VDEBUG
 #include <stdio.h>

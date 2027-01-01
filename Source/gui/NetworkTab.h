@@ -3,6 +3,7 @@
 #include <JuceHeader.h>
 #include <map>
 #include "../WfsParameters.h"
+#include "StoreGuard.h"
 #include "RedundancyPanel.h"
 #include "TypedTextField.h"
 #include "../Accessibility/TTSManager.h"
@@ -11,6 +12,7 @@
 #include "../Network/MCP/MCPServer.h"
 #include "ColorScheme.h"
 #include "../Localization/LocalizationManager.h"
+#include "../Helpers/ExportFile.h"
 #include "buttons/LongPressButton.h"
 #include "buttons/CountdownTextButton.h"
 #include "ColumnFocusTraverser.h"
@@ -18,6 +20,7 @@
 #include "../Network/ADMOSCMapping.h"
 #include "HelpCard.h"
 #include "ScreenShareRendering.h"
+#include "MessageBoxes.h"
 
 #if JUCE_WINDOWS
     #include <winsock2.h>
@@ -1747,6 +1750,11 @@ public:
         // Behind the help cards, which open over this corner of the column.
         addAndMakeVisible(redundancyPanel);
         redundancyPanel.toBack();
+        redundancyPanel.onMessage = [this] (const juce::String& text)
+        {
+            if (statusBar != nullptr)
+                statusBar->showTemporaryMessage(text, 6000);
+        };
         redundancyPanel.onHelpText = [this] (const juce::String& help)
         {
             if (statusBar == nullptr)
@@ -3675,7 +3683,7 @@ private:
         if (targetName.isEmpty())
             targetName = LOC("network.table.defaultTarget").replace("{num}", juce::String(index + 1));
 
-        juce::AlertWindow::showAsync(
+        MessageBoxes::showAsync(
             juce::MessageBoxOptions()
                 .withIconType(juce::MessageBoxIconType::QuestionIcon)
                 .withTitle(LOC("network.dialogs.removeTargetTitle"))
@@ -4682,7 +4690,10 @@ private:
 
     static bool isExternalWrite()
     {
-        return WFSNetwork::getCurrentOriginTag() == WFSNetwork::OriginTag::MCP;
+        // And the other machine of a pair: its edits, and its show, reach this
+        // one's tree. Not applied, this machine would go on sending to the old
+        // targets after it has taken over.
+        return WFSNetwork::getCurrentOriginTag() == WFSNetwork::OriginTag::MCP || Pair::isPeerWrite();
     }
 
     void noteExternalNetworkWrite (const juce::ValueTree& tree, const juce::Identifier& property)
@@ -4695,7 +4706,9 @@ private:
         const bool tracking = name.startsWith ("tracking");
         const bool oscQuery = property == WFSParameterIDs::networkOscQueryEnabled
                            || property == WFSParameterIDs::networkOscQueryPort;
-        if (target || tracking || oscQuery || property == WFSParameterIDs::networkOscSourceFilter)
+        const bool ports    = property == WFSParameterIDs::networkRxUDPport
+                           || property == WFSParameterIDs::networkRxTCPport;
+        if (target || tracking || oscQuery || ports || property == WFSParameterIDs::networkOscSourceFilter)
             scheduleExternalApply (tracking, oscQuery);
     }
 
@@ -4849,10 +4862,13 @@ private:
                 return;
             }
 
-            if (&editor == &udpPortEditor)
-                parameters.setConfigParam(WFSParameterIDs::networkRxUDPport.toString(), *port);
-            else if (&editor == &tcpPortEditor)
-                parameters.setConfigParam(WFSParameterIDs::networkRxTCPport.toString(), *port);
+            // Opened too, not only written down
+            if (&editor == &udpPortEditor || &editor == &tcpPortEditor)
+            {
+                parameters.setConfigParam((&editor == &udpPortEditor ? WFSParameterIDs::networkRxUDPport
+                                                                     : WFSParameterIDs::networkRxTCPport).toString(), *port);
+                updateOSCManagerConfig();
+            }
             else if (&editor == &trackingPortEditor)
             {
                 parameters.setConfigParam("trackingPort", *port);
@@ -5662,6 +5678,9 @@ private:
     // ==================== FIND MY REMOTE ====================
     void showFindMyRemoteDialog()
     {
+        if (! MessageBoxes::canBeShown())
+            return;
+
         auto* alertWindow = new juce::AlertWindow(
             LOC("network.dialogs.findMyRemoteTitle"),
             LOC("network.dialogs.findMyRemoteMessage"),
@@ -5724,10 +5743,13 @@ private:
         }
 
         // Backup is created automatically by file manager before overwrite
-        if (fileManager.saveNetworkConfig())
-            showStatusMessage(LOC("network.messages.configSaved"));
-        else
-            showStatusMessage(LOC("network.messages.error").replace("{error}", fileManager.getLastError()));
+        StoreGuard::storeOrAsk (*this, fileManager, [this, &fileManager]
+        {
+            if (fileManager.saveNetworkConfig())
+                showStatusMessage(LOC("network.messages.configSaved"));
+            else
+                showStatusMessage(LOC("network.messages.error").replace("{error}", fileManager.getLastError()));
+        });
     }
 
     void networkFileLoaded()
@@ -5820,22 +5842,20 @@ private:
         auto chooser = std::make_shared<juce::FileChooser>(LOC("network.dialogs.exportConfig"),
             AppSettings::getLastFolder("lastXmlFolder"),
             "*.xml");
-        auto chooserFlags = juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::canSelectFiles;
-
-        chooser->launchAsync(chooserFlags, [this, chooser](const juce::FileChooser& fc)
+        chooser->launchAsync(exportChooserFlags, [this, chooser](const juce::FileChooser& fc)
         {
             auto result = fc.getResult();
             if (result != juce::File())
             {
-                if (!result.hasFileExtension(".xml"))
-                    result = result.withFileExtension(".xml");
-
-                AppSettings::setLastFolder("lastXmlFolder", result.getParentDirectory());
-                auto& fileManager = parameters.getFileManager();
-                if (fileManager.exportNetworkConfig(result))
-                    showStatusMessage(LOC("network.messages.configExported"));
-                else
-                    showStatusMessage(LOC("network.messages.error").replace("{error}", fileManager.getLastError()));
+                exportAsXml(result, this, [this](const juce::File& file)
+                {
+                    AppSettings::setLastFolder("lastXmlFolder", file.getParentDirectory());
+                    auto& fileManager = parameters.getFileManager();
+                    if (fileManager.exportNetworkConfig(file))
+                        showStatusMessage(LOC("network.messages.configExported"));
+                    else
+                        showStatusMessage(LOC("network.messages.error").replace("{error}", fileManager.getLastError()));
+                });
             }
         });
     }
@@ -6199,7 +6219,7 @@ private:
         }
         conflictMsg += LOC("network.dialogs.trackingConflictsMessage");
 
-        juce::AlertWindow::showAsync(
+        MessageBoxes::showAsync(
             juce::MessageBoxOptions()
                 .withIconType(juce::MessageBoxIconType::WarningIcon)
                 .withTitle(LOC("network.dialogs.trackingConflictsTitle"))

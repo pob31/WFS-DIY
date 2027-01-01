@@ -151,6 +151,7 @@ inline juce::var buildSetOutputMuteSchema()
     props->setProperty ("output_id", juce::var (outputId.release()));
     props->setProperty ("muted",     juce::var (muted.release()));
 
+
     auto required = juce::Array<juce::var>();
     required.add ("input_id");
     required.add ("output_id");
@@ -236,6 +237,7 @@ inline ToolDescriptor describeSetOutputMute (WFSValueTreeState& state)
     d.inputSchema   = buildSetOutputMuteSchema();
     d.modifiesState = true;
     d.tier        = 1;  // one routing point, undoable; input_set_mutes is tier 1 too
+
     d.handler = [&state] (const juce::var& args, ChangeRecord* record) -> ToolResult
     {
         return setOutputMute (state, args, record);

@@ -204,6 +204,13 @@ bundle_gpu() {
         fi
     done
 
+    # NVRTC loads its builtins when it compiles: no plugin links them, so ldd does
+    # not miss them, and the CUDA kernels would fail on the target.
+    if [[ -f "$STAGE_DIR/libwfs_cuda.so" ]] && ! compgen -G "$gpulib/libnvrtc-builtins.so.*" >/dev/null; then
+        echo "ERROR: libnvrtc-builtins.so.* is not in $CUDA_DIR/lib64: NVRTC cannot compile without it." >&2
+        exit 1
+    fi
+
     # Redistribution attribution: stage each bundled lib's license text. The AMD
     # ROCm compute libs are MIT/BSD/NCSA/Apache-with-LLVM-exception, the amdgcn
     # bitcode is NCSA, and CUDA libcudart/nvrtc are redistributable under the
@@ -222,22 +229,6 @@ bundle_gpu() {
     done
     rmdir "$licd" 2>/dev/null || true    # drop if nothing was found
 
-    # Launcher: point the loader at the bundled GPU libs, then exec the real
-    # binary so /proc/self/exe (used to find the plugins) is the binary, not the
-    # script. Works both in-place and installed. LD_LIBRARY_PATH beats the
-    # plugins' baked /opt/rocm rpath; comgr finds its bitcode relative to itself.
-    mv "$STAGE_DIR/WFS-DIY" "$STAGE_DIR/WFS-DIY.bin"
-    cat > "$STAGE_DIR/WFS-DIY" <<'LAUNCH_EOF'
-#!/bin/sh
-# WFS-DIY launcher — sets up the bundled GPU runtime, then runs the app.
-HERE="$(cd "$(dirname "$(readlink -f "$0")")" && pwd)"
-if   [ -f "$HERE/WFS-DIY.bin" ];                     then APP="$HERE"
-elif [ -f "$HERE/../share/wfs-diy/WFS-DIY.bin" ];    then APP="$(cd "$HERE/../share/wfs-diy" && pwd)"
-else APP="$HERE"; fi
-[ -d "$APP/gpu/lib" ] && export LD_LIBRARY_PATH="$APP/gpu/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
-exec "$APP/WFS-DIY.bin" "$@"
-LAUNCH_EOF
-    chmod +x "$STAGE_DIR/WFS-DIY"
     echo "==> GPU bundle: $(du -sh "$STAGE_DIR/gpu" | cut -f1) ($(ls "$STAGE_DIR"/libwfs_*.so 2>/dev/null | xargs -n1 basename | paste -sd, -))"
 }
 
@@ -253,6 +244,25 @@ case "$BUNDLE_GPU" in
         fi;;
     *) echo "ERROR: BUNDLE_GPU must be auto|on|off (got '$BUNDLE_GPU')" >&2; exit 1;;
 esac
+
+# Launcher: point the loader at the bundled GPU libs, then exec the real binary by
+# its full path. /proc/self/exe (used to find the plugins) is then the binary, not
+# the script, and so is argv[0]: found through PATH, the binary itself looked for
+# lang/, MCP/ and SOFA/ in the folder of the terminal. Works both in-place and
+# installed. LD_LIBRARY_PATH beats the plugins' baked /opt/rocm rpath; comgr finds
+# its bitcode relative to itself.
+mv "$STAGE_DIR/WFS-DIY" "$STAGE_DIR/WFS-DIY.bin"
+cat > "$STAGE_DIR/WFS-DIY" <<'LAUNCH_EOF'
+#!/bin/sh
+# WFS-DIY launcher — sets up the bundled GPU runtime, if any, then runs the app.
+HERE="$(cd "$(dirname "$(readlink -f "$0")")" && pwd)"
+if   [ -f "$HERE/WFS-DIY.bin" ];                     then APP="$HERE"
+elif [ -f "$HERE/../share/wfs-diy/WFS-DIY.bin" ];    then APP="$(cd "$HERE/../share/wfs-diy" && pwd)"
+else APP="$HERE"; fi
+[ -d "$APP/gpu/lib" ] && export LD_LIBRARY_PATH="$APP/gpu/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+exec "$APP/WFS-DIY.bin" "$@"
+LAUNCH_EOF
+chmod +x "$STAGE_DIR/WFS-DIY"
 
 # ----------------------------------------------------------------------------
 # Webcam head-tracker plugin (binaural renderer): libwfs_headtrack.so + the
@@ -307,7 +317,7 @@ Type=Application
 Name=WFS-DIY
 GenericName=Wave Field Synthesis Workstation
 Comment=Live spatial audio app for Wave Field Synthesis rigs
-Exec=__PREFIX__/bin/WFS-DIY
+Exec="__PREFIX__/bin/WFS-DIY"
 Icon=__PREFIX__/share/wfs-diy/WFS-DIY_logo.png
 Terminal=false
 Categories=AudioVideo;Audio;
@@ -348,20 +358,23 @@ DESKTOP_DIR="$PREFIX/share/applications"
 echo "==> Installing to $PREFIX (mode: $MODE)"
 $SUDO mkdir -p "$BIN_DIR" "$APP_DIR" "$DESKTOP_DIR"
 
-if [[ -f "$HERE/WFS-DIY.bin" ]]; then
-    # GPU build: the real binary, the plugins and the GPU runtime live together
-    # in APP_DIR (the plugins are found relative to the binary); bin/WFS-DIY is
-    # the launcher that wires up the bundled GPU libs.
-    $SUDO install -m 0755 "$HERE/WFS-DIY.bin"             "$APP_DIR/WFS-DIY.bin"
-    $SUDO install -m 0755 "$HERE/WFS-DIY"                 "$BIN_DIR/WFS-DIY"
-    $SUDO rm -rf         "$APP_DIR/gpu"
-    $SUDO cp -a          "$HERE/gpu"                      "$APP_DIR/gpu"
-else
-    # CPU-only build: the binary itself lives in APP_DIR so runtime-loaded
-    # plugins (head tracker) and data resolve beside it; bin/ gets a symlink.
-    $SUDO install -m 0755 "$HERE/WFS-DIY"                 "$APP_DIR/WFS-DIY"
-    $SUDO ln -sf          "$APP_DIR/WFS-DIY"              "$BIN_DIR/WFS-DIY"
+# Out with the binaries of the version before. The app loads any libwfs_*.so it
+# finds beside it: a GPU plugin that this archive does not have would stay, and
+# run its older kernels with the new app.
+HAD_HIP=0; [[ -f "$APP_DIR/libwfs_hip.so" ]] && HAD_HIP=1
+$SUDO rm -f  "$APP_DIR"/libwfs_*.so "$APP_DIR/face_detection_yunet_2023mar.onnx" "$APP_DIR/WFS-DIY" "$APP_DIR/WFS-DIY.bin"
+$SUDO rm -rf "$APP_DIR/gpu"
+if [[ "$HAD_HIP" == 1 && ! -f "$HERE/libwfs_hip.so" ]]; then
+    echo "    The version before could use an AMD graphics card and this archive cannot: there the app now runs on the CPU."
+    echo "    The archive whose name ends in -rocm, when the release has one, can."
 fi
+
+# The real binary, the plugins and the GPU runtime live together in APP_DIR (the
+# plugins are found relative to the binary); bin/WFS-DIY is the launcher.
+$SUDO install -m 0755 "$HERE/WFS-DIY.bin"             "$APP_DIR/WFS-DIY.bin"
+$SUDO rm -f           "$BIN_DIR/WFS-DIY"
+$SUDO install -m 0755 "$HERE/WFS-DIY"                 "$BIN_DIR/WFS-DIY"
+[[ -d "$HERE/gpu" ]] && $SUDO cp -a "$HERE/gpu"       "$APP_DIR/gpu"
 # Runtime-loaded plugins (GPU + head tracker) and the head tracker's face
 # model — all found relative to the binary.
 for so in "$HERE"/libwfs_*.so; do [[ -e "$so" ]] && $SUDO install -m 0755 "$so" "$APP_DIR/"; done
@@ -399,9 +412,12 @@ if [[ -x "\$GESTURE_HOLD" && "\$(id -u)" != 0 ]]; then
 fi
 \$SUDO rm -f  "\$PREFIX/bin/WFS-DIY"
 \$SUDO rm -f  "$DESKTOP_DIR/wfs-diy.desktop" "\$PREFIX/share/applications/wfs-diy.desktop"
-if [[ -f /etc/udev/rules.d/70-wfs-diy.rules ]]; then
-    sudo rm -f /etc/udev/rules.d/70-wfs-diy.rules
-    sudo udevadm control --reload-rules || true
+# The udev rules are for the whole computer: they stay while the other kind of
+# installation is there, and a refused sudo does not leave the rest half removed.
+OTHER="/opt/wfs-diy"; [[ "\$PREFIX" == "\$OTHER" ]] && OTHER="\$HOME/.local"
+if [[ -f /etc/udev/rules.d/70-wfs-diy.rules && ! -d "\$OTHER/share/wfs-diy" ]]; then
+    { sudo rm -f /etc/udev/rules.d/70-wfs-diy.rules && sudo udevadm control --reload-rules; } \\
+        || echo "The udev rules stay. To remove them: sudo rm /etc/udev/rules.d/70-wfs-diy.rules"
 fi
 # Remove the share dir last — this deletes the running script too, but bash
 # has already loaded it into memory so the rest of the script still executes.
@@ -412,7 +428,8 @@ $SUDO chmod +x "$APP_DIR/uninstall.sh"
 
 # .desktop entry, with prefix substituted.
 $SUDO rm -f "$PREFIX/share/applications/wfs-diy.desktop"   # where --system put it before
-sed "s|__PREFIX__|$PREFIX|g" "$HERE/share/wfs-diy.desktop" \
+ESCAPED_PREFIX="$(printf '%s' "$PREFIX" | sed 's/[&|\\]/\\&/g')"
+sed "s|__PREFIX__|$ESCAPED_PREFIX|g" "$HERE/share/wfs-diy.desktop" \
     | $SUDO tee "$DESKTOP_DIR/wfs-diy.desktop" >/dev/null
 
 if command -v update-desktop-database >/dev/null 2>&1; then
@@ -455,14 +472,42 @@ fi
 
 echo
 echo "Done. Launch from your application menu, or run: $BIN_DIR/WFS-DIY"
-echo "To uninstall: ${SUDO:+$SUDO }$APP_DIR/uninstall.sh"
+# Without sudo: it asks for it itself, and as root it would leave the GNOME hold
+echo "To uninstall: \"$APP_DIR/uninstall.sh\""
 INSTALL_EOF
 chmod +x "$STAGE_DIR/install.sh"
 
 cat > "$STAGE_DIR/uninstall.sh" <<'UNINSTALL_EOF'
 #!/usr/bin/env bash
 set -euo pipefail
-PREFIX="${1:-$HOME/.local}"
+
+usage() {
+    echo "Usage: $0 [--user | --system | <folder>]"
+    echo
+    echo "  --user     Remove the installation of the current user (~/.local)."
+    echo "  --system   Remove the system-wide one (/opt/wfs-diy, asks for sudo)."
+    echo "  <folder>   Remove one installed somewhere else."
+}
+installed_in() { [[ -d "$1/share/wfs-diy" || -e "$1/bin/WFS-DIY" ]]; }
+
+USER_PREFIX="$HOME/.local"
+SYSTEM_PREFIX="/opt/wfs-diy"
+case "${1:-}" in
+    --user)   PREFIX="$USER_PREFIX" ;;
+    --system) PREFIX="$SYSTEM_PREFIX" ;;
+    "")
+        if installed_in "$USER_PREFIX" && installed_in "$SYSTEM_PREFIX"; then
+            echo "WFS-DIY is installed for this user and system-wide: say which one to remove." >&2
+            usage >&2; exit 1
+        fi
+        PREFIX="$USER_PREFIX"; installed_in "$SYSTEM_PREFIX" && PREFIX="$SYSTEM_PREFIX" ;;
+    -*)       usage >&2; exit 1 ;;
+    *)        PREFIX="${1%/}" ;;
+esac
+if ! installed_in "$PREFIX"; then
+    echo "No WFS-DIY in $PREFIX: nothing was removed." >&2
+    exit 1
+fi
 SUDO=""; [[ "$PREFIX" != "$HOME/"* ]] && SUDO="sudo"
 
 # GNOME touch-gesture hold: unregister WFS-DIY before its copy of the helper
@@ -475,7 +520,7 @@ $SUDO rm -f  "$PREFIX/bin/WFS-DIY"
 $SUDO rm -rf "$PREFIX/share/wfs-diy"
 $SUDO rm -f  "$PREFIX/share/applications/wfs-diy.desktop"
 [[ -n "$SUDO" ]] && $SUDO rm -f /usr/local/share/applications/wfs-diy.desktop
-[[ -n "$SUDO" && -f /etc/udev/rules.d/70-wfs-diy.rules ]] \
+[[ -n "$SUDO" && -f /etc/udev/rules.d/70-wfs-diy.rules && ! -d "$USER_PREFIX/share/wfs-diy" ]] \
     && sudo rm -f /etc/udev/rules.d/70-wfs-diy.rules \
     && sudo udevadm control --reload-rules || true
 
@@ -514,7 +559,6 @@ GPU acceleration
     runtime + runtime-kernel-compiler closure under gpu/, so GPU compute works
     WITHOUT a ROCm/CUDA SDK installed. You still need the kernel-mode driver:${GPU_DRIVERS}
     Without a supported GPU/driver the app simply runs on the CPU.
-    Run ./WFS-DIY (the launcher wires up gpu/lib); WFS-DIY.bin is the raw binary.
 "
 fi
 cat > "$STAGE_DIR/README.txt" <<EOF
@@ -525,7 +569,10 @@ Quick install:
     ./install.sh --system    # /opt/wfs-diy (sudo)
 
 Or just run in place:
-    ./WFS-DIY
+    ./WFS-DIY                # starts WFS-DIY.bin, the app itself
+
+To remove an installation:
+    ./uninstall.sh           # --user or --system when there are both
 
 The app expects lang/ and MCP/ to sit next to the binary, which they do
 in this archive. udev rules under share/70-wfs-diy.rules grant non-root

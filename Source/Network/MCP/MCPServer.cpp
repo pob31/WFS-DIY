@@ -148,7 +148,7 @@ MCPServer::MCPServer (WFSValueTreeState& state,
     // its changes to survive a restart.
     registry->registerTool (Tools::Session::describeSave (fileMgr));
     registry->registerTool (Tools::Input::describeSetName (state));
-    registry->registerTool (Tools::Input::describeSetOutputMute (state));
+    registry->registerTool (Tools::Mutes::askingForTheLastOutput (state, "input", Tools::Input::describeSetOutputMute (state)));
     registry->registerTool (Tools::Input::describeSetCartesian (state));
     registry->registerTool (Tools::Input::describeSetAttenuation (state));
     // An input's sends into the effects: one cell of the effect's packed rows
@@ -310,6 +310,28 @@ MCPServer::MCPServer (WFSValueTreeState& state,
     registry->registerTool (Tools::Undo::describeUndo (*undoEngine));
     registry->registerTool (Tools::Undo::describeRedo (*undoEngine));
     registry->registerTool (Tools::Undo::describeGetHistory (undoEngine->getState(), *changeRecords));
+
+    // What adds, moves or removes a piece of the show on a computer that follows
+    // another one of a pair is put back a moment later: refused, not answered as done
+    registry->wrapHandlers ([this] (const ToolDescriptor& tool) -> std::function<ToolResult (const juce::var&, ChangeRecord*)>
+    {
+        static const juce::StringArray pieces { "map_shape_add", "map_shape_edit", "map_shapes_clear", "input_gradient_shape_add",
+                                                "input_gradient_shape_arrange", "input_sampler_set_set_cells", "input_renumber", "input_reorder",
+                                                "input_sampler_create_set", "input_sampler_delete_set" };
+        const bool shape = pieces.contains (tool.name)
+                           || (! tool.name.startsWith ("snapshot_")
+                               && (tool.name.endsWith ("_create") || tool.name.endsWith ("_delete") || tool.name.endsWith ("_move")));
+        if (! shape)
+            return {};
+        return [this, run = tool.handler] (const juce::var& args, ChangeRecord* record) -> ToolResult
+        {
+            if (isFollowing && isFollowing())
+                return ToolResult::error ("pair_follower", "This computer follows the other one of a main and backup pair. Channels, shapes, "
+                                                           "sampler sets and network targets are added, moved and removed on the computer that "
+                                                           "sends (pair_get_status tells which). Nothing was changed.");
+            return run (args, record);
+        };
+    });
 
     // Wire the transport's POST /mcp callback to the dispatcher.
     transport->setRequestHandler ([disp = dispatcher.get()] (const juce::String& body,

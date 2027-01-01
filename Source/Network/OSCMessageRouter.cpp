@@ -1128,6 +1128,14 @@ int OSCMessageRouter::extractInt(const juce::OSCArgument& arg)
         return arg.getInt32();
     if (arg.isFloat32())
         return static_cast<int>(arg.getFloat32());
+
+    // As text too: a custom message of QLab may type every argument as one
+    if (arg.isString() && isNumericString(arg.getString().trim()))
+    {
+        const double value = arg.getString().trim().getDoubleValue();
+        if (std::abs(value) < 1.0e9 && value == std::floor(value))
+            return static_cast<int>(value);
+    }
     return 0;
 }
 
@@ -1180,11 +1188,16 @@ float OSCMessageRouter::extractFloatLenient(const juce::OSCArgument& arg)
     return extractFloat(arg);
 }
 
-bool OSCMessageRouter::hasOnlyFiniteFloats(const juce::OSCMessage& message,
+bool OSCMessageRouter::hasOnlyUsableValues(const juce::OSCMessage& message,
                                            juce::String& outReason)
 {
     for (int i = 0; i < message.size(); ++i)
     {
+        if (message[i].isBlob())
+        {
+            outReason = "binary data at arg " + juce::String(i) + ": a number or a text is wanted";
+            return false;
+        }
         if (message[i].isFloat32())
         {
             const float v = message[i].getFloat32();

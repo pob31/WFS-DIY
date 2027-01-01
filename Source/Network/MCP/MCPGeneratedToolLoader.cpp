@@ -1233,11 +1233,35 @@ LoadStats loadGeneratedTools (MCPToolRegistry& registry,
             || binding.internalVariable == WFSParameterIDs::effectMutes.toString()
             || binding.internalVariable == WFSParameterIDs::reverbMutes.toString())
         {
-            d.tierForArgs = [valueArg = binding.valueArgName] (const juce::var& args)
+            const auto kind = binding.internalVariable == WFSParameterIDs::inputMutes.toString()  ? juce::String ("input")
+                            : binding.internalVariable == WFSParameterIDs::effectMutes.toString() ? juce::String ("effect") : juce::String ("reverb");
+            d.tierForArgs = [&state, kind, valueArg = binding.valueArgName] (const juce::var& args)
             {
-                return Tools::Mutes::isEverythingMuted (args.getProperty (juce::Identifier (valueArg), {}).toString()) ? 2 : 1;
+                return Tools::Mutes::tierByState ([&state, kind, valueArg, args]
+                {
+                    return Tools::Mutes::rowSilencesTheChannel (state, Tools::Mutes::detail::family (kind), args, valueArg);
+                });
             };
-            d.description += " A row that mutes every output asks for confirmation: re-call with the token it returns.";
+            d.description += " A row that leaves the channel on no output that plays asks for confirmation: re-call with the token it returns.";
+            if (auto* props = parameters.getProperty ("properties", {}).getDynamicObject())
+                props->setProperty ("confirm", Tools::Args::confirmArg());
+        }
+
+        // The mute of a whole effect channel is the same thing under another name
+        if (binding.internalVariable == WFSParameterIDs::effectMute.toString() && d.tier == 1)
+        {
+            d.tierForArgs = [&state, valueArg = binding.valueArgName] (const juce::var& args)
+            {
+                const auto value = args.getProperty (juce::Identifier (valueArg), {}).toString().trim();
+                if (! (value.equalsIgnoreCase ("MUTE") || value.equalsIgnoreCase ("true") || value.getIntValue() != 0))
+                    return 1;
+                return Tools::Mutes::tierByState ([&state, id = static_cast<int> (args.getProperty ("effect_id", 0))]
+                {
+                    const int slot = state.getSlotForEffectNumber (id);
+                    return slot >= 0 && WFSVar::toInt (state.getEffectParameter (slot, WFSParameterIDs::effectMute), 0) == 0;
+                });
+            };
+            d.description += " MUTE asks for confirmation: re-call with the token it returns.";
             if (auto* props = parameters.getProperty ("properties", {}).getDynamicObject())
                 props->setProperty ("confirm", Tools::Args::confirmArg());
         }

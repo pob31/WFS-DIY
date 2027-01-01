@@ -81,7 +81,10 @@ mysofa_lookup_init(struct MYSOFA_HRTF *hrtf) {
    */
   for (i = 0; i < hrtf->M; i++) {
     float *f = hrtf->SourcePosition.values + i * hrtf->C;
-    kd_insert((struct kdtree *)lookup->kdtree, f, (void *)(intptr_t)i);
+    if (kd_insert((struct kdtree *)lookup->kdtree, f, (void *)(intptr_t)i)) {
+      mysofa_lookup_free(lookup);
+      return NULL;
+    }
   }
 
   return lookup;

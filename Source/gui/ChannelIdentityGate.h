@@ -11,6 +11,7 @@
 #include "../Parameters/InputChannelDescription.h"
 #include "../Parameters/InputChannelIdentity.h"
 #include "../Parameters/WFSFileManager.h"
+#include "MessageBoxes.h"
 
 /**
     The operator-facing half of the channel identity gate.
@@ -134,7 +135,7 @@ namespace ChannelIdentityGate
         }
 
         /** What "Load anyway" would do, one line per affected channel. */
-        inline juce::String consequences (const Diff& d, Kind kind)
+        inline juce::String consequences (const Diff& d, Kind kind, bool rowsFollowChannels)
         {
             juce::StringArray lines;
             for (const auto& r : d.retyped)
@@ -145,11 +146,15 @@ namespace ChannelIdentityGate
             for (const auto& r : d.removed)
                 lines.add (L ("lineRemoved").replace ("{channel}", describeInputChannel (r)));
             for (const auto& r : d.added)
-                lines.add (L ("lineAdded")
+                lines.add (L (kind == Kind::systemConfig ? "lineAdded" : "lineAddedFromFile")
                                .replace ("{number}", juce::String (r.number))
                                .replace ("{type}", LOC (r.stereo ? "systemConfig.channelList.stereo"
                                                                  : "systemConfig.channelList.mono")));
-            if (d.relation == Rel::conflicting || (d.relation == Rel::orderOnly && kind == Kind::inputConfig))
+            // Inputs from a file of their own take their patch rows along, unless
+            // the rows are still in the order of an older system config
+            if (kind == Kind::systemConfig ? d.relation == Rel::conflicting
+                                           : kind == Kind::inputConfig && ! rowsFollowChannels
+                                                 && (d.relation == Rel::conflicting || d.relation == Rel::orderOnly))
                 lines.add (L ("lineRowsCross"));
             for (const auto& p : d.patchDiffers)
                 lines.add (L ("linePatch")
@@ -218,7 +223,7 @@ namespace ChannelIdentityGate
             }
 
             dialogOpen() = true;
-            juce::AlertWindow::showAsync (options, [onButton] (int index)
+            MessageBoxes::showAsync (options, [onButton] (int index)
             {
                 dialogOpen() = false;
                 if (onButton) onButton (index);
@@ -258,7 +263,7 @@ namespace ChannelIdentityGate
             fix = pickFix (diff, vts);
             if (fix.kind != Fix::none)
                 body += fix.offerText + "\n\n";
-            const juce::String cons = consequences (diff, kind);
+            const juce::String cons = consequences (diff, kind, fm.doInputRowsFollowChannels());
             body += (diff.relation == Rel::identical ? L ("patchOnly") : L ("loadAnyway"))
                     + "\n" + (cons.isEmpty() ? juce::String ("  -") : cons);
         }
@@ -338,7 +343,7 @@ namespace ChannelIdentityGate
                                                  + WFSFileManager::summariseChannelIdentityDiff (diff)
                                                  + "). Open it from System Config to choose what to do.");
 
-        const juce::String cons = consequences (diff, Kind::projectPair);
+        const juce::String cons = consequences (diff, Kind::projectPair, fm.doInputRowsFollowChannels());
         const juce::String body = L ("pairMismatch") + "\n" + (cons.isEmpty() ? juce::String ("  -") : cons)
                                   + "\n\n" + L ("pairAdvice") + "\n\n" + L ("notUndoable");
 
@@ -472,7 +477,7 @@ namespace ChannelIdentityGate
             // Conflicting: show, do not adopt.
             show (ctx, L ("title"),
                   L ("intro").replace ("{file}", fileName) + "\n\n" + L ("conflictOnly") + "\n"
-                      + consequences (diff, kind),
+                      + consequences (diff, kind, fm.doInputRowsFollowChannels()),
                   { LOC ("common.ok") }, nullptr);
             return;
         }

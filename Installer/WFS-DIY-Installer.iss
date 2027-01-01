@@ -118,13 +118,5 @@ Root: HKA; Subkey: "Software\Classes\WFS-DIY.Project"; ValueType: string; ValueN
 Root: HKA; Subkey: "Software\Classes\WFS-DIY.Project\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: "{app}\WFS-DIY.ico,0"
 Root: HKA; Subkey: "Software\Classes\WFS-DIY.Project\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\{#MyAppExeName}"" ""%1"""
 
-[Code]
-procedure CurStepChanged(CurStep: TSetupStep);
-begin
-  if CurStep = ssPostInstall then
-  begin
-    // Notify the shell that file associations have changed
-    // SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, 0, 0)
-    // Inno Setup handles this automatically with ChangesAssociations=yes
-  end;
-end;
+; The Visual C++ runtime, installed when it is missing or too old
+#include "vc-runtime.iss"

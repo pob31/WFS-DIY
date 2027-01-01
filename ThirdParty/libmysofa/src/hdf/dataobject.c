@@ -198,12 +198,18 @@ static int readOHDRHeaderMessageLinkInfo(struct READER *reader,
 
  */
 
-static int readOHDRHeaderMessageDatatype(struct READER *reader,
-                                         struct DATATYPE *dt) {
+/* WFS-DIY: how many types may stand inside each other. A list of references is
+   two of them, a member of a compound one more. */
+#define MAX_NESTED_TYPES 8
+
+static int readDatatype(struct READER *reader, struct DATATYPE *dt, int level) {
 
   int i, j, c, err;
   char *buffer;
   struct DATATYPE dt2;
+
+  if (level >= MAX_NESTED_TYPES)
+    return MYSOFA_UNSUPPORTED_FORMAT;
 
   dt->class_and_version = (uint8_t)mysofa_getc(reader);
   if ((dt->class_and_version & 0xf0) != 0x10 &&
@@ -297,7 +303,7 @@ static int readOHDRHeaderMessageDatatype(struct READER *reader,
          */
         free(buffer);
 
-        err = readOHDRHeaderMessageDatatype(reader, &dt2);
+        err = readDatatype(reader, &dt2, level + 1);
         if (err)
           return err; // LCOV_EXCL_LINE
       }
@@ -333,7 +339,7 @@ static int readOHDRHeaderMessageDatatype(struct READER *reader,
 
         mylog("  COMPOUND %s %d %d %lX\n", name, c, dimension,
               mysofa_tell(reader));
-        err = readOHDRHeaderMessageDatatype(reader, &dt2);
+        err = readDatatype(reader, &dt2, level + 1);
         if (err)
           return err; // LCOV_EXCL_LINE
       }
@@ -353,7 +359,7 @@ static int readOHDRHeaderMessageDatatype(struct READER *reader,
   case 9: /* list */
     dt->list = dt->size;
     mylog("  LIST %d\n", dt->size);
-    err = readOHDRHeaderMessageDatatype(reader, dt);
+    err = readDatatype(reader, dt, level + 1);
     if (err)
       return err; // LCOV_EXCL_LINE
     break;
@@ -366,6 +372,11 @@ static int readOHDRHeaderMessageDatatype(struct READER *reader,
     // LCOV_EXCL_STOP
   }
   return MYSOFA_OK;
+}
+
+static int readOHDRHeaderMessageDatatype(struct READER *reader,
+                                         struct DATATYPE *dt) {
+  return readDatatype(reader, dt, 0);
 }
 
 /*
@@ -868,8 +879,20 @@ int readDataDim(struct READER *reader, struct DATAOBJECT *da,
 
 int readData(struct READER *reader, struct DATAOBJECT *da, struct DATATYPE *dt,
              struct DATASPACE *ds) {
+  /* WFS-DIY: an attribute is a text, a number or a list of references. The
+     sizes are of up to a million each, and reading so many would not end. */
+  uint64_t count = 1;
+  int i;
+
   if (ds->dimensionality == 0) {
     ds->dimension_size[0] = 1;
+  }
+  for (i = 0; i < ds->dimensionality; i++) {
+    if (ds->dimension_size[i] > 100000)
+      return MYSOFA_UNSUPPORTED_FORMAT;
+    count *= ds->dimension_size[i];
+    if (count > 100000)
+      return MYSOFA_UNSUPPORTED_FORMAT;
   }
   return readDataDim(reader, da, dt, ds, 0);
 }

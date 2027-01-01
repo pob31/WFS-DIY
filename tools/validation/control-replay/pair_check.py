@@ -129,7 +129,7 @@ from remote_tablet_mock import MockTablet, OSC_TARGET_PORT, add_remote_target, f
 from unattended_check import LOG_DIR, NO_DEVICE, SETTINGS, set_value, write_settings
 
 PORT = 8102          # not the default 8002: a real pair may be running there
-LINK_VERSION = 1
+LINK_VERSION = 2
 
 
 # --- OSC, the little of it the link uses ------------------------------------
@@ -511,6 +511,104 @@ def main() -> int:
             run.end()
             peer.close()
 
+        if wanted("path2"):
+            # The main stops answering on the connection there is and is found at
+            # once on another (two network paths): no seat moves
+            ran += 1
+            peer = Peer(as_main=True)
+            run = Run(exe, as_backup)
+            check(peer.connect(), "path2: it dials its main")
+            peer.wait_frame("/pair/hello")
+            peer.hello("main", sending=1, fresh=1)
+            peer.beating = True
+            check(run.wait("[following] (link up)"), "path2: follows")
+            time.sleep(2.5)
+            peer.listen()               # the other path is there ...
+            silent = peer.sock
+            peer.beating = False        # ... and this one swallows everything
+            check(peer.connect(6.0), "path2: silent, it dials again at once")
+            peer.hello("main", sending=1, fresh=0)
+            peer.beating = True
+            silent.close()
+            time.sleep(1.5)
+            text = run.text()
+            check("[alone]" not in text and "Two mains" not in text, "path2: the backup never took over")
+            check(run.wait("the connection broke and was made again"), "path2: it goes on following, on the new connection")
+            run.end()
+            peer.close()
+
+        if wanted("late-main"):
+            # A backup that was told to take over, its main switched on later
+            ran += 1
+            peer = Peer(as_main=True)
+            run = Run(exe, as_backup, {"WFS_TEST_PAIR_COMMAND": "takeOver@3000"})
+            check(run.wait("Pair: Backup - sending [alone] (takeOver)"), "late-main: with no main, told to take over, it sends")
+            check(peer.connect(), "late-main: the main is switched on")
+            hello = peer.wait_frame("/pair/hello")
+            check(hello is not None and hello[3] == 1 and hello[4] == 0, f"late-main: its hello says sending, at work ({hello})")
+            peer.hello("main", sending=1, fresh=1)
+            peer.beating = True
+            check(run.wait("Pair: Backup - sending [leading] (link up)"), "late-main: it keeps the show")
+            run.end()
+            peer.close()
+
+        if wanted("spare"):
+            # A third computer dials the same main, for as long as the pair is linked
+            ran += 1
+            peer = Peer(as_main=False)
+            probe = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+            probe.connect(("192.0.2.1", 9))         # sends nothing: which address of this computer is not loopback
+            elsewhere = probe.getsockname()[0]
+            probe.close()
+            run = Run(exe, as_main)
+            check(peer.connect(), "spare: the backup dials")
+            peer.hello("backup", sending=0, fresh=1)
+            peer.beating = True
+            check(run.wait("[leading] (link up)"), "spare: the main leads")
+            waiting = []
+            for _ in range(6):          # each gives up after a while and tries again
+                s = socket.create_connection((elsewhere, PORT), timeout=1.0)
+                waiting.append(s)
+                time.sleep(0.4)
+            check(peer.open and "link to" not in run.text().split("(link up)")[-1], "spare: the pair's link stands")
+            peer.drop()
+            for s in waiting:
+                s.close()
+            t0 = time.monotonic()
+            again = Peer(as_main=False)
+            check(again.connect(), "spare: the backup dials again")
+            again.hello("backup", sending=0, fresh=1)
+            again.beating = True
+            hello = again.wait_frame("/pair/hello", 5.0)
+            check(hello is not None and time.monotonic() - t0 < 5.0, f"spare: and is linked again at once ({hello})")
+            run.end()
+            peer.close()
+            again.close()
+
+        if wanted("bundle"):
+            # What a controller sends in a bundle, and rows that are this computer's
+            ran += 1
+            peer = Peer(as_main=True)
+            run = Run(exe, as_backup, wfs=show_with_tablet())
+            try:
+                check(peer.connect(), "bundle: it dials its main")
+                peer.wait_frame("/pair/hello")
+                peer.hello("main", sending=1, fresh=0)
+                peer.beating = True
+                check(run.wait("Pair: gate closed"), "bundle: follows")
+                time.sleep(2.0)
+                inner = encode("/wfs/pair/takeOver")
+                other = encode("/wfs/input/positionX", 1, 2.5)
+                bundle = b"#bundle\0" + struct.pack(">Q", 1) + b"".join(struct.pack(">I", len(m)) + m for m in (other, inner))
+                sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+                sock.sendto(bundle, ("127.0.0.1", common.OSC_UDP_PORT))
+                sock.close()
+                check(run.wait("Pair: takeOver asked over the network", 5.0) and run.wait("[leading] (takeOver)", 5.0),
+                      "bundle: takeOver in a bundle is acted on by the one that follows")
+            finally:
+                run.end()
+                peer.close()
+
         if wanted("backup-cmd"):
             ran += 1
             peer = Peer(as_main=True)
@@ -594,7 +692,7 @@ def main() -> int:
             check(peer.connect(), "refused: another peer dials")
             peer.wait_frame("/pair/hello")
             peer.hello("backup", sending=0, fresh=1, version=LINK_VERSION + 1)
-            check(run.wait("it speaks link version 2"), "refused: a peer that speaks another version of the link is not taken")
+            check(run.wait(f"it speaks link version {LINK_VERSION + 1}"), "refused: a peer that speaks another version of the link is not taken")
             check(peer.wait_closed(), "refused: and its connection is ended too")
             run.end()
             peer.close()
@@ -937,7 +1035,7 @@ def main() -> int:
                 # Records larger than the link's send buffer takes at once: none
                 # lost, none out of order, each one whole
                 before = len(peer.records())
-                big = [msg("/x/pad", [("i", i), ("b", bytes([i % 251]) * 1200)]) for i in range(1500)]
+                big = [msg("/x/pad", [("i", i), ("s", chr(48 + i % 75) * 1200)]) for i in range(1500)]
                 fast = common.OSCSender(delay=0.0)
                 for i, datagram in enumerate(big):
                     fast.send_raw(datagram)
@@ -2668,7 +2766,7 @@ def main() -> int:
                     slowest = 0.0
                     took = []
                     for i in range(count):
-                        fast.send_raw(msg("/x/pad", [("i", i), ("b", b"\x55" * 1200)]))
+                        fast.send_raw(msg("/x/pad", [("i", i), ("s", "U" * 1200)]))
                         if i % 40 == 39:
                             time.sleep(0.01)
                         if i % 1500 == 1499:

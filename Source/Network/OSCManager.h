@@ -160,6 +160,12 @@ public:
     void pairValuesChanged();
     const Pair::Gate& getPairGate() const       { return pairGate; }
 
+    /** Every address the leading machine is seen under (Pair::Gate). */
+    void setPairLeaderAddresses (const juce::StringArray& addresses) { pairGate.setLeaderAddresses (addresses); }
+
+    /** Whether a timed fade is on its way for this input's parameter. */
+    bool isParameterRamping (int inputSlot, const juce::Identifier& parameter) const { return parameterRamper.isRamping (inputSlot, parameter); }
+
     /** An operator asked this machine to write cues into QLab or Go.dot while
         it holds: not done, and said. Message thread, after the caller's own
         "started" text. */
@@ -774,13 +780,12 @@ public:
      * Runs on a background thread to avoid blocking the UI.
      * @param sequence The structured cue sequence from QLabCueBuilder
      * @param onComplete Callback when every target has the cues (called on message thread).
-     *                   When one has not, onQLabExportFailed is called instead.
+     * @param onFailed   Called instead when one has not, with the QLab targets that
+     *                   did not get a whole export, by their address.
      */
     void sendToQLab (const QLabCueSequence& sequence,
-                     std::function<void(int sentCount)> onComplete = nullptr);
-
-    /** QLab targets that did not get a whole export, by their address. */
-    std::function<void (const juce::String& targets)> onQLabExportFailed;
+                     std::function<void(int sentCount)> onComplete = nullptr,
+                     std::function<void (const juce::String& targets)> onFailed = nullptr);
 
     //==========================================================================
     // Go.dot Integration (Go.dot's docs/godot-authoring-protocol-0.1.md)
@@ -1053,6 +1058,19 @@ private:
      *  getSlotForChannelNumber directly — see the implementation.
      *  Message thread only; the ownership latch writes the ValueTree. */
     int resolveExternalInputSlot(int channelNumber);
+
+    /** `slot` as it is; when it is none, the number nobody has is said in the
+        session log, once for each. */
+    int notedSlot(int slot, const char* family, int number);
+    std::set<std::pair<juce::String, int>> unknownChannelsSaid;
+
+    /** A message of the tablets', the clusters', the arrays' or ADM's form that
+        does not hold what it needs. In the log once for each address: these are
+        sent many times a second, by programs that go on doing it. */
+    void refuseIncomplete (const juce::OSCMessage& message, const juce::String& needs);
+    /** In the session log the first time this is said of this address. */
+    void sayOnceOf (const juce::String& address, const juce::String& what);
+    std::set<juce::String> incompleteSaid;
     /** The same for an output and an effect: their numbers are permanent too. */
     int resolveExternalOutputSlot(int outputNumber);
     int resolveExternalEffectSlot(int effectNumber);
@@ -1132,7 +1150,10 @@ private:
     juce::String originOf(const juce::String& senderIP) const;
 
     void updateTargetStatus(int targetIndex, ConnectionStatus newStatus);
-    int exportToQLab(const QLabCueSequence& sequence, int target, bool checkSender);
+    /** What came of an export: the cues QLab answered for, and whether it
+        answered to the end. */
+    struct QLabExport { int cues = 0; bool answered = false; };
+    QLabExport exportToQLab(const QLabCueSequence& sequence, int target, bool checkSender);
     void udpTargetOpen(int targetIndex);
     void refuseUnknownAddress (const juce::String& address, const juce::String& senderIP, int port, ConnectionMode transport);
     void portUnavailable(const juce::String& what, int port, const juce::String& transport);
@@ -1510,6 +1531,10 @@ private:
         // hint at what is wrong (no tablet at that address, or a v1 tablet that
         // silently ignores v2 ",ii" pings and will never answer).
         int pingAttemptsWhileConnecting = 0;
+        bool noAddressSaid = false;
+        // Inputs that moved in an edit of this tablet, for when it rests
+        std::set<int> placesToTell;
+        juce::int64 placesChangedMs = 0;
         bool stallNotified = false;
         // What the last stall notification of this attempt said (sendsFailing).
         bool stallSendsFailing = false;
@@ -1531,6 +1556,9 @@ private:
         // The input whose parameters it is sent. A tablet starts on 1, and says
         // so only when somebody picks another one.
         int selectedChannel = 1;
+        // Since the last handshake it has not said which input it shows: one that
+        // was started again shows input 1, one that only lost the link the last
+        bool maybeOnInputOne = false;
         // When a /remote/vis/request from this tablet was last answered
         // (Time::getMillisecondCounter; see VIS_REQUEST_MIN_INTERVAL_MS).
         juce::uint32 lastVisRequestServedMs = 0;

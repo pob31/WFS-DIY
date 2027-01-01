@@ -112,6 +112,8 @@ public:
         inputBlock.setSize (1, maxBlockSize);
         outputBlockL.setSize (1, maxBlockSize);
         outputBlockR.setSize (1, maxBlockSize);
+        laterBlock.setSize (1, maxBlockSize);
+        unusedReserve = -1;
 
         // HRTF path (renderMode != 0): engine + per-source scratch, sized here
         // so the worker never allocates. Sources = inputs + reverb-node
@@ -160,8 +162,23 @@ public:
      */
     void pullOutput (float* leftOutput, float* rightOutput, int numSamples)
     {
+        // Switched on again: what was left from before is old
+        if (discardOutput.exchange (false, std::memory_order_acq_rel))
+        {
+            // As many on both sides: the worker may be between the two
+            const int old = juce::jmin (outputBufferL->getAvailableData(), outputBufferR->getAvailableData());
+            skip (*outputBufferL, old);
+            skip (*outputBufferR, old);
+            unusedReserve = -1;
+        }
+
         int samplesReadL = outputBufferL->read (leftOutput, numSamples);
         int samplesReadR = outputBufferR->read (rightOutput, numSamples);
+
+        if (samplesReadL == numSamples && samplesReadR == numSamples)
+            dropUnusedReserve (leftOutput, rightOutput, numSamples);
+        else
+            unusedReserve = -1;
 
         // If not enough samples available, zero-pad the rest
         if (samplesReadL < numSamples)
@@ -175,6 +192,8 @@ public:
      */
     void setEnabled (bool enabled)
     {
+        if (enabled && ! processingEnabled.load (std::memory_order_acquire))
+            discardOutput.store (true, std::memory_order_release);
         processingEnabled.store (enabled, std::memory_order_release);
     }
 
@@ -211,7 +230,7 @@ public:
         sharedInputs.clear();
         for (auto& buf : buffers)
             sharedInputs.push_back(buf.get());
-        sharedReadPositions.assign(sharedInputs.size(), 0);
+        goToNewestInput();
         useSharedInputs = true;
         ++sharedInputsGeneration;
     }
@@ -318,6 +337,77 @@ public:
     }
 
 private:
+    /** The worker's place in the shared inputs, at what is written next. From an
+        older place it plays what is in the rings first, and stays that far behind:
+        up to three blocks, another amount each time. Under sharedInputsLock. */
+    void goToNewestInput()
+    {
+        // One place for them all, that of the ring the callback writes last: it may
+        // be half way through them now, and an input that starts a block before the
+        // others stays a block apart
+        const auto last = std::find_if (sharedInputs.rbegin(), sharedInputs.rend(), [] (const auto* ring) { return ring != nullptr; });
+        const int newest = last != sharedInputs.rend() ? (*last)->getAvailableAt (0) : 0;
+        sharedReadPositions.assign (sharedInputs.size(), newest);
+    }
+
+    //==========================================================================
+    // The output reserve (audio callback only)
+
+    void skip (LockFreeRingBuffer& ring, int numSamples)
+    {
+        while (numSamples > 0)
+        {
+            const int got = ring.read (laterBlock.getWritePointer (0), juce::jmin (numSamples, laterBlock.getNumSamples()));
+            if (got <= 0)
+                return;
+            numSamples -= got;
+        }
+    }
+
+    /** Once the worker is late, the callback plays silence and the worker still
+        makes the missing block: everything after it comes a block later, for good.
+        Whole blocks nobody has needed for reserveSeconds are left out again, under
+        a crossfade. A device that calls back in bursts needs its reserve in every
+        burst, and keeps it. */
+    void dropUnusedReserve (float* left, float* right, int numSamples)
+    {
+        const int waiting = juce::jmin (outputBufferL->getAvailableData(), outputBufferR->getAvailableData());
+        if (unusedReserve < 0)
+        {
+            unusedReserve = waiting;
+            reserveWatched = 0;
+        }
+        unusedReserve = juce::jmin (unusedReserve, waiting);
+        reserveWatched += numSamples;
+        if (reserveWatched < static_cast<juce::int64> (reserveSeconds * sampleRate))
+            return;
+
+        // All but one: that one is the block's time the worker has to make the
+        // next in, once it was found to need it
+        const int drop = numSamples > 0 && numSamples <= laterBlock.getNumSamples()
+                             ? juce::jmax (0, unusedReserve / numSamples - 1) * numSamples : 0;
+        unusedReserve = -1;
+        if (drop <= 0)
+            return;
+
+        for (auto* channel : { left, right })
+        {
+            auto& ring = channel == left ? *outputBufferL : *outputBufferR;
+            skip (ring, drop - numSamples);
+            const auto* later = laterBlock.getReadPointer (0);
+            ring.read (laterBlock.getWritePointer (0), numSamples);
+            const float perSample = 1.0f / static_cast<float> (numSamples);
+            for (int i = 0; i < numSamples; ++i)
+                channel[i] += (later[i] - channel[i]) * static_cast<float> (i + 1) * perSample;
+        }
+    }
+
+    static constexpr double reserveSeconds = 5.0;
+    juce::AudioBuffer<float> laterBlock;            // scratch
+    int unusedReserve = -1;                         // the least left waiting after a read; -1: watch afresh
+    juce::int64 reserveWatched = 0;
+    std::atomic<bool> discardOutput { false };
+
     // Per-input smoothed parameter state for interpolation between blocks
     struct SmoothedParams
     {
@@ -343,6 +433,7 @@ private:
         // Audio workgroup membership: token lives on (and is destroyed on) this thread.
         juce::WorkgroupToken wgToken;
         uint32_t wgSeenGeneration = 0;
+        bool working = false;
 
         while (!threadShouldExit())
         {
@@ -355,6 +446,24 @@ private:
             {
                 if (workgroupCoordinator != nullptr)
                     workgroupCoordinator->joinIfChanged (wgToken, wgSeenGeneration);
+
+                // Switched on, or a new thread: begin at what is played now
+                if (! std::exchange (working, true))
+                {
+                    {
+                        const juce::SpinLock::ScopedLockType lock (sharedInputsLock);
+                        goToNewestInput();
+                    }
+                    // As many from each as the one written last holds
+                    int waiting = inputBuffers.empty() ? 0 : inputBuffers.back()->getAvailableData();
+                    while (waiting > 0)
+                    {
+                        const int now = juce::jmin (waiting, inputBlock.getNumSamples());
+                        for (auto& own : inputBuffers)
+                            own->read (inputBlock.getWritePointer (0), now);
+                        waiting -= now;
+                    }
+                }
 
                 // Snapshot the shared-input triplet under the lock so we never
                 // read a vector mid-reallocation.
@@ -418,6 +527,7 @@ private:
             else
             {
                 // Not enabled, wait longer
+                working = false;
                 wait (10);
             }
         }

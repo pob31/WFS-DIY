@@ -9,6 +9,7 @@
   "common": {
     "ok": "OK",
     "importFailed": "{file} could not be copied into the project folder.",
+    "replaceFile": "There is already a file named {file} in this folder. Replace it?",
     "cancel": "Cancel",
     "channelDescription": "#{number} \"{name}\" ({type})",
     "channelDescriptionUnnamed": "#{number} ({type})",
@@ -371,6 +372,7 @@
       "systemConfigLoaded": "System configuration loaded.",
       "systemConfigFileNotFound": "System configuration file not found.",
       "configLoadedFromBackup": "Configuration loaded from backup.",
+      "configLoadedFromOlderBackup": "The newest backup cannot be read. Loaded the one of {time}.",
       "systemConfigLoadedFromBackup": "System configuration loaded from backup.",
       "noBackupFilesFound": "No backup files found.",
       "systemConfigImported": "System configuration imported.",
@@ -386,10 +388,28 @@
       "logsExportFailed": "Failed to export logs",
       "logDirNotFound": "Log directory not found",
       "systemInfoCopied": "System info copied to clipboard",
-      "selectLogExportFolder": "Select destination for log export"
+      "selectLogExportFolder": "Select destination for log export",
+      "systemConfigSavedWithoutList": "System configuration stored, without the channels added or deleted since the last store: Store Complete Configuration stores those.",
+      "sofaNotUsable": "The SOFA file cannot be used, the headphones go on with the set they had. {status}",
+      "sofaShortened": "SOFA file loaded, shortened. {status}",
+      "copyingShowFiles": "Copying {count} files to the new folder. The show stays in the present one until they are there.",
+      "showFilesCopied": "{count} files copied, and the project folder is changed. Store Complete Configuration writes the show into it.",
+      "showFilesNotCopied": "{count} files could not be copied, {file} among them. The project folder is not changed.",
+      "noRoomForShowFiles": "There is not enough room for the show's files there. The project folder is not changed."
     },
 
     "dialogs": {
+      "copyShowFiles": {
+        "title": "Copy the show's files too?",
+        "message": "The show uses files that are kept in its project folder: impulse responses, samples, SOFA files and snapshots. The new folder has none of them.\n\n{count} files, {size}, in:\n{from}\n\nLeft behind, the convolution reverb goes silent as soon as the folder is changed, and samples and snapshots are not found.",
+        "copy": "Copy them",
+        "leave": "Leave them"
+      },
+      "storeOverUnopened": {
+        "title": "Replace the show in this folder?",
+        "message": "This folder holds a show that has not been opened since the app was started:\n{folder}\n\nStoring now replaces it with what is on the screen. To work on that show, cancel and use Reload Complete Configuration first.\n\nThe files that are replaced are kept in the folder's backups.",
+        "replace": "Replace it"
+      },
       "reduceInputChannels": {
         "title": "Reduce Input Channels?",
         "messageList": "The last channel(s) of that type in the display order will be removed, with their settings:\n\n{rows}\n\nOnce the session is in use their numbers are retired and the remaining channels keep theirs, so the patch, snapshots and cues stay valid.\n\nThis cannot be undone, and it clears the undo history of every tab.",
@@ -416,7 +436,7 @@
         "noIdentityKeep": "no channel is added or removed",
         "noIdentityShort": "{file} carries no channel list to adopt (saved by an older version).",
         "pairMismatch": "system.xml and inputs.xml in this project disagree about the channel list. system.xml decides the numbers, types and hardware patch; inputs.xml then decides settings, types and order:",
-        "pairAdvice": "This happens when one of the two was stored on its own. Cancel and store the complete config once to bring them back in step.",
+        "pairAdvice": "This happens when one of the two was stored on its own. Load anyway, check the channels, then store the complete config to bring the two back in step. Do not store before the show is loaded: that would replace it.",
         "notUndoable": "None of this can be undone, and it clears the undo history of every tab.",
         "takeNumbers": "Take the file's numbers",
         "takeNumbersHw": "Take the file's numbers (by hardware input)",
@@ -429,7 +449,8 @@
         "conflictOnly": "The lists conflict, so nothing can be adopted safely. Loading this file would do the following:",
         "fixed": "Channel list now matches {file}.",
         "fixFailed": "Could not reconcile the channel list: {error}",
-        "stillDiffers": "The channel list still differs from {file} after reconciling; load cancelled."
+        "stillDiffers": "The channel list still differs from {file} after reconciling; load cancelled.",
+        "lineAddedFromFile": "  #{number} ({type}) comes back with the settings of the file"
       },
       "reduceOutputChannels": {
         "title": "Reduce Output Channels?",
@@ -678,6 +699,14 @@
   },
 
   "audioPatch": {
+    "deviceLost": {
+      "silent": "{device} is gone. The output is silent until it is back; {substitute} took its place.",
+      "nothing": "{device} is gone, and no other output is open. The sound comes back with it.",
+      "playingOn": "{device} is gone. The show plays on {substitute} until it is back.",
+      "playOn": "Play on here",
+      "back": "{device} is back.",
+      "startWaits": "Processing is on, but no audio device is open. It starts when one opens."
+    },
     "windowTitle": "Audio Interface and Patching",
 
     "labels": {
@@ -2033,7 +2062,8 @@
       "effectPrefix": "Fx",
       "allOn": "All Sends On (this effect)",
       "allOff": "All Sends Off (this effect)",
-      "hint": "Click a cell to switch a send; drag up or down to set its level (Shift = fine), or right-click to type it in dB. Rows: every input, then every effect return. Columns: every effect. The hatched diagonal is an effect feeding itself, which is refused.",
+      "hint": "Click a cell to switch a send; drag up or down to set its level (Shift = fine), or right-click to type it in dB. With the arrow keys: Enter or Space switches, + and - move the level. Rows: every input, then every effect return. Columns: every effect. The hatched diagonal is an effect feeding itself, which is refused.",
+      "fieldClosed": "The channels of the matrix have changed: the level being typed was not applied.",
       "gesture": {
         "toggle": "Effect Send Switch",
         "level": "Effect Send Level"
@@ -2605,6 +2635,7 @@
       "snapshotDeleted": "Snapshot '{name}' deleted.",
       "scopeSaved": "Snapshot scope saved.",
       "scopeConfigured": "Scope configured for next snapshot.",
+      "scopeWindowClosed": "The channels or the project folder have changed: the snapshot scope window was closed and nothing of it was kept.",
       "snapshotScopeUpdated": "Snapshot '{name}' scope updated.",
       "snapshotNotFound": "Snapshot '{name}' not found.",
       "snapshotRecallFailed": "Snapshot '{name}' could not be recalled: {error}",
@@ -2899,6 +2930,12 @@
   },
 
   "fileManager": {
+    "warnings": {
+      "noShowAt": "No show is opened: there is none at {path}",
+      "noLastShow": "No show is opened: there is no last show to open.",
+      "listsDiffer": "system.xml and {file} list different channels ({channels}). The show has them all: check their hardware patch, then store the complete config.",
+      "notOpened": "(not opened)"
+    },
     "dialogs": {
       "selectProjectFolder": "Select Project Folder"
     },
@@ -2942,6 +2979,9 @@
   },
 
   "sampler": {
+    "messages": {
+      "previewNotHeard": "Nothing would be heard: start processing or the binaural renderer first."
+    },
     "placeholder": "Sampler — coming soon",
     "section": {
       "cell": "CELL PROPERTIES",
@@ -3530,7 +3570,7 @@
     },
     "mcp": {
       "title": "AI / MCP Server",
-      "body": "The MCP server lets an AI assistant (Claude Desktop, Claude Code, ChatGPT with custom connectors) read and write the parameters of this WFS-DIY session over a local network connection.\n\nWhat the AI can do:\n\u2022 Read live state: channel counts, names, positions, attenuations, EQs, snapshots, clusters, the full parameter surface.\n\u2022 Move sources, rename channels, set cluster assignments, adjust the array layout, place outputs and reverbs.\n\u2022 Run guided workflows (system tuning walkthroughs, troubleshooting localization, snapshot management) via prepared prompt templates.\n\nOperator controls on this row:\n\u2022 AI: ON / OFF \u2014 master switch. When OFF every AI tool call is refused; when ON the AI works under the rules below.\n\u2022 AI critical actions: blocked / ALLOWED \u2014 the destructive actions (deleting snapshots, resetting DSP, changing channel counts) are blocked by default. Click to allow them for 10 minutes; the red fill drains as the window expires, then they auto-block again.\n\u2022 Open AI History \u2014 scrollable timeline of every recent AI change with per-row undo / redo and a step-by-step cursor.\n\u2022 The MCP URL button copies the server URL to the clipboard for AI clients that take a URL directly.\n\nOperator awareness:\n\u2022 Every AI action is recorded with origin tags. The AI History window shows the full timeline; per-row \u00d7 reverses an action with its dependents.\n\u2022 If you manually adjust a parameter the AI just moved, the AI is notified and will not blindly retry. You always have the last word.\n\u2022 The Cmd/Ctrl+Alt+Z and Cmd/Ctrl+Alt+Y shortcuts undo and redo the last AI change without affecting your manual edits (which use plain Ctrl+Z as usual).\n\nTo add this server to Claude Desktop:\n  1. Open Settings \u2192 Developer \u2192 Edit Config.\n  2. Paste the JSON snippet below into claude_desktop_config.json (merge into the existing mcpServers block if you already have one).\n  3. Restart Claude Desktop. The server appears as 'wfs-diy' in the tools menu.\n\nTo add to Claude Code, run:\n  claude mcp add wfs-diy <url> -t http\n\nThe URL changes if you switch network interface or if the server falls back to a different port. The URL button on this row always reflects the live URL.",
+      "body": "The MCP server lets an AI assistant (Claude Desktop, Claude Code, ChatGPT with custom connectors) read and write the parameters of this WFS-DIY session over a local network connection.\n\nWhat the AI can do:\n\u2022 Read live state: channel counts, names, positions, attenuations, EQs, snapshots, clusters, the full parameter surface.\n\u2022 Move sources, rename channels, set cluster assignments, adjust the array layout, place outputs and reverbs.\n\u2022 Run guided workflows (system tuning walkthroughs, troubleshooting localization, snapshot management) via prepared prompt templates.\n\nOperator controls on this row:\n\u2022 AI: ON / OFF \u2014 master switch. When OFF every AI tool call is refused; when ON the AI works under the rules below.\n\u2022 AI critical actions: blocked / ALLOWED \u2014 the destructive actions (deleting snapshots, resetting DSP, changing channel counts) are blocked by default. Click to allow them for 5 minutes; the red fill drains as the window expires, then they auto-block again.\n\u2022 Open AI History \u2014 scrollable timeline of every recent AI change with per-row undo / redo and a step-by-step cursor.\n\u2022 The MCP URL button copies the server URL to the clipboard for AI clients that take a URL directly.\n\nOperator awareness:\n\u2022 Every AI action is recorded with origin tags. The AI History window shows the full timeline; per-row \u00d7 reverses an action with its dependents.\n\u2022 If you manually adjust a parameter the AI just moved, the AI is notified and will not blindly retry. You always have the last word.\n\u2022 The Cmd/Ctrl+Alt+Z and Cmd/Ctrl+Alt+Y shortcuts undo and redo the last AI change without affecting your manual edits (which use plain Ctrl+Z as usual).\n\nTo add this server to Claude Desktop:\n  1. Open Settings \u2192 Developer \u2192 Edit Config.\n  2. Paste the JSON snippet below into claude_desktop_config.json (merge into the existing mcpServers block if you already have one).\n  3. Restart Claude Desktop. The server appears as 'wfs-diy' in the tools menu.\n\nTo add to Claude Code, run:\n  claude mcp add wfs-diy <url> -t http\n\nThe URL changes if you switch network interface or if the server falls back to a different port. The URL button on this row always reflects the live URL.",
       "copyButton": "Copy Config",
       "copyConfirm": "MCP config JSON copied to clipboard"
     },
@@ -3732,7 +3772,8 @@
       "version": "The other computer runs another version of the link. Install the same version of WFS-DIY on both.",
       "noPeer": "The backup computer needs the address of the main computer.",
       "peerStalled": "The other computer is there but acts on nothing.",
-      "differs": "The two computers do not hold the same show: {what}"
+      "differs": "The two computers do not hold the same show: {what}",
+      "cannotListen": "Another program holds the link's TCP port: the backup computer cannot reach this one. Choose another port on both."
     },
     "help": {
       "role": "This computer's part in a pair of processors. The main computer sends; the backup computer follows it and takes over when it falls silent. Kept on this computer, never in the show.",
@@ -3750,7 +3791,11 @@
     "messages": {
       "exportHeld": "Not sent: this computer is not the one that sends. Do it on the other computer.",
       "heldElsewhere": "Held at the other computer: let go there first.",
-      "exportAsked": "Asked of the computer that sends, which writes the cue."
+      "exportAsked": "Asked of the computer that sends, which writes the cue.",
+      "notAnAddress": "Not an IP address: {address}. Four numbers are needed, as in 192.168.1.20. Nothing was changed.",
+      "recallAsked": "Snapshot {name}: asked of the computer that sends, which recalls it for both.",
+      "shapeElsewhere": "This computer follows: channels, shapes, sampler sets and network targets are added, moved or removed on the other one. It is put back.",
+      "importElsewhere": "This computer follows: bring the file in on the other one. Files are not sent between the two."
     }
   }
 }

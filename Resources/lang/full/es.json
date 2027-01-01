@@ -8,6 +8,7 @@
   "common": {
     "ok": "OK",
     "importFailed": "No se pudo copiar {file} en la carpeta del proyecto.",
+    "replaceFile": "Ya hay un archivo llamado {file} en esta carpeta. ¿Reemplazarlo?",
     "cancel": "Cancelar",
     "channelDescription": "#{number} «{name}» ({type})",
     "channelDescriptionUnnamed": "#{number} ({type})",
@@ -325,6 +326,7 @@
       "systemConfigLoaded": "Configuración del sistema cargada.",
       "systemConfigFileNotFound": "Archivo de configuración del sistema no encontrado.",
       "configLoadedFromBackup": "Configuración cargada desde respaldo.",
+      "configLoadedFromOlderBackup": "El respaldo más reciente no se puede leer. Se cargó el de {time}.",
       "systemConfigLoadedFromBackup": "Configuración del sistema cargada desde respaldo.",
       "noBackupFilesFound": "No se encontraron archivos de respaldo.",
       "systemConfigImported": "Configuración del sistema importada.",
@@ -340,9 +342,27 @@
       "logDirNotFound": "Carpeta de registros no encontrada",
       "systemInfoCopied": "Información del sistema copiada al portapapeles",
       "selectLogExportFolder": "Seleccionar destino para la exportación de registros",
-      "translationTierChanged": "Traducción establecida en: {tier} (requiere reinicio para surtir pleno efecto)"
+      "translationTierChanged": "Traducción establecida en: {tier} (requiere reinicio para surtir pleno efecto)",
+      "systemConfigSavedWithoutList": "Configuración del sistema guardada, sin los canales añadidos o eliminados desde la última vez: Guardar configuración completa los guarda.",
+      "sofaNotUsable": "El archivo SOFA no se puede usar, los auriculares siguen con el conjunto que tenían. {status}",
+      "sofaShortened": "Archivo SOFA cargado, acortado. {status}",
+      "copyingShowFiles": "Copiando {count} archivos a la nueva carpeta. El espectáculo sigue en la actual hasta que estén allí.",
+      "showFilesCopied": "{count} archivos copiados, la carpeta de proyecto ha cambiado. Guardar configuración completa escribe el espectáculo en ella.",
+      "showFilesNotCopied": "No se pudieron copiar {count} archivos, entre ellos {file}. La carpeta de proyecto no ha cambiado.",
+      "noRoomForShowFiles": "No hay espacio suficiente allí para los archivos del espectáculo. La carpeta de proyecto no ha cambiado."
     },
     "dialogs": {
+      "storeOverUnopened": {
+        "title": "¿Reemplazar el espectáculo de esta carpeta?",
+        "message": "Esta carpeta contiene un espectáculo que no se ha abierto desde que se inició la aplicación:\n{folder}\n\nGuardar ahora lo reemplaza por lo que hay en pantalla. Para trabajar en ese espectáculo, cancele y use primero Recargar configuración completa.\n\nLos archivos reemplazados se conservan en las copias de seguridad de la carpeta.",
+        "replace": "Reemplazarlo"
+      },
+      "copyShowFiles": {
+        "title": "¿Copiar también los archivos del espectáculo?",
+        "message": "El espectáculo usa archivos guardados en su carpeta de proyecto: respuestas al impulso, muestras, archivos SOFA y snapshots. La nueva carpeta no tiene ninguno.\n\n{count} archivos, {size}, en:\n{from}\n\nSin ellos, la reverberación por convolución enmudece en cuanto se cambia de carpeta, y no se encuentran las muestras ni los snapshots.",
+        "copy": "Copiarlos",
+        "leave": "Dejarlos"
+      },
       "reduceInputChannels": {
         "title": "¿Reducir canales de entrada?",
         "messageList": "Se eliminarán los últimos canales de ese tipo en el orden de visualización, con sus ajustes:\n\n{rows}\n\nUna vez la sesión está en uso, sus números se retiran y los demás canales conservan los suyos, para que el patch, los snapshots y los cues sigan siendo válidos.\n\nEsto no se puede deshacer y borra el historial de deshacer de todas las pestañas.",
@@ -386,7 +406,7 @@
         "noIdentityKeep": "no se añade ni elimina ningún canal",
         "noIdentityShort": "{file} no contiene una lista de canales que adoptar (versión anterior).",
         "pairMismatch": "system.xml e inputs.xml de este proyecto no coinciden en la lista de canales. system.xml decide números, tipos y patch; inputs.xml decide después ajustes, tipos y orden:",
-        "pairAdvice": "Esto ocurre cuando uno de los dos se guardó por separado. Cancele y guarde una vez la configuración completa para volver a sincronizarlos.",
+        "pairAdvice": "Esto ocurre cuando uno de los dos se guardó por separado. Elija «Cargar de todos modos», compruebe los canales y después guarde la configuración completa para volver a sincronizarlos. No guarde antes de cargar el espectáculo: lo reemplazaría.",
         "notUndoable": "Nada de esto se puede deshacer, y se borra el historial de deshacer de todas las pestañas.",
         "takeNumbers": "Tomar los números del archivo",
         "takeNumbersHw": "Tomar los números del archivo (por entrada de hardware)",
@@ -399,7 +419,8 @@
         "conflictOnly": "Las listas están en conflicto, no se puede adoptar nada con seguridad. Cargar este archivo haría lo siguiente:",
         "fixed": "La lista de canales ahora coincide con {file}.",
         "fixFailed": "No se pudo reconciliar la lista de canales: {error}",
-        "stillDiffers": "La lista de canales sigue difiriendo de {file} tras reconciliar; carga cancelada."
+        "stillDiffers": "La lista de canales sigue difiriendo de {file} tras reconciliar; carga cancelada.",
+        "lineAddedFromFile": "  #{number} ({type}) vuelve con los ajustes del archivo"
       }
     },
     "controller": {
@@ -647,6 +668,14 @@
     "ttsDisabled": "Lector de pantalla desactivado"
   },
   "audioPatch": {
+    "deviceLost": {
+      "silent": "{device} ha desaparecido. La salida queda en silencio hasta que vuelva; {substitute} ocupó su lugar.",
+      "nothing": "{device} ha desaparecido y no hay otra salida abierta. El sonido volverá con él.",
+      "playingOn": "{device} ha desaparecido. El espectáculo suena por {substitute} hasta que vuelva.",
+      "playOn": "Reproducir aquí",
+      "back": "{device} ha vuelto.",
+      "startWaits": "El procesamiento está activado, pero no hay ningún dispositivo de audio abierto. Empezará cuando se abra uno."
+    },
     "windowTitle": "Interfaz de audio y enrutamiento",
     "labels": {
       "processorInputs": "Entradas del procesador",
@@ -1825,7 +1854,7 @@
       "effectPrefix": "Fx",
       "allOn": "Todos los envíos ON (este efecto)",
       "allOff": "Todos los envíos OFF (este efecto)",
-      "hint": "Clic en una celda para activar un envío; arrastre arriba o abajo para fijar su nivel (Shift = fino), o haga clic derecho para escribirlo en dB. Filas: cada entrada y luego cada retorno de efecto. Columnas: cada efecto. La diagonal rayada es un efecto alimentándose a sí mismo, lo cual se rechaza.",
+      "hint": "Clic en una celda para activar un envío; arrastre arriba o abajo para fijar su nivel (Shift = fino), o haga clic derecho para escribirlo en dB. Con las flechas del teclado: Intro o Espacio activa o corta, + y - mueven el nivel. Filas: cada entrada y luego cada retorno de efecto. Columnas: cada efecto. La diagonal rayada es un efecto alimentándose a sí mismo, lo cual se rechaza.",
       "gesture": {
         "toggle": "Interruptor de envío de efecto",
         "level": "Nivel de envío de efecto"
@@ -1835,7 +1864,8 @@
         "on": "activado",
         "off": "desactivado",
         "forbidden": "un efecto no puede alimentarse a sí mismo"
-      }
+      },
+      "fieldClosed": "Los canales de la matriz han cambiado: el nivel que se estaba escribiendo no se aplicó."
     },
     "lfo": {
       "shapes": {
@@ -2272,7 +2302,8 @@
       "clusterEditRelative": "Edición con Shift: cambio relativo aplicado a {count} otra(s) entrada(s) del Grupo {cluster}",
       "clusterEditAbsolute": "Edición con Ctrl+Shift: valor copiado a {count} otra(s) entrada(s) del Grupo {cluster}",
       "snapshotEffectsSkipped": "Snapshot «{name}»: {n} entradas de efecto omitidas, no existe el canal de efecto {ids}",
-      "snapshotPatchMismatchApplied": "Snapshot «{name}» aplicado, pero se guardó con otro patch ({n} canal(es) difieren) — revise la lista de canales"
+      "snapshotPatchMismatchApplied": "Snapshot «{name}» aplicado, pero se guardó con otro patch ({n} canal(es) difieren) — revise la lista de canales",
+      "scopeWindowClosed": "Los canales o la carpeta de proyecto han cambiado: la ventana de alcance del snapshot se cerró y no se conservó nada de ella."
     },
     "help": {
       "effectSendLevel": "Nivel del envío de esta entrada al efecto (-92 a 0 dB). Arrastre el fader, o haga clic en el valor para escribirlo; la rueda lo ajusta con precisión.",
@@ -2548,6 +2579,12 @@
     }
   },
   "fileManager": {
+    "warnings": {
+      "noShowAt": "No se abre ningún espectáculo: no hay ninguno en {path}",
+      "noLastShow": "No se abre ningún espectáculo: no hay un último espectáculo que abrir.",
+      "listsDiffer": "system.xml y {file} tienen listas de canales distintas ({channels}). El espectáculo los tiene todos: compruebe su patch de hardware y después guarde la configuración completa.",
+      "notOpened": "(sin abrir)"
+    },
     "dialogs": {
       "selectProjectFolder": "Seleccionar carpeta de proyecto"
     },
@@ -2590,6 +2627,9 @@
     }
   },
   "sampler": {
+    "messages": {
+      "previewNotHeard": "No se oiría nada: inicie antes el procesamiento o el renderizador binaural."
+    },
     "placeholder": "Sampler — próximamente",
     "labels": {
       "lightpadZone": "Zona Lightpad",
@@ -3177,7 +3217,7 @@
     },
     "mcp": {
       "title": "Servidor IA / MCP",
-      "body": "El servidor MCP permite que un asistente de IA (Claude Desktop, Claude Code, ChatGPT con conectores personalizados) lea y escriba los parámetros de esta sesión de WFS-DIY a través de una conexión de red local.\n\nLo que la IA puede hacer:\n• Leer el estado en vivo: número de canales, nombres, posiciones, atenuaciones, EQ, snapshots, clusters, toda la superficie de parámetros.\n• Mover fuentes, renombrar canales, establecer asignaciones de clusters, ajustar el diseño de arrays, colocar salidas y reverberaciones.\n• Ejecutar flujos guiados (asistentes de afinación de sistema, resolución de localización, gestión de snapshots) mediante plantillas de prompts preparadas.\n\nControles del operador en esta fila:\n• IA: ON / OFF — interruptor principal. En OFF, cada llamada de herramienta de IA se rechaza; en ON, la IA trabaja según las reglas siguientes.\n• Acciones críticas de IA: bloqueadas / PERMITIDAS — las acciones destructivas (eliminar snapshots, restablecer DSP, cambiar el número de canales) están bloqueadas por defecto. Hacer clic para permitirlas durante 10 minutos; el relleno rojo se descarga al expirar la ventana, luego se bloquean automáticamente de nuevo.\n• Abrir Historial de IA — cronología desplazable de cada cambio de IA reciente con deshacer/rehacer por fila y cursor paso a paso.\n• El botón URL MCP copia la URL del servidor al portapapeles para clientes de IA que acepten una URL directamente.\n\nConciencia del operador:\n• Cada acción de IA se registra con etiquetas de origen. La ventana de Historial de IA muestra la cronología completa; la × por fila revierte una acción con sus dependencias.\n• Si ajusta manualmente un parámetro que la IA acaba de mover, la IA es notificada y no reintentará a ciegas. Siempre tiene la última palabra.\n• Los atajos Cmd/Ctrl+Alt+Z y Cmd/Ctrl+Alt+Y deshacen y rehacen el último cambio de IA sin afectar a sus ediciones manuales (que usan Ctrl+Z normal).\n\nPara añadir este servidor a Claude Desktop:\n  1. Abrir Configuración → Desarrollador → Editar configuración.\n  2. Pegar el fragmento JSON siguiente en claude_desktop_config.json (fusionar en el bloque mcpServers existente si ya tiene uno).\n  3. Reiniciar Claude Desktop. El servidor aparece como 'wfs-diy' en el menú de herramientas.\n\nPara añadir a Claude Code, ejecutar:\n  claude mcp add wfs-diy <url> -t http\n\nLa URL cambia si cambia de interfaz de red o si el servidor cae en un puerto diferente. El botón URL en esta fila siempre refleja la URL en vivo.",
+      "body": "El servidor MCP permite que un asistente de IA (Claude Desktop, Claude Code, ChatGPT con conectores personalizados) lea y escriba los parámetros de esta sesión de WFS-DIY a través de una conexión de red local.\n\nLo que la IA puede hacer:\n• Leer el estado en vivo: número de canales, nombres, posiciones, atenuaciones, EQ, snapshots, clusters, toda la superficie de parámetros.\n• Mover fuentes, renombrar canales, establecer asignaciones de clusters, ajustar el diseño de arrays, colocar salidas y reverberaciones.\n• Ejecutar flujos guiados (asistentes de afinación de sistema, resolución de localización, gestión de snapshots) mediante plantillas de prompts preparadas.\n\nControles del operador en esta fila:\n• IA: ON / OFF — interruptor principal. En OFF, cada llamada de herramienta de IA se rechaza; en ON, la IA trabaja según las reglas siguientes.\n• Acciones críticas de IA: bloqueadas / PERMITIDAS — las acciones destructivas (eliminar snapshots, restablecer DSP, cambiar el número de canales) están bloqueadas por defecto. Hacer clic para permitirlas durante 5 minutos; el relleno rojo se descarga al expirar la ventana, luego se bloquean automáticamente de nuevo.\n• Abrir Historial de IA — cronología desplazable de cada cambio de IA reciente con deshacer/rehacer por fila y cursor paso a paso.\n• El botón URL MCP copia la URL del servidor al portapapeles para clientes de IA que acepten una URL directamente.\n\nConciencia del operador:\n• Cada acción de IA se registra con etiquetas de origen. La ventana de Historial de IA muestra la cronología completa; la × por fila revierte una acción con sus dependencias.\n• Si ajusta manualmente un parámetro que la IA acaba de mover, la IA es notificada y no reintentará a ciegas. Siempre tiene la última palabra.\n• Los atajos Cmd/Ctrl+Alt+Z y Cmd/Ctrl+Alt+Y deshacen y rehacen el último cambio de IA sin afectar a sus ediciones manuales (que usan Ctrl+Z normal).\n\nPara añadir este servidor a Claude Desktop:\n  1. Abrir Configuración → Desarrollador → Editar configuración.\n  2. Pegar el fragmento JSON siguiente en claude_desktop_config.json (fusionar en el bloque mcpServers existente si ya tiene uno).\n  3. Reiniciar Claude Desktop. El servidor aparece como 'wfs-diy' en el menú de herramientas.\n\nPara añadir a Claude Code, ejecutar:\n  claude mcp add wfs-diy <url> -t http\n\nLa URL cambia si cambia de interfaz de red o si el servidor cae en un puerto diferente. El botón URL en esta fila siempre refleja la URL en vivo.",
       "copyButton": "Copiar configuración",
       "copyConfirm": "Configuración MCP JSON copiada al portapapeles"
     },
@@ -3397,7 +3437,8 @@
       "version": "El otro ordenador usa otra versión del enlace. Instale la misma versión de WFS-DIY en los dos.",
       "noPeer": "El ordenador de respaldo necesita la dirección del ordenador principal.",
       "peerStalled": "El otro ordenador está ahí pero no reacciona.",
-      "differs": "Los dos ordenadores no tienen el mismo espectáculo: {what}"
+      "differs": "Los dos ordenadores no tienen el mismo espectáculo: {what}",
+      "cannotListen": "Otro programa ocupa el puerto TCP del enlace: el ordenador de respaldo no puede llegar a este. Elija otro puerto en los dos."
     },
     "help": {
       "role": "La función de este ordenador en una pareja de procesadores. El ordenador principal envía; el ordenador de respaldo lo sigue y toma el control cuando calla. Se guarda en este ordenador, nunca en el espectáculo.",
@@ -3415,7 +3456,11 @@
     "messages": {
       "exportHeld": "No enviado: este ordenador no es el que envía. Hágalo en el otro ordenador.",
       "heldElsewhere": "Lo tiene el otro ordenador: hay que soltarlo allí primero.",
-      "exportAsked": "Pedido al ordenador que envía, que es el que escribe el cue."
+      "exportAsked": "Pedido al ordenador que envía, que es el que escribe el cue.",
+      "notAnAddress": "No es una dirección IP: {address}. Hacen falta cuatro números, como en 192.168.1.20. No se ha cambiado nada.",
+      "recallAsked": "Snapshot {name}: pedido al ordenador que envía, que lo recupera para los dos.",
+      "shapeElsewhere": "Este ordenador sigue al otro: los canales, las formas, los sets de sampler y los destinos de red se añaden, mueven o eliminan en el otro. Se vuelve a poner como estaba.",
+      "importElsewhere": "Este ordenador sigue al otro: importe el archivo en el otro. Los archivos no se envían entre los dos."
     }
   }
 }

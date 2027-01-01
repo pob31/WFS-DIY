@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import io
 import json
+import re
 import shutil
 import subprocess
 import sys
@@ -285,9 +286,26 @@ def test_goldenE_network_protocol_12col_layout():
     # - includes "protocol" somewhere in the action segment.
     assert tool["name"].startswith("network_")
     assert "protocol" in tool["name"]
-    # 12-column layout means OSC path is derived from convention.
-    assert tool["internal_osc_path"].startswith("/wfs/network/")
+    # The 12-column tables have no OSC path, and none is made up for them: the
+    # app takes no /wfs/network/<variable>.
+    assert tool["internal_osc_path"] == ""
     assert tool["csv_section"] == "Network"
+
+
+def test_every_domain_that_can_be_asked_for_has_parameters():
+    """mcp_describe_parameters offers a list of domains. One that no parameter has
+    answers with an empty list, which reads as "the app has no such settings"."""
+    header = (REPO_ROOT / "Source/Network/MCP/tools/DescribeParametersTool.h").read_text(encoding="utf-8")
+    offered = set(re.findall(r'domainEnum\.add \("(\w+)"\)', header))
+    tools = json.loads((REPO_ROOT / "Source/Network/MCP/generated_tools.json").read_text(encoding="utf-8"))["tools"]
+    used = {d for t in tools for d in t["domains"]}
+    assert offered and offered <= used, offered - used
+
+
+def test_gradient_maps_are_not_only_for_the_eye():
+    tools = json.loads((REPO_ROOT / "Source/Network/MCP/generated_tools.json").read_text(encoding="utf-8"))["tools"]
+    gradient = [t for t in tools if t["csv_section"] == "Gradient Map"]
+    assert gradient and all(t["domains"] == ["wfs_synthesis"] for t in gradient)
 
 
 # ----------------------------------------------------------------- override / ignore

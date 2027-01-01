@@ -18,6 +18,16 @@ bool isFakeFullScreenMac(void* peerView);
 
 namespace WindowUtils
 {
+    /** Component::centreWithSize, which reads the main display without a check:
+        with none (Linux without a desktop) the window only takes its size. */
+    inline void centreWithSize(juce::Component& window, int width, int height)
+    {
+        if (juce::Desktop::getInstance().getDisplays().getPrimaryDisplay() != nullptr)
+            window.centreWithSize(width, height);
+        else
+            window.setSize(width, height);
+    }
+
     /**
      * macOS full screen that stays on the current Space. Native full screen
      * moves a window to a Space of its own: the operator's other windows and

@@ -1,0 +1,23 @@
+{
+  "#shape": "sr=48000 block=512 blocks=200 in=8 out=16",
+  "gpu-gather/fr-toggle": "710c90ceba01bae3ef685002836ee9df5f93bec6c03b1cfa96b50f38ff5183fc",
+  "gpu-gather/moving": "49584e129354a3903eac78e69fa132f43a39c48f1928500a87a3c607063a5127",
+  "gpu-gather/static": "616eacf635ff19af941bc740d3d0558082e57266a9cc278cd8273b3418548859",
+  "gpu-gather/stereo": "7f3704941b698c2232e9613ec2452733d232e7738a5170246507dd7df8518aa7",
+  "gpu-reverb-fdn/fr-toggle": "8844f4d2fd3227a654b4d1c5eea229b400ebf7db70510a3f11cfe0bc8edd66e7",
+  "gpu-reverb-fdn/moving": "f223ab0450a7c6e757a8e5efed1e7eb38dd7749bc04bb24cea23758281b27590",
+  "gpu-reverb-fdn/static": "c96f2a51b7ec21615d596ecb3ad53af47359ed1635a505a06d1df282a1319d9b",
+  "gpu-reverb-fdn/stereo": "d18e0f237de8fdc8b60d928a91831a771a8cb86cb915cefc560cc3ca99f9618a",
+  "gpu-reverb-ir/fr-toggle": "8f56e50e9bc1a7cf2e09339d58052a9092cf5975d1ea3fe050c48bb0bfcdb8a9",
+  "gpu-reverb-ir/moving": "d9b89b47feed0a77726bd7483167ae0e5bd27b993d5b0a4fc0ec41b116bceea2",
+  "gpu-reverb-ir/static": "1dc292f9d8e50d912902329a110a53fdfa633423b2409be55035168f61fa53ac",
+  "gpu-reverb-ir/stereo": "436c7396427981d36346b92c9564da2ae1ca7635c01a3d768e71bc4f524b9cb5",
+  "gpu-reverb-sdn/fr-toggle": "afa0a8c05faa0b2307a01e7d8a805d4bcfb7d15ddf91c78b927e2b6b4300e52d",
+  "gpu-reverb-sdn/moving": "4630948fb7180f4cccdb972c267f4664df5500705178ce864ce3dc48505cc555",
+  "gpu-reverb-sdn/static": "98dc192669853b6c63360f234c54850f5608401e3cad6c6b2e88771b16905110",
+  "gpu-reverb-sdn/stereo": "0d9cc23eaab0dda0f552a5bea43b1f0514fd92ffe8fb9c36e27ee84578ef7edb",
+  "gpu-scatter/fr-toggle": "f7846a3e53b6855f85cb442816967d7d96475d4372d30132b94e2c79bddddcef",
+  "gpu-scatter/moving": "93fdf79c5ed07dfffc42eaac2bfd1e31ced042686e17f962db5887f55524a10b",
+  "gpu-scatter/static": "616eacf635ff19af941bc740d3d0558082e57266a9cc278cd8273b3418548859",
+  "gpu-scatter/stereo": "9d858d65f5035092419b42b8e480411fdee663d4fc4874e2502bc79a2788c71d"
+}

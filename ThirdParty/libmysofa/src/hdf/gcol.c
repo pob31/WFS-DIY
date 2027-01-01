@@ -136,8 +136,10 @@ for (;;) {
 #endif
 
 void gcolFree(struct GCOL *gcol) {
-  if (gcol) {
-    gcolFree(gcol->next);
+  /* WFS-DIY: one after the other, the list can be long */
+  while (gcol) {
+    struct GCOL *next = gcol->next;
     free(gcol);
+    gcol = next;
   }
 }

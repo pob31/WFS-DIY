@@ -73,6 +73,15 @@ public:
         localAddresses = addresses;
     }
 
+    /** The addresses of the computer whose stream this is: the one the link runs
+        over and the one its controllers use may be two networks. A controller
+        that runs on it is one sender, whichever of them it was seen under. */
+    void setLeaderAddresses (const juce::StringArray& addresses)
+    {
+        const juce::ScopedLock sl (lock);
+        leaderAddresses = addresses;
+    }
+
     /** How long a held datagram is kept: the silence that loses the link,
         and some more. */
     void setKeepMs (int ms) noexcept        { keepMs.store (juce::jmax (1000, ms)); }
@@ -104,9 +113,24 @@ public:
             if (closed.load()
                 && ! passesWhileClosed (static_cast<const char*> (data.getData()), static_cast<int> (data.getSize())))
             {
+                // A controller that sends its cues' messages in bundles: the
+                // command goes by, on its own, the rest is held. (Acted on again
+                // from the ring, it is refused: the seat has just changed.)
+                if (pass)
+                    for (auto& command : commandsIn (static_cast<const char*> (data.getData()), static_cast<int> (data.getSize())))
+                        pass (std::move (command), senderIP, port, transport, senderPort);
+
                 hold (nowMs, std::move (data), std::move (senderIP), port, transport, senderPort);
                 return;
             }
+        }
+        else if (earlyCount.load() > 0)
+        {
+            // Just opened: the copy of something that came by the other
+            // machine's record, and was acted on, can still be on its way
+            const juce::ScopedLock sl (lock);
+            if (wasEarly (nowMs, data, senderOf (senderIP)))
+                return;
         }
 
         if (pass)
@@ -165,6 +189,7 @@ public:
         draining.store (false);
         closed.store (true);
         early.clear();
+        earlyCount.store (0);
     }
 
     /** Begins to open the gate. What was held before `sinceMs` (the clock of
@@ -189,8 +214,7 @@ public:
 
         if (lostSome != nullptr)
             *lostSome = hasForgotten && static_cast<juce::int32> (newestForgottenMs - sinceMs) >= 0;
-        hasForgotten = false;
-        early.clear();
+        hasForgotten = false;       // (`early` stays: those copies may still come, see receiveAt)
 
         // evenWithNoneWaiting: the caller has something of its own to let by
         // first (the stream's records still in their queue), and the gate
@@ -247,7 +271,7 @@ public:
 
     /** What a machine that follows still hears for itself: a tablet's answers
         to its handshake, and the commands that belong to the machine (wire W2).
-        A bundle never passes: none of these is sent in one. */
+        A bundle does not pass; the commands in it do (commandsIn). */
     static bool passesWhileClosed (const char* data, int size) noexcept
     {
         static constexpr const char* exact[] = { "/remote/pong", "/remote/heartbeatAck", "/remote/disconnect" };
@@ -262,6 +286,31 @@ public:
         static constexpr const char prefix[] = "/wfs/pair/";
         const int prefixLength = static_cast<int> (sizeof (prefix)) - 1;
         return size > prefixLength && std::memcmp (data, prefix, static_cast<size_t> (prefixLength)) == 0;
+    }
+
+    /** The messages under /wfs/pair/ of a bundle, as they stand in it. */
+    static std::vector<juce::MemoryBlock> commandsIn (const char* data, int size, int depth = 0)
+    {
+        std::vector<juce::MemoryBlock> found;
+        if (depth > 4 || size < 16 || std::memcmp (data, "#bundle", 8) != 0)
+            return found;
+
+        for (int at = 16; at + 4 <= size;)
+        {
+            const auto length = juce::ByteOrder::bigEndianInt (data + at);
+            at += 4;
+            if (length == 0 || length > static_cast<juce::uint32> (size - at))
+                break;
+            const auto* element = data + at;
+            const int elementSize = static_cast<int> (length);
+            if (elementSize > 10 && std::memcmp (element, "/wfs/pair/", 10) == 0)
+                found.emplace_back (element, static_cast<size_t> (elementSize));
+            else if (*element == '#')
+                for (auto& inner : commandsIn (element, elementSize, depth + 1))
+                    found.push_back (std::move (inner));
+            at += elementSize;
+        }
+        return found;
     }
 
     static constexpr size_t maxHeld = 8192;                     // datagrams
@@ -300,7 +349,9 @@ private:
     // Under the lock. Who sent it, for telling copies from records: see setLocalAddresses
     juce::String senderOf (const juce::String& senderIP) const
     {
-        return senderIP.startsWith ("127.") || localAddresses.contains (senderIP) ? juce::String ("127.0.0.1") : senderIP;
+        if (senderIP.startsWith ("127.") || localAddresses.contains (senderIP))
+            return "127.0.0.1";
+        return leaderAddresses.contains (senderIP) ? leaderAddresses[0] : senderIP;
     }
 
     // Under the lock: everything in the ring from that sender
@@ -346,6 +397,7 @@ private:
                                        || static_cast<juce::int32> (nowMs - early.front().ms) > earlyKeepMs))
                 early.pop_front();
             early.push_back ({ hashOf (bytes, numBytes, senderIP), nowMs });
+            earlyCount.store (static_cast<int> (early.size()));
             return;
         }
 
@@ -372,6 +424,31 @@ private:
     }
 
     // Under the lock
+    /** Whether this is the copy of a record that came before it. Under the lock. */
+    bool wasEarly (juce::uint32 nowMs, const juce::MemoryBlock& data, const juce::String& sender)
+    {
+        while (! early.empty() && static_cast<juce::int32> (nowMs - early.front().ms) > earlyKeepMs)
+            early.pop_front();
+
+        bool was = false;
+        if (! early.empty())
+        {
+            const auto h = hashOf (data.getData(), data.getSize(), sender);
+            for (auto it = early.begin(); it != early.end(); ++it)
+                if (it->hash == h)
+                {
+                    early.erase (it);
+                    ++confirmedTotal;
+                    if (closed.load() && ! draining.load())
+                        forgetAllFrom (sender);
+                    was = true;
+                    break;
+                }
+        }
+        earlyCount.store (static_cast<int> (early.size()));
+        return was;
+    }
+
     void hold (juce::uint32 nowMs, juce::MemoryBlock data, juce::String senderIP, int port,
                ConnectionMode transport, int senderPort)
     {
@@ -379,23 +456,8 @@ private:
 
         // Already brought by the stream, a moment ago? Then what that sender
         // sent before it goes too, as when the record finds its copy here.
-        if (! early.empty())
-        {
-            while (! early.empty() && static_cast<juce::int32> (nowMs - early.front().ms) > earlyKeepMs)
-                early.pop_front();
-
-            const auto h = hashOf (data.getData(), data.getSize(), sender);
-            for (auto it = early.begin(); it != early.end(); ++it)
-            {
-                if (it->hash == h)
-                {
-                    early.erase (it);
-                    ++confirmedTotal;
-                    forgetAllFrom (sender);
-                    return;
-                }
-            }
-        }
+        if (wasEarly (nowMs, data, sender))
+            return;
 
         // The oldest go: too old to be asked for, or more than the ring takes.
         // Not by age once the gate is opening: what is left waits to go by.
@@ -445,6 +507,7 @@ private:
     std::atomic<bool> draining { false };
     std::atomic<int> keepMs { 3000 };
     juce::StringArray localAddresses;       // under the lock, as the ring
+    juce::StringArray leaderAddresses;
     bool hasForgotten = false;
     juce::uint32 newestForgottenMs = 0;     // when the newest one that went had arrived
 
@@ -457,6 +520,7 @@ private:
     static constexpr size_t maxEarly = 512;
     static constexpr juce::int32 earlyKeepMs = 300;
     std::deque<Early> early;
+    std::atomic<int> earlyCount { 0 };
 
     std::atomic<juce::uint64> heldTotal { 0 }, replayedTotal { 0 }, forgottenTotal { 0 }, confirmedTotal { 0 };
 

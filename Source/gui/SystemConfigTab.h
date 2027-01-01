@@ -6,6 +6,7 @@
 #include "TypedTextField.h"
 #include "../Accessibility/TTSManager.h"
 #include "../Localization/LocalizationManager.h"
+#include "../Helpers/ExportFile.h"
 #include "StatusBar.h"
 #include "ColorScheme.h"
 #include "ColorUtilities.h"
@@ -22,11 +23,14 @@
 #include "../../spatcore/controllers/lightpad/LightpadTypes.h"
 #include "HelpCard.h"
 #include "InputChannelListEditor.h"
+#include "StoreGuard.h"
+#include "ShowFilesCopy.h"
 #include "ChannelOrderListEditor.h"
 #include "ChannelIdentityGate.h"
 #include "../Parameters/InputChannelDescription.h"
 #include "LightpadArrangementOverlay.h"
 #include "RefreshableComboBox.h"
+#include "MessageBoxes.h"
 #if WFS_GPU_NATIVE
  #include "../../spatcore/gpu/GpuDeviceManager.h"
 #endif
@@ -2976,7 +2980,7 @@ private:
                     .withButton(juce::MessageBoxButtonOptions(LOC("common.cancel"), 0).withRole(juce::MessageBoxButtonRole::cancel))
                     .withAssociatedComponent(this);
 
-                juce::AlertWindow::showAsync(options,
+                MessageBoxes::showAsync(options,
                     [this, apply, currentMono, currentStereo](int result) {
                     isShowingChannelReductionDialog = false;
                     if (result == 1)  // Reduce pressed
@@ -3021,7 +3025,7 @@ private:
                     .withButton(juce::MessageBoxButtonOptions(LOC("common.cancel"), 0).withRole(juce::MessageBoxButtonRole::cancel))
                     .withAssociatedComponent(this);
 
-                juce::AlertWindow::showAsync(options, [this, newOutputs, currentOutputs](int result) {
+                MessageBoxes::showAsync(options, [this, newOutputs, currentOutputs](int result) {
                     isShowingChannelReductionDialog = false;
                     if (result == 1)  // Reduce pressed
                     {
@@ -3068,7 +3072,7 @@ private:
                     .withButton(juce::MessageBoxButtonOptions(LOC("common.cancel"), 0).withRole(juce::MessageBoxButtonRole::cancel))
                     .withAssociatedComponent(this);
 
-                juce::AlertWindow::showAsync(options, [this, newReverbs, currentReverbs](int result) {
+                MessageBoxes::showAsync(options, [this, newReverbs, currentReverbs](int result) {
                     isShowingChannelReductionDialog = false;
                     if (result == 1)  // Reduce pressed
                     {
@@ -3120,7 +3124,7 @@ private:
                     .withButton(juce::MessageBoxButtonOptions(LOC("common.cancel"), 0).withRole(juce::MessageBoxButtonRole::cancel))
                     .withAssociatedComponent(this);
 
-                juce::AlertWindow::showAsync(options, [this, newEffects, currentEffects](int result) {
+                MessageBoxes::showAsync(options, [this, newEffects, currentEffects](int result) {
                     isShowingChannelReductionDialog = false;
                     if (result == 1)
                     {
@@ -4522,14 +4526,19 @@ public:
         chooser->launchAsync(chooserFlags, [this, chooser](const juce::FileChooser& fc)
         {
             auto result = fc.getResult();
-            if (result.exists() && result.isDirectory())
-            {
-                projectFolder = result;
-                parameters.setConfigParam("ProjectFolder", projectFolder.getFullPathName());
-                parameters.getFileManager().setProjectFolder(projectFolder);
-                parameters.getFileManager().createProjectFolderStructure();
-                AppSettings::setLastFolder ("lastProjectFolder", projectFolder);
-            }
+            if (! result.isDirectory())
+                return;
+
+            ShowFilesCopy::offer (*this, parameters.getFileManager(), result,
+                                  [this, result]
+                                  {
+                                      projectFolder = result;
+                                      parameters.setConfigParam("ProjectFolder", projectFolder.getFullPathName());
+                                      parameters.getFileManager().setProjectFolder(projectFolder);
+                                      parameters.getFileManager().createProjectFolderStructure();
+                                      AppSettings::setLastFolder ("lastProjectFolder", projectFolder);
+                                  },
+                                  [this] (const juce::String& message) { showStatusMessage (message, 6000); });
         });
     }
 
@@ -4544,10 +4553,13 @@ public:
         }
 
         // Backup is created automatically by file manager before overwrite
-        if (fileManager.saveCompleteConfig())
-            showStatusMessage(LOC("systemConfig.messages.configSaved"));
-        else
-            showStatusMessage(LocalizationManager::getInstance().get("systemConfig.messages.error", {{"error", fileManager.getLastError()}}));
+        StoreGuard::storeOrAsk (*this, fileManager, [this, &fileManager]
+        {
+            if (fileManager.saveCompleteConfig())
+                showStatusMessage(LOC("systemConfig.messages.configSaved"));
+            else
+                showStatusMessage(LocalizationManager::getInstance().get("systemConfig.messages.error", {{"error", fileManager.getLastError()}}));
+        });
     }
 
     /** The identity gate's view of this tab. Every lambda goes through a
@@ -4603,7 +4615,9 @@ public:
                 safe->parameters.getDirtyTracker().beginSuppression();
                 bool success = fm.loadCompleteConfig();
 
-                if (success)
+                if (success && fm.getLoadNotes().isNotEmpty())
+                    safe->showStatusMessage(fm.getLoadNotes());
+                else if (success)
                     safe->showStatusMessage(LOC("systemConfig.messages.configLoaded"));
                 else
                     safe->showStatusMessage(LocalizationManager::getInstance().get("systemConfig.messages.partialLoad", {{"error", fm.getLastError()}}));
@@ -4634,23 +4648,30 @@ public:
             showStatusMessage(LOC("systemConfig.messages.noBackupFilesFound"));
             return;
         }
-        const auto newest = backups[0];
-        if (! fileManager.isBackupReadable (newest))
+        const int index = fileManager.newestReadableBackup();
+        if (index < 0)
         {
             showStatusMessage(LocalizationManager::getInstance().get("systemConfig.messages.error", {{"error", fileManager.getLastError()}}));
             return;
         }
 
-        ChannelIdentityGate::confirmThenLoadProject (makeChannelIdentityContext(), newest.system, newest.inputs,
-            [safe = juce::Component::SafePointer<SystemConfigTab> (this)]
+        const auto taken = backups[index];
+        if (index > 0)
+            WFSLogger::getInstance().logWarning ("Reload from backup: " + backups[0].system.getFileName()
+                                                 + " and its set cannot be read, " + taken.system.getFileName() + " is the newest that can");
+
+        ChannelIdentityGate::confirmThenLoadProject (makeChannelIdentityContext(), taken.system, taken.inputs,
+            [safe = juce::Component::SafePointer<SystemConfigTab> (this), index, time = WFSFileManager::describeBackupTime (taken)]
             {
                 if (safe == nullptr) return;
                 auto& fm = safe->parameters.getFileManager();
 
                 safe->parameters.getDirtyTracker().beginSuppression();
-                bool success = fm.loadCompleteConfigBackup(0);
+                bool success = fm.loadCompleteConfigBackup(index);
 
-                if (success)
+                if (success && index > 0)
+                    safe->showStatusMessage(LOC("systemConfig.messages.configLoadedFromOlderBackup").replace("{time}", time));
+                else if (success)
                     safe->showStatusMessage(LOC("systemConfig.messages.configLoadedFromBackup"));
                 else
                     safe->showStatusMessage(LocalizationManager::getInstance().get("systemConfig.messages.partialLoadFromBackup", {{"error", fm.getLastError()}}));
@@ -4675,10 +4696,15 @@ public:
         }
 
         // Backup is created automatically by file manager before overwrite
-        if (fileManager.saveSystemConfig())
-            showStatusMessage(LOC("systemConfig.messages.systemConfigSaved"));
-        else
-            showStatusMessage(LocalizationManager::getInstance().get("systemConfig.messages.error", {{"error", fileManager.getLastError()}}));
+        StoreGuard::storeOrAsk (*this, fileManager, [this, &fileManager]
+        {
+            if (! fileManager.saveSystemConfig())
+                showStatusMessage(LocalizationManager::getInstance().get("systemConfig.messages.error", {{"error", fileManager.getLastError()}}));
+            else if (fileManager.didLastStoreKeepFileLists())
+                showStatusMessage(LOC("systemConfig.messages.systemConfigSavedWithoutList"));
+            else
+                showStatusMessage(LOC("systemConfig.messages.systemConfigSaved"));
+        });
     }
 
     void reloadSystemConfiguration()
@@ -4799,23 +4825,20 @@ public:
         auto chooser = std::make_shared<juce::FileChooser>(LOC("systemConfig.dialogs.exportSystemConfig"),
             AppSettings::getLastFolder("lastXmlFolder"),
             "*.xml");
-        auto chooserFlags = juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::canSelectFiles;
-
-        chooser->launchAsync(chooserFlags, [this, chooser](const juce::FileChooser& fc)
+        chooser->launchAsync(exportChooserFlags, [this, chooser](const juce::FileChooser& fc)
         {
             auto result = fc.getResult();
             if (result != juce::File())
             {
-                // Add .xml extension if not present
-                if (!result.hasFileExtension(".xml"))
-                    result = result.withFileExtension(".xml");
-
-                AppSettings::setLastFolder("lastXmlFolder", result.getParentDirectory());
-                auto& fileManager = parameters.getFileManager();
-                if (fileManager.exportSystemConfig(result))
-                    showStatusMessage(LOC("systemConfig.messages.systemConfigExported"));
-                else
-                    showStatusMessage(LocalizationManager::getInstance().get("systemConfig.messages.error", {{"error", fileManager.getLastError()}}));
+                exportAsXml(result, this, [this](const juce::File& file)
+                {
+                    AppSettings::setLastFolder("lastXmlFolder", file.getParentDirectory());
+                    auto& fileManager = parameters.getFileManager();
+                    if (fileManager.exportSystemConfig(file))
+                        showStatusMessage(LOC("systemConfig.messages.systemConfigExported"));
+                    else
+                        showStatusMessage(LocalizationManager::getInstance().get("systemConfig.messages.error", {{"error", fileManager.getLastError()}}));
+                });
             }
         });
     }

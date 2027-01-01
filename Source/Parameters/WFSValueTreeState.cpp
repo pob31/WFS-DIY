@@ -4000,10 +4000,13 @@ juce::ValueTree WFSValueTreeState::buildInputChannelInventory() const
     return inventory;
 }
 
-void WFSValueTreeState::applyInputChannelInventory (const juce::ValueTree& inventory)
+void WFSValueTreeState::applyInputChannelInventory (const juce::ValueTree& inventory, bool rowsStay)
 {
     if (! inventory.isValid())
         return;
+
+    if (rowsStay)
+        normalizeInputPatchRows();   // a row per input, or the rows below would go with the wrong one
 
     // Parse first, act second: a malformed entry must not leave the list
     // half-reconciled. First occurrence of a number wins — a file listing one
@@ -4103,8 +4106,12 @@ void WFSValueTreeState::applyInputChannelInventory (const juce::ValueTree& inven
     // that one drags the patch row with it, which is right for a user drag but
     // wrong here — the rows are about to be overwritten wholesale by the file's
     // own patchData, and moving them first would shuffle rows that are already
-    // in the file's order. Resolve the source slot against the live tree on
-    // every iteration, since earlier moves shift the ones after them.
+    // in the file's order. Not so when that patch is left out (`rowsStay`: a
+    // backup processor that keeps its own): there each row goes with its input.
+    // Resolve the source slot against the live tree on every iteration, since
+    // earlier moves shift the ones after them.
+    if (rowsStay)
+        normalizeInputPatchRows();
     auto inputs = getInputsState();
     int target = 0;
     for (const auto& e : wanted)
@@ -4114,7 +4121,11 @@ void WFSValueTreeState::applyInputChannelInventory (const juce::ValueTree& inven
             continue;   // creation failed above; already logged
 
         if (from != target)
+        {
             inputs.moveChild (from, target, nullptr);
+            if (rowsStay)
+                moveInputPatchRow (from, target);
+        }
         ++target;
     }
 
@@ -4508,6 +4519,33 @@ void WFSValueTreeState::normalizeInputPatchRows()
         rowsArr = juce::StringArray::fromTokens (
             patch.getProperty (patchData).toString(), ";", "");
     }
+}
+
+void WFSValueTreeState::patchInputWhereFree (int slot, const std::vector<int>& hardwareInputs)
+{
+    auto patch = getAudioPatchState().getChildWithName (InputPatch);
+    auto rowsArr = juce::StringArray::fromTokens (patch.getProperty (patchData).toString(), ";", "");
+    if (! patch.isValid() || ! juce::isPositiveAndBelow (slot, rowsArr.size())
+        || static_cast<int> (hardwareInputs.size()) != (isInputChannelStereo (slot) ? 2 : 1))
+        return;
+
+    int highest = 0;
+    for (const int hardware : hardwareInputs)
+    {
+        if (hardware < 1 || hardware > maxHardwarePatchChannels)
+            return;
+        highest = juce::jmax (highest, hardware);
+        for (int r = 0; r < rowsArr.size(); ++r)
+            if (r != slot && juce::StringArray::fromTokens (rowsArr[r], ",", "")[hardware - 1].getIntValue() != 0)
+                return;
+    }
+
+    juce::StringArray cells;
+    for (int c = 0; c < juce::jmax (highest, static_cast<int> (patch.getProperty (cols, 64))); ++c)
+        cells.add (std::find (hardwareInputs.begin(), hardwareInputs.end(), c + 1) != hardwareInputs.end() ? "1" : "0");
+    rowsArr.set (slot, cells.joinIntoString (","));
+    patch.setProperty (patchData, rowsArr.joinIntoString (";"), nullptr);
+    recomputePatchCols();
 }
 
 void WFSValueTreeState::compactInputPatchToDisplayOrder()
@@ -4939,7 +4977,7 @@ void WFSValueTreeState::normalizeOutputPatchRows()
         rowsArr.removeRange (total, rowsArr.size() - total);
     else
         OutputAutoPatch::growRows (rowsArr, total, static_cast<int> (patch.getProperty (cols, maxOutputChannels)),
-                                   getBinauralOutputChannel());
+                                   getBinauralOutputChannel(), static_cast<int> (patch.getProperty (activeHardwareOutputs, 0)));
 
     patch.setProperty (patchData, rowsArr.joinIntoString (";"), nullptr);
     patch.setProperty (rows, total, nullptr);

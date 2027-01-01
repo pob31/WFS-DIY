@@ -8,6 +8,7 @@
   "common": {
     "ok": "OK",
     "importFailed": "Não foi possível copiar {file} para a pasta do projeto.",
+    "replaceFile": "Já existe um ficheiro com o nome {file} nesta pasta. Substituí-lo?",
     "cancel": "Cancelar",
     "channelDescription": "#{number} “{name}” ({type})",
     "channelDescriptionUnnamed": "#{number} ({type})",
@@ -166,6 +167,7 @@
       "systemConfigLoaded": "Configuração do sistema carregada.",
       "systemConfigFileNotFound": "Ficheiro de configuração do sistema não encontrado.",
       "configLoadedFromBackup": "Configuração carregada do backup.",
+      "configLoadedFromOlderBackup": "O backup mais recente não pode ser lido. Foi carregado o de {time}.",
       "systemConfigLoadedFromBackup": "Configuração do sistema carregada do backup.",
       "noBackupFilesFound": "Nenhum ficheiro de backup encontrado.",
       "systemConfigImported": "Configuração do sistema importada.",
@@ -181,9 +183,27 @@
       "logsExportFailed": "Falha ao exportar logs",
       "logDirNotFound": "Pasta de logs não encontrada",
       "systemInfoCopied": "Informações do sistema copiadas para a área de transferência",
-      "selectLogExportFolder": "Selecionar destino para exportação de logs"
+      "selectLogExportFolder": "Selecionar destino para exportação de logs",
+      "systemConfigSavedWithoutList": "Configuração do sistema guardada, sem os canais adicionados ou eliminados desde a última vez: Store Complete Configuration guarda-os.",
+      "sofaNotUsable": "O ficheiro SOFA não pode ser usado, os auscultadores continuam com o conjunto que tinham. {status}",
+      "sofaShortened": "Ficheiro SOFA carregado, encurtado. {status}",
+      "copyingShowFiles": "A copiar {count} ficheiros para a nova pasta. O espetáculo fica na atual até eles lá estarem.",
+      "showFilesCopied": "{count} ficheiros copiados, a pasta do projeto mudou. Store Complete Configuration escreve o espetáculo nela.",
+      "showFilesNotCopied": "Não foi possível copiar {count} ficheiros, entre eles {file}. A pasta do projeto não mudou.",
+      "noRoomForShowFiles": "Não há espaço suficiente para os ficheiros do espetáculo. A pasta do projeto não mudou."
     },
     "dialogs": {
+      "storeOverUnopened": {
+        "title": "Substituir o espetáculo desta pasta?",
+        "message": "Esta pasta contém um espetáculo que não foi aberto desde que a aplicação arrancou:\n{folder}\n\nGuardar agora substitui-o pelo que está no ecrã. Para trabalhar nesse espetáculo, cancele e use primeiro Reload Complete Configuration.\n\nOs ficheiros substituídos ficam nas cópias de segurança da pasta.",
+        "replace": "Substituí-lo"
+      },
+      "copyShowFiles": {
+        "title": "Copiar também os ficheiros do espetáculo?",
+        "message": "O espetáculo usa ficheiros guardados na sua pasta do projeto: respostas a impulso, amostras, ficheiros SOFA e snapshots. A nova pasta não tem nenhum deles.\n\n{count} ficheiros, {size}, em:\n{from}\n\nSem eles, a reverberação por convolução fica muda logo que a pasta muda, e as amostras e os snapshots não são encontrados.",
+        "copy": "Copiá-los",
+        "leave": "Deixá-los"
+      },
       "reduceInputChannels": {
         "title": "Reduzir Input Channels?",
         "messageList": "Os últimos canais desse tipo na ordem de exibição serão removidos, com as suas definições:\n\n{rows}\n\nQuando a sessão está em uso, os seus números são retirados e os restantes canais mantêm os seus, para que o patch, os snapshots e os cues continuem válidos.\n\nIsto não pode ser anulado e apaga o histórico de anular de todos os separadores.",
@@ -210,7 +230,7 @@
         "noIdentityKeep": "nenhum canal é acrescentado ou removido",
         "noIdentityShort": "{file} não contém uma lista de canais para adotar (versão anterior).",
         "pairMismatch": "system.xml e inputs.xml deste projeto discordam sobre a lista de canais. system.xml decide números, tipos e patch; inputs.xml decide depois definições, tipos e ordem:",
-        "pairAdvice": "Isto acontece quando um dos dois foi guardado sozinho. Cancele e guarde uma vez a configuração completa para os voltar a alinhar.",
+        "pairAdvice": "Isto acontece quando um dos dois foi guardado isoladamente. Escolha «Carregar mesmo assim», verifique os canais e depois guarde a configuração completa para os pôr de novo em sintonia. Não guarde antes de o espetáculo estar carregado: isso substituía-o.",
         "notUndoable": "Nada disto pode ser anulado, e o histórico de anular de todos os separadores é apagado.",
         "takeNumbers": "Adotar os números do ficheiro",
         "takeNumbersHw": "Adotar os números do ficheiro (por entrada de hardware)",
@@ -223,7 +243,8 @@
         "conflictOnly": "As listas estão em conflito, nada pode ser adotado com segurança. Carregar este ficheiro faria o seguinte:",
         "fixed": "A lista de canais coincide agora com {file}.",
         "fixFailed": "Não foi possível reconciliar a lista de canais: {error}",
-        "stillDiffers": "A lista de canais ainda difere de {file} após a reconciliação; carregamento cancelado."
+        "stillDiffers": "A lista de canais ainda difere de {file} após a reconciliação; carregamento cancelado.",
+        "lineAddedFromFile": "  #{number} ({type}) volta com as definições do ficheiro"
       },
       "reduceOutputChannels": {
         "title": "Reduzir Output Channels?",
@@ -345,6 +366,14 @@
     }
   },
   "audioPatch": {
+    "deviceLost": {
+      "silent": "{device} desapareceu. A saída fica em silêncio até voltar; {substitute} tomou o seu lugar.",
+      "nothing": "{device} desapareceu e nenhuma outra saída está aberta. O som volta com ele.",
+      "playingOn": "{device} desapareceu. O espetáculo toca em {substitute} até voltar.",
+      "playOn": "Tocar aqui",
+      "back": "{device} voltou.",
+      "startWaits": "O processamento está ligado, mas nenhum dispositivo de áudio está aberto. Arranca quando se abrir um."
+    },
     "deviceSettings": {
       "midiTooltip": "Apenas recuperação de snapshots. Esta porta é aberta só como entrada e não serve para mais nada: o WFS-DIY não lhe envia MIDI, e as únicas mensagens a que reage são as note-on que recuperam um snapshot (entradas e efeitos). Atribua um canal e uma nota a um snapshot na janela Edit Scope do separador Inputs ou Effects; uma mensagem note-on com velocidade superior a 64 recupera-o."
     },
@@ -859,7 +888,8 @@
       "reverbShimmerAmount": "Que parte da cauda é transposta em altura (0 - 100 %)."
     },
     "sends": {
-      "hint": "Clique numa célula para ligar/cortar um envio; arraste para cima ou para baixo para definir o seu nível (Shift = fino), ou clique com o botão direito para o escrever em dB. Linhas: todas as entradas e depois todos os retornos de efeito. Colunas: todos os efeitos. A diagonal tracejada é um efeito a alimentar-se a si próprio, o que é recusado."
+      "hint": "Clique numa célula para ligar/cortar um envio; arraste para cima ou para baixo para definir o seu nível (Shift = fino), ou clique com o botão direito para o escrever em dB. Com as setas do teclado: Enter ou Espaço liga ou corta, + e - mudam o nível. Linhas: todas as entradas e depois todos os retornos de efeito. Colunas: todos os efeitos. A diagonal tracejada é um efeito a alimentar-se a si próprio, o que é recusado.",
+      "fieldClosed": "Os canais da matriz mudaram: o nível que estava a ser escrito não foi aplicado."
     },
     "chain": {
       "unlinked": "Sem ligação: esta cadeia pertence apenas a este canal.",
@@ -978,7 +1008,8 @@
       "trackingDisabled": "Rastreamento desativado para Entrada {channel}",
       "trackingSwitched": "Rastreamento mudou de Entrada {from} para Entrada {to}",
       "clusterEditRelative": "Edição com Shift: alteração relativa aplicada a {count} outra(s) entrada(s) do Cluster {cluster}",
-      "clusterEditAbsolute": "Edição com Ctrl+Shift: valor copiado para {count} outra(s) entrada(s) do Cluster {cluster}"
+      "clusterEditAbsolute": "Edição com Ctrl+Shift: valor copiado para {count} outra(s) entrada(s) do Cluster {cluster}",
+      "scopeWindowClosed": "Os canais ou a pasta do projeto mudaram: a janela de âmbito do snapshot foi fechada e nada dela foi guardado."
     },
     "help": {
       "effectSendLevel": "Nível do envio desta entrada para o efeito (-92 a 0 dB). Arraste o fader, ou clique no valor para o escrever; a roda ajusta com precisão.",
@@ -1161,6 +1192,12 @@
     "warning": "As alterações serão aplicadas a TODAS as entradas"
   },
   "fileManager": {
+    "warnings": {
+      "noShowAt": "Nenhum espetáculo aberto: não há nenhum em {path}",
+      "noLastShow": "Nenhum espetáculo aberto: não há um último espetáculo para abrir.",
+      "listsDiffer": "system.xml e {file} têm listas de canais diferentes ({channels}). O espetáculo tem-nos todos: verifique o patch de hardware e depois guarde a configuração completa.",
+      "notOpened": "(não aberto)"
+    },
     "dialogs": {
       "selectProjectFolder": "Selecionar pasta de projeto"
     },
@@ -1203,6 +1240,9 @@
     }
   },
   "sampler": {
+    "messages": {
+      "previewNotHeard": "Não se ouviria nada: inicie primeiro o processamento ou o renderizador binaural."
+    },
     "placeholder": "Sampler — em breve",
     "exportFailed": "Não foi possível escrever a configuração do sampler em {path}.",
     "importFailed": "Não foi possível copiar {file} para a pasta samples do projeto.",
@@ -1381,7 +1421,7 @@
     },
     "mcp": {
       "title": "AI / MCP Server",
-      "body": "Servidor IA / MCP\n\nO MCP Server permite a um assistente de IA (Claude Desktop, Claude Code, ChatGPT com conetores personalizados) ler e escrever os parâmetros desta sessão WFS-DIY através de uma ligação de rede local.\n\nO que a IA pode fazer:\n• Ler o estado em direto: número de canais, nomes, posições, atenuações, EQ, snapshots, clusters, toda a superfície de parâmetros.\n• Mover fontes, renomear canais, definir atribuições de clusters, ajustar a disposição de arrays, posicionar saídas e reverberações.\n• Executar fluxos guiados (assistentes de afinação do sistema, resolução de problemas de localização, gestão de snapshots) através de modelos de prompt preparados.\n\nControlos do operador nesta linha:\n• IA: ON / OFF — interruptor principal. Quando OFF, cada chamada IA é recusada; quando ON, a IA opera segundo as regras abaixo.\n• Ações IA críticas: bloqueadas / PERMITIDAS — as ações destrutivas (eliminar snapshots, repor DSP, alterar o número de canais) estão bloqueadas por defeito. Clicar para as permitir durante 10 minutos; o preenchimento vermelho esvazia ao expirar a janela, depois bloqueia automaticamente.\n• Abrir Histórico IA — cronologia rolável de cada alteração recente da IA com anular/refazer por linha.\n• O botão URL MCP copia o URL do servidor para a área de transferência para clientes IA que aceitem um URL diretamente.\n\nVigilância do operador:\n• Cada ação IA é registada com etiquetas de origem. A janela Histórico IA mostra a cronologia completa; o × por linha reverte uma ação com as suas dependências.\n• Se ajustar manualmente um parâmetro que a IA acabou de mover, a IA é notificada e não retentará às cegas. Tem sempre a última palavra.\n• Os atalhos Cmd/Ctrl+Alt+Z e Cmd/Ctrl+Alt+Y anulam e refazem a última alteração da IA sem afetar as suas edições manuais (que usam Ctrl+Z normal).\n\nPara adicionar este servidor ao Claude Desktop:\n  1. Abrir Definições → Programador → Editar configuração.\n  2. Colar o trecho JSON abaixo em claude_desktop_config.json (fundir no bloco mcpServers existente, se já tiver um).\n  3. Reiniciar o Claude Desktop. O servidor aparece como 'wfs-diy' no menu de ferramentas.\n\nPara adicionar ao Claude Code, executar:\n  claude mcp add wfs-diy <url> -t http\n\nO URL muda se mudar de Network Interface ou se o servidor recorrer a uma porta diferente. O botão URL nesta linha reflete sempre o URL em direto.",
+      "body": "Servidor IA / MCP\n\nO MCP Server permite a um assistente de IA (Claude Desktop, Claude Code, ChatGPT com conetores personalizados) ler e escrever os parâmetros desta sessão WFS-DIY através de uma ligação de rede local.\n\nO que a IA pode fazer:\n• Ler o estado em direto: número de canais, nomes, posições, atenuações, EQ, snapshots, clusters, toda a superfície de parâmetros.\n• Mover fontes, renomear canais, definir atribuições de clusters, ajustar a disposição de arrays, posicionar saídas e reverberações.\n• Executar fluxos guiados (assistentes de afinação do sistema, resolução de problemas de localização, gestão de snapshots) através de modelos de prompt preparados.\n\nControlos do operador nesta linha:\n• IA: ON / OFF — interruptor principal. Quando OFF, cada chamada IA é recusada; quando ON, a IA opera segundo as regras abaixo.\n• Ações IA críticas: bloqueadas / PERMITIDAS — as ações destrutivas (eliminar snapshots, repor DSP, alterar o número de canais) estão bloqueadas por defeito. Clicar para as permitir durante 5 minutos; o preenchimento vermelho esvazia ao expirar a janela, depois bloqueia automaticamente.\n• Abrir Histórico IA — cronologia rolável de cada alteração recente da IA com anular/refazer por linha.\n• O botão URL MCP copia o URL do servidor para a área de transferência para clientes IA que aceitem um URL diretamente.\n\nVigilância do operador:\n• Cada ação IA é registada com etiquetas de origem. A janela Histórico IA mostra a cronologia completa; o × por linha reverte uma ação com as suas dependências.\n• Se ajustar manualmente um parâmetro que a IA acabou de mover, a IA é notificada e não retentará às cegas. Tem sempre a última palavra.\n• Os atalhos Cmd/Ctrl+Alt+Z e Cmd/Ctrl+Alt+Y anulam e refazem a última alteração da IA sem afetar as suas edições manuais (que usam Ctrl+Z normal).\n\nPara adicionar este servidor ao Claude Desktop:\n  1. Abrir Definições → Programador → Editar configuração.\n  2. Colar o trecho JSON abaixo em claude_desktop_config.json (fundir no bloco mcpServers existente, se já tiver um).\n  3. Reiniciar o Claude Desktop. O servidor aparece como 'wfs-diy' no menu de ferramentas.\n\nPara adicionar ao Claude Code, executar:\n  claude mcp add wfs-diy <url> -t http\n\nO URL muda se mudar de Network Interface ou se o servidor recorrer a uma porta diferente. O botão URL nesta linha reflete sempre o URL em direto.",
       "copyButton": "Copiar configuração",
       "copyConfirm": "Configuração MCP JSON copiada para a área de transferência"
     },
@@ -1481,7 +1521,8 @@
       "version": "O outro computador usa outra versão da ligação. Instale a mesma versão do WFS-DIY nos dois.",
       "noPeer": "O computador Backup precisa do endereço do computador Main.",
       "peerStalled": "O outro computador está presente mas não reage.",
-      "differs": "Os dois computadores não têm o mesmo espetáculo: {what}"
+      "differs": "Os dois computadores não têm o mesmo espetáculo: {what}",
+      "cannotListen": "Outro programa ocupa a porta TCP da ligação: o computador de reserva não consegue chegar a este. Escolha outra porta nos dois."
     },
     "help": {
       "role": "A função deste computador num par de processadores. O computador Main envia; o computador Backup segue-o e assume quando ele se cala. Guardada neste computador, nunca no espetáculo.",
@@ -1499,7 +1540,11 @@
     "messages": {
       "exportHeld": "Não enviado: este computador não é o que envia. Faça-o no outro computador.",
       "heldElsewhere": "Em uso no outro computador: solte-o lá primeiro.",
-      "exportAsked": "Pedido ao computador que envia, que é quem escreve o cue."
+      "exportAsked": "Pedido ao computador que envia, que é quem escreve o cue.",
+      "notAnAddress": "Não é um endereço IP: {address}. São precisos quatro números, como em 192.168.1.20. Nada foi alterado.",
+      "recallAsked": "Snapshot {name}: pedido ao computador que envia, que o recupera para os dois.",
+      "shapeElsewhere": "Este computador segue o outro: os canais, as formas, os sets do sampler e os destinos de rede são adicionados, movidos ou removidos no outro. Volta a ficar como estava.",
+      "importElsewhere": "Este computador segue o outro: importe o ficheiro no outro. Os ficheiros não são enviados entre os dois."
     }
   }
 }

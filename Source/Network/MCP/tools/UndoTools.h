@@ -69,6 +69,15 @@ namespace detail
             obj->setProperty ("before_applied",       MCPValue::payloadToClient (state, outcome.beforeApplied));
             obj->setProperty ("after_applied",        MCPValue::payloadToClient (state, outcome.afterApplied));
             obj->setProperty ("records_affected",     outcome.recordsAffected);
+            if (! outcome.steppedOver.isEmpty())
+            {
+                juce::Array<juce::var> names;
+                for (const auto& name : outcome.steppedOver)
+                    names.add (name);
+                obj->setProperty ("stepped_over", juce::var (names));
+                obj->setProperty ("note", "Newer changes that cannot be undone are still in place (stepped_over): "
+                                          "tell the operator, who may have meant one of those.");
+            }
             return ToolResult::ok (juce::var (obj.release()));
         }
 
@@ -119,7 +128,10 @@ inline ToolDescriptor describeUndo (MCPUndoEngine& engine)
     ToolDescriptor d;
     d.name        = "mcp_undo_last_ai_change";
     d.description = "Undo a previous AI-initiated state change. With no arguments, "
-                    "reverses only the most recent state-modifying tool call. With "
+                    "reverses only the most recent change that can be undone; newer ones "
+                    "that cannot (undoable: false in the history, such as a save, a shift of "
+                    "channels, or a change to an output that was deleted since) stay and are "
+                    "named in the reply's `stepped_over`. With "
                     "`record_index`, performs targeted undo: reverses the record at "
                     "that index AND any later records whose affected_groups intersect, "
                     "as a single batch. Read-only tool calls do NOT generate undo "
@@ -138,10 +150,16 @@ inline ToolDescriptor describeUndo (MCPUndoEngine& engine)
         if (args.isObject())
         {
             auto* obj = args.getDynamicObject();
-            if (obj != nullptr && obj->hasProperty ("record_index"))
+            // null is "not given"; anything else has to be an index, or the
+            // oldest change there is, index 0, would go back
+            if (obj != nullptr && ! Args::missing (*obj, "record_index"))
             {
-                const int idx = static_cast<int> (obj->getProperty ("record_index"));
-                return detail::toolResultFromUndo (engine.getState(), engine.undoByIndex (idx));
+                juce::String code, message;
+                const auto idx = Args::wholeNumber (obj->getProperty ("record_index"), "record_index", 0,
+                                                    std::numeric_limits<int>::max(), code, message);
+                if (! idx.has_value())
+                    return ToolResult::error (code, message);
+                return detail::toolResultFromUndo (engine.getState(), engine.undoByIndex (*idx));
             }
         }
         return detail::toolResultFromUndo (engine.getState(), engine.undoLast());
@@ -243,9 +261,15 @@ inline ToolDescriptor describeGetHistory (WFSValueTreeState& state, MCPChangeRec
             auto* obj = args.getDynamicObject();
             if (obj != nullptr)
             {
-                if (obj->hasProperty ("limit"))
-                    limit = static_cast<int> (obj->getProperty ("limit"));
-                if (obj->hasProperty ("compact"))
+                juce::String code, message;
+                if (! Args::missing (*obj, "limit"))
+                {
+                    const auto asked = Args::wholeNumber (obj->getProperty ("limit"), "limit", 1, 100, code, message);
+                    if (! asked.has_value())
+                        return ToolResult::error (code, message);
+                    limit = *asked;
+                }
+                if (! Args::missing (*obj, "compact"))
                     compact = static_cast<bool> (obj->getProperty ("compact"));
             }
         }

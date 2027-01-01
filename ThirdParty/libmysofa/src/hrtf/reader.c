@@ -17,6 +17,29 @@
 #include "mysofa_export.h"
 #include "portable_endian.h"
 
+#ifdef _WIN32
+#include <wchar.h>
+__declspec(dllimport) int __stdcall MultiByteToWideChar(
+    unsigned int codePage, unsigned long flags, const char *text, int length,
+    wchar_t *wide, int wideLength);
+
+/* WFS-DIY: the name is in UTF-8, where fopen reads it in the code page of the
+   computer: no file was found under a folder with an accent in its name. */
+static FILE *openFile(const char *filename) {
+  FILE *file = NULL;
+  wchar_t *wide;
+  int length = MultiByteToWideChar(65001, 0, filename, -1, NULL, 0);
+  if (length <= 0 || !(wide = malloc(length * sizeof(wchar_t))))
+    return NULL;
+  if (MultiByteToWideChar(65001, 0, filename, -1, wide, length) > 0)
+    file = _wfopen(wide, L"rb");
+  free(wide);
+  return file;
+}
+#else
+static FILE *openFile(const char *filename) { return fopen(filename, "rb"); }
+#endif
+
 /* checks file address.
  * NULL is an invalid address indicating a invalid field
  */
@@ -402,7 +425,7 @@ MYSOFA_EXPORT struct MYSOFA_HRTF *mysofa_load(const char *filename, int *err) {
     filename = CMAKE_INSTALL_PREFIX "/share/libmysofa/default.sofa";
 
   if (strcmp(filename, "-"))
-    reader.fhd = fopen(filename, "rb");
+    reader.fhd = openFile(filename);
   else
     reader.fhd = stdin;
 

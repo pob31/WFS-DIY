@@ -137,6 +137,7 @@ public:
 
         // The other machine's own filter said it may travel; this one's has
         // its say too: a row of this computer is never written from outside
+        const auto value = kind == kindSet ? juce::var::readFromStream (in) : juce::var();
         if (isOfThisComputer (node, property))
         {
             whyNot = "a row of this computer";
@@ -145,10 +146,10 @@ public:
 
         const PeerWriteScope fromPeer;
 
-        if (kind == kindRemoved)
+        if (kind == kindRemoved && property.toString() != padsProperty())
             node.removeProperty (property, nullptr);
         else
-            node.setProperty (property, juce::var::readFromStream (in), nullptr);
+            node.setProperty (property, valueTaken (property, node.getProperty (property), value), nullptr);
 
         ++appliedTotal;
         return true;
@@ -158,6 +159,13 @@ public:
     /** Whether a property of a node is this computer's and not the show's. */
     static bool isOfThisComputer (const juce::ValueTree& node, const juce::Identifier& property)
     {
+        // The tablet's sampler pads are the show's, on the network as its
+        // tablets are: whether the sampler is on, the grid the tablet shows, and
+        // whether the pads are the tablet's (see valueTaken)
+        const auto name = property.toString();
+        if (name == "samplerEnabled" || name == "RemotePadGridLayout" || name == padsProperty())
+            return false;
+
         // Whole parts of the tree
         for (auto n = node; n.isValid(); n = n.getParent())
         {
@@ -175,8 +183,12 @@ public:
             "effectsGlobalFeedGpuDevice", "effectsGlobalWorkerThreads",
             // Which of this computer's network interfaces
             "networkInterface", "networkCurrentIP", "trackingPsnInterface",
-            // This computer's monitoring and controllers, kept on the channel
-            "inputSolo", "lightpadZoneId"
+            // The ports it listens on: the two may differ, and each tells the
+            // other (`/pair/ports`). Written over from the other computer, this
+            // one stopped listening where its controllers send.
+            "networkRxUDPport", "networkRxTCPport", "networkOscQueryPort",
+            // This computer's monitoring, kept on the channel
+            "inputSolo"
         };
 
         return rows.contains (property.toString());
@@ -189,6 +201,33 @@ public:
         static const juce::StringArray rows { "id", "inputChannels", "outputChannels", "reverbChannels", "effectChannels" };
         return rows.contains (property.toString());
     }
+
+    /** What drives the sampler: 0 nothing, 1 a Lightpad, 2 the tablet's pads.
+        Of the show is only whether it is the tablet's; a Lightpad is on this
+        computer's USB. */
+    static const char* padsProperty() noexcept      { return "SamplerControllerMode"; }
+
+    /** The value a property has here after the other computer's was taken: that
+        one, but for the sampler's controller, where a computer on its own
+        Lightpad stays there unless the pads are the tablet's. */
+    static juce::var valueTaken (const juce::Identifier& property, const juce::var& here, const juce::var& theirs)
+    {
+        if (property.toString() != padsProperty())
+            return theirs;
+        if (static_cast<int> (theirs) == 2)
+            return 2;
+        return static_cast<int> (here) == 2 ? 0 : static_cast<int> (here);
+    }
+
+    /** What of a value is the show's, for comparing the two. */
+    static juce::var valueCounted (const juce::Identifier& property, const juce::var& value)
+    {
+        return property.toString() != padsProperty() ? value : juce::var (static_cast<int> (value) == 2 ? 2 : 0);
+    }
+
+    /** Something of the show was edited at this machine, linked or not: not by
+        the network, the other machine, a tracker, a movement or a file. */
+    std::function<void()> onEditHere;
 
 private:
     static constexpr char formatVersion = 1;
@@ -291,6 +330,9 @@ private:
     //==========================================================================
     void valueTreePropertyChanged (juce::ValueTree& node, const juce::Identifier& property) override
     {
+        if (onEditHere && isLocalEdit() && ! isOfThisComputer (node, property))
+            onEditHere();
+
         if (! onLocalChange || (isWanted && ! isWanted()))
             return;
 
@@ -372,6 +414,8 @@ private:
 
     void shapeChanged (const juce::String& what)
     {
+        if (onEditHere && isLocalEdit())
+            onEditHere();
         if (onShapeChanged)
             onShapeChanged (what);
     }

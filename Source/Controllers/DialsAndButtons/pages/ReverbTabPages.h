@@ -1616,7 +1616,7 @@ inline StreamDeckPage createAlgorithmPage (
             //--------------------------------------------------------------
             {
                 float irDur = (irDuration && *irDuration > 0.0f) ? *irDuration : reverbIRlengthDefault;
-                float maxTrimMs = irDur * 1000.0f;
+                float maxTrimMs = juce::jmax (0.001f, irDur - reverbIRlengthMin) * 1000.0f;    // as on the Reverb tab
 
                 sec.dials[0] = makeAlgoFloatDial (LOC ("streamDeck.reverb.algorithm.irTrim"),
                                                    LOC ("units.milliseconds"),

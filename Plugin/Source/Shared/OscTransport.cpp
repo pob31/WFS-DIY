@@ -22,16 +22,39 @@ namespace wfs::plugin
             return false;
         }
 
+        if (open() && connectHere (addresses[0], udpPort))
+            return true;
+        disconnect();
+        return false;
+    }
+
+    bool OscTransport::open()
+    {
         std::lock_guard<std::mutex> sl (lock);
-        if (connected.load())
+        if (connected.exchange (false))
             sender.disconnect();
+        address.clear();
 
         // Our own socket, as juce::OSCSender would make it, to know its port
         socket = std::make_unique<juce::DatagramSocket> (true);
-        const bool ok = socket->bindToPort (0) && sender.connectToSocket (*socket, addresses[0], udpPort);
+        const bool ok = socket->bindToPort (0);
         sourcePort.store (ok ? juce::jmax (0, socket->getBoundPort()) : 0);
+        if (! ok)
+            socket.reset();
+        return ok;
+    }
+
+    bool OscTransport::connectHere (const juce::String& numericAddress, int udpPort)
+    {
+        std::lock_guard<std::mutex> sl (lock);
+        if (socket == nullptr)
+            return false;
+        if (connected.exchange (false))
+            sender.disconnect();
+
+        const bool ok = sender.connectToSocket (*socket, numericAddress, udpPort);
+        address = ok ? numericAddress : juce::String();
         connected.store (ok);
-        address = ok ? addresses[0] : juce::String();
         return ok;
     }
 
@@ -49,7 +72,7 @@ namespace wfs::plugin
             sender.disconnect();
         socket.reset();     // the other one's is used, and stays its own
 
-        const bool ok = first.connected.load() && first.socket != nullptr
+        const bool ok = first.socket != nullptr
                         && sender.connectToSocket (*first.socket, addresses[0], udpPort);
         sourcePort.store (ok ? first.sourcePort.load() : 0);
         connected.store (ok);
@@ -60,14 +83,11 @@ namespace wfs::plugin
     void OscTransport::disconnect()
     {
         std::lock_guard<std::mutex> sl (lock);
-        if (connected.load())
-        {
+        if (connected.exchange (false))
             sender.disconnect();
-            socket.reset();
-            sourcePort.store (0);
-            address.clear();
-            connected.store (false);
-        }
+        socket.reset();
+        sourcePort.store (0);
+        address.clear();
     }
 
     bool OscTransport::isAddress (const juce::String& oscPath)

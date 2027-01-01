@@ -118,6 +118,13 @@ def main() -> int:
             time.sleep(0.6)
             return a.values(at[0], address, channel), b.values(at[1], address, channel)
 
+        def moved(at: tuple[int, int]) -> tuple[list[float], list[float]]:
+            """Input 5 on the map, moved by the second tablet: that one is told where
+            the input went once it has let go (250 ms), into its cluster's place or
+            no further than the stage."""
+            b.wait_for(lambda m: any(adr == "/remoteInput/positionXY" and arg[0] == 5 for adr, _t, arg in m), timeout=3.0, mark=at[1])
+            return heard(at, "/remoteInput/positionXY", 5)
+
         select(a, 1)
         select(b, 2)
         at = marks()
@@ -151,16 +158,17 @@ def main() -> int:
 
         at = marks()
         b.tx.send("/remoteInput/positionXY", [("i", 5), ("f", 1.25), ("f", 2.5)])
-        got = heard(at, "/remoteInput/positionXY", 5)
-        check(got[1] == [] and got[0] != [] and got[0][-1] == 1.25, "so does a move on the map", got)
+        got = moved(at)
+        check(got[0] != [] and got[0][-1] == 1.25, "so does a move on the map", got)
+        check(got[1] == [1.25], "...and the tablet that made it is told once where the input went", got)
 
         _, reply = app.tool_confirmed("wfs_set_parameter", {"variable": "inputCluster", "channel_id": 5, "value": 3})
         time.sleep(0.5)
         check(float(common.oscquery_get("/wfs/input/5/cluster")[0]) == 3, "(set-up) input 5 is in cluster 3", str(reply)[:200])
         at = marks()
         b.tx.send("/remoteInput/positionXY", [("i", 5), ("f", 1.75), ("f", 2.0)])
-        got = heard(at, "/remoteInput/positionXY", 5)
-        check(got[1] == [] and got[0] != [] and got[0][-1] == 1.75, "...of an input in a cluster as well", (got, str(reply)[:200]))
+        got = moved(at)
+        check(got[1] == [1.75] and got[0] != [] and got[0][-1] == 1.75, "...of an input in a cluster as well", (got, str(reply)[:200]))
         print(f"[tablets] {'OK' if not failures else str(len(failures)) + ' failed'}")
         return 1 if failures else 0
     except TimeoutError as error:

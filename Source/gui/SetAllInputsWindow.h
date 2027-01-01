@@ -931,7 +931,7 @@ public:
         auto* disp = juce::Desktop::getInstance().getDisplays().getPrimaryDisplay();
         float ds = (disp && !disp->userBounds.isEmpty()) ? disp->userBounds.getHeight() / 1080.0f : 1.0f;
         auto dsc = [ds](int ref) { return juce::jmax(static_cast<int>(ref * 0.65f), static_cast<int>(ref * ds)); };
-        centreWithSize(dsc(370), dsc(880));
+        WindowUtils::centreWithSize (*this, dsc(370), dsc(880));
         ScreenShareRendering::apply(*this);
         setVisible(true);
         WindowUtils::enableDarkTitleBar(this);

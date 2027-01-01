@@ -120,6 +120,37 @@ def main() -> int:
             check("a tablet pinch turns and scales the offsets", offsets(), turned)
             check("...and leaves the shared point where it was", xs(), [here] * 4)
 
+            # A movement, with one member tracked: it was left behind, and the
+            # next edit threw the others back (audit 2026-12-31, audio-C23)
+            for variable, value in (("trackingEnabled", 1), ("trackingProtocol", 1)):
+                ask(app, "wfs_set_parameter", {"variable": variable, "value": value})
+            ask(app, "wfs_set_parameter", {"variable": "inputTrackingActive", "channel_id": 2, "value": 1})
+            for variable, value in (("inputOtomoX", 3.0), ("inputOtomoAbsoluteRelative", 1), ("inputOtomoStayReturn", 0),
+                                    ("inputOtomoDuration", 0.5), ("inputOtomoY", 0.0), ("inputOtomoZ", 0.0)):
+                ask(app, "wfs_set_parameter", {"variable": variable, "channel_id": 1, "value": value})
+            osc = common.OSCSender()
+            osc.send("/wfs/input/otomoStart", [("i", 1)])
+            time.sleep(1.2)
+            check("a movement takes all of them, the tracked one too", xs(), [here + 3.0] * 4)
+
+            # Tracking off for the show: the input's own button holds nothing back
+            ask(app, "wfs_set_parameter", {"variable": "trackingEnabled", "value": 0})
+            ask(app, "wfs_set_parameter", {"variable": "inputTrackingActive", "channel_id": 1, "value": 1})
+            osc.send("/wfs/input/otomoStart", [("i", 1)])
+            time.sleep(1.2)
+            check("with tracking off for the show, a tracked input moves", xs(), [here + 6.0] * 4)
+
+            # Relative movements that stay end where a position ends
+            ask(app, "wfs_set_parameter", {"variable": "inputOtomoX", "channel_id": 1, "value": 45.0})
+            for _ in range(2):
+                osc.send("/wfs/input/otomoStart", [("i", 1)])
+                time.sleep(1.2)
+            check("movements that add up stop at 50 m", xs(), [50.0] * 4)
+            ask(app, "wfs_set_parameter", {"variable": "inputPositionX", "channel_id": 1, "value": here})
+            for m in (1, 2):
+                ask(app, "wfs_set_parameter", {"variable": "inputTrackingActive", "channel_id": m, "value": 0})
+            osc.close()
+
             # Two tablets, a cluster each (audit 2026-12-27, network-B4): one of the
             # two moves was lost, and of several relative ones all but the last
             for m in (5, 6):

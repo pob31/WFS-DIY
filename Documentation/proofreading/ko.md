@@ -1,6 +1,6 @@
 # Proofreading checklist — Korean (한국어)
 
-Locale: `ko`  |  Total keys: 1223  |  Source: `Resources/lang/en.json` vs `Resources/lang/ko.json`
+Locale: `ko`  |  Total keys: 1258  |  Source: `Resources/lang/en.json` vs `Resources/lang/ko.json`
 
 ## How to use this file
 
@@ -109,6 +109,38 @@ Walk through each section. For every entry:
 - **`ready`**
   - EN: Ready
   - KO: 준비됨
+  - [ ] OK    Fix: 
+
+## `audioPatch.deviceLost`
+
+- **`back`**
+  - EN: {device} is back.
+  - KO: {device}이(가) 돌아왔습니다.
+  - [ ] OK    Fix: 
+
+- **`nothing`**
+  - EN: {device} is gone, and no other output is open. The sound comes back with it.
+  - KO: {device}이(가) 사라졌고 열려 있는 다른 출력이 없습니다. 장치가 돌아오면 소리도 돌아옵니다.
+  - [ ] OK    Fix: 
+
+- **`playOn`**
+  - EN: Play on here
+  - KO: 여기서 재생
+  - [ ] OK    Fix: 
+
+- **`playingOn`**
+  - EN: {device} is gone. The show plays on {substitute} until it is back.
+  - KO: {device}이(가) 사라졌습니다. 돌아올 때까지 쇼는 {substitute}(으)로 재생됩니다.
+  - [ ] OK    Fix: 
+
+- **`silent`**
+  - EN: {device} is gone. The output is silent until it is back; {substitute} took its place.
+  - KO: {device}이(가) 사라졌습니다. 돌아올 때까지 출력은 무음입니다. {substitute}이(가) 대신 열려 있습니다.
+  - [ ] OK    Fix: 
+
+- **`startWaits`**
+  - EN: Processing is on, but no audio device is open. It starts when one opens.
+  - KO: 프로세싱이 켜져 있지만 열려 있는 오디오 장치가 없습니다. 장치가 열리면 시작합니다.
   - [ ] OK    Fix: 
 
 ## `audioPatch.deviceSettings`
@@ -500,6 +532,11 @@ Walk through each section. For every entry:
 - **`remove`**
   - EN: Remove
   - KO: 제거
+  - [ ] OK    Fix: 
+
+- **`replaceFile`**
+  - EN: There is already a file named {file} in this folder. Replace it?
+  - KO: 이 폴더에 {file} 파일이 이미 있습니다. 바꾸시겠습니까?
   - [ ] OK    Fix: 
 
 - **`reset`**
@@ -1576,6 +1613,11 @@ Walk through each section. For every entry:
   - KO: (missing — falls back to English)
   - [ ] OK    Fix: 
 
+- **`fieldClosed`**
+  - EN: The channels of the matrix have changed: the level being typed was not applied.
+  - KO: 매트릭스의 채널이 바뀌었습니다. 입력 중이던 레벨은 적용되지 않았습니다.
+  - [ ] OK    Fix: 
+
 - **`gesture.level`**
   - EN: Effect Send Level
   - KO: (missing — falls back to English)
@@ -1587,8 +1629,8 @@ Walk through each section. For every entry:
   - [ ] OK    Fix: 
 
 - **`hint`**
-  - EN: Click a cell to switch a send; drag up or down to set its level (Shift = fine), or right-click to type it in dB. Rows: every input, then every effect return. Columns: every effect. The hatched diagonal is an effect feeding itself, which is refused.
-  - KO: 셀을 클릭하면 센드를 켜거나 끄고, 위아래로 드래그하면 레벨을 설정합니다 (Shift = 미세 조정). 마우스 오른쪽 버튼으로 클릭하면 레벨을 dB로 입력할 수 있습니다. 행: 모든 입력과 모든 이펙트 리턴. 열: 모든 이펙트. 빗금 친 대각선은 이펙트가 자기 자신에게 신호를 보내는 경우로, 허용되지 않습니다.
+  - EN: Click a cell to switch a send; drag up or down to set its level (Shift = fine), or right-click to type it in dB. With the arrow keys: Enter or Space switches, + and - move the level. Rows: every input, then every effect return. Columns: every effect. The hatched diagonal is an effect feeding itself, which is refused.
+  - KO: 셀을 클릭하면 센드를 켜거나 끄고, 위아래로 드래그하면 레벨을 설정합니다 (Shift = 미세 조정). 마우스 오른쪽 버튼으로 클릭하면 레벨을 dB로 입력할 수 있습니다. 화살표 키로 고른 셀에서는 Enter 또는 스페이스로 전환하고 + 와 - 로 레벨을 바꿉니다. 행: 모든 입력과 모든 이펙트 리턴. 열: 모든 이펙트. 빗금 친 대각선은 이펙트가 자기 자신에게 신호를 보내는 경우로, 허용되지 않습니다.
   - [ ] OK    Fix: 
 
 ## `effects.settings`
@@ -1792,6 +1834,28 @@ Walk through each section. For every entry:
 - **`unusableSnapshotName`**
   - EN: Not a usable snapshot name: {name}. A name cannot contain /, \ or :
   - KO: 사용할 수 없는 스냅샷 이름입니다: {name}. 이름에는 /, \, : 를 사용할 수 없습니다
+  - [ ] OK    Fix: 
+
+## `fileManager.warnings`
+
+- **`listsDiffer`**
+  - EN: system.xml and {file} list different channels ({channels}). The show has them all: check their hardware patch, then store the complete config.
+  - KO: system.xml과 {file}의 채널 목록이 다릅니다({channels}). 쇼에는 모두 들어 있습니다. 하드웨어 패치를 확인한 다음 전체 설정을 저장하세요.
+  - [ ] OK    Fix: 
+
+- **`noLastShow`**
+  - EN: No show is opened: there is no last show to open.
+  - KO: 열린 쇼가 없습니다: 마지막으로 연 쇼가 없습니다.
+  - [ ] OK    Fix: 
+
+- **`noShowAt`**
+  - EN: No show is opened: there is none at {path}
+  - KO: 열린 쇼가 없습니다: {path}에 쇼가 없습니다
+  - [ ] OK    Fix: 
+
+- **`notOpened`**
+  - EN: (not opened)
+  - KO: (열지 않음)
   - [ ] OK    Fix: 
 
 ## `help.admOsc`
@@ -2094,8 +2158,8 @@ Walk through each section. For every entry:
 ## `help.mcp`
 
 - **`body`**
-  - EN: The MCP server lets an AI assistant (Claude Desktop, Claude Code, ChatGPT with custom connectors) read and write the parameters of this WFS-DIY session over a local network connection.\n\nWhat the AI can do:\n• Read live state: channel counts, names, positions, attenuations, EQs, snapshots, clusters, the full parameter surface.\n• Move sources, rename channels, set cluster assignments, adjust the array layout, place outputs and reverbs.\n• Run guided workflows (system tuning walkthroughs, troubleshooting localization, snapshot management) via prepared prompt templates.\n\nOperator controls on this row:\n• AI: ON / OFF — master switch. When OFF every AI tool call is refused; when ON the AI works under the rules below.\n• AI critical actions: blocked / ALLOWED — the destructive actions (deleting snapshots, resetting DSP, changing channel counts) are blocked by default. Click to allow them for 10 minutes; the red fill drains as the window expires, then they auto-block again.\n• Open AI History — scrollable timeline of every recent AI change with per-row undo / redo and a step-by-step cursor.\n• The MCP URL button copies the server URL to the clipboard for AI clients that take a URL directly.\n\nOperator awareness:\n• Every AI action is recorded with origin tags. The AI History window shows the full timeline; per-row × reverses an action with its dependents.\n• If you manually adjust a parameter the AI just moved, the AI is notified and will not blindly retry. You always have the last word.\n• The Cmd/Ctrl+Alt+Z and Cmd/Ctrl+Alt+Y shortcuts undo and redo the last AI change without affecting your manual edits (which use plain Ctrl+Z as usual).\n\nTo add this server to Claude Desktop:\n  1. Open Settings → Developer → Edit Config.\n  2. Paste the JSON snippet below into claude_desktop_config.json (merge into the existing mcpServers block if you already have one).\n  3. Restart Claude Desktop. The server appears as 'wfs-diy' in the tools menu.\n\nTo add to Claude Code, run:\n  claude mcp add wfs-diy <url> -t http\n\nThe URL changes if you switch network interface or if the server falls back to a different port. The URL button on this row always reflects the live URL.
-  - KO: AI / MCP 서버\n\nMCP Server는 AI 어시스턴트(Claude Desktop, Claude Code, 사용자 정의 커넥터가 있는 ChatGPT)가 로컬 네트워크 연결을 통해 이 WFS-DIY 세션의 매개변수를 읽고 쓸 수 있게 해줍니다.\n\nAI가 할 수 있는 일:\n• 라이브 상태 읽기: 채널 수, 이름, 위치, 감쇠, EQ, 스냅샷, 클러스터, 전체 매개변수.\n• 소스 이동, 채널 이름 변경, 클러스터 할당 설정, 어레이 레이아웃 조정, 출력 및 리버브 배치.\n• 준비된 프롬프트 템플릿을 통해 가이드 워크플로 실행 (시스템 튜닝, 위치 문제 해결, 스냅샷 관리).\n\n이 행의 운영자 컨트롤:\n• AI: ON / OFF — 메인 스위치. OFF일 때 모든 AI 도구 호출이 거부됩니다. ON일 때 AI는 아래 규칙에 따라 작동합니다.\n• 중요 AI 동작: 차단됨 / 허용됨 — 파괴적인 동작(스냅샷 삭제, DSP 재설정, 채널 수 변경)은 기본적으로 차단됩니다. 클릭하여 10분 동안 허용. 빨간색 채우기는 윈도우 만료에 따라 줄어들고 자동으로 다시 차단됩니다.\n• AI 기록 열기 — 최근 모든 AI 변경의 스크롤 가능한 타임라인.\n• MCP URL 버튼은 URL을 직접 받는 AI 클라이언트용으로 서버 URL을 클립보드에 복사합니다.\n\n운영자 인지:\n• 모든 AI 동작은 출처 태그와 함께 기록됩니다. AI 기록 창은 전체 타임라인을 보여줍니다. 행별 ×는 종속성을 포함하여 동작을 되돌립니다.\n• AI가 방금 이동한 매개변수를 수동으로 조정하면 AI에 알림이 가고 무작정 재시도하지 않습니다. 항상 마지막 결정은 당신이 합니다.\n• Cmd/Ctrl+Alt+Z 및 Cmd/Ctrl+Alt+Y 단축키는 수동 편집(일반 Ctrl+Z 사용)에 영향을 주지 않고 마지막 AI 변경을 실행 취소/다시 실행합니다.\n\n이 서버를 Claude Desktop에 추가하려면:\n  1. 설정 → 개발자 → 구성 편집을 엽니다.\n  2. 아래 JSON 스니펫을 claude_desktop_config.json에 붙여넣습니다 (이미 있는 mcpServers 블록에 병합).\n  3. Claude Desktop을 다시 시작합니다. 서버가 도구 메뉴에 'wfs-diy'로 표시됩니다.\n\nClaude Code에 추가하려면 실행:\n  claude mcp add wfs-diy <url> -t http\n\nNetwork Interface를 전환하거나 서버가 다른 포트로 폴백하면 URL이 변경됩니다. 이 행의 URL 버튼은 항상 라이브 URL을 반영합니다.
+  - EN: The MCP server lets an AI assistant (Claude Desktop, Claude Code, ChatGPT with custom connectors) read and write the parameters of this WFS-DIY session over a local network connection.\n\nWhat the AI can do:\n• Read live state: channel counts, names, positions, attenuations, EQs, snapshots, clusters, the full parameter surface.\n• Move sources, rename channels, set cluster assignments, adjust the array layout, place outputs and reverbs.\n• Run guided workflows (system tuning walkthroughs, troubleshooting localization, snapshot management) via prepared prompt templates.\n\nOperator controls on this row:\n• AI: ON / OFF — master switch. When OFF every AI tool call is refused; when ON the AI works under the rules below.\n• AI critical actions: blocked / ALLOWED — the destructive actions (deleting snapshots, resetting DSP, changing channel counts) are blocked by default. Click to allow them for 5 minutes; the red fill drains as the window expires, then they auto-block again.\n• Open AI History — scrollable timeline of every recent AI change with per-row undo / redo and a step-by-step cursor.\n• The MCP URL button copies the server URL to the clipboard for AI clients that take a URL directly.\n\nOperator awareness:\n• Every AI action is recorded with origin tags. The AI History window shows the full timeline; per-row × reverses an action with its dependents.\n• If you manually adjust a parameter the AI just moved, the AI is notified and will not blindly retry. You always have the last word.\n• The Cmd/Ctrl+Alt+Z and Cmd/Ctrl+Alt+Y shortcuts undo and redo the last AI change without affecting your manual edits (which use plain Ctrl+Z as usual).\n\nTo add this server to Claude Desktop:\n  1. Open Settings → Developer → Edit Config.\n  2. Paste the JSON snippet below into claude_desktop_config.json (merge into the existing mcpServers block if you already have one).\n  3. Restart Claude Desktop. The server appears as 'wfs-diy' in the tools menu.\n\nTo add to Claude Code, run:\n  claude mcp add wfs-diy <url> -t http\n\nThe URL changes if you switch network interface or if the server falls back to a different port. The URL button on this row always reflects the live URL.
+  - KO: AI / MCP 서버\n\nMCP Server는 AI 어시스턴트(Claude Desktop, Claude Code, 사용자 정의 커넥터가 있는 ChatGPT)가 로컬 네트워크 연결을 통해 이 WFS-DIY 세션의 매개변수를 읽고 쓸 수 있게 해줍니다.\n\nAI가 할 수 있는 일:\n• 라이브 상태 읽기: 채널 수, 이름, 위치, 감쇠, EQ, 스냅샷, 클러스터, 전체 매개변수.\n• 소스 이동, 채널 이름 변경, 클러스터 할당 설정, 어레이 레이아웃 조정, 출력 및 리버브 배치.\n• 준비된 프롬프트 템플릿을 통해 가이드 워크플로 실행 (시스템 튜닝, 위치 문제 해결, 스냅샷 관리).\n\n이 행의 운영자 컨트롤:\n• AI: ON / OFF — 메인 스위치. OFF일 때 모든 AI 도구 호출이 거부됩니다. ON일 때 AI는 아래 규칙에 따라 작동합니다.\n• 중요 AI 동작: 차단됨 / 허용됨 — 파괴적인 동작(스냅샷 삭제, DSP 재설정, 채널 수 변경)은 기본적으로 차단됩니다. 클릭하여 5분 동안 허용. 빨간색 채우기는 윈도우 만료에 따라 줄어들고 자동으로 다시 차단됩니다.\n• AI 기록 열기 — 최근 모든 AI 변경의 스크롤 가능한 타임라인.\n• MCP URL 버튼은 URL을 직접 받는 AI 클라이언트용으로 서버 URL을 클립보드에 복사합니다.\n\n운영자 인지:\n• 모든 AI 동작은 출처 태그와 함께 기록됩니다. AI 기록 창은 전체 타임라인을 보여줍니다. 행별 ×는 종속성을 포함하여 동작을 되돌립니다.\n• AI가 방금 이동한 매개변수를 수동으로 조정하면 AI에 알림이 가고 무작정 재시도하지 않습니다. 항상 마지막 결정은 당신이 합니다.\n• Cmd/Ctrl+Alt+Z 및 Cmd/Ctrl+Alt+Y 단축키는 수동 편집(일반 Ctrl+Z 사용)에 영향을 주지 않고 마지막 AI 변경을 실행 취소/다시 실행합니다.\n\n이 서버를 Claude Desktop에 추가하려면:\n  1. 설정 → 개발자 → 구성 편집을 엽니다.\n  2. 아래 JSON 스니펫을 claude_desktop_config.json에 붙여넣습니다 (이미 있는 mcpServers 블록에 병합).\n  3. Claude Desktop을 다시 시작합니다. 서버가 도구 메뉴에 'wfs-diy'로 표시됩니다.\n\nClaude Code에 추가하려면 실행:\n  claude mcp add wfs-diy <url> -t http\n\nNetwork Interface를 전환하거나 서버가 다른 포트로 폴백하면 URL이 변경됩니다. 이 행의 URL 버튼은 항상 라이브 URL을 반영합니다.
   - [ ] OK    Fix: 
 
 - **`copyButton`**
@@ -3332,6 +3396,11 @@ Walk through each section. For every entry:
   - KO: 스냅샷 범위가 저장되었습니다.
   - [ ] OK    Fix: 
 
+- **`scopeWindowClosed`**
+  - EN: The channels or the project folder have changed: the snapshot scope window was closed and nothing of it was kept.
+  - KO: 채널 또는 프로젝트 폴더가 바뀌어 스냅샷 범위 창을 닫았습니다. 창의 내용은 보관되지 않았습니다.
+  - [ ] OK    Fix: 
+
 - **`selectFolderFirst`**
   - EN: Please select a project folder in System Config first.
   - KO: System Config에서 먼저 프로젝트 폴더를 선택하세요.
@@ -4445,6 +4514,11 @@ Walk through each section. For every entry:
 
 ## `redundancy.alarm`
 
+- **`cannotListen`**
+  - EN: Another program holds the link's TCP port: the backup computer cannot reach this one. Choose another port on both.
+  - KO: 다른 프로그램이 링크의 TCP 포트를 사용하고 있어 백업 컴퓨터가 이 컴퓨터에 연결할 수 없습니다. 두 컴퓨터에서 다른 포트를 선택하세요.
+  - [ ] OK    Fix: 
+
 - **`differs`**
   - EN: The two computers do not hold the same show: {what}
   - KO: 두 컴퓨터의 쇼가 같지 않습니다: {what}
@@ -4557,6 +4631,26 @@ Walk through each section. For every entry:
 - **`heldElsewhere`**
   - EN: Held at the other computer: let go there first.
   - KO: 다른 컴퓨터에서 조작 중입니다. 먼저 그쪽에서 놓으세요.
+  - [ ] OK    Fix: 
+
+- **`importElsewhere`**
+  - EN: This computer follows: bring the file in on the other one. Files are not sent between the two.
+  - KO: 이 컴퓨터는 따라가는 쪽입니다. 파일은 다른 컴퓨터에서 가져오세요. 두 컴퓨터 사이에 파일은 전송되지 않습니다.
+  - [ ] OK    Fix: 
+
+- **`notAnAddress`**
+  - EN: Not an IP address: {address}. Four numbers are needed, as in 192.168.1.20. Nothing was changed.
+  - KO: IP 주소가 아닙니다: {address}. 192.168.1.20처럼 숫자 네 개가 필요합니다. 아무것도 변경되지 않았습니다.
+  - [ ] OK    Fix: 
+
+- **`recallAsked`**
+  - EN: Snapshot {name}: asked of the computer that sends, which recalls it for both.
+  - KO: 스냅샷 {name}: 송신 컴퓨터에 요청했습니다. 두 컴퓨터 모두에서 불러옵니다.
+  - [ ] OK    Fix: 
+
+- **`shapeElsewhere`**
+  - EN: This computer follows: channels, shapes, sampler sets and network targets are added, moved or removed on the other one. It is put back.
+  - KO: 이 컴퓨터는 따라가는 쪽입니다. 채널, 도형, 샘플러 세트, 네트워크 대상의 추가, 이동, 삭제는 다른 컴퓨터에서 하세요. 이 컴퓨터는 원래대로 돌아갑니다.
   - [ ] OK    Fix: 
 
 ## `reverbs`
@@ -5033,6 +5127,13 @@ Walk through each section. For every entry:
   - KO: 클릭=선택 | Shift=다중 | Ctrl=세트 전환 | 더블클릭=로드
   - [ ] OK    Fix: 
 
+## `sampler.messages`
+
+- **`previewNotHeard`**
+  - EN: Nothing would be heard: start processing or the binaural renderer first.
+  - KO: 아무 소리도 나지 않습니다. 먼저 프로세싱이나 바이노럴 렌더러를 시작하세요.
+  - [ ] OK    Fix: 
+
 ## `sampler.tooltips`
 
 - **`addSet`**
@@ -5408,6 +5509,11 @@ Walk through each section. For every entry:
   - KO:   #{number} ({type})이(가) 기본 설정으로 생성됩니다
   - [ ] OK    Fix: 
 
+- **`channelIdentity.lineAddedFromFile`**
+  - EN:   #{number} ({type}) comes back with the settings of the file
+  - KO:   #{number} ({type})이(가) 파일의 설정으로 돌아옵니다
+  - [ ] OK    Fix: 
+
 - **`channelIdentity.lineMore`**
   - EN:   ... and {n} more
   - KO:   ... 외 {n}개
@@ -5479,8 +5585,8 @@ Walk through each section. For every entry:
   - [ ] OK    Fix: 
 
 - **`channelIdentity.pairAdvice`**
-  - EN: This happens when one of the two was stored on its own. Cancel and store the complete config once to bring them back in step.
-  - KO: 둘 중 하나만 따로 저장했을 때 생깁니다. 취소하고 전체 설정을 한 번 저장하여 다시 맞추세요.
+  - EN: This happens when one of the two was stored on its own. Load anyway, check the channels, then store the complete config to bring the two back in step. Do not store before the show is loaded: that would replace it.
+  - KO: 둘 중 하나만 따로 저장했을 때 생깁니다. “그래도 불러오기”을(를) 선택하고 채널을 확인한 다음 전체 설정을 저장하여 다시 맞추세요. 쇼를 불러오기 전에는 저장하지 마세요. 쇼가 바뀝니다.
   - [ ] OK    Fix: 
 
 - **`channelIdentity.pairLine`**
@@ -5541,6 +5647,26 @@ Walk through each section. For every entry:
 - **`channelIdentity.title`**
   - EN: Channel list differs from the file
   - KO: 채널 목록이 파일과 다릅니다
+  - [ ] OK    Fix: 
+
+- **`copyShowFiles.copy`**
+  - EN: Copy them
+  - KO: 복사
+  - [ ] OK    Fix: 
+
+- **`copyShowFiles.leave`**
+  - EN: Leave them
+  - KO: 복사 안 함
+  - [ ] OK    Fix: 
+
+- **`copyShowFiles.message`**
+  - EN: The show uses files that are kept in its project folder: impulse responses, samples, SOFA files and snapshots. The new folder has none of them.\n\n{count} files, {size}, in:\n{from}\n\nLeft behind, the convolution reverb goes silent as soon as the folder is changed, and samples and snapshots are not found.
+  - KO: 이 쇼는 프로젝트 폴더에 있는 파일(임펄스 응답, 샘플, SOFA 파일, 스냅샷)을 사용합니다. 새 폴더에는 이 파일이 없습니다.\n\n파일 {count}개, {size}, 위치:\n{from}\n\n복사하지 않으면 폴더를 변경하는 즉시 컨볼루션 리버브가 무음이 되고, 샘플과 스냅샷을 찾을 수 없습니다.
+  - [ ] OK    Fix: 
+
+- **`copyShowFiles.title`**
+  - EN: Copy the show's files too?
+  - KO: 쇼의 파일도 복사할까요?
   - [ ] OK    Fix: 
 
 - **`exportSystemConfig`**
@@ -5606,6 +5732,21 @@ Walk through each section. For every entry:
 - **`selectProjectFolder`**
   - EN: Select Project Folder
   - KO: 프로젝트 폴더 선택
+  - [ ] OK    Fix: 
+
+- **`storeOverUnopened.message`**
+  - EN: This folder holds a show that has not been opened since the app was started:\n{folder}\n\nStoring now replaces it with what is on the screen. To work on that show, cancel and use Reload Complete Configuration first.\n\nThe files that are replaced are kept in the folder's backups.
+  - KO: 이 폴더에는 앱을 시작한 뒤 아직 열지 않은 쇼가 있습니다:\n{folder}\n\n지금 저장하면 화면의 내용으로 바뀝니다. 그 쇼에서 작업하려면 취소하고 먼저 “Reload Complete Configuration”을(를) 사용하세요.\n\n바뀐 파일은 폴더의 백업에 보관됩니다.
+  - [ ] OK    Fix: 
+
+- **`storeOverUnopened.replace`**
+  - EN: Replace it
+  - KO: 바꾸기
+  - [ ] OK    Fix: 
+
+- **`storeOverUnopened.title`**
+  - EN: Replace the show in this folder?
+  - KO: 이 폴더의 쇼를 바꿀까요?
   - [ ] OK    Fix: 
 
 ## `systemConfig.effectList`
@@ -6079,9 +6220,19 @@ Walk through each section. For every entry:
   - KO: 백업에서 설정이 로드되었습니다.
   - [ ] OK    Fix: 
 
+- **`configLoadedFromOlderBackup`**
+  - EN: The newest backup cannot be read. Loaded the one of {time}.
+  - KO: 가장 최근 백업을 읽을 수 없습니다. {time}의 백업을 로드했습니다.
+  - [ ] OK    Fix: 
+
 - **`configSaved`**
   - EN: Complete configuration saved.
   - KO: 전체 설정이 저장되었습니다.
+  - [ ] OK    Fix: 
+
+- **`copyingShowFiles`**
+  - EN: Copying {count} files to the new folder. The show stays in the present one until they are there.
+  - KO: 파일 {count}개를 새 폴더로 복사하는 중입니다. 복사가 끝날 때까지 쇼는 현재 폴더에 남아 있습니다.
   - [ ] OK    Fix: 
 
 - **`error`**
@@ -6114,6 +6265,11 @@ Walk through each section. For every entry:
   - KO: 백업 파일을 찾을 수 없습니다.
   - [ ] OK    Fix: 
 
+- **`noRoomForShowFiles`**
+  - EN: There is not enough room for the show's files there. The project folder is not changed.
+  - KO: 쇼의 파일을 저장할 공간이 부족합니다. 프로젝트 폴더는 변경되지 않았습니다.
+  - [ ] OK    Fix: 
+
 - **`partialLoad`**
   - EN: Partial load: {error}
   - KO: 부분 로드: {error}
@@ -6144,6 +6300,26 @@ Walk through each section. For every entry:
   - KO: 로그 내보내기 대상 폴더를 선택하세요
   - [ ] OK    Fix: 
 
+- **`showFilesCopied`**
+  - EN: {count} files copied, and the project folder is changed. Store Complete Configuration writes the show into it.
+  - KO: 파일 {count}개를 복사하고 프로젝트 폴더를 변경했습니다. “Store Complete Configuration”(으)로 쇼를 그 폴더에 저장하세요.
+  - [ ] OK    Fix: 
+
+- **`showFilesNotCopied`**
+  - EN: {count} files could not be copied, {file} among them. The project folder is not changed.
+  - KO: {file}을(를) 포함해 파일 {count}개를 복사하지 못했습니다. 프로젝트 폴더는 변경되지 않았습니다.
+  - [ ] OK    Fix: 
+
+- **`sofaNotUsable`**
+  - EN: The SOFA file cannot be used, the headphones go on with the set they had. {status}
+  - KO: 이 SOFA 파일은 사용할 수 없습니다. 헤드폰은 기존 세트를 계속 사용합니다. {status}
+  - [ ] OK    Fix: 
+
+- **`sofaShortened`**
+  - EN: SOFA file loaded, shortened. {status}
+  - KO: SOFA 파일을 줄여서 불러왔습니다. {status}
+  - [ ] OK    Fix: 
+
 - **`systemConfigExported`**
   - EN: System configuration exported.
   - KO: 시스템 설정을 내보냈습니다.
@@ -6172,6 +6348,11 @@ Walk through each section. For every entry:
 - **`systemConfigSaved`**
   - EN: System configuration saved.
   - KO: 시스템 설정이 저장되었습니다.
+  - [ ] OK    Fix: 
+
+- **`systemConfigSavedWithoutList`**
+  - EN: System configuration stored, without the channels added or deleted since the last store: Store Complete Configuration stores those.
+  - KO: 시스템 설정을 저장했습니다. 마지막 저장 이후 추가하거나 삭제한 채널은 포함되지 않습니다. 해당 채널은 “Store Complete Configuration”(으)로 저장됩니다.
   - [ ] OK    Fix: 
 
 - **`systemInfoCopied`**

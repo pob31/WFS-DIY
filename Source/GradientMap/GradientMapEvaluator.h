@@ -114,6 +114,10 @@ public:
     }
 
     /** Rasterize all 3 layers from an InputGradientMap */
+    /** What the layers were last drawn from, for the owner to tell whether they
+        have to be drawn again. 0 for never. */
+    juce::uint64 drawnFrom = 0;
+
     void rasterizeAll (const GradientMap::InputGradientMap& map)
     {
         for (int i = 0; i < 3; ++i)

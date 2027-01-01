@@ -1,6 +1,6 @@
 # Proofreading checklist — Japanese (日本語)
 
-Locale: `ja`  |  Total keys: 1223  |  Source: `Resources/lang/en.json` vs `Resources/lang/ja.json`
+Locale: `ja`  |  Total keys: 1258  |  Source: `Resources/lang/en.json` vs `Resources/lang/ja.json`
 
 ## How to use this file
 
@@ -109,6 +109,38 @@ Walk through each section. For every entry:
 - **`ready`**
   - EN: Ready
   - JA: 準備完了
+  - [ ] OK    Fix: 
+
+## `audioPatch.deviceLost`
+
+- **`back`**
+  - EN: {device} is back.
+  - JA: {device} が戻りました。
+  - [ ] OK    Fix: 
+
+- **`nothing`**
+  - EN: {device} is gone, and no other output is open. The sound comes back with it.
+  - JA: {device} がなくなり、他の出力も開いていません。戻ると音も戻ります。
+  - [ ] OK    Fix: 
+
+- **`playOn`**
+  - EN: Play on here
+  - JA: ここで再生
+  - [ ] OK    Fix: 
+
+- **`playingOn`**
+  - EN: {device} is gone. The show plays on {substitute} until it is back.
+  - JA: {device} がなくなりました。戻るまでショーは {substitute} で再生されます。
+  - [ ] OK    Fix: 
+
+- **`silent`**
+  - EN: {device} is gone. The output is silent until it is back; {substitute} took its place.
+  - JA: {device} がなくなりました。戻るまで出力は無音です。代わりに {substitute} が開いています。
+  - [ ] OK    Fix: 
+
+- **`startWaits`**
+  - EN: Processing is on, but no audio device is open. It starts when one opens.
+  - JA: 処理はオンですが、オーディオデバイスが開いていません。開くと開始します。
   - [ ] OK    Fix: 
 
 ## `audioPatch.deviceSettings`
@@ -500,6 +532,11 @@ Walk through each section. For every entry:
 - **`remove`**
   - EN: Remove
   - JA: 削除
+  - [ ] OK    Fix: 
+
+- **`replaceFile`**
+  - EN: There is already a file named {file} in this folder. Replace it?
+  - JA: このフォルダには {file} という名前のファイルがすでにあります。置き換えますか？
   - [ ] OK    Fix: 
 
 - **`reset`**
@@ -1576,6 +1613,11 @@ Walk through each section. For every entry:
   - JA: (missing — falls back to English)
   - [ ] OK    Fix: 
 
+- **`fieldClosed`**
+  - EN: The channels of the matrix have changed: the level being typed was not applied.
+  - JA: マトリクスのチャンネルが変わりました。入力中のレベルは適用されていません。
+  - [ ] OK    Fix: 
+
 - **`gesture.level`**
   - EN: Effect Send Level
   - JA: (missing — falls back to English)
@@ -1587,8 +1629,8 @@ Walk through each section. For every entry:
   - [ ] OK    Fix: 
 
 - **`hint`**
-  - EN: Click a cell to switch a send; drag up or down to set its level (Shift = fine), or right-click to type it in dB. Rows: every input, then every effect return. Columns: every effect. The hatched diagonal is an effect feeding itself, which is refused.
-  - JA: セルをクリックでセンドを切り替え、上下にドラッグでレベルを設定します（Shift = 微調整）。右クリックでレベルを dB で入力できます。行：すべての入力、続いてすべてのエフェクトリターン。列：すべてのエフェクト。斜線の対角セルはエフェクト自身へのフィードで、拒否されます。
+  - EN: Click a cell to switch a send; drag up or down to set its level (Shift = fine), or right-click to type it in dB. With the arrow keys: Enter or Space switches, + and - move the level. Rows: every input, then every effect return. Columns: every effect. The hatched diagonal is an effect feeding itself, which is refused.
+  - JA: セルをクリックでセンドを切り替え、上下にドラッグでレベルを設定します（Shift = 微調整）。右クリックでレベルを dB で入力できます。矢印キーで選んだセルでは、Enter またはスペースで切り替え、+ と - でレベルを変更します。行：すべての入力、続いてすべてのエフェクトリターン。列：すべてのエフェクト。斜線の対角セルはエフェクト自身へのフィードで、拒否されます。
   - [ ] OK    Fix: 
 
 ## `effects.settings`
@@ -1792,6 +1834,28 @@ Walk through each section. For every entry:
 - **`unusableSnapshotName`**
   - EN: Not a usable snapshot name: {name}. A name cannot contain /, \ or :
   - JA: 使用できないスナップショット名です: {name}。名前に /、\、: は使用できません
+  - [ ] OK    Fix: 
+
+## `fileManager.warnings`
+
+- **`listsDiffer`**
+  - EN: system.xml and {file} list different channels ({channels}). The show has them all: check their hardware patch, then store the complete config.
+  - JA: system.xml と {file} のチャンネル一覧が異なります（{channels}）。ショーにはすべて入っています。ハードウェアパッチを確認してから、完全な設定を保存してください。
+  - [ ] OK    Fix: 
+
+- **`noLastShow`**
+  - EN: No show is opened: there is no last show to open.
+  - JA: ショーは開かれていません：前回のショーがありません。
+  - [ ] OK    Fix: 
+
+- **`noShowAt`**
+  - EN: No show is opened: there is none at {path}
+  - JA: ショーは開かれていません：{path} にショーがありません
+  - [ ] OK    Fix: 
+
+- **`notOpened`**
+  - EN: (not opened)
+  - JA: （未読み込み）
   - [ ] OK    Fix: 
 
 ## `help.admOsc`
@@ -2094,8 +2158,8 @@ Walk through each section. For every entry:
 ## `help.mcp`
 
 - **`body`**
-  - EN: The MCP server lets an AI assistant (Claude Desktop, Claude Code, ChatGPT with custom connectors) read and write the parameters of this WFS-DIY session over a local network connection.\n\nWhat the AI can do:\n• Read live state: channel counts, names, positions, attenuations, EQs, snapshots, clusters, the full parameter surface.\n• Move sources, rename channels, set cluster assignments, adjust the array layout, place outputs and reverbs.\n• Run guided workflows (system tuning walkthroughs, troubleshooting localization, snapshot management) via prepared prompt templates.\n\nOperator controls on this row:\n• AI: ON / OFF — master switch. When OFF every AI tool call is refused; when ON the AI works under the rules below.\n• AI critical actions: blocked / ALLOWED — the destructive actions (deleting snapshots, resetting DSP, changing channel counts) are blocked by default. Click to allow them for 10 minutes; the red fill drains as the window expires, then they auto-block again.\n• Open AI History — scrollable timeline of every recent AI change with per-row undo / redo and a step-by-step cursor.\n• The MCP URL button copies the server URL to the clipboard for AI clients that take a URL directly.\n\nOperator awareness:\n• Every AI action is recorded with origin tags. The AI History window shows the full timeline; per-row × reverses an action with its dependents.\n• If you manually adjust a parameter the AI just moved, the AI is notified and will not blindly retry. You always have the last word.\n• The Cmd/Ctrl+Alt+Z and Cmd/Ctrl+Alt+Y shortcuts undo and redo the last AI change without affecting your manual edits (which use plain Ctrl+Z as usual).\n\nTo add this server to Claude Desktop:\n  1. Open Settings → Developer → Edit Config.\n  2. Paste the JSON snippet below into claude_desktop_config.json (merge into the existing mcpServers block if you already have one).\n  3. Restart Claude Desktop. The server appears as 'wfs-diy' in the tools menu.\n\nTo add to Claude Code, run:\n  claude mcp add wfs-diy <url> -t http\n\nThe URL changes if you switch network interface or if the server falls back to a different port. The URL button on this row always reflects the live URL.
-  - JA: AI / MCPサーバー\n\nMCP Serverは、AIアシスタント（Claude Desktop、Claude Code、カスタムコネクタ付きのChatGPT）が、ローカルネットワーク接続を介してこのWFS-DIYセッションのパラメーターを読み書きできるようにします。\n\nAIができること:\n• ライブ状態の読み取り: チャンネル数、名前、位置、減衰、EQ、スナップショット、クラスター、すべてのパラメーター。\n• ソースの移動、チャンネル名の変更、クラスター割り当ての設定、アレイレイアウトの調整、出力およびリバーブの配置。\n• 用意されたプロンプトテンプレートを介してガイド付きワークフロー（システムチューニングウォークスルー、定位のトラブルシューティング、スナップショット管理）を実行。\n\nこの行のオペレーター制御:\n• AI: ON / OFF — メインスイッチ。OFFの場合、すべてのAIツール呼び出しが拒否されます。ONの場合、AIは以下のルールに従って動作します。\n• クリティカルAIアクション: ブロック / 許可 — 破壊的なアクション（スナップショットの削除、DSPのリセット、チャンネル数の変更）はデフォルトでブロックされます。クリックして10分間許可。赤い塗りつぶしはウィンドウの期限切れとともに減り、その後自動的に再度ブロックされます。\n• AI履歴を開く — 最近のすべてのAI変更のスクロール可能なタイムライン。\n• MCP URLボタンは、URLを直接受け取るAIクライアント用にサーバーURLをクリップボードにコピーします。\n\nオペレーターの注意:\n• 各AIアクションは起源タグ付きで記録されます。AI履歴ウィンドウは完全なタイムラインを表示。行ごとの×は、依存関係を含めてアクションを取り消します。\n• AIが先ほど移動したパラメーターを手動で調整すると、AIは通知され、盲目的に再試行しません。常にあなたが最後の判断を下します。\n• Cmd/Ctrl+Alt+ZおよびCmd/Ctrl+Alt+Yショートカットは、手動編集（通常のCtrl+Z）に影響を与えずに最後のAI変更を取り消す/やり直します。\n\nこのサーバーをClaude Desktopに追加するには:\n  1. 設定 → 開発者 → 設定を編集を開きます。\n  2. 下のJSONスニペットをclaude_desktop_config.jsonに貼り付けます（既にmcpServersブロックがある場合はマージ）。\n  3. Claude Desktopを再起動。サーバーはツールメニューに'wfs-diy'として表示されます。\n\nClaude Codeに追加するには、実行:\n  claude mcp add wfs-diy <url> -t http\n\nURLは、Network Interfaceを切り替えたり、サーバーが別のポートにフォールバックすると変更されます。この行のURLボタンは常にライブのURLを反映します。
+  - EN: The MCP server lets an AI assistant (Claude Desktop, Claude Code, ChatGPT with custom connectors) read and write the parameters of this WFS-DIY session over a local network connection.\n\nWhat the AI can do:\n• Read live state: channel counts, names, positions, attenuations, EQs, snapshots, clusters, the full parameter surface.\n• Move sources, rename channels, set cluster assignments, adjust the array layout, place outputs and reverbs.\n• Run guided workflows (system tuning walkthroughs, troubleshooting localization, snapshot management) via prepared prompt templates.\n\nOperator controls on this row:\n• AI: ON / OFF — master switch. When OFF every AI tool call is refused; when ON the AI works under the rules below.\n• AI critical actions: blocked / ALLOWED — the destructive actions (deleting snapshots, resetting DSP, changing channel counts) are blocked by default. Click to allow them for 5 minutes; the red fill drains as the window expires, then they auto-block again.\n• Open AI History — scrollable timeline of every recent AI change with per-row undo / redo and a step-by-step cursor.\n• The MCP URL button copies the server URL to the clipboard for AI clients that take a URL directly.\n\nOperator awareness:\n• Every AI action is recorded with origin tags. The AI History window shows the full timeline; per-row × reverses an action with its dependents.\n• If you manually adjust a parameter the AI just moved, the AI is notified and will not blindly retry. You always have the last word.\n• The Cmd/Ctrl+Alt+Z and Cmd/Ctrl+Alt+Y shortcuts undo and redo the last AI change without affecting your manual edits (which use plain Ctrl+Z as usual).\n\nTo add this server to Claude Desktop:\n  1. Open Settings → Developer → Edit Config.\n  2. Paste the JSON snippet below into claude_desktop_config.json (merge into the existing mcpServers block if you already have one).\n  3. Restart Claude Desktop. The server appears as 'wfs-diy' in the tools menu.\n\nTo add to Claude Code, run:\n  claude mcp add wfs-diy <url> -t http\n\nThe URL changes if you switch network interface or if the server falls back to a different port. The URL button on this row always reflects the live URL.
+  - JA: AI / MCPサーバー\n\nMCP Serverは、AIアシスタント（Claude Desktop、Claude Code、カスタムコネクタ付きのChatGPT）が、ローカルネットワーク接続を介してこのWFS-DIYセッションのパラメーターを読み書きできるようにします。\n\nAIができること:\n• ライブ状態の読み取り: チャンネル数、名前、位置、減衰、EQ、スナップショット、クラスター、すべてのパラメーター。\n• ソースの移動、チャンネル名の変更、クラスター割り当ての設定、アレイレイアウトの調整、出力およびリバーブの配置。\n• 用意されたプロンプトテンプレートを介してガイド付きワークフロー（システムチューニングウォークスルー、定位のトラブルシューティング、スナップショット管理）を実行。\n\nこの行のオペレーター制御:\n• AI: ON / OFF — メインスイッチ。OFFの場合、すべてのAIツール呼び出しが拒否されます。ONの場合、AIは以下のルールに従って動作します。\n• クリティカルAIアクション: ブロック / 許可 — 破壊的なアクション（スナップショットの削除、DSPのリセット、チャンネル数の変更）はデフォルトでブロックされます。クリックして5分間許可。赤い塗りつぶしはウィンドウの期限切れとともに減り、その後自動的に再度ブロックされます。\n• AI履歴を開く — 最近のすべてのAI変更のスクロール可能なタイムライン。\n• MCP URLボタンは、URLを直接受け取るAIクライアント用にサーバーURLをクリップボードにコピーします。\n\nオペレーターの注意:\n• 各AIアクションは起源タグ付きで記録されます。AI履歴ウィンドウは完全なタイムラインを表示。行ごとの×は、依存関係を含めてアクションを取り消します。\n• AIが先ほど移動したパラメーターを手動で調整すると、AIは通知され、盲目的に再試行しません。常にあなたが最後の判断を下します。\n• Cmd/Ctrl+Alt+ZおよびCmd/Ctrl+Alt+Yショートカットは、手動編集（通常のCtrl+Z）に影響を与えずに最後のAI変更を取り消す/やり直します。\n\nこのサーバーをClaude Desktopに追加するには:\n  1. 設定 → 開発者 → 設定を編集を開きます。\n  2. 下のJSONスニペットをclaude_desktop_config.jsonに貼り付けます（既にmcpServersブロックがある場合はマージ）。\n  3. Claude Desktopを再起動。サーバーはツールメニューに'wfs-diy'として表示されます。\n\nClaude Codeに追加するには、実行:\n  claude mcp add wfs-diy <url> -t http\n\nURLは、Network Interfaceを切り替えたり、サーバーが別のポートにフォールバックすると変更されます。この行のURLボタンは常にライブのURLを反映します。
   - [ ] OK    Fix: 
 
 - **`copyButton`**
@@ -3332,6 +3396,11 @@ Walk through each section. For every entry:
   - JA: スナップショットのスコープを保存しました。
   - [ ] OK    Fix: 
 
+- **`scopeWindowClosed`**
+  - EN: The channels or the project folder have changed: the snapshot scope window was closed and nothing of it was kept.
+  - JA: チャンネルまたはプロジェクトフォルダーが変わったため、スナップショット範囲のウィンドウを閉じました。内容は保持されていません。
+  - [ ] OK    Fix: 
+
 - **`selectFolderFirst`**
   - EN: Please select a project folder in System Config first.
   - JA: まずSystem Configでプロジェクトフォルダを選択してください。
@@ -4445,6 +4514,11 @@ Walk through each section. For every entry:
 
 ## `redundancy.alarm`
 
+- **`cannotListen`**
+  - EN: Another program holds the link's TCP port: the backup computer cannot reach this one. Choose another port on both.
+  - JA: 別のプログラムがリンクの TCP ポートを使用しているため、バックアップのコンピューターがこのコンピューターに接続できません。両方で別のポートを選んでください。
+  - [ ] OK    Fix: 
+
 - **`differs`**
   - EN: The two computers do not hold the same show: {what}
   - JA: 2台のコンピューターのショーが一致していません: {what}
@@ -4557,6 +4631,26 @@ Walk through each section. For every entry:
 - **`heldElsewhere`**
   - EN: Held at the other computer: let go there first.
   - JA: もう一方のコンピューターで操作中です。先にそちらで離してください。
+  - [ ] OK    Fix: 
+
+- **`importElsewhere`**
+  - EN: This computer follows: bring the file in on the other one. Files are not sent between the two.
+  - JA: このコンピューターは追従側です。ファイルはもう一方で取り込んでください。ファイルは両者の間で送信されません。
+  - [ ] OK    Fix: 
+
+- **`notAnAddress`**
+  - EN: Not an IP address: {address}. Four numbers are needed, as in 192.168.1.20. Nothing was changed.
+  - JA: IP アドレスではありません：{address}。192.168.1.20 のように 4 つの数字が必要です。何も変更されていません。
+  - [ ] OK    Fix: 
+
+- **`recallAsked`**
+  - EN: Snapshot {name}: asked of the computer that sends, which recalls it for both.
+  - JA: スナップショット {name}：送信側のコンピューターに依頼しました。両方で呼び出されます。
+  - [ ] OK    Fix: 
+
+- **`shapeElsewhere`**
+  - EN: This computer follows: channels, shapes, sampler sets and network targets are added, moved or removed on the other one. It is put back.
+  - JA: このコンピューターは追従側です。チャンネル、図形、サンプラーセット、ネットワークターゲットの追加・移動・削除は、もう一方で行ってください。元に戻されます。
   - [ ] OK    Fix: 
 
 ## `reverbs`
@@ -5033,6 +5127,13 @@ Walk through each section. For every entry:
   - JA: クリック=選択 | Shift=複数 | Ctrl=セット切替 | ダブルクリック=読込
   - [ ] OK    Fix: 
 
+## `sampler.messages`
+
+- **`previewNotHeard`**
+  - EN: Nothing would be heard: start processing or the binaural renderer first.
+  - JA: 何も聞こえません。先に処理またはバイノーラルレンダラーを開始してください。
+  - [ ] OK    Fix: 
+
 ## `sampler.tooltips`
 
 - **`addSet`**
@@ -5408,6 +5509,11 @@ Walk through each section. For every entry:
   - JA:   #{number}（{type}）が既定設定で作成されます
   - [ ] OK    Fix: 
 
+- **`channelIdentity.lineAddedFromFile`**
+  - EN:   #{number} ({type}) comes back with the settings of the file
+  - JA:   #{number}（{type}）がファイルの設定で戻ります
+  - [ ] OK    Fix: 
+
 - **`channelIdentity.lineMore`**
   - EN:   ... and {n} more
   - JA:   ... 他 {n} 件
@@ -5479,8 +5585,8 @@ Walk through each section. For every entry:
   - [ ] OK    Fix: 
 
 - **`channelIdentity.pairAdvice`**
-  - EN: This happens when one of the two was stored on its own. Cancel and store the complete config once to bring them back in step.
-  - JA: これはどちらか一方だけが保存されたときに起こります。キャンセルして完全な設定を一度保存し、両者を揃えてください。
+  - EN: This happens when one of the two was stored on its own. Load anyway, check the channels, then store the complete config to bring the two back in step. Do not store before the show is loaded: that would replace it.
+  - JA: これはどちらか一方だけが保存されたときに起こります。「そのまま読み込む」を選び、チャンネルを確認してから完全な設定を保存し、両者を揃えてください。ショーを読み込む前に保存しないでください。ショーが置き換えられてしまいます。
   - [ ] OK    Fix: 
 
 - **`channelIdentity.pairLine`**
@@ -5541,6 +5647,26 @@ Walk through each section. For every entry:
 - **`channelIdentity.title`**
   - EN: Channel list differs from the file
   - JA: チャンネルリストがファイルと異なります
+  - [ ] OK    Fix: 
+
+- **`copyShowFiles.copy`**
+  - EN: Copy them
+  - JA: コピーする
+  - [ ] OK    Fix: 
+
+- **`copyShowFiles.leave`**
+  - EN: Leave them
+  - JA: コピーしない
+  - [ ] OK    Fix: 
+
+- **`copyShowFiles.message`**
+  - EN: The show uses files that are kept in its project folder: impulse responses, samples, SOFA files and snapshots. The new folder has none of them.\n\n{count} files, {size}, in:\n{from}\n\nLeft behind, the convolution reverb goes silent as soon as the folder is changed, and samples and snapshots are not found.
+  - JA: このショーは、プロジェクトフォルダーにあるファイル（インパルス応答、サンプル、SOFA ファイル、スナップショット）を使用しています。新しいフォルダーにはどれもありません。\n\n{count} 個、{size}、場所：\n{from}\n\nコピーしないと、フォルダーを変更した時点でコンボリューションリバーブは無音になり、サンプルとスナップショットは見つからなくなります。
+  - [ ] OK    Fix: 
+
+- **`copyShowFiles.title`**
+  - EN: Copy the show's files too?
+  - JA: ショーのファイルもコピーしますか？
   - [ ] OK    Fix: 
 
 - **`exportSystemConfig`**
@@ -5606,6 +5732,21 @@ Walk through each section. For every entry:
 - **`selectProjectFolder`**
   - EN: Select Project Folder
   - JA: プロジェクトフォルダを選択
+  - [ ] OK    Fix: 
+
+- **`storeOverUnopened.message`**
+  - EN: This folder holds a show that has not been opened since the app was started:\n{folder}\n\nStoring now replaces it with what is on the screen. To work on that show, cancel and use Reload Complete Configuration first.\n\nThe files that are replaced are kept in the folder's backups.
+  - JA: このフォルダーには、アプリの起動後にまだ開いていないショーがあります：\n{folder}\n\n今保存すると、画面の内容で置き換えられます。そのショーで作業するには、キャンセルして先に「Reload Complete Configuration」を使ってください。\n\n置き換えられたファイルはフォルダーのバックアップに残ります。
+  - [ ] OK    Fix: 
+
+- **`storeOverUnopened.replace`**
+  - EN: Replace it
+  - JA: 置き換える
+  - [ ] OK    Fix: 
+
+- **`storeOverUnopened.title`**
+  - EN: Replace the show in this folder?
+  - JA: このフォルダーのショーを置き換えますか？
   - [ ] OK    Fix: 
 
 ## `systemConfig.effectList`
@@ -6079,9 +6220,19 @@ Walk through each section. For every entry:
   - JA: バックアップから設定を読み込みました。
   - [ ] OK    Fix: 
 
+- **`configLoadedFromOlderBackup`**
+  - EN: The newest backup cannot be read. Loaded the one of {time}.
+  - JA: 最新のバックアップを読み込めません。{time} のバックアップを読み込みました。
+  - [ ] OK    Fix: 
+
 - **`configSaved`**
   - EN: Complete configuration saved.
   - JA: 完全な設定を保存しました。
+  - [ ] OK    Fix: 
+
+- **`copyingShowFiles`**
+  - EN: Copying {count} files to the new folder. The show stays in the present one until they are there.
+  - JA: {count} 個のファイルを新しいフォルダーにコピーしています。完了するまでショーは現在のフォルダーのままです。
   - [ ] OK    Fix: 
 
 - **`error`**
@@ -6114,6 +6265,11 @@ Walk through each section. For every entry:
   - JA: バックアップファイルが見つかりません。
   - [ ] OK    Fix: 
 
+- **`noRoomForShowFiles`**
+  - EN: There is not enough room for the show's files there. The project folder is not changed.
+  - JA: ショーのファイルを入れる空き容量がありません。プロジェクトフォルダーは変更されていません。
+  - [ ] OK    Fix: 
+
 - **`partialLoad`**
   - EN: Partial load: {error}
   - JA: 部分的な読み込み: {error}
@@ -6144,6 +6300,26 @@ Walk through each section. For every entry:
   - JA: ログのエクスポート先を選択してください
   - [ ] OK    Fix: 
 
+- **`showFilesCopied`**
+  - EN: {count} files copied, and the project folder is changed. Store Complete Configuration writes the show into it.
+  - JA: {count} 個のファイルをコピーし、プロジェクトフォルダーを変更しました。「Store Complete Configuration」でショーをそこに書き込みます。
+  - [ ] OK    Fix: 
+
+- **`showFilesNotCopied`**
+  - EN: {count} files could not be copied, {file} among them. The project folder is not changed.
+  - JA: {file} など {count} 個のファイルをコピーできませんでした。プロジェクトフォルダーは変更されていません。
+  - [ ] OK    Fix: 
+
+- **`sofaNotUsable`**
+  - EN: The SOFA file cannot be used, the headphones go on with the set they had. {status}
+  - JA: この SOFA ファイルは使用できません。ヘッドホンはこれまでのセットのまま続けます。{status}
+  - [ ] OK    Fix: 
+
+- **`sofaShortened`**
+  - EN: SOFA file loaded, shortened. {status}
+  - JA: SOFA ファイルを短縮して読み込みました。{status}
+  - [ ] OK    Fix: 
+
 - **`systemConfigExported`**
   - EN: System configuration exported.
   - JA: システム設定をエクスポートしました。
@@ -6172,6 +6348,11 @@ Walk through each section. For every entry:
 - **`systemConfigSaved`**
   - EN: System configuration saved.
   - JA: システム設定を保存しました。
+  - [ ] OK    Fix: 
+
+- **`systemConfigSavedWithoutList`**
+  - EN: System configuration stored, without the channels added or deleted since the last store: Store Complete Configuration stores those.
+  - JA: システム設定を保存しました。前回の保存以降に追加・削除されたチャンネルは含まれません。それらは「Store Complete Configuration」で保存されます。
   - [ ] OK    Fix: 
 
 - **`systemInfoCopied`**

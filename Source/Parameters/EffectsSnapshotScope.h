@@ -4,6 +4,7 @@
 #include "WFSParameterIDs.h"
 #include "WFSFileManager.h"
 #include "WFSValueTreeState.h"
+#include <set>
 
 //==============================================================================
 /**
@@ -238,10 +239,55 @@ namespace EffectsSnapshotScope
         return written;
     }
 
+    /** The channel numbers a snapshot has an entry for: the inputs and the effects
+        there were when it was stored. A store writes an entry for every live
+        channel whatever its scope is, and keeps those of channels that have gone. */
+    struct StoredChannels
+    {
+        std::set<int> inputs, effects;
+
+        static StoredChannels of (const juce::ValueTree& inputEntries, const juce::ValueTree& effectEntries)
+        {
+            StoredChannels stored;
+            for (const auto& entry : inputEntries)
+                stored.inputs.insert (static_cast<int> (entry.getProperty (WFSParameterIDs::id, 0)));
+            for (const auto& entry : effectEntries)
+                if (entry.hasType (WFSParameterIDs::Effect))
+                    stored.effects.insert (static_cast<int> (entry.getProperty (WFSParameterIDs::id, 0)));
+            return stored;
+        }
+    };
+
+    /** A stored send row, with the live value kept in the column of every live
+        source the snapshot does not know. A row has a column for every number there
+        can be, so it says "off, 0 dB" for the channels made after it. */
+    inline juce::var sendRowForLiveSources (WFSValueTreeState& vts, const juce::Identifier& row,
+                                            const juce::var& stored, const juce::var& live,
+                                            const StoredChannels& known)
+    {
+        using namespace WFSParameterIDs;
+        const bool fromInputs = row == effectSendLevels || row == effectSendOns;
+        if (! fromInputs && row != effectFxSendLevels && row != effectFxSendOns)
+            return stored;
+
+        auto columns = juce::StringArray::fromTokens (stored.toString(), ",", "");
+        const auto now = juce::StringArray::fromTokens (live.toString(), ",", "");
+
+        const int sources = fromInputs ? vts.getNumInputChannels() : vts.getNumEffectChannels();
+        const auto& there = fromInputs ? known.inputs : known.effects;
+        for (int slot = 0; slot < sources; ++slot)
+        {
+            const int number = fromInputs ? vts.getInputChannelNumber (slot) : vts.getEffectChannelNumber (slot);
+            if (there.count (number) == 0 && juce::isPositiveAndBelow (number - 1, juce::jmin (columns.size(), now.size())))
+                columns.set (number - 1, now[number - 1]);
+        }
+        return columns.joinIntoString (",");
+    }
+
     /** Apply a snapshot entry to the live channel `fx` over `matrix`. Only what the
         entry carries AND the live node has is written; returns how many values. */
     inline int applyEffect (WFSValueTreeState& vts, int fx, const juce::ValueTree& entry,
-                            const ScopeMatrix& matrix, juce::UndoManager* um)
+                            const ScopeMatrix& matrix, const StoredChannels& known, juce::UndoManager* um)
     {
         using namespace WFSParameterIDs;
 
@@ -293,7 +339,8 @@ namespace EffectsSnapshotScope
                     // setEffectParameter is void and silently writes nothing when
                     // no child has the property - hence the hasProperty test above.
                     if (isPackedRow (p))
-                        vts.setEffectParameter (fx, p, source.getProperty (p));
+                        vts.setEffectParameter (fx, p, sendRowForLiveSources (vts, p, source.getProperty (p),
+                                                                              target.getProperty (p), known));
                     else
                         vts.writeSubTreeProperty (target, p, source.getProperty (p), um);
 

@@ -46,6 +46,7 @@
 #include "gui/UpdateBanner.h"
 #include "gui/SystemConfigTab.h"
 #include "gui/NetworkTab.h"
+#include "gui/DeviceLossStrip.h"
 #include "gui/OutputsTab.h"
 #include "gui/InputsTab.h"
 #include "gui/snapshots/SnapshotSession.h"
@@ -156,6 +157,10 @@ public:
     // Processing state query (for quit confirmation)
     bool isProcessingActive() const { return processingEnabled && audioEngineStarted; }
 
+    /** Processing, and something to hear of it: a device that plays, and not a
+        substitute held silent (what the other machine of a pair has to know). */
+    bool isProcessingHeard();
+
     /** Open a project from its folder (auto-loads config). `unattended`: nobody
         asked for this just now (a launch that opens the last show, or one
         started with --unattended), so a question is not put: a project whose
@@ -165,6 +170,21 @@ public:
     /** A show's config is in memory: one was loaded, or stored, since the app
         was launched. False for the default session a plain launch starts in. */
     bool isShowOpen() { return parameters.getFileManager().isSystemConfigSynced(); }
+
+    /** A line for whoever is at the screen, or comes to it. */
+    void sayInStatusBar (const juce::String& text, int forMs)
+    {
+        if (statusBar != nullptr)
+            statusBar->showTemporaryMessage (text, forMs);
+    }
+
+    /** Why a show that comes late (a launch whose folder was not there yet) is
+        not to be opened over what runs here; empty when it may be. */
+    juce::String whyNotOpenOver() const;
+
+    /** The project folder's name in the window's title, and whether its show has
+        been opened: where a store goes is nowhere else on the main screen. */
+    void showProjectInTitle();
 
     /** The single recall-by-name seam: the Inputs tab long-press, the OSC
         address /wfs/input/snapshot/load and a MIDI note all land here.
@@ -279,6 +299,38 @@ private:
     std::unique_ptr<GettingStartedWizard> gettingStartedWizard;
     std::unique_ptr<UpdateBanner> updateBanner;
     std::unique_ptr<PairBanner> pairBanner;     // a main + backup pair with something to say
+    std::unique_ptr<DeviceLossStrip> deviceLossStrip;
+
+    // The audio interface the operator chose, as the device manager keeps it,
+    // while another output, or none, is open in its place
+    struct LostDevice
+    {
+        juce::String type, name;            // empty: nothing is lost
+        std::unique_ptr<juce::XmlElement> state;
+        bool playOn = false;                // the operator agreed to the substitute
+        bool listed = false;                // at the last look: there, whether or not it opens
+        int triesInVain = 0;                // since it was listed
+        int secondsToNextLook = 0;
+    };
+    LostDevice lostDevice;
+    bool chosenDeviceWasOpen = false;       // false again while the operator chooses another by hand
+    uint32_t audioBlocksSeen = 0;
+    int secondsWithoutABlock = 0;
+    std::atomic<bool> substituteHeldSilent { false };
+
+    /** The device's rate and block size; of one that is not there, or that says
+        0 (a JACK server that has gone), 48 kHz and 512. */
+    struct DeviceFormat { bool usable = false; double sampleRate = 48000.0; int blockSize = 512; };
+    DeviceFormat getDeviceFormat() const;
+
+    bool isTheChosenDevice (juce::String& chosenType, juce::String& chosenName);
+    bool isADeviceOpen() const;             // and not only there: a driver that reset itself in vain is there
+    void followAudioDevice();               // after every change of the device or of the list
+    void watchAudioDevice();                // once a second: what no message tells of
+    void showLostDevice();
+    void reopenLostDevice (bool onTheClock);
+    void deviceChosenByHand();              // just before another one is opened in the Audio Interface window
+    std::atomic<int> nonFiniteSource { -1 };    // a render source that sent NaN or infinity, for the log
 
     /** What the pair says of itself, to the banner, the status bar and the Network tab. */
     void showPairStatus();
@@ -514,8 +566,13 @@ private:
     // written by the one that sends, which is the one QLab and Go.dot talk to
     bool pairPassExportUp (const juce::String& kind, const std::function<void (juce::OSCMessage&)>& fill);
     void pairExportForTheOther (const juce::OSCMessage& message);
-    juce::uint32 pairExportRelayUntilMs = 0;        // while a cue asked by the other computer is written: what is said of it goes back
-    bool pairSayingForTheOther = false;
+    bool pairExportIsForTheOther = false;           // while a cue asked by the other computer is set off
+    /** What is said of the cue being set off, now and when it is done: here, and
+        at the other computer when it was asked there. */
+    std::function<void (const juce::String&)> exportVoice();
+    static std::function<void (const juce::String&)> sayQLabFailed (std::function<void (const juce::String&)> say);
+    juce::uint32 exportSaidMs = 0;                  // when the last of it was shown
+    static constexpr int exportSaidForMs = 3000;
     juce::uint32 pairSeatSentMs = 0;                // when the show last went to the other machine
     juce::uint32 pairCommandLogMs = 0;              // the log of commands from the network: a few lines, then one every two seconds
     int pairCommandLogBudget = 6;
@@ -955,6 +1012,15 @@ private:
         and then on the live engine, which has to follow. */
     void runChannelOrderSelfTest();
 
+    /** Hidden diagnostic (WFS_TEST_SHOW_FILES=1): what a folder holds after
+        stores and auto-saves, and what opening it gives (ShowFilesSelfTest). */
+    void runShowFilesSelfTest();
+
+    /** Hidden diagnostic (WFS_TEST_DEVICE_LOSS=1): the audio interface goes,
+        refuses to open again, comes back, or stops asking for sound. With two
+        interfaces that do not exist (FakeAudioDevices). */
+    void runDeviceLossSelfTest();
+
     /** Hidden diagnostic (WFS_TEST_STEREO_GEOMETRY=1): drives the pure
         WFSStereoImage mapping — no audio device, no GUI, no ValueTree — and
         asserts the invariants the stereo image is sold on: a width that means
@@ -1116,8 +1182,9 @@ private:
     // Handlers for callbacks from System Config tab
     void handleProcessingChange(bool enabled);
 
-    /** Silence what the reverb path still holds, once processing has stopped. */
-    void clearReverbTails();
+    /** Silence what the delay lines, the rings and the reverb still hold, once
+        processing has stopped. */
+    void clearHeldSound();
 
     /** The one funnel every structural channel edit reaches - add, remove,
         move, type flip, count edit, config load. It reads all four channel
@@ -1156,6 +1223,7 @@ private:
     /** `recallLeavesPosition`: for a snapshot recall, whether it left this
         slot's stored position alone. Null for every other reload. */
     void handleConfigReloaded (std::function<bool (int slot)> recallLeavesPosition = nullptr);
+    void applyLightpadSetup();
 
     /** The calculation engine's delays, levels, HF and floor reflections into
         the arrays the renderers read, and the floor reflections' filters into
@@ -1208,11 +1276,30 @@ private:
     {
         explicit SamplerStateWatcher (MainComponent& o) : owner (o) {}
         void valueTreePropertyChanged (juce::ValueTree& node, const juce::Identifier& property) override;
+        void valueTreeChildAdded (juce::ValueTree& parent, juce::ValueTree&) override          { noteGradientMap (parent); }
+        void valueTreeChildRemoved (juce::ValueTree& parent, juce::ValueTree&, int) override   { noteGradientMap (parent); }
+        void valueTreeChildOrderChanged (juce::ValueTree& parent, int, int) override           { noteGradientMap (parent); }
+        void noteGradientMap (const juce::ValueTree& node);
         MainComponent& owner;
     };
     std::unique_ptr<SamplerStateWatcher> samplerStateWatcher;
     std::set<int> samplerSyncPending;
+    std::set<int> gradientMapsPending;      // slots whose gradient map changed in the tree
+    void drainGradientMaps();
+    int deckBuiltTab = -1, deckBuiltSlot = -1;      // what the Stream Deck's page was made for
+    int slotOnDeck (int mainTab, int channelNumber) const;
+    void refreshDeckIfMoved();
+    std::set<int> samplerBaseApplied;       // of those pending: the set's place is written already
     std::map<int, std::array<float, 4>> lastAppliedSamplerSetPosition;   // slot -> {set, x, y, z}
+
+    bool editedHere = false;                // something of the show was edited at this computer since launch
+    bool stoppedForTheLayout = false;       // processing: by a change of the channels, not by the operator
+    juce::uint64 pairLeaderPatch = 0;       // what the leader's audio patch comes to; 0 for not said
+    bool pairOwnPatchSaid = false;
+    juce::uint64 pairPatchSum();
+    bool pairPassRecallUp (const juce::String& snapshotName, bool withScope);
+    void pairRefuseShape (const juce::String& what);
+    juce::uint32 pairShapeRefusedMs = 0;
     void applySamplerControllerMode (int mode);
     std::map<int, int> buildZoneToInputMap() const;
 

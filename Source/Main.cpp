@@ -17,6 +17,7 @@
 #include "WFSLogger.h"
 #include "UpdateChecker.h"
 #include "AppSettings.h"
+#include "gui/MessageBoxes.h"
 
 #include <iterator>
 
@@ -145,8 +146,11 @@ public:
         if (launch.showPath.isNotEmpty())
         {
             // As a full path, whether it was given whole or from the current folder
-            launchShowPath = juce::File::getCurrentWorkingDirectory().getChildFile (launch.showPath).getFullPathName();
-            launchShowFolder = juce::File (launchShowPath).getParentDirectory();
+            // (the .wfs of a show, or its folder)
+            const auto named = juce::File::getCurrentWorkingDirectory().getChildFile (launch.showPath);
+            launchShowPath = named.getFullPathName();
+            launchShowFolder = named.hasFileExtension ("wfs") ? named.getParentDirectory() : named;
+            launchNamesAShow = namesAShow (launch.showPath);
             launchShowPending = true;
         }
         else if (launch.openLast || AppSettings::getOpenLastShowAtLaunch())
@@ -165,6 +169,7 @@ public:
             else
             {
                 WFSLogger::getInstance().logWarning ("Open last show at launch: there is no last show to open");
+                noLastShow = true;
             }
         }
 
@@ -182,6 +187,12 @@ public:
        #if JUCE_LINUX || JUCE_BSD
         handover.listen ([this] (const juce::String& commandLineOfTheOther) { anotherInstanceStarted (commandLineOfTheOther); });
        #endif
+
+        if (noLastShow)
+            nothingOpened = LOC ("fileManager.warnings.noLastShow");    // now that the window has loaded the language
+        if (nothingOpened.isNotEmpty())
+            if (auto* mainComp = dynamic_cast<MainComponent*> (mainWindow->getContentComponent()))
+                mainComp->sayInStatusBar (nothingOpened, 60000);
 
         // Mark session as dirty until clean shutdown (crash detection).
         // Must be AFTER MainWindow creation so SystemConfigTab can read the previous state.
@@ -270,7 +281,7 @@ public:
                 .withButton ("Quit", 1)
                 .withButton (juce::MessageBoxButtonOptions ("Cancel", 0).withRole (juce::MessageBoxButtonRole::cancel));
 
-            juce::AlertWindow::showAsync (options, [] (int result)
+            MessageBoxes::showAsync (options, [] (int result)
             {
                 if (result == 1)
                     JUCEApplication::getInstance()->quit();
@@ -295,7 +306,12 @@ public:
         const auto options = LaunchOptions::parse (commandLine);
         auto folder = projectFolderOf (options.showPath);
         if (! folder.isDirectory())
+        {
+            if (namesAShow (options.showPath))
+                sayNothingOpened ("Another launch asked for a show: none at " + options.showPath,
+                                  LOC ("fileManager.warnings.noShowAt").replace ("{path}", options.showPath));
             return;
+        }
 
         // macOS also hands the show of the command line here (AppKit takes an
         // argument that is a file for a document to open), ahead of the open
@@ -312,9 +328,12 @@ public:
                 return;
             }
 
-            // Its copy, late: the show was opened, or declined, a moment ago
+           #if JUCE_MAC
+            // Its copy, late: the show was opened, or declined, a moment ago.
+            // Elsewhere nothing makes such a copy: somebody asks for the show.
             if (launchShowOpenedMs != 0 && juce::Time::getMillisecondCounter() - launchShowOpenedMs < 10000)
                 return;
+           #endif
         }
 
         const bool unattended = options.unattended;
@@ -343,7 +362,7 @@ public:
             return;
         }
 
-        juce::AlertWindow::showAsync (juce::MessageBoxOptions()
+        MessageBoxes::showAsync (juce::MessageBoxOptions()
                                           .withIconType (juce::MessageBoxIconType::WarningIcon)
                                           .withTitle ("Audio Processing Active")
                                           .withMessage ("Audio processing is currently running.\n\n"
@@ -373,7 +392,7 @@ public:
             setFullScreen (true);
            #else
             setResizable (true, true);
-            centreWithSize (getWidth(), getHeight());
+            WindowUtils::centreWithSize (*this, getWidth(), getHeight());
            #endif
 
             ScreenShareRendering::apply (*this);
@@ -412,6 +431,7 @@ private:
     // The show this launch opens by itself (see initialise): named on its
     // command line (launchShowPath, the .wfs) or the last one, in launchShowFolder
     juce::String launchShowPath;
+    bool launchNamesAShow = false;          // as against something a launcher added
     juce::File launchShowFolder;
     bool launchOpensLastShow = false;
     bool launchUnattendedAsked = false;     // --unattended on its command line
@@ -448,6 +468,17 @@ private:
             return;
         }
 
+        // Nor over an engine that runs, or a show somebody has begun here
+        if (const auto why = tries > 0 && ! (launchShowByHand && ! launchUnattendedAsked) ? mainComp->whyNotOpenOver() : juce::String(); why.isNotEmpty())
+        {
+            launchShowPending = false;
+            WFSLogger::getInstance().logWarning ("Launch: its own show is left out, " + why
+                                                 + ". Open it from System Config when it is wanted.");
+            if (launchOpensLastShow)
+                LaunchOptions::ofThisLaunch().unattended = launchUnattendedAsked;
+            return;
+        }
+
         const auto what = launchOpensLastShow ? launchShowFolder.getFullPathName() : launchShowPath;
         const auto folder = launchOpensLastShow
                                 ? (launchShowFolder.isDirectory() && WFSFileManager::hasSectionFiles (launchShowFolder)
@@ -458,9 +489,9 @@ private:
         {
             // What a launcher adds to a command line (macOS's -psn, Xcode's own
             // arguments) names no show: nothing to look for, nothing to say
-            const bool namesAShow = launchOpensLastShow || what.endsWithIgnoreCase (".wfs");
+            const bool meansAShow = launchOpensLastShow || launchNamesAShow;
 
-            if (namesAShow && LaunchOptions::ofThisLaunch().unattended && tries < numRetries)
+            if (meansAShow && LaunchOptions::ofThisLaunch().unattended && tries < numRetries)
             {
                 WFSLogger::getInstance().logWarning ("Launch: no show at " + what + " yet, next look in "
                                                      + juce::String (retryDelaysSeconds[tries]) + " s");
@@ -469,9 +500,10 @@ private:
             }
 
             launchShowPending = false;
-            if (namesAShow)
-                WFSLogger::getInstance().logWarning ((launchOpensLastShow ? "Open last show at launch: no show at "
-                                                                          : "Launch: no show file at ") + what);
+            if (meansAShow)
+                sayNothingOpened ((launchOpensLastShow ? "Open last show at launch: no show at "
+                                                       : "Launch: no show file at ") + what,
+                                  LOC ("fileManager.warnings.noShowAt").replace ("{path}", what));
             return;
         }
 
@@ -498,15 +530,36 @@ private:
                && a.getVolumeSerialNumber() == b.getVolumeSerialNumber();
     }
 
-    /** The project folder of a .wfs file named on a command line; none for no path */
+    /** The project folder of a .wfs file named on a command line, or the folder of
+        a show named itself; none for no path */
     static juce::File projectFolderOf (const juce::String& showPath)
     {
         if (showPath.isEmpty())
             return {};
 
-        juce::File wfsFile (showPath);
-        return WFSFileManager::getProjectFolderFromManifest (wfsFile);
+        const auto named = juce::File::getCurrentWorkingDirectory().getChildFile (showPath);
+        if (named.isDirectory() && WFSFileManager::hasSectionFiles (named))
+            return named;
+        return WFSFileManager::getProjectFolderFromManifest (named);
     }
+
+    /** Whether a text on the command line was meant as a show, there or not. */
+    static bool namesAShow (const juce::String& text)
+    {
+        return text.endsWithIgnoreCase (".wfs") || text.containsAnyOf ("/\\");
+    }
+
+    /** A launch asked for a show and none is opened: in the log, and on the screen
+        for whoever comes to look. */
+    void sayNothingOpened (const juce::String& forTheLog, const juce::String& forTheScreen)
+    {
+        WFSLogger::getInstance().logWarning (forTheLog);
+        if (auto* mainComp = mainWindow != nullptr ? dynamic_cast<MainComponent*> (mainWindow->getContentComponent()) : nullptr)
+            mainComp->sayInStatusBar (forTheScreen, 60000);
+    }
+
+    juce::String nothingOpened;     // what to say on the screen once there is one
+    bool noLastShow = false;        // told to open the last show, and there is none
 };
 
 //==============================================================================

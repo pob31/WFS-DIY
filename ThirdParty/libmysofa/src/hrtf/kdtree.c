@@ -55,9 +55,14 @@ struct kdtree {
 
 #define SQ(x) ((x) * (x))
 
+/* WFS-DIY: the search goes one call deeper per level, on the stack of the
+   thread that loads. Measurements in one place make one level each; the sets
+   there are have some 200 levels, a ring in steps of 0.1 degree 900. */
+#define MAX_LEVELS 1500
+
 static void clear_rec(struct kdnode *node, void (*destr)(void *));
 static int insert_rec(struct kdnode **node, const float *pos, void *data,
-                      int dir);
+                      int dir, int level);
 
 static struct kdhyperrect *hyperrect_create(const float *min, const float *max);
 static void hyperrect_extend(struct kdhyperrect *rect, const float *pos);
@@ -108,9 +113,12 @@ void kd_free(struct kdtree *tree) {
 }
 
 static int insert_rec(struct kdnode **nptr, const float *pos, void *data,
-                      int dir) {
+                      int dir, int level) {
   int new_dir;
   struct kdnode *node;
+
+  if (level >= MAX_LEVELS)
+    return -1;
 
   if (!*nptr) {
     if (!(node = malloc(sizeof *node))) {
@@ -127,13 +135,13 @@ static int insert_rec(struct kdnode **nptr, const float *pos, void *data,
   node = *nptr;
   new_dir = (node->dir + 1) % DIM;
   if (pos[node->dir] < node->pos[node->dir]) {
-    return insert_rec(&(*nptr)->left, pos, data, new_dir);
+    return insert_rec(&(*nptr)->left, pos, data, new_dir, level + 1);
   }
-  return insert_rec(&(*nptr)->right, pos, data, new_dir);
+  return insert_rec(&(*nptr)->right, pos, data, new_dir, level + 1);
 }
 
 int kd_insert(struct kdtree *tree, const float *pos, void *data) {
-  if (insert_rec(&tree->root, pos, data, 0)) {
+  if (insert_rec(&tree->root, pos, data, 0, 0)) {
     return -1;
   }
 

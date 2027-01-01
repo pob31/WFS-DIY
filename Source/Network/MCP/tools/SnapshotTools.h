@@ -124,7 +124,7 @@ namespace detail
             items.add (juce::var (it.release()));
         }
         auto fam = std::make_unique<juce::DynamicObject>();
-        fam->setProperty ("channel_id_kind", effects ? "effect (dense, 1-based)" : "input (permanent number)");
+        fam->setProperty ("channel_id_kind", effects ? "effect (permanent number)" : "input (permanent number)");
         fam->setProperty ("items", juce::var (items));
         return juce::var (fam.release());
     }

@@ -33,7 +33,7 @@ Cross-project import lets you reuse, for example, the same speaker configuration
 
 ## Saving and backup
 
-Nothing you change is saved by itself, except the system configuration: the app stores that when it closes and a few seconds after a patch change. Inputs, outputs, reverbs, effects and network settings are saved only by the Store buttons ("Store Complete Configuration" saves everything) or by the `session_save` tool. The app does not warn about unsaved changes when it closes, so save after a set of changes, and never tell the operator that work is saved unless a save was made.
+Nothing you change is saved by itself, except the system configuration: the app stores that when it closes and a few seconds after a patch change. Inputs, outputs, reverbs, effects and network settings are saved only by the Store buttons ("Store Complete Configuration" saves everything) or by the `session_save` tool. `session_save` is refused when the project folder holds a show that was not opened in this session: storing would replace it, so ask the operator to open it first. The app does not warn about unsaved changes when it closes, so save after a set of changes, and never tell the operator that work is saved unless a save was made.
 
 Each save first keeps a backup of the files it replaces, accessible via the "Reload Backup" buttons in each section.
 

@@ -98,7 +98,7 @@ One definition for all four repositories. Each wire is pinned by bytes captured 
 **W2. Pair status and commands (any client; OSC and OSCQuery).** Same names and values as Go.dot's `pair/*` rows.
 
 - Read-only OSCQuery nodes: `/wfs/pair/role` (`none`, `main`, `backup`), `/wfs/pair/state`, `/wfs/pair/linked`, `/wfs/pair/sending`, `/wfs/pair/inStep`, `/wfs/pair/differs`, `/wfs/pair/showMatch`, `/wfs/pair/showDiffers`, `/wfs/pair/peerInStep` (`yes`, `no`, `unknown`), `/wfs/pair/peerDiffers`, `/wfs/pair/alarm`, `/wfs/pair/peer`, plus `/wfs/pair/processing` and `/wfs/pair/peerProcessing`. Booleans are ints 0/1.
-- Commands, no arguments: `/wfs/pair/takeOver`, `/wfs/pair/handOver`, `/wfs/pair/keep`, `/wfs/pair/realign`. They belong to the machine: a follower accepts them directly and they are never sent down the link. Sent to both, only the machine they apply to acts; the other refuses (`not-holding`, `not-sending`).
+- Commands, no arguments: `/wfs/pair/takeOver`, `/wfs/pair/handOver`, `/wfs/pair/keep`, `/wfs/pair/realign`. They belong to the machine: a follower accepts them directly and they are never sent down the link. Sent to both, only the machine they apply to acts; the other refuses (`not-holding`, `not-sending`). `keep` applies to both of two mains: the one whose role is backup waits 400 ms, in which the main's own `keep` settles it.
 
 **W3. Tablet (remote protocol, still v4, additive).**
 
@@ -138,7 +138,7 @@ Each stage is one PR against `main`. New code in `Source/Network/Pair/`; queue-l
 
 **R1. Pair settings, link, seat** (W1 hello, beat, lead, hold, ask) - built
 - `Source/Network/Pair/`: `PairSeat.h` (the rules, pure), `PairLink.h` (the TCP connection, the framing of `spatcore/control/osc/OSCTCPReceiver.cpp`), `PairManager.h` (settings, hello, beats, timeout, commands).
-- As built on the wire: `/pair/hello ,issiiii` (link version, app version, role, sending, fresh, UDP port, OSCQuery port); `/pair/beat ,ii` every 20 ms both ways; `/pair/lead ,s` and `/pair/hold ,s` when a machine starts or stops sending; `/pair/ask ,s` with `hold` or `lead` for an operator's command on the other machine.
+- As built on the wire: `/pair/hello ,issiiii` (link version, 2 since beta 79: main and backup are updated together; app version, role, sending, fresh, UDP port, OSCQuery port); `/pair/beat ,ii` every 20 ms both ways; `/pair/lead ,s` and `/pair/hold ,s` when a machine starts or stops sending; `/pair/ask ,s` with `hold` or `lead` for an operator's command on the other machine.
 - "Fresh" is a machine that has not been linked and has applied nothing since launch: it follows one that is at work. A main that restarts follows its backup; two that were both at work stay two mains until an operator chooses.
 - Settings in `WFS-DIY.settings`: `pairRole`, `pairPeers`, `pairPort`, `pairTimeoutMs`, `pairTakePatch`. Launch options over them: `--role=`, `--peer=`, `--link-port=`, `--link-timeout=` (seconds).
 - Screen: `Source/gui/RedundancyPanel.h` (the section on the Network tab and the banner), the seat in the status bar. The command button is a long press and shows the one command that fits the seat. Texts in `redundancy.*` of the 17 language files.
@@ -157,7 +157,7 @@ Each stage is one PR against `main`. New code in `Source/Network/Pair/`; queue-l
 - Checks: `pair_check.py` cases `busy` (message thread held, as main and as backup: beats, hello during the hold), `stalled` (a leader that acts on nothing, then dies), `mend` (a break with the app as a main that follows), the break in `follow`; the real pair above.
 
 **R2. Gate and hold** - built
-- Gate (`Source/Network/Pair/PairGate.h`, in front of `OSCIngestQueue::push` for UDP, TCP and the ADM-OSC ports): closed while the machine FOLLOWS. What arrives is kept in a ring (8192 datagrams, 8 MB, the link's timeout + 15 s: a leader held up for a while may be gone when it stops). Let through: `/remote/pong`, `/remote/heartbeatAck`, `/remote/disconnect`, `/wfs/pair/*`; never a bundle.
+- Gate (`Source/Network/Pair/PairGate.h`, in front of `OSCIngestQueue::push` for UDP, TCP and the ADM-OSC ports): closed while the machine FOLLOWS. What arrives is kept in a ring (8192 datagrams, 8 MB, the link's timeout + 15 s: a leader held up for a while may be gone when it stops). Let through: `/remote/pong`, `/remote/heartbeatAck`, `/remote/disconnect`, `/wfs/pair/*`. Of a bundle, the `/wfs/pair/` commands in it are acted on and the rest is kept (since the audit of 2026-12-31; before, none of it was).
 - Hold: on whenever the machine does not SEND (following, or a backup waiting). One switch in `OSCConnection::send`, so no path gets round it; `OSCManager` also stops early where it would build something for nothing (rate limiter, dumps, repeats, visualisation, map, Go.dot declare). Let out: `/remote/ping`, `/remote/heartbeat`, `/remote/disconnect`, `/findDevice`.
 - A backup that WAITS (it has never seen its main) holds with its gate open: it acts on what it is sent, as a processor alone would, and says nothing. Its state is replaced by the main's when they link (R5).
 - A tablet that answers a holding machine's ping is connected to it and gets no dump. It gets one when the hold ends.

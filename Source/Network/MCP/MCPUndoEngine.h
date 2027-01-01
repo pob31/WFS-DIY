@@ -26,14 +26,15 @@ struct UndoResult
     juce::String errorMessage;
     juce::var details;                 // structured payload for staleness reports etc.
     int recordsAffected = 0;           // 1 for the simple case; >1 for batch undo
+    juce::StringArray steppedOver {};  // newer changes that cannot be undone, as the operator knows them
 
     static UndoResult ok (juce::String desc, juce::var before, juce::var after, int affected = 1)
     {
-        return { true, std::move (desc), std::move (before), std::move (after), {}, {}, {}, affected };
+        return { true, std::move (desc), std::move (before), std::move (after), {}, {}, {}, affected, {} };
     }
     static UndoResult fail (juce::String code, juce::String msg, juce::var data = {})
     {
-        return { false, {}, {}, {}, std::move (code), std::move (msg), std::move (data), 0 };
+        return { false, {}, {}, {}, std::move (code), std::move (msg), std::move (data), 0, {} };
     }
 };
 
@@ -91,6 +92,10 @@ public:
         is part of a batch (redoBatchId != 0), all consecutive batch
         members are popped and re-applied in chronological order. */
     UndoResult redoLast();
+
+    /** Another show is opened: what was changed in the last one is still on the
+        record, but not to be taken back from this one. */
+    void leaveToLastShow();
 
     /** Called by the dispatcher whenever a new state-modifying tool call
         lands. Standard undo/redo semantics: a fresh action invalidates any
@@ -240,6 +245,7 @@ private:
         tool-call response. De-duped by parameter id — a slider drag burst
         produces a single accumulated notification, not 50 per second. */
     juce::Array<juce::var> pendingNotifications;
+    juce::StringArray pendingNotificationPlaces;    // where each of them was, in the same order
     juce::CriticalSection notificationsLock;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (MCPUndoEngine)

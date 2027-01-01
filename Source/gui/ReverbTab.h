@@ -2,12 +2,14 @@
 
 #include <JuceHeader.h>
 #include "../WfsParameters.h"
+#include "StoreGuard.h"
 #include "../Parameters/WFSParameterIDs.h"
 #include "../Parameters/VarCoercion.h"
 #include "../Parameters/ProjectFileNames.h"
 #include "../Parameters/WFSParameterDefaults.h"
 #include "../Accessibility/TTSManager.h"
 #include "../Localization/LocalizationManager.h"
+#include "../Helpers/ExportFile.h"
 #include "../Helpers/TypedValue.h"
 #include "../Helpers/ImportFailedAlert.h"
 #include "../Sampler/SamplerFileOps.h"
@@ -378,6 +380,9 @@ public:
 
     /** Callback when reverb config is reloaded - for triggering DSP recalculation */
     std::function<void()> onConfigReloaded;
+
+    /** As SamplerSubTab::isImportHeldBack, for the impulse responses. */
+    std::function<bool()> isImportHeldBack;
 
     /** Callback when Solo Reverbs toggle changes (mutes direct sound, keeps reverb feeds) */
     std::function<void(bool)> onSoloReverbsChanged;
@@ -1701,8 +1706,7 @@ private:
         algoIRTrimSlider.setTrackColours (ColorScheme::get().sliderTrackBg, juce::Colour (0xFFD4A017));
         algoIRTrimSlider.onValueChanged = [this] (float v)
         {
-            float maxTrimMs = currentIRDurationSec * 1000.0f;
-            float trim = v * maxTrimMs;
+            float trim = v * longestTrimMs();
             algoIRTrimValueLabel.setText (juce::String (trim, 1) + " ms", juce::dontSendNotification);
             saveAlgorithmParam (WFSParameterIDs::reverbIRtrim, trim);
         };
@@ -2164,7 +2168,6 @@ private:
 
     void setupOscMethods()
     {
-        oscMethodMap[&channelSelector] = "/wfs/reverb/selected <ID>";
         oscMethodMap[&nameEditor] = "/wfs/reverb/name <ID> <value>";
         oscMethodMap[&attenuationSlider] = "/wfs/reverb/attenuation <ID> <value>";
         oscMethodMap[&delayLatencySlider] = "/wfs/reverb/delayLatency <ID> <value>";
@@ -2173,7 +2176,6 @@ private:
         oscMethodMap[&angleOffSlider] = "/wfs/reverb/angleOff <ID> <value>";
         oscMethodMap[&pitchSlider] = "/wfs/reverb/pitch <ID> <value>";
         oscMethodMap[&hfDampingSlider] = "/wfs/reverb/HFdamping <ID> <value>";
-        oscMethodMap[&coordModeSelector] = "/wfs/reverb/coordinateMode <ID> <value>";
         oscMethodMap[&distanceAttenDial] = "/wfs/reverb/distanceAttenuation <ID> <value>";
         oscMethodMap[&commonAttenDial] = "/wfs/reverb/commonAtten <ID> <value>";
 
@@ -2205,9 +2207,10 @@ private:
         oscMethodMap[&postEqEnableButton] = "/wfs/config/reverb/postEQenable <value>";
         for (int i = 0; i < numPostEqBands; ++i)
         {
-            oscMethodMap[&postEqBandFreqSlider[i]] = "/wfs/config/reverb/postEQfreq <value>";
-            oscMethodMap[&postEqBandGainDial[i]] = "/wfs/config/reverb/postEQgain <value>";
-            oscMethodMap[&postEqBandQDial[i]] = "/wfs/config/reverb/postEQq <value>";
+            const juce::String band = " " + juce::String (i + 1) + " <value>";
+            oscMethodMap[&postEqBandFreqSlider[i]] = "/wfs/config/reverb/postEQfreq" + band;
+            oscMethodMap[&postEqBandGainDial[i]] = "/wfs/config/reverb/postEQgain" + band;
+            oscMethodMap[&postEqBandQDial[i]] = "/wfs/config/reverb/postEQq" + band;
         }
 
         // Post-Expander OSC methods (global, no channel ID)
@@ -4356,7 +4359,7 @@ private:
 
         // IR Trim (mapped using dynamic duration)
         float irTrim = getFloat (WFSParameterIDs::reverbIRtrim, WFSParameterDefaults::reverbIRtrimDefault);
-        float maxTrimMs = currentIRDurationSec * 1000.0f;
+        const float maxTrimMs = longestTrimMs();
         algoIRTrimSlider.setValue (juce::jlimit (0.0f, 1.0f, (maxTrimMs > 0.0f) ? irTrim / maxTrimMs : 0.0f));
         algoIRTrimValueLabel.setText (juce::String (irTrim, 1) + " ms", juce::dontSendNotification);
 
@@ -4387,6 +4390,12 @@ private:
         updateAlgorithmVisibility();
         resized();
         isLoadingParameters = false;
+    }
+
+    /** The shortest length stays: the reverb plays no less of a file. */
+    float longestTrimMs() const
+    {
+        return juce::jmax (0.0f, currentIRDurationSec - WFSParameterDefaults::reverbIRlengthMin) * 1000.0f;
     }
 
     void updateIRSliderRanges (const juce::String& irFileName)
@@ -4543,6 +4552,12 @@ private:
                     refreshIRFileList();  // Reset combobox selection
                     return;
                 }
+                if (isImportHeldBack && isImportHeldBack())
+                {
+                    refreshIRFileList();
+                    showStatusMessage (LOC ("redundancy.messages.importElsewhere"));
+                    return;
+                }
 
                 AppSettings::setLastFolder ("lastIrFolder", result.getParentDirectory());
                 auto& fm = parameters.getFileManager();
@@ -4678,10 +4693,13 @@ private:
             showStatusMessage (LOC("reverbs.messages.selectFolderFirst"));
             return;
         }
-        if (fileManager.saveReverbConfig())
-            showStatusMessage (LOC("reverbs.messages.configSaved"));
-        else
-            showStatusMessage (LOC("reverbs.messages.error").replace("{error}", fileManager.getLastError()));
+        StoreGuard::storeOrAsk (*this, fileManager, [this, &fileManager]
+        {
+            if (fileManager.saveReverbConfig())
+                showStatusMessage (LOC("reverbs.messages.configSaved"));
+            else
+                showStatusMessage (LOC("reverbs.messages.error").replace("{error}", fileManager.getLastError()));
+        });
     }
 
     void reloadReverbConfiguration()
@@ -4769,18 +4787,21 @@ private:
     {
         auto chooser = std::make_shared<juce::FileChooser> (LOC("reverbs.dialogs.export"),
             AppSettings::getLastFolder ("lastXmlFolder").getChildFile ("reverbs.xml"), "*.xml");
-        chooser->launchAsync (juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::canSelectFiles,
+        chooser->launchAsync (exportChooserFlags,
             [this, chooser] (const juce::FileChooser& fc)
             {
                 auto result = fc.getResult();
                 if (result != juce::File())
                 {
-                    AppSettings::setLastFolder ("lastXmlFolder", result.getParentDirectory());
-                    auto& fileManager = parameters.getFileManager();
-                    if (fileManager.exportReverbConfig (result))
-                        showStatusMessage (LOC("reverbs.messages.configExported"));
-                    else
-                        showStatusMessage (LOC("reverbs.messages.error").replace("{error}", fileManager.getLastError()));
+                    exportAsXml (result, this, [this] (const juce::File& file)
+                    {
+                        AppSettings::setLastFolder ("lastXmlFolder", file.getParentDirectory());
+                        auto& fileManager = parameters.getFileManager();
+                        if (fileManager.exportReverbConfig (file))
+                            showStatusMessage (LOC("reverbs.messages.configExported"));
+                        else
+                            showStatusMessage (LOC("reverbs.messages.error").replace("{error}", fileManager.getLastError()));
+                    });
                 }
             });
     }
@@ -5205,7 +5226,7 @@ private:
                 }
                 else if (label == &algoIRTrimValueLabel)
                 {
-                    float maxTrimMs = currentIRDurationSec * 1000.0f;
+                    const float maxTrimMs = longestTrimMs();
                     float trim = juce::jlimit (0.0f, maxTrimMs, value);
                     float v = (maxTrimMs > 0.0f) ? trim / maxTrimMs : 0.0f;
                     parameters.getValueTreeState().beginUndoTransaction ("Reverb IR Trim");

@@ -292,10 +292,13 @@ public:
     {
         followReorderedChannels();
 
+        // The triggers before the steps: one that starts a Shared Position cluster
+        // starts all its members on the same tick
         for (int i = 0; i < numInputChannels; ++i)
-        {
+            checkAudioTrigger (i, deltaTimeSeconds);
+
+        for (int i = 0; i < numInputChannels; ++i)
             processInput (i, deltaTimeSeconds);
-        }
 
         syncPauseLatches();
     }
@@ -384,8 +387,13 @@ public:
             return false;
         }
 
+        // The members of a Shared Position cluster are at one point and go
+        // together: started with another of them, tracking or a sampler holds none
+        // back. A tracker writes the offset, which goes along (as on the Map).
+        const bool goesAlong = autoMotionSourceIndex >= 0 && isInSharedPositionCluster (inputIndex);
+
         // Check if tracking is enabled - reject if so
-        if (isTrackingActive (inputIndex))
+        if (! goesAlong && isTrackingActive (inputIndex))
         {
             DBG ("AutomOtion: Cannot start motion on slot " << inputIndex << " - tracking is active");
             if (onMotionBlocked && ! suppressBlockedFeedback)
@@ -395,7 +403,7 @@ public:
         }
 
         // Check if sampler is active - reject if so
-        if (isSamplerActive (inputIndex))
+        if (! goesAlong && isSamplerActive (inputIndex))
         {
             DBG ("AutomOtion: Cannot start motion on slot " << inputIndex << " - sampler is active");
             if (onMotionBlocked && ! suppressBlockedFeedback)
@@ -542,6 +550,15 @@ public:
             }
         }
 
+        // No further than a position goes: relative movements that stay add up,
+        // and the stored place went on where nothing more was heard
+        if (family.writeOffset == nullptr)
+        {
+            state.targetX = withinRange (state.targetX);
+            state.targetY = withinRange (state.targetY);
+            state.targetZ = withinRange (state.targetZ);
+        }
+
         // Check if movement is meaningful: the path, not its end points. A
         // polar movement of whole turns (theta +360, the range allows +-3600
         // for that) ends where it starts and was refused as "(0, 0, 0)"
@@ -661,8 +678,20 @@ public:
         if (referenceInputIndex < 0 || referenceInputIndex >= numInputChannels)
             return;
 
+        startClusterMotionOf (referenceInputIndex, false);
+    }
+
+private:
+    /** @param byTrigger  started by the reference's own audio trigger, which says
+                          nothing in the status bar when nothing starts */
+    bool startClusterMotionOf (int referenceInputIndex, bool byTrigger)
+    {
         // Start the reference input itself
-        startMotion (referenceInputIndex);
+        const bool started = startMotion (referenceInputIndex, -1, byTrigger);
+
+        // At one point, all of them go or none
+        if (! started && isInSharedPositionCluster (referenceInputIndex))
+            return false;
 
         // Check if this input belongs to a cluster. A family without clusters
         // reports 0 and returns here, so the input-shaped walk below is only
@@ -670,7 +699,7 @@ public:
         int clusterIdx = family.clusterOf (referenceInputIndex);
 
         if (clusterIdx < 1)
-            return;  // Not in a cluster, done
+            return started;  // Not in a cluster, done
 
         // Start motion for all other inputs in the same cluster,
         // using the reference input's AutomOtion parameters
@@ -691,10 +720,21 @@ public:
             if (otherCluster == clusterIdx)
             {
                 // Start this cluster member with the reference input's AutomOtion params
-                startMotion (i, referenceInputIndex);
+                startMotion (i, referenceInputIndex, byTrigger);
             }
         }
+        return started;
     }
+
+    /** Its position is the cluster's: every write of it goes to all the members. */
+    bool isInSharedPositionCluster (int inputIndex) const
+    {
+        const int cluster = family.clusterOf (inputIndex);
+        return cluster > 0
+            && static_cast<int> (valueTreeState.getClusterParameter (cluster, WFSParameterIDs::clusterReferenceMode)) == 2;
+    }
+
+public:
 
     /** Stop motion for an input and all members of its cluster */
     void stopClusterMotion (int referenceInputIndex)
@@ -800,6 +840,29 @@ public:
     //==========================================================================
 
     /** Stop all active motions */
+    /** Ends a movement where it is, for something that is about to write another
+        position: nothing is written, and nobody else is told, since whatever
+        asked for it reaches the other machine of a pair by itself. */
+    void dropMotion (int inputIndex)
+    {
+        followReorderedChannels();
+        if (! juce::isPositiveAndBelow (inputIndex, static_cast<int> (states.size()))
+            || states[static_cast<size_t> (inputIndex)].state == State::Stopped)
+            return;
+        ++transportDepth;
+        if (isInSharedPositionCluster (inputIndex))
+            stopClusterMotion (inputIndex);     // the others would take it along
+        else
+            stopMotion (inputIndex);
+        --transportDepth;
+    }
+
+    void dropAllMotion()
+    {
+        for (int i = 0; i < static_cast<int> (states.size()); ++i)
+            dropMotion (i);
+    }
+
     void stopAllMotion()
     {
         const TransportScope asked (*this, Asked::stopAll, -1, true);
@@ -1005,7 +1068,7 @@ private:
     //==========================================================================
     // Per-Input Processing
     //==========================================================================
-    void processInput (int inputIndex, float deltaTime)
+    void checkAudioTrigger (int inputIndex, float deltaTime)
     {
         auto& state = states[static_cast<size_t> (inputIndex)];
 
@@ -1050,7 +1113,10 @@ private:
             {
                 // Trigger the motion! (suppress blocked feedback — a no-op trigger is
                 // expected when the source already sits on the destination)
-                const bool started = startMotion (inputIndex, -1, /*suppressBlockedFeedback*/ true);
+                // In a Shared Position cluster it moves all of them.
+                const bool started = isInSharedPositionCluster (inputIndex)
+                                         ? startClusterMotionOf (inputIndex, true)
+                                         : startMotion (inputIndex, -1, /*suppressBlockedFeedback*/ true);
                 if (! started)
                 {
                     // No-op trigger (e.g. Absolute + Stay input already at its
@@ -1062,6 +1128,11 @@ private:
                 }
             }
         }
+    }
+
+    void processInput (int inputIndex, float deltaTime)
+    {
+        auto& state = states[static_cast<size_t> (inputIndex)];
 
         // Process return fade sequence (fade out → snap → fade in)
         if (state.state == State::Returning && state.returnPhase != AutomOtionState::ReturnPhase::None)
@@ -1074,8 +1145,10 @@ private:
         if (state.state != State::Playing && state.state != State::Returning)
             return;
 
-        // Check if tracking became active - stop if so
-        if (isTrackingActive (inputIndex))
+        // Check if tracking became active, or the sampler, which starts nothing
+        // either while it is on - stop if so. A member of a Shared Position
+        // cluster goes on with the others.
+        if ((isTrackingActive (inputIndex) || isSamplerActive (inputIndex)) && ! isInSharedPositionCluster (inputIndex))
         {
             // This processor's own doing, not a transport asked from outside
             ++transportDepth;
@@ -1309,6 +1382,11 @@ private:
         family.writeOffset (index, state.offsetX, state.offsetY, state.offsetZ);
     }
 
+    static float withinRange (float metres) noexcept
+    {
+        return juce::jlimit (WFSParameterDefaults::inputPositionMin, WFSParameterDefaults::inputPositionMax, metres);
+    }
+
     /** Write animated position directly to input ValueTree.
      *  Suppresses snapshot-scope dirty marking — playback is not a user edit.
      *  Phase 5b: tags as Move-origin so MCP staleness/notifications can
@@ -1318,9 +1396,13 @@ private:
         WFSNetwork::OriginTagScope originScope { WFSNetwork::OriginTag::Move };
         ParameterDirtyTracker::ScopedInternalWrite guard (dirtyTracker);
         auto posSection = family.positionSection (inputIndex);
-        posSection.setProperty (family.posX, x, nullptr);
-        posSection.setProperty (family.posY, y, nullptr);
-        posSection.setProperty (family.posZ, z, nullptr);
+        posSection.setProperty (family.posX, withinRange (x), nullptr);
+        posSection.setProperty (family.posY, withinRange (y), nullptr);
+        posSection.setProperty (family.posZ, withinRange (z), nullptr);
+
+        // The members of a Shared Position cluster stay together, also one that
+        // joined it while it was on its way
+        valueTreeState.propagateSharedClusterPosition (inputIndex, nullptr);
     }
 
     //==========================================================================
@@ -1332,6 +1414,13 @@ private:
     {
         if (! family.trackingActive.isValid())
             return false;   // this family has no tracking to lose to
+
+        // As everywhere else: the show's switch, a protocol, and the input's button
+        const auto tracking = valueTreeState.getTrackingState();
+        if (static_cast<int> (tracking.getProperty (WFSParameterIDs::trackingEnabled, 0)) == 0
+            || static_cast<int> (tracking.getProperty (WFSParameterIDs::trackingProtocol, 0)) == 0)
+            return false;
+
         auto posSection = family.positionSection (inputIndex);
         return static_cast<int> (posSection.getProperty (family.trackingActive, 0)) != 0;
     }

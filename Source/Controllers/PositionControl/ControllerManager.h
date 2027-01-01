@@ -326,7 +326,9 @@ private:
         // Auto-assign a default profile if none exists for this device
         if (profiles.find (event.deviceId) == profiles.end())
         {
-            if (event.deviceName.containsIgnoreCase ("SpaceMouse")
+            // (SpaceMouse, SpaceNavigator, SpacePilot, SpaceExplorer; the maker's
+            // wireless receivers go by its own name)
+            if (event.deviceName.containsIgnoreCase ("Space")
                 || event.deviceName.containsIgnoreCase ("3Dconnexion"))
             {
                 setProfile (event.deviceId, ControllerProfile::createSpaceMouseDefault());

@@ -441,6 +441,19 @@ public:
                     levelManager.getCurrentAlgorithm() == LevelMeteringManager::ProcessingAlgorithm::OutputBuffer);
     }
 
+    /** The numbers of the channels in these places, which another show, or the
+        same one in another order, may change with no count changing. */
+    void showChannelNumbers()
+    {
+        for (int i = 0; i < inputLabels.size(); ++i)
+            inputLabels[i]->setText(juce::String(valueTreeState.getInputChannelNumber(i)), juce::dontSendNotification);
+        for (int i = 0; i < outputLabels.size(); ++i)
+            outputLabels[i]->setText(juce::String(valueTreeState.getOutputChannelNumber(i)), juce::dontSendNotification);
+        for (int i = 0; i < effectLabels.size(); ++i)      // two for each: what goes in, what comes back
+            effectLabels[i]->setText(LOC(i % 2 == 0 ? "levelMeter.effects.feed" : "levelMeter.effects.return")
+                                         .replace("{n}", juce::String(valueTreeState.getEffectChannelNumber(i / 2))), juce::dontSendNotification);
+    }
+
     void rebuildMeters()
     {
         inputMeters.clear();
@@ -1043,7 +1056,7 @@ public:
 
         setResizeLimits(dsc(400), dsc(300), userArea.getWidth(), userArea.getHeight());
 
-        centreWithSize(windowWidth, windowHeight);
+        WindowUtils::centreWithSize (*this, windowWidth, windowHeight);
         ScreenShareRendering::apply(*this);
         setVisible(true);
         WindowUtils::enableDarkTitleBar(this);
@@ -1082,6 +1095,12 @@ public:
     {
         if (content)
             content->rebuildMeters();
+    }
+
+    void showChannelNumbers()
+    {
+        if (content)
+            content->showChannelNumbers();
     }
 
 private:

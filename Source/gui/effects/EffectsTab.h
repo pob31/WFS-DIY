@@ -2,6 +2,7 @@
 
 #include <JuceHeader.h>
 #include "EffectsTabContext.h"
+#include "../StoreGuard.h"
 #include "EffectsFieldEditing.h"
 #include "EffectsChannelPanel.h"
 #include "EffectsMovementsPanel.h"
@@ -18,6 +19,7 @@
 #include "../../Parameters/WFSParameterIDs.h"
 #include "../../Parameters/WFSParameterDefaults.h"
 #include "../../Localization/LocalizationManager.h"
+#include "../../Helpers/ExportFile.h"
 
 /**
     The Effects tab: header, four sub-tabs, footer.
@@ -734,11 +736,14 @@ private:
             return;
         }
 
-        if (fileManager.saveEffectsConfig())
-            ctx.showStatusMessage (LOC ("effects.messages.configSaved"));
-        else
-            ctx.showStatusMessage (LOC ("effects.messages.error")
-                                       .replace ("{error}", fileManager.getLastError()));
+        StoreGuard::storeOrAsk (*this, fileManager, [this, &fileManager]
+        {
+            if (fileManager.saveEffectsConfig())
+                ctx.showStatusMessage (LOC ("effects.messages.configSaved"));
+            else
+                ctx.showStatusMessage (LOC ("effects.messages.error")
+                                           .replace ("{error}", fileManager.getLastError()));
+        });
     }
 
     void reloadConfiguration (bool fromBackup)
@@ -816,20 +821,21 @@ private:
         auto chooser = std::make_shared<juce::FileChooser> (
             LOC ("effects.dialogs.exportTitle"), juce::File(), "*.xml");
 
-        chooser->launchAsync (juce::FileBrowserComponent::saveMode
-                            | juce::FileBrowserComponent::canSelectFiles
-                            | juce::FileBrowserComponent::warnAboutOverwriting,
+        chooser->launchAsync (exportChooserFlags,
             [this, chooser] (const juce::FileChooser& fc)
             {
-                const auto file = fc.getResult();
-                if (file == juce::File())
+                const auto chosen = fc.getResult();
+                if (chosen == juce::File())
                     return;
 
-                if (ctx.parameters.getFileManager().exportEffectsConfig (file))
-                    ctx.showStatusMessage (LOC ("effects.messages.configSaved"));
-                else
-                    ctx.showStatusMessage (LOC ("effects.messages.error")
-                        .replace ("{error}", ctx.parameters.getFileManager().getLastError()));
+                exportAsXml (chosen, this, [this] (const juce::File& file)
+                {
+                    if (ctx.parameters.getFileManager().exportEffectsConfig (file))
+                        ctx.showStatusMessage (LOC ("effects.messages.configSaved"));
+                    else
+                        ctx.showStatusMessage (LOC ("effects.messages.error")
+                            .replace ("{error}", ctx.parameters.getFileManager().getLastError()));
+                });
             });
     }
 
@@ -1098,6 +1104,14 @@ private:
             }
             return;
         }
+
+        // 2c. The pause latch of any effect: whether all are paused
+        if (property == WFSParameterIDs::effectOtomoPauseResume)
+            juce::MessageManager::callAsync ([safe = juce::Component::SafePointer<EffectsTab> (this)]
+            {
+                if (safe != nullptr)
+                    safe->movementsPanel.showPauseAllState();
+            });
 
         // 3. OUR OWN WRITES STOP HERE. Without this, every delta of a drag
         //    would schedule a full channel reload, which floods the message

@@ -24,10 +24,11 @@ CSV_NAMESPACE = {
 }
 
 # OSC-path convention for the 12-column CSVs that don't carry an explicit path.
-OSC_PATH_CONVENTION = {
-    "WFS-UI_config.csv":  "/wfs/config",
-    "WFS-UI_network.csv": "/wfs/network",
-}
+# None: the app takes no /wfs/config/<variable> or /wfs/network/<variable>, and
+# an assistant that was given one wrote cues that did nothing. A parameter
+# without a path in its table has no OSC address (osc_paths_check.py sends
+# every address there is and reads what the app refuses).
+OSC_PATH_CONVENTION = {}
 
 # Variable-prefix stripping per CSV (longest match wins).
 VARIABLE_PREFIXES = {
@@ -235,9 +236,10 @@ DOMAIN_BY_SECTION_KEYWORD = [
     ("network", "connections",     ["network"]),
 
     # input.csv embedded sub-sections
+    ("input", "gradient",          ["wfs_synthesis"]),       # before "map", which its section also has
     ("input", "map",               ["visualisation_only"]),
     ("input", "live source",       ["live_source"]),
-    ("input", "hackoustics",       ["floor_reflections"]),
+    ("input", "floor reflections", ["floor_reflections"]),
     ("input", "tracking",          ["tracking"]),
     ("input", "mutes",             ["routing"]),
     ("input", "sampler",           ["wfs_synthesis", "routing"]),
@@ -300,14 +302,16 @@ CHANNEL_ID_RANGE = {
                            "LIVE channel: the list may have gaps after deletions, "
                            "so a number within 1..64 can still be rejected."),
     "WFS-UI_output.csv":  ("output_id", 1, 128,
-                           "Output channel number (1-based)."),
+                           "Permanent output channel number (1-based). Must be a "
+                           "LIVE output: the list may have gaps after deletions."),
     "WFS-UI_reverb.csv":  ("reverb_id", 1, 32,
                            "Reverb channel number (1-based)."),
     "WFS-UI_clusters.csv": ("cluster_id", 1, 10,
                             "Clusters channel number (1-based)."),
     "WFS-UI_effects.csv": ("effect_id", 1, 32,
-                           "Effects channel number (1-based, dense like reverbs). "
-                           "Must be a LIVE effect: session_get_state lists them."),
+                           "Permanent effects channel number (1-based; the list may have "
+                           "gaps after deletions). Must be a LIVE effect: "
+                           "session_get_state lists them."),
 }
 
 # Placeholder marking per-band rows in the Variable cell, and the schema
@@ -534,7 +538,42 @@ SUB_INDEX_RULES = [
 GLOBAL_ROWS_IN_CHANNEL_CSVS = [
     {
         "csv_file": "WFS-UI_reverb.csv",
-        "variables": ["reverbsMapVisible"],
+        # And the engine's own settings: one algorithm, compressor, EQ, expander
+        # and wet level for every node. Asked for "reverb 3", an assistant
+        # changed them for all, and said it had changed one.
+        "variables": [
+            "reverbsMapVisible",
+            "reverbPreCompBypass",
+            "reverbPreCompThreshold",
+            "reverbPreCompRatio",
+            "reverbPreCompAttack",
+            "reverbPreCompRelease",
+            "reverbAlgoType",
+            "reverbRT60",
+            "reverbRT60LowMult",
+            "reverbRT60HighMult",
+            "reverbCrossoverLow",
+            "reverbCrossoverHigh",
+            "reverbDiffusion",
+            "reverbSDNscale",
+            "reverbFDNsize",
+            "reverbIRfile",
+            "reverbIRtrim",
+            "reverbIRlength",
+            "reverbPerNodeIR",
+            "reverbWetLevel",
+            "reverbPostEQenable",
+            "reverbPostEQshape<band>",
+            "reverbPostEQfreq<band>",
+            "reverbPostEQgain<band>",
+            "reverbPostEQq<band>",
+            "reverbPostEQslope<band>",
+            "reverbPostExpBypass",
+            "reverbPostExpThreshold",
+            "reverbPostExpRatio",
+            "reverbPostExpAttack",
+            "reverbPostExpRelease",
+        ],
     },
     # The Effects tab's header toggle, the I/O count and the nine Settings
     # globals sit in the effects CSV but are one value each, on <Config>.

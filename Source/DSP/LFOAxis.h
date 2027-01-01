@@ -34,6 +34,7 @@ struct LFOAxis
     void restart (int shape) noexcept
     {
         ramp = 0.0f;
+        prevPhasedRamp = 0.0f;      // no cycle has ended
         if (shape != LFOWaveforms::Off && fade >= 1.0f)
             fade = 0.0f;
     }
@@ -46,6 +47,7 @@ struct LFOAxis
         if (shape != LFOWaveforms::Off)
         {
             liveShape = shape;
+            needsTarget = needsTarget || fade <= 0.0f;      // it comes in from silence
             fade = juce::jmin (1.0f, fade + deltaTime / fadeSeconds);
         }
         else
@@ -70,11 +72,20 @@ struct LFOAxis
         const int shapeNow = shape != LFOWaveforms::Off ? shape : liveShape;
         const float phased = wrap (ramp + phaseCycles);
 
-        if (shapeNow == LFOWaveforms::Random && phased < prevPhasedRamp)
+        // Random takes a new target at the end of a cycle: of the axis's own ramp,
+        // with the phase it had. Seen with the new phase, a phase turned down looks
+        // like the end of a cycle at every degree, and the bridge below compares
+        // two values made of the new target and so sees no step.
+        // The first target is there from the start: both at 0, the source stood
+        // still for a whole period.
+        const bool cycleEnded = wrap (ramp + lastPhase) < prevPhasedRamp;
+        if (shapeNow == LFOWaveforms::Random && (cycleEnded || needsTarget || lastShape != LFOWaveforms::Random))
         {
-            lastRandom = randomTarget;
+            if (cycleEnded)
+                lastRandom = randomTarget;
             randomTarget = random.nextFloat() * 2.0f - 1.0f;
         }
+        needsTarget = false;
         prevPhasedRamp = phased;
 
         normalized = LFOWaveforms::applyWaveform (shapeNow, phased, lastRandom, randomTarget);
@@ -130,6 +141,7 @@ private:
     float bridge = 0.0f;
     float bridgeRate = 0.0f;              // output units per second
     float prevPhasedRamp = 0.0f;          // Random's wrap detection
+    bool needsTarget = false;             // Random coming in: pick a target now, not at the first wrap
     float lastRandom = 0.0f;
     float randomTarget = 0.0f;
 };

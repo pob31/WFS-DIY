@@ -92,6 +92,21 @@ namespace
         return a == b;
     }
 
+    /** The same for what `param` holds. A mute row has an entry for each output
+        number and grows with them: one that is missing is an output not muted. */
+    bool holdsTheSame (const juce::Identifier& param, const juce::var& a, const juce::var& b)
+    {
+        if (param != WFSParameterIDs::inputMutes && param != WFSParameterIDs::reverbMutes && param != WFSParameterIDs::effectMutes)
+            return varEqualsLoose (a, b);
+
+        const auto x = juce::StringArray::fromTokens (a.toString(), ",", "");
+        const auto y = juce::StringArray::fromTokens (b.toString(), ",", "");
+        for (int i = 0; i < juce::jmax (x.size(), y.size()); ++i)
+            if ((x[i].getIntValue() != 0) != (y[i].getIntValue() != 0))
+                return false;
+        return true;
+    }
+
     /** One value a record wrote: where it is stored, and what it became. */
     struct Target
     {
@@ -698,23 +713,20 @@ void MCPUndoEngine::valueTreePropertyChanged (juce::ValueTree& treeWhoseProperty
             << " at " << juce::Time::getCurrentTime().toString (false, true);
     note->setProperty ("summary", summary);
 
-    // De-dup: replace any existing pending notification for the same param.
-    // Slider drags fire many property-changed events per second, but the AI
-    // only needs the latest snapshot.
+    // De-dup: replace any existing pending notification for the same place (the
+    // same parameter of the same channel, band or tap). Slider drags fire many
+    // property-changed events per second, but the AI only needs the latest
+    // snapshot.
     {
+        const auto where = placeKey (treeWhosePropertyChanged, property);
         const juce::ScopedLock sl (notificationsLock);
-        for (int i = pendingNotifications.size() - 1; i >= 0; --i)
+        if (const int waiting = pendingNotificationPlaces.indexOf (where); waiting >= 0)
         {
-            if (auto* existingObj = pendingNotifications.getReference (i).getDynamicObject())
-            {
-                if (existingObj->getProperty ("parameter").toString() == paramName)
-                {
-                    pendingNotifications.remove (i);
-                    break;
-                }
-            }
+            pendingNotifications.remove (waiting);
+            pendingNotificationPlaces.remove (waiting);
         }
         pendingNotifications.add (juce::var (note.release()));
+        pendingNotificationPlaces.add (where);
     }
 }
 
@@ -759,6 +771,7 @@ juce::Array<juce::var> MCPUndoEngine::drainPendingNotifications()
     const juce::ScopedLock sl (notificationsLock);
     juce::Array<juce::var> drained = std::move (pendingNotifications);
     pendingNotifications.clearQuick();
+    pendingNotificationPlaces.clearQuick();
     return drained;
 }
 
@@ -789,7 +802,7 @@ UndoResult MCPUndoEngine::checkStalenessOrEmpty (const ChangeRecord& record, boo
         const auto known = expected.find (key);
         const auto now = known != expected.end() ? known->second : target.node.getProperty (target.param);
         expected[key] = isUndo ? target.before : target.after;
-        if (varEqualsLoose (now, left))
+        if (holdsTheSame (target.param, now, left))
             continue;
 
         auto drift = std::make_unique<juce::DynamicObject>();
@@ -812,6 +825,14 @@ UndoResult MCPUndoEngine::checkStalenessOrEmpty (const ChangeRecord& record, boo
 }
 
 //==============================================================================
+void MCPUndoEngine::leaveToLastShow()
+{
+    handleUpdateNowIfNeeded();
+    recordsChanged = true;
+    undoRing.markNotUndoable ([] (const ChangeRecord&) { return true; });
+    redoRing->clear();
+}
+
 UndoResult MCPUndoEngine::undoLast()
 {
     handleUpdateNowIfNeeded();
@@ -826,6 +847,7 @@ UndoResult MCPUndoEngine::undoLast()
     // here would silently erase entries from the operator's history, so the
     // restore is factored out rather than repeated at each return.
     std::vector<ChangeRecord> skipped;
+    juce::StringArray steppedOver;
     auto restoreSkipped = [&]
     {
         // Pushed oldest-first so the newest ends up back on top.
@@ -840,12 +862,15 @@ UndoResult MCPUndoEngine::undoLast()
         if (! undoRing.popBack (rec))
         {
             restoreSkipped();
-            return UndoResult::fail ("no_history", "No AI-origin changes to undo.");
+            return UndoResult::fail ("no_history", steppedOver.isEmpty()
+                                         ? juce::String ("No AI-origin changes to undo.")
+                                         : "Nothing that can be undone. Not undoable: " + steppedOver.joinIntoString ("; "));
         }
 
         if (rec.undoable)
             break;
 
+        steppedOver.add (rec.operatorDescription.isNotEmpty() ? rec.operatorDescription : rec.toolName);
         skipped.push_back (std::move (rec));
     }
 
@@ -874,6 +899,7 @@ UndoResult MCPUndoEngine::undoLast()
     // mcp.redo_last_undone_ai_change can re-apply it.
     redoRing->push (std::move (rec));
     restoreSkipped();
+    outcome.steppedOver = steppedOver;
     return outcome;
 }
 
@@ -921,8 +947,8 @@ UndoResult MCPUndoEngine::undoByIndex (int recordIndex)
         if (undoRing.peekAt (recordIndex, target) && ! target.undoable)
             return UndoResult::fail ("not_undoable",
                                      "Record " + juce::String (recordIndex) + " ("
-                                     + target.toolName + ") documents an action that "
-                                     "cannot be reversed.");
+                                     + target.toolName + ") cannot be reversed: the action cannot, "
+                                     "what it changed is gone, or another show was opened since.");
     }
 
     const auto preview = previewUndo (recordIndex);

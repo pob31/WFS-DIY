@@ -82,7 +82,7 @@ def main() -> int:
     os.environ.pop("WFS_TEST_PRESS_LAYER", None)
 
     text = ""
-    deadline = time.monotonic() + 240.0
+    deadline = time.monotonic() + 600.0     # a Debug build on a screen without a graphics card takes over four minutes, and misses what lasts a second: take a Release build there
     try:
         while time.monotonic() < deadline and app.alive():
             fresh = [f for f in LOG_DIR.glob("WFS-DIY_*.log") if f not in logs_before]

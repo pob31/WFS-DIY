@@ -13,6 +13,7 @@ Builds/*/release/
 
 # Plugin installer outputs (.pkg, .exe, .tar.gz)
 Plugin/Installer/Output/
+Installer/redist/
 Plugin/Builds/
 
 # Release staging — scripts/ci/build-macos-release.sh and release.yml assemble the
