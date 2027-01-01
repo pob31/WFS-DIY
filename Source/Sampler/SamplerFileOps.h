@@ -114,8 +114,12 @@ public:
                                                    + sourceFile.getFileExtension());
         }
 
-        if (! sourceFile.copyFileTo (destFile))
+        // The size too: on Linux a copy onto a full disk reports success
+        if (! sourceFile.copyFileTo (destFile) || destFile.getSize() != sourceFile.getSize())
+        {
+            destFile.deleteFile();
             return {};
+        }
 
         return destFile.getFileName();
     }

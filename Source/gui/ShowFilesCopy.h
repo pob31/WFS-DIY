@@ -9,6 +9,7 @@
 #include "../Localization/LocalizationManager.h"
 #include "../Parameters/WFSFileManager.h"
 #include "../WFSLogger.h"
+#include "MessageBoxes.h"
 
 /**
     The files a show has beside its section files: impulse responses, samples,
@@ -225,7 +226,7 @@ namespace ShowFilesCopy
                                .replace ("{count}", juce::String (job->list.files.size()))
                                .replace ("{size}", juce::File::descriptionOfSizeInBytes (job->list.bytes));
                 };
-                juce::AlertWindow::showAsync (juce::MessageBoxOptions()
+                MessageBoxes::showAsync (juce::MessageBoxOptions()
                                                   .withIconType (juce::MessageBoxIconType::QuestionIcon)
                                                   .withTitle (text ("title"))
                                                   .withMessage (text ("message"))

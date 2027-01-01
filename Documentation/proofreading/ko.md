@@ -1,6 +1,6 @@
 # Proofreading checklist — Korean (한국어)
 
-Locale: `ko`  |  Total keys: 1256  |  Source: `Resources/lang/en.json` vs `Resources/lang/ko.json`
+Locale: `ko`  |  Total keys: 1258  |  Source: `Resources/lang/en.json` vs `Resources/lang/ko.json`
 
 ## How to use this file
 
@@ -532,6 +532,11 @@ Walk through each section. For every entry:
 - **`remove`**
   - EN: Remove
   - KO: 제거
+  - [ ] OK    Fix: 
+
+- **`replaceFile`**
+  - EN: There is already a file named {file} in this folder. Replace it?
+  - KO: 이 폴더에 {file} 파일이 이미 있습니다. 바꾸시겠습니까?
   - [ ] OK    Fix: 
 
 - **`reset`**
@@ -6213,6 +6218,11 @@ Walk through each section. For every entry:
 - **`configLoadedFromBackup`**
   - EN: Configuration loaded from backup.
   - KO: 백업에서 설정이 로드되었습니다.
+  - [ ] OK    Fix: 
+
+- **`configLoadedFromOlderBackup`**
+  - EN: The newest backup cannot be read. Loaded the one of {time}.
+  - KO: 가장 최근 백업을 읽을 수 없습니다. {time}의 백업을 로드했습니다.
   - [ ] OK    Fix: 
 
 - **`configSaved`**

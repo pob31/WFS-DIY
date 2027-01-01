@@ -16,6 +16,7 @@
 #include "EQDisplayComponent.h"
 #include "ColouredIndexComboBox.h"
 #include "../Helpers/CoordinateConverter.h"
+#include "../Helpers/ExportFile.h"
 #include "../Localization/LocalizationManager.h"
 #include "../Helpers/TypedValue.h"
 #include "TypedTextField.h"
@@ -2570,22 +2571,20 @@ private:
         auto chooser = std::make_shared<juce::FileChooser>(LOC("outputs.dialogs.export"),
             AppSettings::getLastFolder("lastXmlFolder"),
             "*.xml");
-        auto chooserFlags = juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::canSelectFiles;
-
-        chooser->launchAsync(chooserFlags, [this, chooser](const juce::FileChooser& fc)
+        chooser->launchAsync(exportChooserFlags, [this, chooser](const juce::FileChooser& fc)
         {
             auto result = fc.getResult();
             if (result != juce::File())
             {
-                if (!result.hasFileExtension(".xml"))
-                    result = result.withFileExtension(".xml");
-
-                AppSettings::setLastFolder("lastXmlFolder", result.getParentDirectory());
-                auto& fileManager = parameters.getFileManager();
-                if (fileManager.exportOutputConfig(result))
-                    showStatusMessage(LOC("outputs.messages.configExported"));
-                else
-                    showStatusMessage(LOC("outputs.messages.error").replace("{error}", fileManager.getLastError()));
+                exportAsXml(result, this, [this](const juce::File& file)
+                {
+                    AppSettings::setLastFolder("lastXmlFolder", file.getParentDirectory());
+                    auto& fileManager = parameters.getFileManager();
+                    if (fileManager.exportOutputConfig(file))
+                        showStatusMessage(LOC("outputs.messages.configExported"));
+                    else
+                        showStatusMessage(LOC("outputs.messages.error").replace("{error}", fileManager.getLastError()));
+                });
             }
         });
     }

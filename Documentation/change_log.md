@@ -4,7 +4,7 @@ All notable changes to WFS DIY are documented in this file, organized by release
 
 ## Unreleased
 
-Most of what follows comes from an audit of beta76 to beta78 and of edge cases in the rest of the code (`WFS-DIY-audit_20261231.md`). What concerns Linux alone is still to come.
+Most of what follows comes from an audit of beta76 to beta78 and of edge cases in the rest of the code (`WFS-DIY-audit_20261231.md`).
 
 ### Added
 - **Effect send levels can be typed.** On the Inputs tab's Effect Sends sub-tab, click the value under a fader; Tab goes on to the next effect. In the Effects Matrix, right-click a cell: Enter, or a click anywhere else, applies the level and Esc leaves it. A left click still switches the send, except the click that closes the field, which does only that. Enter does nothing for a second after the field has closed: pressed twice, it switched the send.
@@ -49,6 +49,8 @@ Most of what follows comes from an audit of beta76 to beta78 and of edge cases i
 - Reload Input Config after deleting an input put the inputs after it on their neighbours' hardware inputs.
 - A new speaker takes a free output of the interface before one it does not have.
 - Recalling a snapshot no longer resets the effect sends of inputs and effects that were added after it was stored.
+- Exporting a configuration asks before it replaces a file, and keeps the whole name that was typed: on Linux "Rig v1.2" and "Rig v1.3" were both written to "Rig v1.xml".
+- Reload Complete Config. Backup takes the newest backup that can be read, and says so when it is not the newest one.
 - A click on a mute of the Inputs or Effects tab keeps the mutes of outputs that are not there just now.
 - A snapshot's name is stored without the spaces typed around it: OSC, QLab and Go.dot could not recall it. On macOS, one that starts with `~` has its backups in the show's folder.
 
@@ -73,6 +75,13 @@ Most of what follows comes from an audit of beta76 to beta78 and of edge cases i
 - The session log names messages that cannot be acted on: a channel the show does not have, an incomplete message of a cluster, an array or an ADM object, a fade time where there is no fade. Once for each.
 - OSC: 64-bit numbers are taken, as Max and scripts send them. Binary data is refused; as a level it was read as 0 dB. One message that cannot be read no longer takes the rest of its bundle with it.
 
+**Linux**
+- The app starts, opens its show and goes on with no display at all, as a service or before the desktop is up. What a message box would have said there is in the session log, and its question is answered with Cancel.
+- A show opened from the file manager while the app is still starting is opened; it was lost without a word.
+- With a JACK server that has gone, opening a show ended the app.
+- A save on a full disk left empty backup files that counted as good. It now stops, and the show stays as it was.
+- The archive: an installation over an older one leaves no graphics plugins of the older one behind; `uninstall.sh` takes `--user`, `--system` or a folder, says when there is nothing to remove, and goes on when the udev rules cannot be removed; the menu entry works from a home folder with a space in its path; an archive built without graphics plugins finds its texts and the assistant's tools when it is started by name.
+
 **Main and backup**
 - With two network paths, losing the first no longer makes two mains; nor does a main that comes back while its backup carries the show, or a third computer set as backup by mistake.
 - Two computers both set as main are told so.
@@ -95,6 +104,7 @@ Most of what follows comes from an audit of beta76 to beta78 and of edge cases i
 ### Chore / Internal
 - spatcore: the send matrix has a field to type a level in (`beginCellEdit`). Self-test phase SL.
 - New self-tests `WFS_TEST_SHOW_FILES` and `WFS_TEST_DEVICE_LOSS` (two made-up audio interfaces: one goes, refuses to open, comes back, stops asking for sound), new driver `osc_paths_check.py` (every OSC address the app gives out must be one it takes). The drivers end only the build they test, never another WFS-DIY that is open.
+- New driver `linux_check.py` for what only Linux has (no display, a show handed over during the start, JACK gone, a full disk). Message boxes open through `MessageBoxes`, exports through `exportAsXml`. The Linux offline-render reference is up to date and has the stereo and effects scenarios; `linux-780m-gpu.json` is the one of an AMD card (HIP).
 - `Installer/vc-runtime.iss` and `tools/windows/stage-vc-redist.ps1`: run the script once before compiling an installer by hand.
 
 ## v1.0.0beta78 — 2026-12-29 (also tagged plugins-v0.0.15)

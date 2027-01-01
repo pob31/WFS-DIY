@@ -3,6 +3,7 @@
 #include <JuceHeader.h>
 #include "../Localization/LocalizationManager.h"
 #include "ColorScheme.h"
+#include "MessageBoxes.h"
 
 /**
  * The Arrange window of the outputs and of the effects: one row per channel, in
@@ -324,7 +325,7 @@ private:
             .withButton (juce::MessageBoxButtonOptions (LOC ("common.cancel"), 0).withRole (juce::MessageBoxButtonRole::cancel))
             .withAssociatedComponent (this);
 
-        juce::AlertWindow::showAsync (options,
+        MessageBoxes::showAsync (options,
             [safeThis = juce::Component::SafePointer<ChannelOrderListEditor> (this), number] (int choice)
             {
                 if (safeThis != nullptr && choice == 1 && safeThis->family.remove (number).wasOk())

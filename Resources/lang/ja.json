@@ -8,6 +8,7 @@
   "common": {
     "ok": "OK",
     "importFailed": "{file} をプロジェクトフォルダーにコピーできませんでした。",
+    "replaceFile": "このフォルダには {file} という名前のファイルがすでにあります。置き換えますか？",
     "cancel": "キャンセル",
     "channelDescription": "#{number}「{name}」({type})",
     "channelDescriptionUnnamed": "#{number}（{type}）",
@@ -165,6 +166,7 @@
       "systemConfigLoaded": "システム設定を読み込みました。",
       "systemConfigFileNotFound": "システム設定ファイルが見つかりません。",
       "configLoadedFromBackup": "バックアップから設定を読み込みました。",
+      "configLoadedFromOlderBackup": "最新のバックアップを読み込めません。{time} のバックアップを読み込みました。",
       "systemConfigLoadedFromBackup": "バックアップからシステム設定を読み込みました。",
       "noBackupFilesFound": "バックアップファイルが見つかりません。",
       "systemConfigImported": "システム設定をインポートしました。",

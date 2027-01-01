@@ -1,6 +1,6 @@
 # Proofreading checklist — Portuguese (Português)
 
-Locale: `pt`  |  Total keys: 1256  |  Source: `Resources/lang/en.json` vs `Resources/lang/pt.json`
+Locale: `pt`  |  Total keys: 1258  |  Source: `Resources/lang/en.json` vs `Resources/lang/pt.json`
 
 ## How to use this file
 
@@ -532,6 +532,11 @@ Walk through each section. For every entry:
 - **`remove`**
   - EN: Remove
   - PT: Remover
+  - [ ] OK    Fix: 
+
+- **`replaceFile`**
+  - EN: There is already a file named {file} in this folder. Replace it?
+  - PT: Já existe um ficheiro com o nome {file} nesta pasta. Substituí-lo?
   - [ ] OK    Fix: 
 
 - **`reset`**
@@ -6213,6 +6218,11 @@ Walk through each section. For every entry:
 - **`configLoadedFromBackup`**
   - EN: Configuration loaded from backup.
   - PT: Configuração carregada do backup.
+  - [ ] OK    Fix: 
+
+- **`configLoadedFromOlderBackup`**
+  - EN: The newest backup cannot be read. Loaded the one of {time}.
+  - PT: O backup mais recente não pode ser lido. Foi carregado o de {time}.
   - [ ] OK    Fix: 
 
 - **`configSaved`**

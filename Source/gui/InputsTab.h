@@ -21,6 +21,7 @@
 #include "dials/WfsLFOIndicators.h"
 #include "../Automation/AutomOtionProcessor.h"
 #include "../Helpers/CoordinateConverter.h"
+#include "../Helpers/ExportFile.h"
 #include "SetAllInputsWindow.h"
 #include "../GradientMap/GradientMapEditor.h"
 #include "../AppSettings.h"
@@ -45,6 +46,7 @@
 #include "StoreGuard.h"
 
 #include "buttons/TransportButtons.h"
+#include "MessageBoxes.h"
 
 /**
  * Inputs Tab Component
@@ -6965,22 +6967,20 @@ private:
         auto chooser = std::make_shared<juce::FileChooser>(LOC("inputs.dialogs.exportConfig"),
             AppSettings::getLastFolder("lastXmlFolder"),
             "*.xml");
-        auto chooserFlags = juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::canSelectFiles;
-
-        chooser->launchAsync(chooserFlags, [this, chooser](const juce::FileChooser& fc)
+        chooser->launchAsync(exportChooserFlags, [this, chooser](const juce::FileChooser& fc)
         {
             auto result = fc.getResult();
             if (result != juce::File())
             {
-                if (!result.hasFileExtension(".xml"))
-                    result = result.withFileExtension(".xml");
-
-                AppSettings::setLastFolder("lastXmlFolder", result.getParentDirectory());
-                auto& fileManager = parameters.getFileManager();
-                if (fileManager.exportInputConfig(result))
-                    showStatusMessage(LOC("inputs.messages.configExported"));
-                else
-                    showStatusMessage(LOC("inputs.messages.error").replace("{error}", fileManager.getLastError()));
+                exportAsXml(result, this, [this](const juce::File& file)
+                {
+                    AppSettings::setLastFolder("lastXmlFolder", file.getParentDirectory());
+                    auto& fileManager = parameters.getFileManager();
+                    if (fileManager.exportInputConfig(file))
+                        showStatusMessage(LOC("inputs.messages.configExported"));
+                    else
+                        showStatusMessage(LOC("inputs.messages.error").replace("{error}", fileManager.getLastError()));
+                });
             }
         });
     }
@@ -8169,7 +8169,7 @@ private:
         }
 
         // Show conflict dialog asynchronously
-        juce::AlertWindow::showAsync(
+        MessageBoxes::showAsync(
             juce::MessageBoxOptions()
                 .withIconType(juce::MessageBoxIconType::WarningIcon)
                 .withTitle(LOC("inputs.dialogs.trackingConflictTitle"))
@@ -8264,7 +8264,7 @@ private:
         }
 
         // Conflict detected - show warning dialog
-        juce::AlertWindow::showAsync(
+        MessageBoxes::showAsync(
             juce::MessageBoxOptions()
                 .withIconType(juce::MessageBoxIconType::WarningIcon)
                 .withTitle(LOC("inputs.dialogs.trackingConflictTitle"))

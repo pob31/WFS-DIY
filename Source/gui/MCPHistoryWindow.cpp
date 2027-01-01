@@ -532,7 +532,7 @@ MCPHistoryWindow::MCPHistoryWindow (WFSNetwork::MCPUndoEngine& engine,
     const int w = juce::roundToInt (760.0f * WfsLookAndFeel::uiScale);
     const int h = juce::roundToInt (480.0f * WfsLookAndFeel::uiScale);
     setSize (w, h);
-    centreWithSize (w, h);
+    WindowUtils::centreWithSize (*this, w, h);
 
     ColorScheme::Manager::getInstance().addListener (this);
 }

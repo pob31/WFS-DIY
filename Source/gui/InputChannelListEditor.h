@@ -9,6 +9,7 @@
 #include "../WfsParameters.h"
 #include "../AppSettings.h"
 #include "ChannelIdentityGate.h"
+#include "MessageBoxes.h"
 
 /**
  * Input channel ORDER editor (stable-number model).
@@ -247,7 +248,7 @@ private:
             .withButton (juce::MessageBoxButtonOptions (LOC ("common.cancel"), 0).withRole (juce::MessageBoxButtonRole::cancel))
             .withAssociatedComponent (this);
 
-        juce::AlertWindow::showAsync (options,
+        MessageBoxes::showAsync (options,
             [safeThis = juce::Component::SafePointer<InputChannelListEditor> (this),
              channelNumber] (int choice)
             {

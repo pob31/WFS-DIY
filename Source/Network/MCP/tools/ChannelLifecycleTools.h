@@ -68,7 +68,7 @@ inline juce::var createSchema (int hardMax, bool withInputType)
         withInputType
             ? juce::String ("How many channels to create in one call. Default 1. New "
                             "channels are APPENDED after the last channel with permanent "
-                            "numbers highest+1..highest+count — numbers of existing "
+                            "numbers highest+1..highest+count: numbers of existing "
                             "channels never shift, and the gap a deleted channel leaves is "
                             "not filled; the highest number is given again once it is free. "
                             "Refused with at_capacity when the live count or the number "

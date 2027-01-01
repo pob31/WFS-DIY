@@ -1056,7 +1056,7 @@ public:
 
         setResizeLimits(dsc(400), dsc(300), userArea.getWidth(), userArea.getHeight());
 
-        centreWithSize(windowWidth, windowHeight);
+        WindowUtils::centreWithSize (*this, windowWidth, windowHeight);
         ScreenShareRendering::apply(*this);
         setVisible(true);
         WindowUtils::enableDarkTitleBar(this);

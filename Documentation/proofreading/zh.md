@@ -1,6 +1,6 @@
 # Proofreading checklist — Chinese (中文)
 
-Locale: `zh`  |  Total keys: 1256  |  Source: `Resources/lang/en.json` vs `Resources/lang/zh.json`
+Locale: `zh`  |  Total keys: 1258  |  Source: `Resources/lang/en.json` vs `Resources/lang/zh.json`
 
 ## How to use this file
 
@@ -532,6 +532,11 @@ Walk through each section. For every entry:
 - **`remove`**
   - EN: Remove
   - ZH: 移除
+  - [ ] OK    Fix: 
+
+- **`replaceFile`**
+  - EN: There is already a file named {file} in this folder. Replace it?
+  - ZH: 此文件夹中已有名为 {file} 的文件。要替换它吗？
   - [ ] OK    Fix: 
 
 - **`reset`**
@@ -6213,6 +6218,11 @@ Walk through each section. For every entry:
 - **`configLoadedFromBackup`**
   - EN: Configuration loaded from backup.
   - ZH: 已从备份加载配置。
+  - [ ] OK    Fix: 
+
+- **`configLoadedFromOlderBackup`**
+  - EN: The newest backup cannot be read. Loaded the one of {time}.
+  - ZH: 最新的备份无法读取。已加载 {time} 的备份。
   - [ ] OK    Fix: 
 
 - **`configSaved`**

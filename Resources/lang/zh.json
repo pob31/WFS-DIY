@@ -8,6 +8,7 @@
   "common": {
     "ok": "确定",
     "importFailed": "无法将 {file} 复制到项目文件夹。",
+    "replaceFile": "此文件夹中已有名为 {file} 的文件。要替换它吗？",
     "cancel": "取消",
     "channelDescription": "#{number}“{name}”({type})",
     "channelDescriptionUnnamed": "#{number}（{type}）",
@@ -166,6 +167,7 @@
       "systemConfigLoaded": "系统配置已加载。",
       "systemConfigFileNotFound": "未找到系统配置文件。",
       "configLoadedFromBackup": "已从备份加载配置。",
+      "configLoadedFromOlderBackup": "最新的备份无法读取。已加载 {time} 的备份。",
       "systemConfigLoadedFromBackup": "已从备份加载系统配置。",
       "noBackupFilesFound": "未找到备份文件。",
       "systemConfigImported": "系统配置已导入。",

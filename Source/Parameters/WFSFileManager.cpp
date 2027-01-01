@@ -885,6 +885,22 @@ bool WFSFileManager::isBackupReadable (const CompleteBackup& set)
     return areFilesReadable ({ set.system, set.network, set.inputs, set.outputs, set.reverbs, set.effects });
 }
 
+int WFSFileManager::newestReadableBackup()
+{
+    const auto sets = getCompleteBackups();
+    for (int i = 0; i < sets.size(); ++i)
+        if (isBackupReadable (sets[i]))
+            return i;
+    return -1;
+}
+
+juce::String WFSFileManager::describeBackupTime (const CompleteBackup& set)
+{
+    const auto stamp = set.system.getFileNameWithoutExtension().fromFirstOccurrenceOf ("_", false, false);   // yyyymmdd_hhmmss_mmm
+    return stamp.substring (0, 4) + "-" + stamp.substring (4, 6) + "-" + stamp.substring (6, 8) + " "
+         + stamp.substring (9, 11) + ":" + stamp.substring (11, 13) + ":" + stamp.substring (13, 15);
+}
+
 bool WFSFileManager::areFilesReadable (const juce::Array<juce::File>& files)
 {
     for (const auto& file : files)

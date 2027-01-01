@@ -7,6 +7,7 @@
 #include "../Sampler/SamplerData.h"
 #include "../Sampler/SamplerFileOps.h"
 #include "../Localization/LocalizationManager.h"
+#include "../Helpers/ExportFile.h"
 #include "../Helpers/TypedValue.h"
 #include "TypedTextField.h"
 #include "../AppSettings.h"
@@ -20,6 +21,7 @@
 #include "sliders/WfsBidirectionalSlider.h"
 #include "StatusBar.h"
 #include "HelpCard.h"
+#include "MessageBoxes.h"
 
 /**
  * Sampler subtab for InputsTab.
@@ -1314,7 +1316,7 @@ private:
                 {
                     WFSLogger::getInstance().logWarning ("Sampler: copying " + result.getFullPathName()
                                                          + " into " + samplesFolder.getFullPathName() + " failed");
-                    juce::AlertWindow::showAsync (juce::MessageBoxOptions()
+                    MessageBoxes::showAsync (juce::MessageBoxOptions()
                                                       .withIconType (juce::MessageBoxIconType::WarningIcon)
                                                       .withTitle (LOC ("sampler.cell.loadTitle"))
                                                       .withMessage (LOC ("sampler.importFailed")
@@ -1755,30 +1757,33 @@ private:
         fileChooser = std::make_unique<juce::FileChooser> (
             LOC ("sampler.exportTitle"), lastFolder.getChildFile ("sampler_config.xml"), "*.xml");
 
-        fileChooser->launchAsync (juce::FileBrowserComponent::saveMode,
+        fileChooser->launchAsync (exportChooserFlags,
             [this] (const juce::FileChooser& fc)
             {
-                auto result = fc.getResult();
-                if (result == juce::File()) return;
+                const auto chosen = fc.getResult();
+                if (chosen == juce::File()) return;
 
-                AppSettings::setLastFolder ("lastSampleFolder", result.getParentDirectory());
-
-                // Its result was ignored: a read-only folder or a full disk
-                // exported nothing and said nothing.
-                auto xml = samplerTree.createXml();
-                if (xml == nullptr || ! xml->writeTo (result))
+                exportAsXml (chosen, this, [this] (const juce::File& result)
                 {
-                    WFSLogger::getInstance().logWarning ("Sampler config export to "
-                                                         + result.getFullPathName() + " failed");
-                    juce::AlertWindow::showAsync (juce::MessageBoxOptions()
-                                                      .withIconType (juce::MessageBoxIconType::WarningIcon)
-                                                      .withTitle (LOC ("sampler.exportTitle"))
-                                                      .withMessage (LOC ("sampler.exportFailed")
-                                                                        .replace ("{path}", result.getFullPathName()))
-                                                      .withButton (LOC ("common.ok"), 0)
-                                                      .withAssociatedComponent (this),
-                                                  nullptr);
-                }
+                    AppSettings::setLastFolder ("lastSampleFolder", result.getParentDirectory());
+
+                    // Its result was ignored: a read-only folder or a full disk
+                    // exported nothing and said nothing.
+                    auto xml = samplerTree.createXml();
+                    if (xml == nullptr || ! xml->writeTo (result))
+                    {
+                        WFSLogger::getInstance().logWarning ("Sampler config export to "
+                                                             + result.getFullPathName() + " failed");
+                        MessageBoxes::showAsync (juce::MessageBoxOptions()
+                                                          .withIconType (juce::MessageBoxIconType::WarningIcon)
+                                                          .withTitle (LOC ("sampler.exportTitle"))
+                                                          .withMessage (LOC ("sampler.exportFailed")
+                                                                            .replace ("{path}", result.getFullPathName()))
+                                                          .withButton (LOC ("common.ok"), 0)
+                                                          .withAssociatedComponent (this),
+                                                      nullptr);
+                    }
+                });
             });
     }
 

@@ -386,7 +386,7 @@ public:
         content->setSize (620, content->getIdealHeight());
         setContentOwned (content, true);
         setResizable (false, false);
-        centreWithSize (getWidth(), getHeight());
+        WindowUtils::centreWithSize (*this, getWidth(), getHeight());
         WindowUtils::enableDarkTitleBar (this);
         WindowUtils::enableRawMultiTouch (this);
     }

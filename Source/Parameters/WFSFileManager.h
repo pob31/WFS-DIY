@@ -239,6 +239,13 @@ public:
     /** False, with the error set, when a file of the set cannot be read. */
     bool isBackupReadable (const CompleteBackup& set);
 
+    /** The index of the newest set that can be read, -1 for none. Older versions
+        left empty files as the newest ones after a Store on a full disk (Linux). */
+    int newestReadableBackup();
+
+    /** When the set was made, as its name says it: "2026-12-31 20:15:00". */
+    static juce::String describeBackupTime (const CompleteBackup& set);
+
     /** Load a complete backup set, an index into getCompleteBackups(). */
     bool loadCompleteConfigBackup (int backupIndex = 0);
 

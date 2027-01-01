@@ -9,6 +9,7 @@
   "common": {
     "ok": "OK",
     "importFailed": "{file} could not be copied into the project folder.",
+    "replaceFile": "There is already a file named {file} in this folder. Replace it?",
     "cancel": "Cancel",
     "channelDescription": "#{number} \"{name}\" ({type})",
     "channelDescriptionUnnamed": "#{number} ({type})",
@@ -371,6 +372,7 @@
       "systemConfigLoaded": "System configuration loaded.",
       "systemConfigFileNotFound": "System configuration file not found.",
       "configLoadedFromBackup": "Configuration loaded from backup.",
+      "configLoadedFromOlderBackup": "The newest backup cannot be read. Loaded the one of {time}.",
       "systemConfigLoadedFromBackup": "System configuration loaded from backup.",
       "noBackupFilesFound": "No backup files found.",
       "systemConfigImported": "System configuration imported.",

@@ -1,6 +1,6 @@
 # Proofreading checklist — German (Deutsch)
 
-Locale: `de`  |  Total keys: 1256  |  Source: `Resources/lang/en.json` vs `Resources/lang/de.json`
+Locale: `de`  |  Total keys: 1258  |  Source: `Resources/lang/en.json` vs `Resources/lang/de.json`
 
 ## How to use this file
 
@@ -532,6 +532,11 @@ Walk through each section. For every entry:
 - **`remove`**
   - EN: Remove
   - DE: Entfernen
+  - [ ] OK    Fix: 
+
+- **`replaceFile`**
+  - EN: There is already a file named {file} in this folder. Replace it?
+  - DE: In diesem Ordner gibt es schon eine Datei namens {file}. Ersetzen?
   - [ ] OK    Fix: 
 
 - **`reset`**
@@ -6213,6 +6218,11 @@ Walk through each section. For every entry:
 - **`configLoadedFromBackup`**
   - EN: Configuration loaded from backup.
   - DE: Konfiguration aus Backup geladen.
+  - [ ] OK    Fix: 
+
+- **`configLoadedFromOlderBackup`**
+  - EN: The newest backup cannot be read. Loaded the one of {time}.
+  - DE: Das neueste Backup ist nicht lesbar. Geladen wurde das vom {time}.
   - [ ] OK    Fix: 
 
 - **`configSaved`**

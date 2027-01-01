@@ -5,6 +5,7 @@
 
 #include "../Localization/LocalizationManager.h"
 #include "../Parameters/WFSFileManager.h"
+#include "MessageBoxes.h"
 
 /**
     Asked before a Store, when the folder holds a show that this session has not
@@ -36,7 +37,7 @@ namespace StoreGuard
                                  .withButton (juce::MessageBoxButtonOptions (text ("replace"), 1))
                                  .withButton (juce::MessageBoxButtonOptions (LOC ("common.cancel"), 0).withRole (juce::MessageBoxButtonRole::cancel));
 
-        juce::AlertWindow::showAsync (options, [safe = juce::Component::SafePointer<juce::Component> (&parent), store, folder = files.getProjectFolder(), &files] (int button)
+        MessageBoxes::showAsync (options, [safe = juce::Component::SafePointer<juce::Component> (&parent), store, folder = files.getProjectFolder(), &files] (int button)
         {
             if (safe != nullptr && button == 1 && files.getProjectFolder() == folder)
                 store();

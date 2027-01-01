@@ -17,6 +17,7 @@
 #include "WFSLogger.h"
 #include "UpdateChecker.h"
 #include "AppSettings.h"
+#include "gui/MessageBoxes.h"
 
 #include <iterator>
 
@@ -280,7 +281,7 @@ public:
                 .withButton ("Quit", 1)
                 .withButton (juce::MessageBoxButtonOptions ("Cancel", 0).withRole (juce::MessageBoxButtonRole::cancel));
 
-            juce::AlertWindow::showAsync (options, [] (int result)
+            MessageBoxes::showAsync (options, [] (int result)
             {
                 if (result == 1)
                     JUCEApplication::getInstance()->quit();
@@ -361,7 +362,7 @@ public:
             return;
         }
 
-        juce::AlertWindow::showAsync (juce::MessageBoxOptions()
+        MessageBoxes::showAsync (juce::MessageBoxOptions()
                                           .withIconType (juce::MessageBoxIconType::WarningIcon)
                                           .withTitle ("Audio Processing Active")
                                           .withMessage ("Audio processing is currently running.\n\n"
@@ -391,7 +392,7 @@ public:
             setFullScreen (true);
            #else
             setResizable (true, true);
-            centreWithSize (getWidth(), getHeight());
+            WindowUtils::centreWithSize (*this, getWidth(), getHeight());
            #endif
 
             ScreenShareRendering::apply (*this);

@@ -327,7 +327,7 @@ public:
         const int windowHeight = juce::jmin(preferredHeight, userArea.getHeight() - margin);
 
         setResizeLimits(dsc(700), dsc(500), userArea.getWidth(), userArea.getHeight());
-        centreWithSize(windowWidth, windowHeight);
+        WindowUtils::centreWithSize (*this, windowWidth, windowHeight);
         ScreenShareRendering::apply(*this);
         setVisible(true);
         WindowUtils::enableDarkTitleBar(this);

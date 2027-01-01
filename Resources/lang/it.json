@@ -8,6 +8,7 @@
   "common": {
     "ok": "OK",
     "importFailed": "Impossibile copiare {file} nella cartella del progetto.",
+    "replaceFile": "In questa cartella c'è già un file di nome {file}. Sostituirlo?",
     "cancel": "Annulla",
     "channelDescription": "#{number} “{name}” ({type})",
     "channelDescriptionUnnamed": "#{number} ({type})",
@@ -163,6 +164,7 @@
       "systemConfigLoaded": "Configurazione di sistema caricata.",
       "systemConfigFileNotFound": "File di configurazione di sistema non trovato.",
       "configLoadedFromBackup": "Configurazione caricata dal backup.",
+      "configLoadedFromOlderBackup": "Il backup più recente non è leggibile. È stato caricato quello del {time}.",
       "systemConfigLoadedFromBackup": "Configurazione di sistema caricata dal backup.",
       "noBackupFilesFound": "Nessun file di backup trovato.",
       "systemConfigImported": "Configurazione di sistema importata.",

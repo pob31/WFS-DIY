@@ -11,6 +11,7 @@
 #include "../Parameters/InputChannelDescription.h"
 #include "../Parameters/InputChannelIdentity.h"
 #include "../Parameters/WFSFileManager.h"
+#include "MessageBoxes.h"
 
 /**
     The operator-facing half of the channel identity gate.
@@ -222,7 +223,7 @@ namespace ChannelIdentityGate
             }
 
             dialogOpen() = true;
-            juce::AlertWindow::showAsync (options, [onButton] (int index)
+            MessageBoxes::showAsync (options, [onButton] (int index)
             {
                 dialogOpen() = false;
                 if (onButton) onButton (index);

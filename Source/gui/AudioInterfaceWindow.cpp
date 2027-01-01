@@ -6,6 +6,7 @@
 #include "ScreenShareRendering.h"
 #include "../Localization/LocalizationManager.h"
 #include "../MidiSnapshotTrigger.h"
+#include "MessageBoxes.h"
 
 //==============================================================================
 // DeviceInfoBar Implementation
@@ -618,7 +619,7 @@ void DeviceSettingsPanel::deviceChanged()
         if (error.isNotEmpty())
         {
             WFSLogger::getInstance().logWarning ("Audio device " + deviceNames[index].quoted() + " did not open: " + error);
-            juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon, deviceNames[index], error);
+            MessageBoxes::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon, deviceNames[index], error);
             updateAllControls();
         }
     }
@@ -834,7 +835,7 @@ AudioInterfaceWindow::AudioInterfaceWindow(juce::AudioDeviceManager& deviceManag
 
     setResizeLimits(600, 720, userArea.getWidth(), userArea.getHeight());
 
-    centreWithSize(windowWidth, windowHeight);
+    WindowUtils::centreWithSize (*this, windowWidth, windowHeight);
     ScreenShareRendering::apply(*this);
     setVisible(true);
     WindowUtils::enableDarkTitleBar(this);

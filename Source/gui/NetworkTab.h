@@ -12,6 +12,7 @@
 #include "../Network/MCP/MCPServer.h"
 #include "ColorScheme.h"
 #include "../Localization/LocalizationManager.h"
+#include "../Helpers/ExportFile.h"
 #include "buttons/LongPressButton.h"
 #include "buttons/CountdownTextButton.h"
 #include "ColumnFocusTraverser.h"
@@ -19,6 +20,7 @@
 #include "../Network/ADMOSCMapping.h"
 #include "HelpCard.h"
 #include "ScreenShareRendering.h"
+#include "MessageBoxes.h"
 
 #if JUCE_WINDOWS
     #include <winsock2.h>
@@ -3681,7 +3683,7 @@ private:
         if (targetName.isEmpty())
             targetName = LOC("network.table.defaultTarget").replace("{num}", juce::String(index + 1));
 
-        juce::AlertWindow::showAsync(
+        MessageBoxes::showAsync(
             juce::MessageBoxOptions()
                 .withIconType(juce::MessageBoxIconType::QuestionIcon)
                 .withTitle(LOC("network.dialogs.removeTargetTitle"))
@@ -5676,6 +5678,9 @@ private:
     // ==================== FIND MY REMOTE ====================
     void showFindMyRemoteDialog()
     {
+        if (! MessageBoxes::canBeShown())
+            return;
+
         auto* alertWindow = new juce::AlertWindow(
             LOC("network.dialogs.findMyRemoteTitle"),
             LOC("network.dialogs.findMyRemoteMessage"),
@@ -5837,22 +5842,20 @@ private:
         auto chooser = std::make_shared<juce::FileChooser>(LOC("network.dialogs.exportConfig"),
             AppSettings::getLastFolder("lastXmlFolder"),
             "*.xml");
-        auto chooserFlags = juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::canSelectFiles;
-
-        chooser->launchAsync(chooserFlags, [this, chooser](const juce::FileChooser& fc)
+        chooser->launchAsync(exportChooserFlags, [this, chooser](const juce::FileChooser& fc)
         {
             auto result = fc.getResult();
             if (result != juce::File())
             {
-                if (!result.hasFileExtension(".xml"))
-                    result = result.withFileExtension(".xml");
-
-                AppSettings::setLastFolder("lastXmlFolder", result.getParentDirectory());
-                auto& fileManager = parameters.getFileManager();
-                if (fileManager.exportNetworkConfig(result))
-                    showStatusMessage(LOC("network.messages.configExported"));
-                else
-                    showStatusMessage(LOC("network.messages.error").replace("{error}", fileManager.getLastError()));
+                exportAsXml(result, this, [this](const juce::File& file)
+                {
+                    AppSettings::setLastFolder("lastXmlFolder", file.getParentDirectory());
+                    auto& fileManager = parameters.getFileManager();
+                    if (fileManager.exportNetworkConfig(file))
+                        showStatusMessage(LOC("network.messages.configExported"));
+                    else
+                        showStatusMessage(LOC("network.messages.error").replace("{error}", fileManager.getLastError()));
+                });
             }
         });
     }
@@ -6216,7 +6219,7 @@ private:
         }
         conflictMsg += LOC("network.dialogs.trackingConflictsMessage");
 
-        juce::AlertWindow::showAsync(
+        MessageBoxes::showAsync(
             juce::MessageBoxOptions()
                 .withIconType(juce::MessageBoxIconType::WarningIcon)
                 .withTitle(LOC("network.dialogs.trackingConflictsTitle"))

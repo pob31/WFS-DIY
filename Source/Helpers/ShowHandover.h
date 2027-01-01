@@ -19,20 +19,26 @@ public:
         : lock (name + "-" + juce::File::createLegalFileName (juce::SystemStats::getLogonName())), lockName (name) {}
     ~ShowHandover() override { stopTimer(); }
 
-    /** True for the instance that asked first; it stays the first until it ends. */
+    /** True for the instance that asked first; it stays the first until it ends.
+        A file left from before is dropped with the lock just taken: from here on
+        one comes from a launch that this instance has to answer, and the window may
+        take seconds until listen(). */
     bool isFirst()
     {
-        first = first || lock.enter (0);
+        if (! first && lock.enter (0))
+        {
+            first = true;
+            file().deleteFile();
+        }
         return first;
     }
 
     /** From the second instance: what it was started with, empty for nothing. */
     bool leave (const juce::String& commandLine) const { return file().replaceWithText (commandLine + "\n"); }
 
-    /** In the first one, on the message thread. A file left from before is dropped. */
+    /** In the first one, on the message thread. */
     void listen (std::function<void (const juce::String&)> onLaunch)
     {
-        file().deleteFile();
         callback = std::move (onLaunch);
         startTimer (1000);
     }

@@ -19,6 +19,7 @@
 #include "../../Parameters/WFSParameterIDs.h"
 #include "../../Parameters/WFSParameterDefaults.h"
 #include "../../Localization/LocalizationManager.h"
+#include "../../Helpers/ExportFile.h"
 
 /**
     The Effects tab: header, four sub-tabs, footer.
@@ -820,20 +821,21 @@ private:
         auto chooser = std::make_shared<juce::FileChooser> (
             LOC ("effects.dialogs.exportTitle"), juce::File(), "*.xml");
 
-        chooser->launchAsync (juce::FileBrowserComponent::saveMode
-                            | juce::FileBrowserComponent::canSelectFiles
-                            | juce::FileBrowserComponent::warnAboutOverwriting,
+        chooser->launchAsync (exportChooserFlags,
             [this, chooser] (const juce::FileChooser& fc)
             {
-                const auto file = fc.getResult();
-                if (file == juce::File())
+                const auto chosen = fc.getResult();
+                if (chosen == juce::File())
                     return;
 
-                if (ctx.parameters.getFileManager().exportEffectsConfig (file))
-                    ctx.showStatusMessage (LOC ("effects.messages.configSaved"));
-                else
-                    ctx.showStatusMessage (LOC ("effects.messages.error")
-                        .replace ("{error}", ctx.parameters.getFileManager().getLastError()));
+                exportAsXml (chosen, this, [this] (const juce::File& file)
+                {
+                    if (ctx.parameters.getFileManager().exportEffectsConfig (file))
+                        ctx.showStatusMessage (LOC ("effects.messages.configSaved"));
+                    else
+                        ctx.showStatusMessage (LOC ("effects.messages.error")
+                            .replace ("{error}", ctx.parameters.getFileManager().getLastError()));
+                });
             });
     }
 

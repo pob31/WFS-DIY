@@ -11,6 +11,7 @@
 #include "../SnapshotScopeWindow.h"
 #include "../ChannelIdentityGate.h"
 #include "../DuplicateNameWarning.h"
+#include "../MessageBoxes.h"
 #include "../ScreenShareRendering.h"
 
 //==============================================================================
@@ -218,6 +219,9 @@ public:
             status (LOC ("inputs.messages.selectFolderFirst"));
             return;
         }
+
+        if (! MessageBoxes::canBeShown())
+            return;
 
         auto defaultName = WFSFileManager::getDefaultSnapshotName();
 

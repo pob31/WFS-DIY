@@ -8,6 +8,7 @@
 #include "ColorScheme.h"
 #include "ColorUtilities.h"
 #include "../Helpers/ControlClock.h"
+#include "../Helpers/ExportFile.h"
 #include "WfsJoystickComponent.h"
 #include "sliders/WfsAutoCenterSlider.h"
 #include "sliders/WfsStandardSlider.h"
@@ -1649,20 +1650,16 @@ private:
         presetFileChooser = std::make_shared<juce::FileChooser> (
             LOC ("clusters.presets.exportDialog"),
             AppSettings::getLastFolder ("lastXmlFolder"), "*.xml");
-        int chooserFlags = juce::FileBrowserComponent::saveMode
-                         | juce::FileBrowserComponent::canSelectFiles;
-
-        presetFileChooser->launchAsync (chooserFlags, [this] (const juce::FileChooser& fc) {
+        presetFileChooser->launchAsync (exportChooserFlags, [this] (const juce::FileChooser& fc) {
             auto result = fc.getResult();
             if (result != juce::File{})
             {
-                auto file = result.hasFileExtension (".xml") ? result : result.withFileExtension (".xml");
-                AppSettings::setLastFolder ("lastXmlFolder", file.getParentDirectory());
-                if (parameters.getFileManager().exportClusterLFOPresets (file))
+                exportAsXml (result, this, [this] (const juce::File& file)
                 {
-                    if (statusBar != nullptr)
+                    AppSettings::setLastFolder ("lastXmlFolder", file.getParentDirectory());
+                    if (parameters.getFileManager().exportClusterLFOPresets (file) && statusBar != nullptr)
                         statusBar->showTemporaryMessage (LOC ("clusters.presets.exported"), 2000);
-                }
+                });
             }
         });
     }

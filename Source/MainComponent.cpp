@@ -45,6 +45,8 @@
 #include "../spatcore/controllers/spacemouse/SpaceMouseDevice.h"
 #include "../spatcore/controllers/lightpad/LightpadManager.h"
 #include "../spatcore/binaural/SofaLoader.h"
+#include "gui/MessageBoxes.h"
+#include "Helpers/ExportFile.h"
 
 namespace
 {
@@ -486,7 +488,7 @@ MainComponent::MainComponent()
                 .withButton (juce::MessageBoxButtonOptions ("Cancel", 0).withRole (juce::MessageBoxButtonRole::cancel))
                 .withAssociatedComponent (this);
 
-            juce::AlertWindow::showAsync (options, [this] (int result)
+            MessageBoxes::showAsync (options, [this] (int result)
             {
                 if (result == 1)  // Close App
                 {
@@ -535,7 +537,7 @@ MainComponent::MainComponent()
                 .withButton (juce::MessageBoxButtonOptions ("Cancel", 0).withRole (juce::MessageBoxButtonRole::cancel))
                 .withAssociatedComponent (this);
 
-            juce::AlertWindow::showAsync (options, [this] (int result)
+            MessageBoxes::showAsync (options, [this] (int result)
             {
                 if (result == 1)  // Close Driver
                 {
@@ -6206,6 +6208,40 @@ void MainComponent::runValueGatesSelfTest()
             check (sets.size() == complete + 1 && juce::Time (sets.getLast().timeMs).getYear() == 2025
                        && sets.getLast().effects == juce::File(),
                    "G16 N6: a set without milliseconds or effects is found, and is the oldest");
+
+            // Empty files, as a Store on a full disk left them on Linux: the newest
+            // set that can be read is the next one (audit 2026-12-31, state-C14)
+            {
+                juce::Array<juce::File> empty;
+                for (const char* section : { "system", "network", "inputs", "outputs", "reverbs" })
+                    empty.add (backups.getChildFile (juce::String (section) + "_20990102_030405_678.xml"));
+                for (const auto& file : empty)
+                    file.create();
+                const auto withEmpty = fm.getCompleteBackups();
+                check (withEmpty.size() == sets.size() + 1 && WFSFileManager::describeBackupTime (withEmpty[0]) == "2099-01-02 03:04:05"
+                           && fm.newestReadableBackup() == 1,
+                       "state-C14: a set of empty files is passed over (" + juce::String (fm.newestReadableBackup()) + ")");
+                for (const auto& file : empty)
+                    file.deleteFile();
+                check (fm.newestReadableBackup() == 0, "state-C14: and the newest is taken when it can be read");
+            }
+
+            // What an export is written to (state-C11), and how a box is answered with no display (launch-C2)
+            {
+                const auto folder = juce::File::getSpecialLocation (juce::File::tempDirectory);
+                const auto named = [&folder] (const char* typed) { return withXmlAdded (folder.getChildFile (juce::String ("./") + typed)); };
+                check (named ("Rig v1.2").getFileName() == "Rig v1.2.xml" && named ("Rig v1.3").getFileName() == "Rig v1.3.xml"
+                           && named ("Rig.xml").getFileName() == "Rig.xml" && named ("Rig.XML").getFileName() == "Rig.XML"
+                           && named ("~rig").getParentDirectory() == folder,
+                       "state-C11: an export keeps the whole name that was typed");
+
+                const auto cancel = juce::MessageBoxButtonOptions ("Cancel", 0).withRole (juce::MessageBoxButtonRole::cancel);
+                check (MessageBoxes::cancelResult (juce::MessageBoxOptions().withButton ("Quit", 1).withButton (cancel)) == 0
+                           && MessageBoxes::cancelResult (juce::MessageBoxOptions().withButton (cancel).withButton ("Quit", 1)) == 0
+                           && MessageBoxes::cancelResult (juce::MessageBoxOptions().withButton ("Load anyway", 0).withButton ("Cancel", 1)) == 1
+                           && MessageBoxes::cancelResult (juce::MessageBoxOptions()) == 0,
+                       "launch-C2: with nobody to ask, a box is answered with the button that changes nothing");
+            }
 
             // Old backups go, a day's last one and the sets stay (s5-state-5)
             {
@@ -21281,8 +21317,8 @@ void MainComponent::handleChannelCountChange()
         reverbEngine->setNumNodes(reverbs);
 
         // Resize MainComponent's reverb buffers to match the new node count
-        auto* device = deviceManager.getCurrentAudioDevice();
-        int blockSize = device ? device->getCurrentBufferSizeSamples() : 512;
+        const auto format = getDeviceFormat();      // 48 kHz and 512 for a device that says 0
+        const int blockSize = format.blockSize;
 
         if (reverbs > 0)
         {
@@ -21306,7 +21342,7 @@ void MainComponent::handleChannelCountChange()
         // The return distribution is sized by (nodes x outputs), so both counts
         // move it. prepareToPlay covers a device restart; this covers a channel
         // count edit that does not force one.
-        reverbReturnProcessor.prepare (device ? device->getCurrentSampleRate() : 48000.0,
+        reverbReturnProcessor.prepare (format.sampleRate,
                                        blockSize, reverbs, outputs,
                                        &workgroupCoordinator);
     }
@@ -23633,7 +23669,7 @@ void MainComponent::startAudioEngine()
             auto errorMsg = nativeGpuAlgorithm.getLastError();
             WFSLogger::getInstance().logWarning ("Native GPU init failed: " + errorMsg
                                                  + " - falling back to CPU InputBuffer");
-            juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon,
+            MessageBoxes::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon,
                 "GPU",
                 "GPU initialization failed:\n" + errorMsg
                 + "\n\nFalling back to the CPU InputBuffer algorithm.");
@@ -23687,7 +23723,7 @@ void MainComponent::startAudioEngine()
             auto errorMsg = nativeGpuOutputAlgorithm.getLastError();
             WFSLogger::getInstance().logWarning ("Native GPU OutputBuffer init failed: " + errorMsg
                                                  + " - falling back to CPU OutputBuffer");
-            juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon,
+            MessageBoxes::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon,
                 "GPU",
                 "GPU initialization failed:\n" + errorMsg
                 + "\n\nFalling back to the CPU OutputBuffer algorithm.");
@@ -25672,8 +25708,7 @@ void MainComponent::timerCallback()
                 {
                     slotMetersDb.fill (-120.0f);
                 }
-                auto* liveDevice = deviceManager.getCurrentAudioDevice();
-                const double liveRate = liveDevice != nullptr ? liveDevice->getCurrentSampleRate() : 48000.0;
+                const double liveRate = getDeviceFormat().sampleRate;
 
                 effectsTab->setLiveState (fx, tripped, inCycle, fedByAnInput, chainLatency, liveRate, slotMetersDb);
             }
@@ -27287,7 +27322,7 @@ void MainComponent::updateBinauralSofaSet()
                                                          WFSParameterDefaults::binauralRenderModeDefault))
         : 0;
 
-    if (renderMode != 2 || device == nullptr)
+    if (renderMode != 2 || device == nullptr || ! getDeviceFormat().usable)
     {
         if (lastPushedSofaKey.isNotEmpty())
         {

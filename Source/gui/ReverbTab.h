@@ -9,6 +9,7 @@
 #include "../Parameters/WFSParameterDefaults.h"
 #include "../Accessibility/TTSManager.h"
 #include "../Localization/LocalizationManager.h"
+#include "../Helpers/ExportFile.h"
 #include "../Helpers/TypedValue.h"
 #include "../Helpers/ImportFailedAlert.h"
 #include "../Sampler/SamplerFileOps.h"
@@ -4786,18 +4787,21 @@ private:
     {
         auto chooser = std::make_shared<juce::FileChooser> (LOC("reverbs.dialogs.export"),
             AppSettings::getLastFolder ("lastXmlFolder").getChildFile ("reverbs.xml"), "*.xml");
-        chooser->launchAsync (juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::canSelectFiles,
+        chooser->launchAsync (exportChooserFlags,
             [this, chooser] (const juce::FileChooser& fc)
             {
                 auto result = fc.getResult();
                 if (result != juce::File())
                 {
-                    AppSettings::setLastFolder ("lastXmlFolder", result.getParentDirectory());
-                    auto& fileManager = parameters.getFileManager();
-                    if (fileManager.exportReverbConfig (result))
-                        showStatusMessage (LOC("reverbs.messages.configExported"));
-                    else
-                        showStatusMessage (LOC("reverbs.messages.error").replace("{error}", fileManager.getLastError()));
+                    exportAsXml (result, this, [this] (const juce::File& file)
+                    {
+                        AppSettings::setLastFolder ("lastXmlFolder", file.getParentDirectory());
+                        auto& fileManager = parameters.getFileManager();
+                        if (fileManager.exportReverbConfig (file))
+                            showStatusMessage (LOC("reverbs.messages.configExported"));
+                        else
+                            showStatusMessage (LOC("reverbs.messages.error").replace("{error}", fileManager.getLastError()));
+                    });
                 }
             });
     }

@@ -15,6 +15,7 @@
 #include "buttons/LongPressButton.h"
 #include "DuplicateNameWarning.h"
 #include "RefreshableComboBox.h"
+#include "MessageBoxes.h"
 
 /**
  * Snapshot Scope Window
@@ -1430,6 +1431,9 @@ private:
 
     void storeTemplate()
     {
+        if (! MessageBoxes::canBeShown())
+            return;
+
         auto* dialog = new juce::AlertWindow (
             LOC("snapshotScope.templates.storeTitle"),
             LOC("snapshotScope.templates.storeMessage"),
@@ -1522,7 +1526,7 @@ private:
 
     void showTemplateError (const juce::String& message)
     {
-        juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon,
+        MessageBoxes::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon,
                                                 LOC("snapshotScope.templates.errorTitle"), message);
     }
 
@@ -1622,7 +1626,7 @@ public:
         int gridWidth = scaledParamLabelWidth + numChannels * scaledCellSize + dsc(50);
         int width = juce::jmax (dsc(600), juce::jmin (dsc(1200), gridWidth));
         int height = dsc(701);   // 635 + the MIDI trigger row + the family tab bar; keep in step with resized()
-        centreWithSize (width, height);
+        WindowUtils::centreWithSize (*this, width, height);
         ScreenShareRendering::apply (*this);
         setVisible (true);
         WindowUtils::enableDarkTitleBar (this);
