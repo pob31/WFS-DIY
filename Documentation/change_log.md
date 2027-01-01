@@ -2,7 +2,7 @@
 
 All notable changes to WFS DIY are documented in this file, organized by release tag (newest first). Sections marked "also tagged" note commits that carry more than one tag (e.g. a plugin-track tag and an app beta tag landing on the same commit). A leading **Unreleased** section, when present, collects work that has landed but not yet been tagged; it is renamed to the tag at release.
 
-## Unreleased
+## v1.0.0beta79 — 2027-01-01 (also tagged plugins-v0.0.16)
 
 Most of what follows comes from an audit of beta76 to beta78 and of edge cases in the rest of the code (`WFS-DIY-audit_20261231.md`).
 
