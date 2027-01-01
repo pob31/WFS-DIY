@@ -27,11 +27,11 @@ Security findings are not in this file. They are reported to the maintainer sepa
 
 ### Status: what has been fixed since
 
-2026-12-31, branch `fix/audit-2026-12-31` in the app and in spatcore. **149 of the 158 are fixed.** What changed for a user is in the change log.
+2026-12-31 and 2027-01-01, branch `fix/audit-2026-12-31` in the app and in spatcore. **All 158 are fixed**, four of them in part (below). What changed for a user is in the change log.
 
 - **Decided by the maintainer:** a recall wins over a movement (state-C4); a substitute output is held silent until somebody agrees (audio-C9); shape edits are refused at the computer that follows, to be carried later, and a snapshot recalled there goes up as a command (pair-C8); the mute clicks were cured together with audio-C1, C4 and C5 (audio-C6).
 - **Taken as suggested, not asked:** a show whose files list different channels opens, and the log and the status bar say so (state-C3); a backup waits 400 ms with `/wfs/pair/keep` (pair-C14).
-- **Waiting for the Linux computer:** launch-C1, launch-C2, launch-C4, state-C11, state-C14, build-C10, build-C11, build-C12, build-C13. Also there: audio-C11 with a JACK server that goes (fixed, tried without JACK), the part of build-C14 that is in `build-app-tarball.sh`, the Linux offline-render baselines, a new `wfs_hip.dll` (`WfsFrHostState.h` has changed) and a full test run.
+- **On the Linux computer, 2027-01-01:** launch-C1, launch-C2, launch-C4, state-C11, state-C14, build-C10 to build-C14, and audio-C11 with a JACK server that goes. The new driver `linux_check.py` fails on the code of before for launch-C1, launch-C4 and state-C14, and passes now; launch-C2 could not be reached before, audio-C11 was fixed already. `uninstall.sh` also goes on when sudo is refused, and leaves the udev rules when another installation is there. The offline-render references of Linux are up to date: on the old code the computer gave the old ones bit for bit.
 - **Fixed otherwise than proposed:**
   - pair-C28: a main that is alone looks whether its peer's address listens on the link's port, instead of saying hello.
   - audio-C16: both parts, the newest block at a start and the slow shrink (after 5 s in which the extra blocks were not needed).
