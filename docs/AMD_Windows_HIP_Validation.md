@@ -22,7 +22,9 @@ Companion reference: `Documentation/GPU_Plugin_Smoke_Test.md` (scenarios, exit c
 2. **Visual Studio with the C++ workload** (2022 or newer). The HIP SDK's
    `clang++` finds the MSVC toolchain and Windows SDK through the Developer
    shell's `INCLUDE`/`LIB`, so all build steps below run from a
-   **"Developer PowerShell for VS" / x64 Native Tools prompt**.
+   **"Developer PowerShell for VS" / x64 Native Tools prompt**. The headers of
+   MSVC 14.52 refuse the clang 21 of ROCm 7.1: use the 14.44 toolset there
+   (`vcvars64.bat -vcvars_ver=14.44`).
 3. This repo, on the branch that includes this file:
    ```
    git clone --recurse-submodules <repo-url>

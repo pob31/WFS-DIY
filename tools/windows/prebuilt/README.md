@@ -13,19 +13,20 @@ workflow copies it next to the exe before packaging.
 It is force-tracked via a `!` rule in the repo `.gitignore` (the global `*.dll`
 rule would otherwise ignore it).
 
-**Current binary**: built 2026-07-26 from spatcore `d1e6f66` (v0.1.1-18) with
-ROCm 7.1 clang++ against the MSVC dynamic UCRT. Adds the **node-parallel SDN port**
-(`c12f3b6`) and the **`WFS_SDN_TRACE` mapping log** (`3da516a`) over the previous
-snapshot; still carries the SDN N-invariant output gain (`c7dad5c`) and the GPU
-host-path work (M1 blocking event waits, M2 upload diet, M3 GpuHostWorkPool).
-Update this line whenever you recommit the DLL, and `wfs_hip.dll.sha256` with it
+**Current binary**: built 2027-01-01 from spatcore `98b8a49` (its `gpu/` is that of
+`4579ee8`) with ROCm 7.1 clang++ and the MSVC 14.44 toolset. New since the binary of
+2026-07-26 (`d1e6f66`): adjusting the length or trim of an impulse response no longer
+cuts its tail (`IrConvHostState.h`), and a floor-reflection filter that is switched on
+starts empty instead of with a burst of what it last held (`WfsFrHostState.h`).
+Update this paragraph whenever you recommit the DLL, and `wfs_hip.dll.sha256` with it
 (`(Get-FileHash wfs_hip.dll).Hash`): the release refuses a DLL that does not match.
 
-Validated on gfx1103 (Radeon 780M) / ROCm 7.1 the same day: `test-gpu-plugin.exe`
-7/7 PASS exit 0, SDN peak `0.0633` matching the Linux gfx1103 reference, and both
-mapping lines present under `WFS_SDN_TRACE=1` (`lockstep minDelay=1` +
-`node-parallel minDelay=349`). Node-parallel launch 1.199 ms vs lockstep 2.666 ms,
-identical peak — see `docs/Linux_Branch_Completion_Handoff.md` step 4b.
+Validated the same day on gfx1103 (Radeon 780M), Windows 11, ROCm 7.1, AMD driver
+32.0.32029.2010: `test-gpu-plugin.exe` 7/7 PASS exit 0, SDN peak `0.0633`, and both
+mapping lines under `WFS_SDN_TRACE=1` (`lockstep minDelay=1` + `node-parallel
+minDelay=349`). `offline-render --path gpu` gives the same 20 hashes twice
+(`baselines/win-780m-gpu.json`): the WFS ones are those of the same chip on Linux
+(`linux-780m-gpu.json`), the reverb ones those of an NVIDIA card on Windows.
 
 > **The stale-DLL trap.** The plugin ABI is the seven `extern "C"` entry points and
 > they rarely change, so a DLL older than the spatcore it is paired with **loads
@@ -42,6 +43,9 @@ This DLL is a binary snapshot of `spatcore/gpu/Hip*Backend.cpp` +
    Developer PowerShell (so `cl.exe` and `hipcc` are on `PATH`):
    `tools\windows\build-gpu-plugins.ps1`
    This builds both plugins into `Builds\VisualStudio2022\x64\Release\App\`.
+   With Visual Studio 2026 open the shell with the older toolset
+   (`vcvars64.bat -vcvars_ver=14.44`): the headers of MSVC 14.52 refuse the clang of
+   ROCm 7.1.
 2. Copy the fresh `wfs_hip.dll` over the one here and commit it:
    `Copy-Item Builds\VisualStudio2022\x64\Release\App\wfs_hip.dll tools\windows\prebuilt\ -Force`
 

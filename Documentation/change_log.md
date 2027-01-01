@@ -75,6 +75,9 @@ Most of what follows comes from an audit of beta76 to beta78 and of edge cases i
 - The session log names messages that cannot be acted on: a channel the show does not have, an incomplete message of a cluster, an array or an ADM object, a fade time where there is no fade. Once for each.
 - OSC: 64-bit numbers are taken, as Max and scripts send them. Binary data is refused; as a level it was read as 0 dB. One message that cannot be read no longer takes the rest of its bundle with it.
 
+**AMD graphics on Windows**
+- Adjusting the length or trim of an impulse response no longer cuts its tail. The other systems and graphics cards have had this since beta76.
+
 **Linux**
 - The app starts, opens its show and goes on with no display at all, as a service or before the desktop is up. What a message box would have said there is in the session log, and its question is answered with Cancel.
 - A show opened from the file manager while the app is still starting is opened; it was lost without a word.
@@ -105,6 +108,7 @@ Most of what follows comes from an audit of beta76 to beta78 and of edge cases i
 - spatcore: the send matrix has a field to type a level in (`beginCellEdit`). Self-test phase SL.
 - New self-tests `WFS_TEST_SHOW_FILES` and `WFS_TEST_DEVICE_LOSS` (two made-up audio interfaces: one goes, refuses to open, comes back, stops asking for sound), new driver `osc_paths_check.py` (every OSC address the app gives out must be one it takes). The drivers end only the build they test, never another WFS-DIY that is open.
 - New driver `linux_check.py` for what only Linux has (no display, a show handed over during the start, JACK gone, a full disk). Message boxes open through `MessageBoxes`, exports through `exportAsXml`. The Linux offline-render reference is up to date and has the stereo and effects scenarios; `linux-780m-gpu.json` is the one of an AMD card (HIP).
+- `wfs_hip.dll` is rebuilt from the current sources and tested on a Radeon 780M under Windows (`win-780m-gpu.json`).
 - `Installer/vc-runtime.iss` and `tools/windows/stage-vc-redist.ps1`: run the script once before compiling an installer by hand.
 
 ## v1.0.0beta78 — 2026-12-29 (also tagged plugins-v0.0.15)
