@@ -328,7 +328,7 @@ namespace wfs::plugin
         // main's ports unless it is written "host:oscPort:httpPort". One that
         // cannot be had is said, and the main alone is used.
         feedbackFrom.store (0);
-        destinations[0] = { transport.getAddress(), httpPort, mainFound ? juce::String() : host.trim(), udpPort };
+        destinations[0] = { transport.getAddress(), httpPort, spatcore::control::osc::HostLookup::isAddress (host.trim()) ? juce::String() : host.trim(), udpPort };
         destinations[1] = {};
         if (backupHost.trim().isNotEmpty())
         {
@@ -352,7 +352,7 @@ namespace wfs::plugin
             }
             else if (reachable)
             {
-                destinations[1] = { backupTransport.getAddress(), backupHttp, {}, backupUdp };
+                destinations[1] = { backupTransport.getAddress(), backupHttp, spatcore::control::osc::HostLookup::isAddress (parts[0]) ? juce::String() : parts[0], backupUdp };
                 diagLog.add ("Backup processor at " + parts[0] + ":" + juce::String (backupUdp)
                              + (mainFound ? juce::String (": every move goes to both")
                                           : ": every move goes to it alone. Nobody knows the main one, \"" + host.trim()
@@ -458,12 +458,13 @@ namespace wfs::plugin
                 subscribeInput (inputId, tag);
         }
 
-        // Two processors: which one sends is asked of both from now on, and one
-        // whose name nobody knew is looked for
+        // Two processors: which one sends is asked of both from now on. One that
+        // was given by name is looked for when nobody knew it, or when it does
+        // not answer: it may have another address by now
         watchesFeedback.store (wantOscQuery);
         lastLookupMs = juce::Time::getMillisecondCounter();
         if ((wantOscQuery && backupTransport.isConnected())
-            || destinations[0].nameToFind.isNotEmpty() || destinations[1].nameToFind.isNotEmpty())
+            || destinations[0].name.isNotEmpty() || destinations[1].name.isNotEmpty())
         {
             pairWatcher.cancel.store (false);
             pairWatcher.startThread();
@@ -471,11 +472,8 @@ namespace wfs::plugin
         return true;
     }
 
-    bool MasterProcessor::sendsAt (int which)
+    bool MasterProcessor::answers (int which, juce::var* sending)
     {
-        // 1: it sends. 0: it holds. No such node: a processor that is not
-        // half of a pair, or an older WFS-DIY, which sends. No answer: it is
-        // not there.
         const auto& where = destinations[which];
         if (where.address.isEmpty())
             return false;
@@ -484,12 +482,22 @@ namespace wfs::plugin
         bool answered = false;
         if (OscQueryClient::fetchValueFrom (where.address, where.httpPort, "/wfs/pair/sending", value, 500, 1000,
                                             &pairWatcher.cancel, &answered))
-            return static_cast<int> (value) != 0;
-
-        // It answered that it has no such node: it sends. No answer in time
-        // is not that: a processor that is busy for a second has not become
-        // one with no role.
+        {
+            if (sending != nullptr)
+                *sending = value;
+            return true;
+        }
         return answered && ! pairWatcher.cancel.load();
+    }
+
+    bool MasterProcessor::sendsAt (int which)
+    {
+        // 1: it sends. 0: it holds. No such node: a processor that is not
+        // half of a pair, or an older WFS-DIY, which sends. No answer: it is
+        // not there. No answer in time is not "no such node": a processor that
+        // is busy for a second has not become one with no role.
+        juce::var sending;
+        return answers (which, &sending) && (sending.isVoid() || static_cast<int> (sending) != 0);
     }
 
     void MasterProcessor::resubscribeAll()
@@ -586,42 +594,50 @@ namespace wfs::plugin
         return lookup->addresses;
     }
 
-    void MasterProcessor::lookForMissing()
+    void MasterProcessor::lookUpNames()
     {
         // Now and then: a lookup nobody answers can take seconds
         const auto now = juce::Time::getMillisecondCounter();
-        if (now - lastLookupMs < 20000)
+        if (now - lastLookupMs < nameLookup.everyMs)
             return;
+        lastLookupMs = now;
 
         for (int which = 0; which < 2; ++which)
         {
             auto& where = destinations[which];
-            if (where.nameToFind.isEmpty() || pairWatcher.cancel.load())
+            if (where.name.isEmpty() || pairWatcher.cancel.load())
                 continue;
 
-            const auto found = addressesUnlessCancelled (where.nameToFind, pairWatcher.cancel);
+            // One that answers is where it was. An open-loop profile asks the
+            // app for nothing: there the name alone says it.
+            const bool wasKnown = where.address.isNotEmpty();
+            if (wasKnown && watchesFeedback.load() && answers (which))
+                continue;
+
+            const auto found = nameLookup.addressesOf ? nameLookup.addressesOf (where.name)
+                                                      : addressesUnlessCancelled (where.name, pairWatcher.cancel);
             lastLookupMs = juce::Time::getMillisecondCounter();
-            if (found.isEmpty() || pairWatcher.cancel.load())
+            if (found.isEmpty() || found.contains (where.address) || pairWatcher.cancel.load())
                 continue;
 
             const auto& other = destinations[1 - which];
-            const auto name = std::exchange (where.nameToFind, juce::String());
             if (found[0] == other.address && where.udpPort == other.udpPort)
             {
-                diagLog.add ("\"" + name + "\" is the other processor's address: it is used once");
+                if (! wasKnown)
+                    diagLog.add ("\"" + std::exchange (where.name, juce::String()) + "\" is the other processor's address: it is used once");
                 continue;
             }
             if (! (which == 0 ? transport.connectHere (found[0], where.udpPort)
                               : backupTransport.connectSharing (transport, found[0], where.udpPort)))
-            {
-                where.nameToFind = name;
                 continue;
-            }
 
-            where.address = found[0];
+            const auto before = std::exchange (where.address, found[0]);
             rateLimiter.forgetSentValues();
-            diagLog.add (juce::String (which == 0 ? "The main" : "The backup") + " processor \"" + name + "\" is at "
-                         + found[0] + ": every move goes to both now");
+            diagLog.add (juce::String (which == 0 ? "The main" : "The backup") + " processor \"" + where.name + "\" is at " + found[0]
+                         + (wasKnown ? " now, and no longer at " + before : juce::String (": every move goes to both now")));
+
+            if (wasKnown && watchesFeedback.load() && feedbackFrom.load() == which)
+                moveFeedbackTo (which);
         }
     }
 
@@ -635,7 +651,7 @@ namespace wfs::plugin
             if (threadShouldExit() || cancel.load())
                 break;
 
-            owner.lookForMissing();
+            owner.lookUpNames();
             if (threadShouldExit() || cancel.load())
                 break;
             if (! owner.watchesFeedback.load())
