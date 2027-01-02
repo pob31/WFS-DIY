@@ -673,6 +673,9 @@
       "nothing": "{device} è scomparsa e nessun'altra uscita è aperta. Il suono torna con lei.",
       "playingOn": "{device} è scomparsa. Lo spettacolo suona su {substitute} finché non torna.",
       "playOn": "Suona qui",
+      "input": "L'ingresso {device} è scomparso, e {output} resta muta finché non torna.",
+      "withoutInput": "L'ingresso {device} è scomparso. Lo spettacolo suona su {output} senza di esso finché non torna.",
+      "goOnWithoutInput": "Continua senza ingresso",
       "back": "{device} è tornata.",
       "startWaits": "L'elaborazione è attiva, ma nessun dispositivo audio è aperto. Parte quando se ne apre uno."
     },
@@ -2616,6 +2619,7 @@
       "noShowAt": "Nessuno spettacolo aperto: non ce n'è uno in {path}",
       "noLastShow": "Nessuno spettacolo aperto: non c'è un ultimo spettacolo da aprire.",
       "listsDiffer": "system.xml e {file} elencano canali diversi ({channels}). Lo spettacolo li ha tutti: controllate il loro patch hardware, poi salvate la configurazione completa.",
+      "listsDifferNoPatch": "system.xml e {file} elencano canali diversi ({channels}). Lo spettacolo li ha tutti: controllateli, poi salvate la configurazione completa.",
       "notOpened": "(non aperto)"
     },
     "dialogs": {
@@ -3471,7 +3475,10 @@
       "noPeer": "Il computer di riserva ha bisogno dell'indirizzo del computer principale.",
       "peerStalled": "L'altro computer c'è ma non reagisce.",
       "differs": "I due computer non hanno lo stesso spettacolo: {what}",
-      "cannotListen": "Un altro programma occupa la porta TCP del collegamento: il computer di riserva non può raggiungere questo. Scegliete un'altra porta su entrambi."
+      "cannotListen": "Un altro programma occupa la porta TCP del collegamento: il computer di riserva non può raggiungere questo. Scegliete un'altra porta su entrambi.",
+      "peerDeviceGone": "L'altro computer non emette suono: la sua interfaccia audio ({device}) è scomparsa.",
+      "peerSwitchedOff": "L'elaborazione è stata disattivata sull'altro computer: subentrerebbe in silenzio.",
+      "peerNoSound": "L'altro computer non emette suono: la sua elaborazione non è in funzione."
     },
     "help": {
       "role": "Il ruolo di questo computer in una coppia di processori. Il computer principale invia; il computer di riserva lo segue e prende il controllo quando tace. Conservato su questo computer, mai nello spettacolo.",

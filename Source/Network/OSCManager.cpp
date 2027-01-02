@@ -3410,8 +3410,17 @@ void OSCManager::applyParamBatch (ParamBatch& batch)
     // Chorus / flanger rewrites the modulation delay, so it goes first as well.
     // The delay's pattern goes LAST: a tap time written while the pattern rules
     // is an edit that switches the delay to its manual taps.
-    auto apply = [this] (const PendingParamUpdate& upd)
+    // Sent as two datagrams they can fall into two batches: for a moment after a
+    // pattern has come, a tap time is one of its cue and not an edit.
+    const auto nowMs = sinceStartMs();
+    auto apply = [this, nowMs] (const PendingParamUpdate& upd)
     {
+        if (upd.paramId == WFSParameterIDs::effectDelayTapMode)
+            delayPatternCameMs[upd.channelId] = varToInt (upd.value) != 0 ? nowMs : 0;
+        const auto pattern = upd.paramId == WFSParameterIDs::effectDelayTapTime ? delayPatternCameMs.find (upd.channelId) : delayPatternCameMs.end();
+        const WFSValueTreeState::ScopedDelayPatternStays sentTogether (state, pattern != delayPatternCameMs.end() && pattern->second != 0
+                                                                                  && nowMs - pattern->second < delayPatternHoldsMs);
+
         if (oscQueryServer) oscQueryServer->beginIncomingOSC(upd.origin);
         if (upd.effectKind != OSCMessageRouter::ParsedEffectMessage::Kind::Unknown)
             applyEffectUpdate (upd);

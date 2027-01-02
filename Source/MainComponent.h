@@ -19,6 +19,7 @@
 #include "DSP/LiveSourceTamerEngine.h"
 #include "DSP/TestSignalGenerator.h"
 #include "../spatcore/io/DeviceHost.h"
+#include "../spatcore/rt/SteadyTime.h"
 #include "../spatcore/io/DeviceIoCallback.h"
 #include "DSP/StereoChannelManager.h"
 #include "Helpers/StereoImageGeometry.h"
@@ -305,9 +306,14 @@ private:
     // while another output, or none, is open in its place
     struct LostDevice
     {
-        juce::String type, name;            // empty: nothing is lost
+        juce::String type, name;            // the one that is gone; empty: nothing is lost
+        juce::String output, input;         // the two that were chosen; input only when it is an interface of its own
         std::unique_ptr<juce::XmlElement> state;
-        bool playOn = false;                // the operator agreed to the substitute
+        bool playOn = false;                // the operator agreed to the substitute, or to go on without the input
+        bool stillOpen = false;             // the input went and the device did not stop: it is opened anew when that is back
+        juce::String playsOnType;           // the output in its place that the operator agreed to, as it was last open:
+        juce::AudioDeviceManager::AudioDeviceSetup playsOn;     // opened again if it stops. No output name: none is known
+        int playsOnTriesInVain = 0;         // to open that again, or the output without its input
         bool listed = false;                // at the last look: there, whether or not it opens
         int triesInVain = 0;                // since it was listed
         int secondsToNextLook = 0;
@@ -323,7 +329,17 @@ private:
     struct DeviceFormat { bool usable = false; double sampleRate = 48000.0; int blockSize = 512; };
     DeviceFormat getDeviceFormat() const;
 
-    bool isTheChosenDevice (juce::String& chosenType, juce::String& chosenName);
+    /** The devices the operator chose; `input` only when it is an interface of its own. */
+    struct ChosenDevice { juce::String type, name, input; bool isCurrent = false; };     // isCurrent: no other is in its place, open or not
+    ChosenDevice getChosenDevice();
+    struct Listed { bool output = false, input = true; };
+    Listed whatIsListed (const juce::String& type, const juce::String& output, const juce::String& input) const;
+    void noteLostDevice (const ChosenDevice& chosen, const juce::String& name);
+    juce::String openWithoutInput();        // the chosen output alone; what was wrong, if something was
+    void rememberWhatPlays();               // the output in the interface's place, once the operator agreed to it
+    juce::String openWhatPlayedOn();        // that one, or the output without its input, after it has stopped; what was wrong
+    bool isAgreedSubstitute() const;        // what is open in its place may be heard
+    void playOnWithoutLostDevice();         // the operator's word
     bool isADeviceOpen() const;             // and not only there: a driver that reset itself in vain is there
     void followAudioDevice();               // after every change of the device or of the list
     void watchAudioDevice();                // once a second: what no message tells of
@@ -601,6 +617,8 @@ private:
     juce::String pairPeerStepLoggedWhat;
     juce::String pairPeerDevice;                            // the follower's audio device, xruns and CPU as last told (for R7)
     int pairPeerXruns = -1, pairPeerCpu = -1;
+    void pairForgetPeerStep();                              // the other one is not known to say anything
+    juce::uint32 pairPeerSilentSinceMs = 0;                 // since when the follower makes no sound while this one does; 0: it does
     juce::StringArray pairMediaMine, pairMediaTheirs, pairMediaSent, pairMediaMissing;
     bool pairMediaMineKnown = false, pairMediaTheirsKnown = false, pairMediaScanning = false, pairMediaToSend = true, pairMediaCompareDue = false;
     juce::uint32 pairMediaScannedMs = 0;
@@ -1297,7 +1315,10 @@ private:
     juce::uint64 pairLeaderPatch = 0;       // what the leader's audio patch comes to; 0 for not said
     bool pairOwnPatchSaid = false;
     juce::uint64 pairPatchSum();
-    bool pairPassRecallUp (const juce::String& snapshotName, bool withScope);
+    bool pairPassRecallUp (const juce::String& snapshotName, bool withScope, bool fromMidi = false);
+    void pairRecallNoteSentUp (juce::uint32 otherActedAtMs);    // taken over: what the other one was asked and did not do
+    struct NoteSentUp { juce::String snapshot; juce::uint32 atMs = 0; };
+    NoteSentUp pairNoteSentUp;                              // the last MIDI note's snapshot that was asked of the leader
     void pairRefuseShape (const juce::String& what);
     juce::uint32 pairShapeRefusedMs = 0;
     void applySamplerControllerMode (int mode);

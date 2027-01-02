@@ -1,6 +1,6 @@
 # Proofreading checklist — Spanish (Español)
 
-Locale: `es`  |  Total keys: 1258  |  Source: `Resources/lang/en.json` vs `Resources/lang/es.json`
+Locale: `es`  |  Total keys: 1265  |  Source: `Resources/lang/en.json` vs `Resources/lang/es.json`
 
 ## How to use this file
 
@@ -118,6 +118,16 @@ Walk through each section. For every entry:
   - ES: {device} ha vuelto.
   - [ ] OK    Fix: 
 
+- **`goOnWithoutInput`**
+  - EN: Go on without input
+  - ES: Seguir sin entrada
+  - [ ] OK    Fix: 
+
+- **`input`**
+  - EN: The input {device} is gone, and {output} is silent until it is back.
+  - ES: La entrada {device} ha desaparecido, y {output} queda en silencio hasta que vuelva.
+  - [ ] OK    Fix: 
+
 - **`nothing`**
   - EN: {device} is gone, and no other output is open. The sound comes back with it.
   - ES: {device} ha desaparecido y no hay otra salida abierta. El sonido volverá con él.
@@ -141,6 +151,11 @@ Walk through each section. For every entry:
 - **`startWaits`**
   - EN: Processing is on, but no audio device is open. It starts when one opens.
   - ES: El procesamiento está activado, pero no hay ningún dispositivo de audio abierto. Empezará cuando se abra uno.
+  - [ ] OK    Fix: 
+
+- **`withoutInput`**
+  - EN: The input {device} is gone. The show plays on {output} without it until it is back.
+  - ES: La entrada {device} ha desaparecido. El espectáculo suena por {output} sin ella hasta que vuelva.
   - [ ] OK    Fix: 
 
 ## `audioPatch.deviceSettings`
@@ -1841,6 +1856,11 @@ Walk through each section. For every entry:
 - **`listsDiffer`**
   - EN: system.xml and {file} list different channels ({channels}). The show has them all: check their hardware patch, then store the complete config.
   - ES: system.xml y {file} tienen listas de canales distintas ({channels}). El espectáculo los tiene todos: compruebe su patch de hardware y después guarde la configuración completa.
+  - [ ] OK    Fix: 
+
+- **`listsDifferNoPatch`**
+  - EN: system.xml and {file} list different channels ({channels}). The show has them all: check them, then store the complete config.
+  - ES: system.xml y {file} tienen listas de canales distintas ({channels}). El espectáculo los tiene todos: compruébelos y después guarde la configuración completa.
   - [ ] OK    Fix: 
 
 - **`noLastShow`**
@@ -4529,14 +4549,29 @@ Walk through each section. For every entry:
   - ES: El ordenador Backup necesita la dirección del ordenador Main.
   - [ ] OK    Fix: 
 
+- **`peerDeviceGone`**
+  - EN: The other computer makes no sound: its audio interface ({device}) is gone.
+  - ES: El otro ordenador no produce sonido: su interfaz de audio ({device}) ha desaparecido.
+  - [ ] OK    Fix: 
+
 - **`peerLost`**
   - EN: The other computer is lost. This one is sending.
   - ES: Se ha perdido el otro ordenador. Este envía.
   - [ ] OK    Fix: 
 
+- **`peerNoSound`**
+  - EN: The other computer makes no sound: its processing does not run.
+  - ES: El otro ordenador no produce sonido: su procesamiento no está en marcha.
+  - [ ] OK    Fix: 
+
 - **`peerStalled`**
   - EN: The other computer is there but acts on nothing.
   - ES: El otro ordenador está ahí pero no reacciona.
+  - [ ] OK    Fix: 
+
+- **`peerSwitchedOff`**
+  - EN: Processing was switched off on the other computer: it would take over in silence.
+  - ES: El procesamiento se desactivó en el otro ordenador: tomaría el relevo en silencio.
   - [ ] OK    Fix: 
 
 - **`sameRole`**

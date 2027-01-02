@@ -407,6 +407,15 @@ def check_arguments(c: Checker) -> None:
     c.expect("an undo names the newer change it could not take back", len(said.get("stepped_over", [])) == 1, said)
     c.ok("channels_shift", {"kinds": ["outputs"], "dx": -0.5}, confirm=True)
 
+    # Also when the older change it arrives at cannot go back either
+    write(c, variable="inputAttenuation", channel_id=5, value=-9.5)
+    c.ok("channels_shift", {"kinds": ["outputs"], "dx": 0.5}, confirm=True)
+    operator(("/wfs/input/attenuation", [("i", 5), ("f", -11.0)]))
+    said = c.ok("mcp_undo_last_ai_change")
+    c.expect("an undo refused for an operator's change names the newer one it went past",
+             said.get("is_stale") is True and len(said.get("stepped_over", [])) == 1, said)
+    c.ok("channels_shift", {"kinds": ["outputs"], "dx": -0.5}, confirm=True)
+
     # A row that has grown by an output since is the same row
     c.ok("input_set_output_mute", {"input_id": 6, "output_id": 2, "muted": True})
     c.ok("output_create", {}, confirm=True)

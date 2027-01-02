@@ -3,6 +3,7 @@
 #include <JuceHeader.h>
 #include <map>
 #include "../WfsParameters.h"
+#include "../../spatcore/rt/SteadyTime.h"
 #include "StoreGuard.h"
 #include "RedundancyPanel.h"
 #include "TypedTextField.h"
@@ -189,7 +190,7 @@ public:
         if (resetHitArea.contains (pos))
         {
             resetPressActive = true;
-            resetPressStartMs = juce::Time::currentTimeMillis();
+            resetPressStartMs = spatcore::rt::steadyMs();
             startTimer (50);
             repaint();
             return;
@@ -400,7 +401,7 @@ public:
     void timerCallback() override
     {
         if (! resetPressActive) { stopTimer(); return; }
-        auto elapsed = juce::Time::currentTimeMillis() - resetPressStartMs;
+        auto elapsed = spatcore::rt::steadyMs() - resetPressStartMs;
         if (elapsed >= resetPressDurationMs)
         {
             resetPressActive = false;
@@ -876,7 +877,7 @@ private:
 
             if (resetPressActive)
             {
-                auto elapsed = juce::Time::currentTimeMillis() - resetPressStartMs;
+                auto elapsed = spatcore::rt::steadyMs() - resetPressStartMs;
                 float progress = juce::jlimit (0.0f, 1.0f, (float) elapsed / (float) resetPressDurationMs);
                 bool reached = progress >= 1.0f;
 
@@ -1020,7 +1021,7 @@ public:
         if (resetHitArea.contains (pos))
         {
             resetPressActive = true;
-            resetPressStartMs = juce::Time::currentTimeMillis();
+            resetPressStartMs = spatcore::rt::steadyMs();
             startTimer (50);
             repaint();
             return;
@@ -1226,7 +1227,7 @@ public:
     void timerCallback() override
     {
         if (! resetPressActive) { stopTimer(); return; }
-        auto elapsed = juce::Time::currentTimeMillis() - resetPressStartMs;
+        auto elapsed = spatcore::rt::steadyMs() - resetPressStartMs;
         if (elapsed >= resetPressDurationMs)
         {
             resetPressActive = false;
@@ -1479,7 +1480,7 @@ private:
 
             if (resetPressActive)
             {
-                auto elapsed = juce::Time::currentTimeMillis() - resetPressStartMs;
+                auto elapsed = spatcore::rt::steadyMs() - resetPressStartMs;
                 float progress = juce::jlimit (0.0f, 1.0f, (float) elapsed / (float) resetPressDurationMs);
                 bool reached = progress >= 1.0f;
                 g.setColour (reached ? juce::Colour (0x4066bb6a) : juce::Colour (0x404fc3f7));

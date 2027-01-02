@@ -673,6 +673,9 @@
       "nothing": "{device} desapareceu e nenhuma outra saída está aberta. O som volta com ele.",
       "playingOn": "{device} desapareceu. O espetáculo toca em {substitute} até voltar.",
       "playOn": "Tocar aqui",
+      "input": "A entrada {device} desapareceu, e {output} fica em silêncio até ela voltar.",
+      "withoutInput": "A entrada {device} desapareceu. O espetáculo toca em {output} sem ela até voltar.",
+      "goOnWithoutInput": "Continuar sem entrada",
       "back": "{device} voltou.",
       "startWaits": "O processamento está ligado, mas nenhum dispositivo de áudio está aberto. Arranca quando se abrir um."
     },
@@ -2598,6 +2601,7 @@
       "noShowAt": "Nenhum espetáculo aberto: não há nenhum em {path}",
       "noLastShow": "Nenhum espetáculo aberto: não há um último espetáculo para abrir.",
       "listsDiffer": "system.xml e {file} têm listas de canais diferentes ({channels}). O espetáculo tem-nos todos: verifique o patch de hardware e depois guarde a configuração completa.",
+      "listsDifferNoPatch": "system.xml e {file} têm listas de canais diferentes ({channels}). O espetáculo tem-nos todos: verifique-os e depois guarde a configuração completa.",
       "notOpened": "(não aberto)"
     },
     "dialogs": {
@@ -3453,7 +3457,10 @@
       "noPeer": "O computador de reserva precisa do endereço do computador principal.",
       "peerStalled": "O outro computador está presente mas não reage.",
       "differs": "Os dois computadores não têm o mesmo espetáculo: {what}",
-      "cannotListen": "Outro programa ocupa a porta TCP da ligação: o computador de reserva não consegue chegar a este. Escolha outra porta nos dois."
+      "cannotListen": "Outro programa ocupa a porta TCP da ligação: o computador de reserva não consegue chegar a este. Escolha outra porta nos dois.",
+      "peerDeviceGone": "O outro computador não produz som: a sua interface de áudio ({device}) desapareceu.",
+      "peerSwitchedOff": "O processamento foi desligado no outro computador: assumiria em silêncio.",
+      "peerNoSound": "O outro computador não produz som: o seu processamento não está a funcionar."
     },
     "help": {
       "role": "A função deste computador num par de processadores. O computador principal envia; o computador de reserva segue-o e assume quando ele se cala. Guardada neste computador, nunca no espetáculo.",

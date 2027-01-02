@@ -4661,13 +4661,17 @@ public:
                                                  + " and its set cannot be read, " + taken.system.getFileName() + " is the newest that can");
 
         ChannelIdentityGate::confirmThenLoadProject (makeChannelIdentityContext(), taken.system, taken.inputs,
-            [safe = juce::Component::SafePointer<SystemConfigTab> (this), index, time = WFSFileManager::describeBackupTime (taken)]
+            [safe = juce::Component::SafePointer<SystemConfigTab> (this), file = taken.system, index, time = WFSFileManager::describeBackupTime (taken)]
             {
                 if (safe == nullptr) return;
                 auto& fm = safe->parameters.getFileManager();
 
+                // A store while the question was open puts a set before the one it
+                // was about; -1, cleared away since, is refused below
+                const int now = fm.indexOfCompleteBackup (file);
+
                 safe->parameters.getDirtyTracker().beginSuppression();
-                bool success = fm.loadCompleteConfigBackup(index);
+                bool success = fm.loadCompleteConfigBackup(now);
 
                 if (success && index > 0)
                     safe->showStatusMessage(LOC("systemConfig.messages.configLoadedFromOlderBackup").replace("{time}", time));

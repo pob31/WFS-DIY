@@ -1384,6 +1384,10 @@ private:
     void queueParamUpdate (const juce::String& key, PendingParamUpdate update);
     std::shared_ptr<ParamBatch> closeParamBatch();
     void applyParamBatch (ParamBatch& batch);
+
+    // When OSC last put each effect's delay on a pattern (message thread)
+    std::map<int, juce::int64> delayPatternCameMs;
+    static constexpr juce::int64 delayPatternHoldsMs = 500;
     void queuePosition (int channelIndex, int axis, float value, const juce::String& senderIP);
     void applyPosition (int channelIndex, const ParamBatch::Position& position);
 

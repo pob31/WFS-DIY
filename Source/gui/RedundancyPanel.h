@@ -78,6 +78,12 @@ namespace PairText
             case Pair::Alarm::noPeerAddress:  return LOC ("redundancy.alarm.noPeer");
             case Pair::Alarm::peerStalled:    return LOC ("redundancy.alarm.peerStalled");
             case Pair::Alarm::cannotListen:   return LOC ("redundancy.alarm.cannotListen");
+            case Pair::Alarm::peerSilent:     return LOC (status.peerSilence == Pair::PeerSilence::deviceGone  ? "redundancy.alarm.peerDeviceGone"
+                                                        : status.peerSilence == Pair::PeerSilence::switchedOff ? "redundancy.alarm.peerSwitchedOff"
+                                                                                                               : "redundancy.alarm.peerNoSound")
+                                                         .replace ("{device}", status.peerSilentDevice)
+                                                     + (status.differsToo ? " " + LOC ("redundancy.alarm.differs").replace ("{what}", status.whatDiffers())
+                                                                          : juce::String());
             case Pair::Alarm::differs:        return LOC ("redundancy.alarm.differs").replace ("{what}", status.whatDiffers());
             case Pair::Alarm::none:           break;
         }
@@ -368,7 +374,7 @@ private:
 
             // (an alarm about what differs says it already)
             const auto step = PairText::step (status);
-            if (step.isNotEmpty() && status.alarmKind != Pair::Alarm::differs)
+            if (step.isNotEmpty() && status.alarmKind != Pair::Alarm::differs && ! status.differsToo)
                 text << "  -  " << step;
 
             const auto alarm = PairText::alarm (status);
@@ -547,7 +553,7 @@ public:
         }
 
         // What mends a difference that stays, beside the alarm that says it
-        realignButton.setVisible (status.alarmKind == Pair::Alarm::differs);
+        realignButton.setVisible (status.alarmKind == Pair::Alarm::differs || status.differsToo);
         realignButton.setTooltip (LOC ("redundancy.help.realign"));
 
         const bool was = isVisible();

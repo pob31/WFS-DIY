@@ -2,6 +2,43 @@
 
 All notable changes to WFS DIY are documented in this file, organized by release tag (newest first). Sections marked "also tagged" note commits that carry more than one tag (e.g. a plugin-track tag and an app beta tag landing on the same commit). A leading **Unreleased** section, when present, collects work that has landed but not yet been tagged; it is renamed to the tag at release.
 
+## Unreleased
+
+Most of what follows comes from two audits of 2027-01-02: of the fixes of beta79 (`WFS-DIY-reaudit_20270102.md`), and of the GPU code and the head trackers (`WFS-DIY-audit_20270102.md`).
+
+### Changed
+- **The webcam head tracker reads a turn as it is.** 30 degrees read as 39, 40 as 65, and everything from 45 on as 90; each turn also read as looking down. Who is used to that finds the turns smaller now.
+- **The webcam tracker stays with one person.** With two in the picture it went from one head to the other. It follows the largest face first, and that one for as long as it is there; gone for a second, the largest again.
+- **Main and backup on one MIDI controller:** the note of a snapshot recalls it once. The backup's goes to the main marked as MIDI, and the main leaves it out when it has a MIDI input of its own. Since beta79 the main recalled twice, which ended a movement or a fade that the same cue had started. A note that comes while the main falls silent is recalled by the backup.
+
+### Added
+- **The main says when its backup would take over in silence:** the backup's audio interface is gone (with its name), its processing was switched off there, or does not run.
+- **An input interface of its own that disappears is named, and the show can go on without it.** The message named the output, which stops along with it, and offered nothing. Another buffer size or sample rate chosen meanwhile no longer makes what is open the chosen device.
+
+### Fixed
+- A reverb deleted without Store Complete Config came back at the next opening, and one added and not stored came back with default settings, without a word. The count of reverbs is now kept as the other channel lists are.
+- SDN reverb, processor and GPU: two blocks were wrong, 5 to 18 dB below the signal, while a path of more than about 57 m (14 m at scale 4) changed its length.
+- GPU convolution reverb: an impulse response at a higher rate than the show's is converted with a low-pass filter, as on the processor. What lay above the show's range was folded into the sound.
+- While the show plays on another output in place of an interface that is gone, that output is watched too: one that stops asking for sound is closed and opened again.
+- GPU, output buffer algorithm on AMD: the first block after Start took 22 ms with 48 inputs and outputs under Windows, longer than the cushion for it; 11 now.
+- Webcam tracker: a camera that is unplugged is opened again when it is back, with its zero. Opening and closing it no longer holds up the app, which a camera without a picture did for seconds at each try. It uses one or two processor cores and not all of them, also with a camera that sends large pictures. Set Zero without a face in the picture is forgotten after two seconds. On Linux a camera that opens and sends no picture is given up after one wait of its driver, so that quitting does not have to wait for it.
+- Windows: installed in a folder whose name has letters outside the system's code page, the app found neither the GPU plugins nor the webcam tracker. When the tracker's plugin is there and cannot be loaded, the log says why.
+- USB head tracker: a dongle of another protocol version is no longer opened again every two seconds, and a short break can no longer disturb the connection after it. On macOS and Linux a dongle that hangs no longer keeps the app from quitting.
+- After the computer's clock was set back: paths drawn in Path Mode, held peaks on the meters, the long press for a network reset, the sampler's play mark and spoken messages go on at once.
+- OSC: a delay's tap pattern and a tap time sent in two messages could leave the delay on its own taps.
+- DAW plugins: the Master follows a processor that was given by name to another address.
+- Reload Complete Config. Backup loads the backup it asked about, also when the show is stored while the question is open.
+- An assistant's undo that is refused names the newer changes it went past.
+
+### Head tracker firmware 0.3 (head units and dongle, to be flashed by hand)
+- **Flash the dongle and every head unit together:** 0.3 and older versions do not hear each other. `docs/FLASHING.md` in github.com/pob31/headtracker_v1 says how, also for new boards; no programming tools are needed.
+- A unit that is worn drops out far less: it sends with full power and at a rate that is still received when the signal is weak. On a turning head, 0.7 % of the samples were lost instead of 6.2 %.
+- Two head units at a time no longer silence each other for several samples in a row. They still overlap, one sample at a time.
+- Wear the unit flat on the headband with the antenna end, opposite the USB plug, in free air. Put the dongle in view of the head, and not on the lid of a laptop.
+- The head position no longer stands still for a tenth of every second while the unit listens for the dongle.
+- After a standby the unit could turn several times too far until it was switched off.
+- The dongle sends again after the computer has slept. The battery voltage in the log was a radio counter; it is left out.
+
 ## v1.0.0beta79 — 2027-01-01 (also tagged plugins-v0.0.16)
 
 Most of what follows comes from an audit of beta76 to beta78 and of edge cases in the rest of the code (`WFS-DIY-audit_20261231.md`).

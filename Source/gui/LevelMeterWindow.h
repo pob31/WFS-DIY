@@ -2,6 +2,7 @@
 
 #include <JuceHeader.h>
 #include "../DSP/LevelMeteringManager.h"
+#include "../../spatcore/rt/SteadyTime.h"
 #include "../DSP/WFSCalculationEngine.h"
 #include "../Parameters/WFSValueTreeState.h"
 #include "ColorScheme.h"
@@ -18,7 +19,7 @@ class LevelMeterBar : public juce::Component
 public:
     LevelMeterBar()
     {
-        peakHoldTime = juce::Time::currentTimeMillis();
+        peakHoldTime = spatcore::rt::steadyMs();
     }
 
     void setLevel(float peakDb, float rmsDb)
@@ -27,10 +28,10 @@ public:
         currentRmsDb = rmsDb;
 
         // Update peak hold
-        if (peakDb > peakHoldDb || (juce::Time::currentTimeMillis() - peakHoldTime) > 1500)
+        if (peakDb > peakHoldDb || (spatcore::rt::steadyMs() - peakHoldTime) > 1500)
         {
             peakHoldDb = peakDb;
-            peakHoldTime = juce::Time::currentTimeMillis();
+            peakHoldTime = spatcore::rt::steadyMs();
         }
 
         repaint();

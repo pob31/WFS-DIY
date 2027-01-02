@@ -1047,7 +1047,7 @@ void WFSValueTreeState::beginEditStep (const juce::String& name)
     // The writes of one edit come within a few milliseconds, and so do the
     // repeats of a held key.
     constexpr juce::int64 sameEditMs = 60;
-    const auto now = juce::Time::currentTimeMillis();
+    const auto now = spatcore::rt::steadyMs();
     const auto last = std::exchange (lastEditMs, now);
 
     // Under a finger or a mouse button: one step since it went down. A slider
@@ -2619,7 +2619,8 @@ void WFSValueTreeState::prepareEffectSectionWrite (juce::ValueTree section,
     if (section.hasType (Tap) && paramId == effectDelayTapTime)
     {
         auto delay = section.getParent();
-        if (! delay.hasType (FxDelay)
+        if (delayPatternStays
+            || ! delay.hasType (FxDelay)
             || WFSVar::toInt (delay.getProperty (effectDelayTapMode), D::effectDelayTapModeDefault) == 0)
             return;
 

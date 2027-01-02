@@ -62,20 +62,22 @@ public:
 
         client.on_state = [this] (htk::ConnState s, const std::string& detail)
         {
+            // The trackers hear of it here, on the thread that brings their
+            // samples: later, on the message thread, it could land on the next
+            // connection and between two of its samples.
+            if (s != htk::ConnState::Ready)
+                for (int i = 0; i < slotCount.load (std::memory_order_acquire); ++i)
+                    slots[i].load (std::memory_order_acquire)->onLinkDown();
+
             // Reader thread → message thread. The alive guard covers the
             // window where this object is destroyed with a callAsync in
             // flight (the same idiom as spatcore ControllerDevice).
             auto guard = alive;
             const juce::String text (detail);
-            const bool down = (s != htk::ConnState::Ready);
-            juce::MessageManager::callAsync ([this, guard, s, text, down]
+            juce::MessageManager::callAsync ([this, guard, s, text]
             {
-                if (! *guard)
-                    return;
-                logStateChange (s, text);
-                if (down)
-                    for (int i = 0; i < slotCount.load (std::memory_order_acquire); ++i)
-                        slots[i].load (std::memory_order_acquire)->onLinkDown();
+                if (*guard)
+                    logStateChange (s, text);
             });
         };
 
@@ -161,6 +163,7 @@ private:
         {
             WFSLogger::getInstance().logWarning ("Head tracker: " + detail
                 + " - update the dongle firmware or the application");
+            refusedPort = AppSettings::getHeadtrackUsbPort();
         }
         else if (s == htk::ConnState::Lost)
         {
@@ -205,7 +208,8 @@ private:
     {
         if (! client.running())
         {
-            openSession();
+            if (! isRefusedStillThere())
+                openSession();
             return;
         }
 
@@ -238,6 +242,29 @@ private:
         }
 
         logStreamingTransitions();
+    }
+
+    /** A dongle of another protocol version, at the port the settings name, was
+        opened again and again. Not before the setting names another one, or it
+        has gone: it is then plugged in anew, or has new firmware. */
+    bool isRefusedStillThere()
+    {
+        if (refusedPort.isEmpty())
+            return false;
+        if (AppSettings::getHeadtrackUsbPort() == refusedPort)
+        {
+           #if JUCE_WINDOWS
+            const auto name = refusedPort.fromLastOccurrenceOf ("\\", false, false);     // COM12 of \\.\COM12
+            for (const auto& port : htk::enumerate_ports())
+                if (name.equalsIgnoreCase (juce::String (port.path).fromLastOccurrenceOf ("\\", false, false)))
+                    return true;
+           #else
+            if (juce::File::createFileWithoutCheckingPath (refusedPort).exists())           // also a link, as in /dev/serial/by-id
+                return true;
+           #endif
+        }
+        refusedPort.clear();
+        return false;
     }
 
     /** "Is my tracker actually sending?" is the first question at bring-up and
@@ -330,6 +357,7 @@ private:
     bool wasLevelReady[kMaxTrackers] {};
     uint32_t lastTaps[kMaxTrackers] {};
 
+    juce::String refusedPort;              // message thread: where a dongle of another protocol version is
     juce::String lastLostMessage;          // message thread: last 'lost' detail written
     int suppressedLostRepeats = 0;         // identical 'lost' reports not written since
 

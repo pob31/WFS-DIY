@@ -13,7 +13,8 @@ never touch the app build.
 |---|---|
 | Capture | `cv::VideoCapture` (DirectShow→MSMF on Windows, AVFoundation, V4L2), 640×480 MJPG @ 60 fps request, reader thread + latest-frame mailbox (never queues — old frames are dropped, not delayed) |
 | Face detection | YuNet (`models/face_detection_yunet_2023mar.onnx`, OpenCV Zoo, MIT, ~230 KB) — box + 5 landmarks |
-| Head angles | Geometric, from the three robust landmarks only: roll = eye-line slope, yaw = nose offset between the eyes (de-rolled), pitch = nose drop below the eye line. Axes decoupled by construction. |
+| Head angles | Geometric, from the three robust landmarks only: roll = eye-line slope, yaw = nose offset between the eyes (de-rolled), pitch = nose drop below the eye line. A turn and a nod at the same time each change the other's reading by a few degrees. |
+| Whose head | The largest face first, and then that one for as long as it is there, whoever else comes into the picture. Gone for a second, the largest again |
 | Output | Raw yaw/pitch/roll per frame via callback; smoothing (1-Euro) and Set-Zero calibration live app-side so they tune without rebuilding the plugin |
 
 The mouth corners are deliberately unused (unreliable under beards — on a
@@ -47,6 +48,9 @@ not shipped.
 
     tools\headtrack\build\Release\test-headtrack-plugin.exe [seconds] [cameraIndex]
 
+`test-headtrack-parts` in the same folder checks the angles on a made-up head,
+whose face is followed, and a camera that goes away. It needs no camera.
+
 The smoke host dlopens the plugin exactly like the app (no OpenCV link) and
 prints the pose stream. Sit in front of the camera and check:
 
@@ -61,7 +65,10 @@ If a camera/driver mirrors, flip the `kSign*` constants in
 
 System Config → Binaural Renderer → render mode Structural HRTF or SOFA →
 Head Tracking → **Webcam**. The camera opens on selection (reason logged on
-failure; falls back to manual). Look at the stage center and press
+failure; manual orientation until it works). One that is unplugged, or used by
+another application, is tried again every few seconds. It is known by its number
+only: with a second camera connected, that one can have the number until the
+first is plugged in again. Look at the stage center and press
 **Set Zero**. Camera index is machine-local: `headtrackCameraIndex` in
 `WFS-DIY.settings`.
 

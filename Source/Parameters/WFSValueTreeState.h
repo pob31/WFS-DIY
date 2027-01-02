@@ -5,6 +5,7 @@
 #include "WFSParameterDefaults.h"
 #include "../Helpers/ReverbNodePlacement.h"
 #include "../../spatcore/control/state/TreeParameterStore.h"
+#include "../../spatcore/rt/SteadyTime.h"
 #include "InputChannelIdentity.h"
 #include "ArrayMuteState.h"
 #include <vector>
@@ -65,8 +66,17 @@ public:
         step came last, and one Ctrl+Z takes both back. */
     void beginEditStep (const juce::String& name);
 
+    /** While it lives, a tap time is stored without taking its delay off the
+        pattern: the two were sent together, and came apart on the network. */
+    struct ScopedDelayPatternStays
+    {
+        ScopedDelayPatternStays (WFSValueTreeState& s, bool stays) : state (s) { state.delayPatternStays = stays; }
+        ~ScopedDelayPatternStays() { state.delayPatternStays = false; }
+        WFSValueTreeState& state;
+    };
+
     /** The edit is still going on: a loop over many channels takes its time. */
-    void extendEditStep() { lastEditMs = juce::Time::currentTimeMillis(); }
+    void extendEditStep() { lastEditMs = spatcore::rt::steadyMs(); }
 
     //==========================================================================
     // EQ bands switched off and on
@@ -1920,6 +1930,7 @@ private:
     ArrayMuteState arrayMutes;
     bool reverbNodesLinked = true;
     juce::int64 lastEditMs = 0;
+    bool delayPatternStays = false;     // ScopedDelayPatternStays
 
     struct EqShapeWatcher final : juce::ValueTree::Listener
     {

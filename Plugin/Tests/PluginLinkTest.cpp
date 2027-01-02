@@ -431,6 +431,35 @@ namespace
                "two names nobody knows: no connection");
     }
 
+    void nameWithAnotherAddress()
+    {
+        std::cout << "A processor given by name gets another address while the DAW runs" << std::endl;
+        auto app = std::make_unique<FakeApp>();
+        MasterProcessor master;
+        master.prepareToPlay (48000.0, 512);
+        std::atomic<bool> moved { false };
+        std::atomic<int> lookups { 0 };
+        master.nameLookup.everyMs = 0;
+        master.nameLookup.addressesOf = [&] (const juce::String&)
+        {
+            ++lookups;
+            return juce::StringArray { moved.load() ? "127.0.0.2" : "127.0.0.1" };
+        };
+        const auto said = [&] (const juce::String& what)
+        {
+            return master.getDiagnosticLog().snapshot().joinIntoString ("\n").contains (what);
+        };
+        check (master.connectToApp ("localhost", FakeApp::oscPort, FakeApp::httpPort, 45643), "connects to one processor given by name");
+        pump (4500);
+        check (lookups.load() == 0 && master.getConnectionStatus() == "Connected", "while it answers, its name is not looked up again");
+        app.reset();
+        check (eventually ([&] { return lookups.load() > 0; }, 12000), "it has gone: its name is looked up");
+        check (! said ("no longer at"), "and while the name says the same address, nothing changes");
+        moved = true;
+        check (eventually ([&] { return said ("is at 127.0.0.2 now, and no longer at 127.0.0.1"); }, 12000), "once it says another one, the plugin goes there");
+        master.disconnectFromApp();
+    }
+
     void secondTrack()
     {
         std::cout << "A second Track joining an input just as the first moves it" << std::endl;
@@ -1085,6 +1114,7 @@ int main (int argc, char** argv)
 
     initialValues();
     twoProcessors();
+    nameWithAnotherAddress();
     secondTrack();
     azimuthZero();
     sourcePort();

@@ -71,6 +71,16 @@ namespace wfs::plugin
             juce::String backupHost;        // the backup processor of a pair; empty: one processor
         };
 
+        /** How names are looked up, and how often that of a processor that does
+            not answer is: another address is then gone to. Set before
+            connectToApp; for the tests. */
+        struct NameLookup
+        {
+            std::function<juce::StringArray (const juce::String&)> addressesOf;     // empty: the system's
+            juce::uint32 everyMs = 20000;
+        };
+        NameLookup nameLookup;
+
         /** Which of two processors the app's values are taken from: 0 the
             main, 1 the backup. Always 0 with one processor. */
         int getFeedbackSource() const noexcept { return feedbackFrom.load(); }
@@ -162,12 +172,13 @@ namespace wfs::plugin
         {
             juce::String address;                   // numeric; empty while nobody knows its name
             int httpPort = 0;
-            juce::String nameToFind;                // the name that nobody knew, looked up again by the watcher
+            juce::String name;                      // when it was given by name: looked up again by the watcher
             int udpPort = 0;
         };
         Destination destinations[2];                // 0 the main, 1 the backup; set by connectToApp, then the watcher's thread
         std::atomic<bool> watchesFeedback { false };    // values are taken from the app (not an open-loop profile)
-        void lookForMissing();                      // the watcher's thread
+        void lookUpNames();                         // the watcher's thread
+        bool answers (int which, juce::var* sending = nullptr);     // that processor is there, and what it says of sending, if it does
         juce::uint32 lastLookupMs = 0;
         std::atomic<int> feedbackFrom { 0 };
         bool sendsAt (int which);                   // whether that processor says it sends (the watcher's thread)

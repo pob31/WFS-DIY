@@ -371,6 +371,9 @@
       "nothing": "{device} ist weg, und kein anderer Ausgang ist offen. Der Ton kommt mit ihm zurück.",
       "playingOn": "{device} ist weg. Die Show läuft über {substitute}, bis es wieder da ist.",
       "playOn": "Hier abspielen",
+      "input": "Der Eingang {device} ist weg, und {output} bleibt stumm, bis er wieder da ist.",
+      "withoutInput": "Der Eingang {device} ist weg. Die Show läuft ohne ihn über {output}, bis er wieder da ist.",
+      "goOnWithoutInput": "Ohne Eingang weiter",
       "back": "{device} ist wieder da.",
       "startWaits": "Die Verarbeitung ist eingeschaltet, aber kein Audiogerät ist offen. Sie startet, sobald eines geöffnet wird."
     },
@@ -1200,6 +1203,7 @@
       "noShowAt": "Keine Show geöffnet: In {path} ist keine",
       "noLastShow": "Keine Show geöffnet: Es gibt keine letzte Show, die geöffnet werden könnte.",
       "listsDiffer": "system.xml und {file} führen verschiedene Kanäle auf ({channels}). Die Show hat sie alle: Hardware-Patch prüfen und dann die komplette Konfiguration speichern.",
+      "listsDifferNoPatch": "system.xml und {file} führen verschiedene Kanäle auf ({channels}). Die Show hat sie alle: prüfen und dann die komplette Konfiguration speichern.",
       "notOpened": "(nicht geöffnet)"
     },
     "dialogs": {
@@ -1514,7 +1518,10 @@
       "noPeer": "Der Backup-Rechner braucht die Adresse des Main-Rechners.",
       "peerStalled": "Der andere Rechner ist da, reagiert aber nicht.",
       "differs": "Die beiden Rechner haben nicht dieselbe Show: {what}",
-      "cannotListen": "Ein anderes Programm belegt den TCP-Port der Verbindung: Der Backup-Computer kann diesen nicht erreichen. Auf beiden einen anderen Port wählen."
+      "cannotListen": "Ein anderes Programm belegt den TCP-Port der Verbindung: Der Backup-Computer kann diesen nicht erreichen. Auf beiden einen anderen Port wählen.",
+      "peerDeviceGone": "Der andere Rechner gibt keinen Ton aus: Sein Audio-Interface ({device}) ist weg.",
+      "peerSwitchedOff": "Auf dem anderen Rechner wurde die Verarbeitung ausgeschaltet: Er würde stumm übernehmen.",
+      "peerNoSound": "Der andere Rechner gibt keinen Ton aus: Seine Verarbeitung läuft nicht."
     },
     "help": {
       "role": "Die Rolle dieses Rechners in einem Prozessorpaar. Der Main-Rechner sendet; der Backup-Rechner folgt ihm und übernimmt, wenn er verstummt. Auf diesem Rechner gespeichert, nie in der Show.",

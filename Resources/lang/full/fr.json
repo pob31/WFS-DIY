@@ -673,6 +673,9 @@
       "nothing": "{device} a disparu et aucune autre sortie n'est ouverte. Le son reviendra avec elle.",
       "playingOn": "{device} a disparu. Le spectacle joue sur {substitute} jusqu'à son retour.",
       "playOn": "Jouer ici",
+      "input": "L'entrée {device} a disparu, et {output} reste muette jusqu'à son retour.",
+      "withoutInput": "L'entrée {device} a disparu. Le spectacle joue sur {output} sans elle jusqu'à son retour.",
+      "goOnWithoutInput": "Continuer sans entrée",
       "back": "{device} est de retour.",
       "startWaits": "Le traitement est activé, mais aucune interface audio n'est ouverte. Il démarre dès qu'il s'en ouvre une."
     },
@@ -2617,6 +2620,7 @@
       "noShowAt": "Aucun spectacle n'est ouvert : il n'y en a pas à {path}",
       "noLastShow": "Aucun spectacle n'est ouvert : il n'y a pas de dernier spectacle à ouvrir.",
       "listsDiffer": "system.xml et {file} n'ont pas la même liste de canaux ({channels}). Le spectacle les a tous : vérifiez leur patch matériel, puis enregistrez la configuration complète.",
+      "listsDifferNoPatch": "system.xml et {file} n'ont pas la même liste de canaux ({channels}). Le spectacle les a tous : vérifiez-les, puis enregistrez la configuration complète.",
       "notOpened": "(pas ouvert)"
     },
     "dialogs": {
@@ -3452,7 +3456,10 @@
       "noPeer": "L'ordinateur de secours a besoin de l'adresse de l'ordinateur principal.",
       "peerStalled": "L'autre ordinateur est là mais ne réagit plus.",
       "differs": "Les deux ordinateurs n'ont pas le même spectacle : {what}",
-      "cannotListen": "Un autre programme occupe le port TCP de la liaison : l'ordinateur de secours ne peut pas joindre celui-ci. Choisissez un autre port sur les deux."
+      "cannotListen": "Un autre programme occupe le port TCP de la liaison : l'ordinateur de secours ne peut pas joindre celui-ci. Choisissez un autre port sur les deux.",
+      "peerDeviceGone": "L'autre ordinateur ne produit aucun son : son interface audio ({device}) a disparu.",
+      "peerSwitchedOff": "Le traitement a été coupé sur l'autre ordinateur : il prendrait le relais en silence.",
+      "peerNoSound": "L'autre ordinateur ne produit aucun son : son traitement ne tourne pas."
     },
     "help": {
       "role": "Le rôle de cet ordinateur dans une paire de processeurs. L'ordinateur principal envoie ; l'ordinateur de secours le suit et prend le relais quand il se tait. Conservé sur cet ordinateur, jamais dans le spectacle.",

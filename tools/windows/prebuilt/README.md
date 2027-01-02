@@ -13,20 +13,21 @@ workflow copies it next to the exe before packaging.
 It is force-tracked via a `!` rule in the repo `.gitignore` (the global `*.dll`
 rule would otherwise ignore it).
 
-**Current binary**: built 2027-01-01 from spatcore `98b8a49` (its `gpu/` is that of
-`4579ee8`) with ROCm 7.1 clang++ and the MSVC 14.44 toolset. New since the binary of
-2026-07-26 (`d1e6f66`): adjusting the length or trim of an impulse response no longer
-cuts its tail (`IrConvHostState.h`), and a floor-reflection filter that is switched on
-starts empty instead of with a burst of what it last held (`WfsFrHostState.h`).
+**Current binary**: built 2027-01-02 from spatcore `fd51fb4` with ROCm 7.1 clang++ and
+the MSVC 14.44 toolset. New since the binary of the day before (`98b8a49`): the SDN
+reverb no longer reads overwritten samples while a long path changes
+(`SdnHostConfig.h`), and the output buffer's memory is cleared before the first block
+and not during it (`HipObBackend.cpp`).
 Update this paragraph whenever you recommit the DLL, and `wfs_hip.dll.sha256` with it
 (`(Get-FileHash wfs_hip.dll).Hash`): the release refuses a DLL that does not match.
 
 Validated the same day on gfx1103 (Radeon 780M), Windows 11, ROCm 7.1, AMD driver
 32.0.32029.2010: `test-gpu-plugin.exe` 7/7 PASS exit 0, SDN peak `0.0633`, and both
 mapping lines under `WFS_SDN_TRACE=1` (`lockstep minDelay=1` + `node-parallel
-minDelay=349`). `offline-render --path gpu` gives the same 20 hashes twice
-(`baselines/win-780m-gpu.json`): the WFS ones are those of the same chip on Linux
-(`linux-780m-gpu.json`), the reverb ones those of an NVIDIA card on Windows.
+minDelay=349`). `offline-render --path gpu` gives the 20 hashes of the binary before it
+(`baselines/win-780m-gpu.json`). `tools/gpu-first-block.cpp`, output buffer, first block
+before and now: 8 and 3 ms at 32 x 32, 22 and 11 at 48 x 48, 40 and 22 at 64 x 64 (where
+this chip needs 12 ms for a block that lasts 5, under Windows).
 
 > **The stale-DLL trap.** The plugin ABI is the seven `extern "C"` entry points and
 > they rarely change, so a DLL older than the spatcore it is paired with **loads

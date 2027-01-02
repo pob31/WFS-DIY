@@ -33,19 +33,23 @@ public:
     }
 
     /** @param lost        the interface that is gone; empty hides the strip
-        @param substitute  what was opened in its place; empty for nothing */
-    void show (const juce::String& lost, const juce::String& substitute, bool playingOn)
+        @param substitute  what was opened in its place; empty for nothing
+        @param inputTo     the output that was chosen with it, when the one that
+                           is gone was the input only: it can play without */
+    void show (const juce::String& lost, const juce::String& substitute, bool playingOn, const juce::String& inputTo = {})
     {
-        const bool wanted = lost.isNotEmpty();
+        const bool wanted = lost.isNotEmpty(), input = inputTo.isNotEmpty();
         if (wanted)
         {
-            const char* key = substitute.isEmpty() ? "nothing" : (playingOn ? "playingOn" : "silent");
+            const char* key = input ? (playingOn ? "withoutInput" : "input")
+                                    : substitute.isEmpty() ? "nothing" : (playingOn ? "playingOn" : "silent");
+            playOn.setButtonText (LOC (input ? "audioPatch.deviceLost.goOnWithoutInput" : "audioPatch.deviceLost.playOn"));
             const auto text = LOC (juce::String ("audioPatch.deviceLost.") + key)
-                                  .replace ("{device}", lost).replace ("{substitute}", substitute);
+                                  .replace ("{device}", lost).replace ("{substitute}", substitute).replace ("{output}", inputTo);
             message.setText (text, juce::dontSendNotification);
             message.setTooltip (text);
         }
-        playOn.setVisible (wanted && substitute.isNotEmpty() && ! playingOn);
+        playOn.setVisible (wanted && (input || substitute.isNotEmpty()) && ! playingOn);
 
         const bool was = isVisible();
         setVisible (wanted);

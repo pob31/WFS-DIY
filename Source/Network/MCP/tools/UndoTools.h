@@ -55,6 +55,21 @@ namespace detail
         return juce::var (schema.release());
     }
 
+    /** What an undo went past to reach the change it speaks of, whether that one
+        went back or not: without it the assistant takes an older change for the
+        last one. */
+    inline void nameSteppedOver (juce::DynamicObject& obj, const juce::StringArray& steppedOver)
+    {
+        if (steppedOver.isEmpty())
+            return;
+        juce::Array<juce::var> names;
+        for (const auto& name : steppedOver)
+            names.add (name);
+        obj.setProperty ("stepped_over", juce::var (names));
+        obj.setProperty ("note", "Newer changes that cannot be undone are still in place (stepped_over): "
+                                 "tell the operator, who may have meant one of those.");
+    }
+
     /** Translate an UndoResult from MCPUndoEngine into the ToolResult shape
         the MCP dispatcher expects. Phase 5b: when the engine refuses with
         `stale_target`, surface the staleness details in the success
@@ -69,15 +84,7 @@ namespace detail
             obj->setProperty ("before_applied",       MCPValue::payloadToClient (state, outcome.beforeApplied));
             obj->setProperty ("after_applied",        MCPValue::payloadToClient (state, outcome.afterApplied));
             obj->setProperty ("records_affected",     outcome.recordsAffected);
-            if (! outcome.steppedOver.isEmpty())
-            {
-                juce::Array<juce::var> names;
-                for (const auto& name : outcome.steppedOver)
-                    names.add (name);
-                obj->setProperty ("stepped_over", juce::var (names));
-                obj->setProperty ("note", "Newer changes that cannot be undone are still in place (stepped_over): "
-                                          "tell the operator, who may have meant one of those.");
-            }
+            nameSteppedOver (*obj, outcome.steppedOver);
             return ToolResult::ok (juce::var (obj.release()));
         }
 
@@ -90,10 +97,14 @@ namespace detail
             obj->setProperty ("is_stale",         true);
             obj->setProperty ("refusal_reason",   outcome.errorMessage);
             obj->setProperty ("staleness",        outcome.details);
+            nameSteppedOver (*obj, outcome.steppedOver);
             return ToolResult::ok (juce::var (obj.release()));
         }
 
-        return ToolResult::error (outcome.errorCode, outcome.errorMessage);
+        return ToolResult::error (outcome.errorCode, outcome.steppedOver.isEmpty()
+                                      ? outcome.errorMessage
+                                      : outcome.errorMessage + " This is an older change: the newer ones cannot be undone and are still in place: "
+                                            + outcome.steppedOver.joinIntoString ("; "));
     }
 }
 
