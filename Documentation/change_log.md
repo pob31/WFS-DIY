@@ -24,7 +24,7 @@ Most of what follows comes from two audits of 2027-01-02: of the fixes of beta79
 - Webcam tracker: a camera that is unplugged is opened again when it is back, with its zero. Opening and closing it no longer holds up the app, which a camera without a picture did for seconds at each try. It uses one or two processor cores and not all of them, also with a camera that sends large pictures. Set Zero without a face in the picture is forgotten after two seconds.
 - Windows: installed in a folder whose name has letters outside the system's code page, the app found neither the GPU plugins nor the webcam tracker. When the tracker's plugin is there and cannot be loaded, the log says why.
 - USB head tracker: a dongle of another protocol version is no longer opened again every two seconds, and a short break can no longer disturb the connection after it. On macOS and Linux a dongle that hangs no longer keeps the app from quitting.
-- After the computer's clock was set back: paths drawn in Path Mode, held peaks on the meters, the long press for a network reset, the sampler's play mark and spoken messages go on at once, and an assistant's five minutes of critical actions end after five minutes.
+- After the computer's clock was set back: paths drawn in Path Mode, held peaks on the meters, the long press for a network reset, the sampler's play mark and spoken messages go on at once.
 - OSC: a delay's tap pattern and a tap time sent in two messages could leave the delay on its own taps.
 - DAW plugins: the Master follows a processor that was given by name to another address.
 - Reload Complete Config. Backup loads the backup it asked about, also when the show is stored while the question is open.
