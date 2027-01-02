@@ -99,6 +99,9 @@ namespace
     struct MadeUpCamera
     {
         static inline std::atomic<bool> plugged { true };
+        static inline std::atomic<bool> sends { true };         // false: it opens, and no picture comes
+        static inline std::atomic<int> waitsMs { 2 };           // for a picture, as the driver does
+        static inline std::atomic<int> asked { 0 };
         bool opened = false;
 
         bool open (int)                 { return opened = plugged.load(); }
@@ -113,8 +116,9 @@ namespace
         bool retrieve (cv::Mat& out)
         {
             out.create (48, 64, CV_8UC3);
-            std::this_thread::sleep_for (std::chrono::milliseconds (2));
-            return plugged.load();
+            ++asked;
+            std::this_thread::sleep_for (std::chrono::milliseconds (waitsMs.load()));
+            return plugged.load() && sends.load();
         }
         bool read (cv::Mat& out)        { return grab() && (retrieve (out), ! out.empty()); }
     };
@@ -149,6 +153,21 @@ namespace
             waiter.join();
         }
         check (true, "2000 starts and stops of a camera that sends nothing");
+
+        // It opens and no picture comes, and the driver waits long for each, as
+        // on Linux: the start gives up by the time, not after four such waits
+        MadeUpCamera::plugged = true;
+        MadeUpCamera::sends = false;
+        MadeUpCamera::waitsMs = 2500;
+        MadeUpCamera::asked = 0;
+        const auto began = Clock::now();
+        const bool started = capture.start (0, 640, 480, 60);
+        const auto took = std::chrono::duration_cast<std::chrono::milliseconds> (Clock::now() - began).count();
+        check (! started && MadeUpCamera::asked.load() == 2 && took < 6000, "a camera without a picture whose driver waits long is given up after four seconds");
+        MadeUpCamera::waitsMs = 2;
+        MadeUpCamera::asked = 0;
+        check (! capture.start (0, 640, 480, 60) && MadeUpCamera::asked.load() == 4, "and one whose driver waits a moment is asked four times");
+        MadeUpCamera::sends = true;
     }
 }
 

@@ -58,10 +58,14 @@ public:
         cap.set (cv::CAP_PROP_BUFFERSIZE,   1);   // best-effort; the mailbox is the real defence
 
         // DirectShow waits a second for each picture: some cameras take longer
-        // than that for their first
+        // than that for their first. Linux waits ten: asked four times there, a
+        // camera without a picture held this thread longer than the app gives
+        // it to end. So by the time as well, and no new try after four seconds.
+        using Clock = std::chrono::steady_clock;
+        const auto asked = Clock::now();
         cv::Mat probe;
         bool came = false;
-        for (int tries = 0; tries < 4 && ! came; ++tries)
+        for (int tries = 0; tries < 4 && ! came && (tries == 0 || Clock::now() - asked < std::chrono::seconds (4)); ++tries)
             came = next (probe);
         if (! came)
         {
