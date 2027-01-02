@@ -19,6 +19,7 @@ public:
         bool listed = true;         // the show's interface is in the list
         bool opens = true;          // and opens when asked to
         bool keepsAsking = true;    // its driver goes on calling back
+        bool laptopKeepsAsking = true;  // and the other one's
         bool resetInVain = false;   // its driver has closed it and left the object there
         bool separate = false;      // inputs and outputs are chosen apart, and the microphone exists
         bool microphoneListed = true;
@@ -53,11 +54,11 @@ public:
     /** What the system says when a device comes or goes. */
     void listChanged() { callDeviceChangeListeners(); }
 
-    /** Whichever plays asks for some blocks; the show's only if it still does. */
+    /** Whichever plays asks for some blocks, if it still does. */
     static void pump (Behaviour& b, int blocks = 2)
     {
         for (const int which : { 0, 1 })
-            if (which == 1 || b.keepsAsking)
+            if (which == 1 ? b.laptopKeepsAsking : b.keepsAsking)
                 pump (b, which, blocks);
     }
 

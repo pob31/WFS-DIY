@@ -311,6 +311,9 @@ private:
         std::unique_ptr<juce::XmlElement> state;
         bool playOn = false;                // the operator agreed to the substitute, or to go on without the input
         bool stillOpen = false;             // the input went and the device did not stop: it is opened anew when that is back
+        juce::String playsOnType;           // the output in its place that the operator agreed to, as it was last open:
+        juce::AudioDeviceManager::AudioDeviceSetup playsOn;     // opened again if it stops. No output name: none is known
+        int playsOnTriesInVain = 0;         // to open that again, or the output without its input
         bool listed = false;                // at the last look: there, whether or not it opens
         int triesInVain = 0;                // since it was listed
         int secondsToNextLook = 0;
@@ -333,6 +336,8 @@ private:
     Listed whatIsListed (const juce::String& type, const juce::String& output, const juce::String& input) const;
     void noteLostDevice (const ChosenDevice& chosen, const juce::String& name);
     juce::String openWithoutInput();        // the chosen output alone; what was wrong, if something was
+    void rememberWhatPlays();               // the output in the interface's place, once the operator agreed to it
+    juce::String openWhatPlayedOn();        // that one, or the output without its input, after it has stopped; what was wrong
     bool isAgreedSubstitute() const;        // what is open in its place may be heard
     void playOnWithoutLostDevice();         // the operator's word
     bool isADeviceOpen() const;             // and not only there: a driver that reset itself in vain is there
