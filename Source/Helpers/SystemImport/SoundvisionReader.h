@@ -15,9 +15,9 @@ namespace SystemImport
     each. Sources that only differ by a number, or are the mirror image of one
     ("X8 2_YZ Sym"), are a group.
 
-    Right-handed, Z up; azimuth 0 faces +Y (seen in Soundvision 2026.3.1). That a
-    positive azimuth turns clockwise seen from above, as on a compass, is NOT
-    confirmed: every source at hand has azimuth 0. */
+    Seen in Soundvision 2026.3.1: right-handed, Z up; azimuth 0 faces +Y and a
+    positive one turns towards +X; a positive site looks up. The roll is not in the
+    report, and an output has none: its field is round. */
 inline ReadResult readSoundvisionReport (const juce::MemoryBlock& file)
 {
     ReadResult result;

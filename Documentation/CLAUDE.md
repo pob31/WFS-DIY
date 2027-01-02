@@ -2640,7 +2640,7 @@ Readers deliver our axes (+X house right, +Y upstage, orientation 0 = facing the
 
 - **ArrayCalc**: `x = Y, y = -X, z = Z`, orientation = horizontal angle, pitch = vertical angle. House right as +Y was concluded from a project with "Jardin" and "Cour" patch devices, not from d&b documentation; it agrees with what the ArrayCAD project found (right-handed, Z up, +X into the audience: https://github.com/stoatworks-labs/arraycad). `SourceGroups.Type`: 1 line array, 2 point sources, 3 sub array, 5 unused amplifier channels. With a DS100, `MatrixOutputs` are the outputs, with d&b's own centre of audio; what it does not feed comes unticked. Without one, a line array is heard from its middle box (within 3 cm of d&b's centre on the project at hand).
 - **Holophonix**: azimuth 0 = upstage, clockwise. A speaker faces the origin unless `view3D/autoOrientation` is off. The signs of `pan` and `tilt` are undocumented and were concluded from one preset.
-- **Soundvision**: `x = -X, y = -Y, z = Z`, pitch = site, orientation = -azimuth. Right-handed with azimuth 0 facing +Y (seen in the application). That a positive azimuth turns clockwise from above is an assumption: no report at hand has another azimuth than 0.
+- **Soundvision**: `x = -X, y = -Y, z = Z`, pitch = site, orientation = -azimuth. Right-handed, azimuth 0 faces +Y, a positive one turns towards +X, a positive site looks up (all seen in the application, 2026.3.1). Roll has no counterpart in an output.
 
 ## Wizard of OutZ (Output Array Helper)
 A wizard-style dialog for quickly configuring speaker array positions with preset acoustic defaults.
