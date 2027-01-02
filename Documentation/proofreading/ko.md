@@ -1,6 +1,6 @@
 # Proofreading checklist — Korean (한국어)
 
-Locale: `ko`  |  Total keys: 1265  |  Source: `Resources/lang/en.json` vs `Resources/lang/ko.json`
+Locale: `ko`  |  Total keys: 1291  |  Source: `Resources/lang/en.json` vs `Resources/lang/ko.json`
 
 ## How to use this file
 
@@ -1876,6 +1876,138 @@ Walk through each section. For every entry:
 - **`notOpened`**
   - EN: (not opened)
   - KO: (열지 않음)
+  - [ ] OK    Fix: 
+
+## `headTrackerSetup`
+
+- **`checkingDongle`**
+  - EN: Written. Waiting for the dongle to answer...
+  - KO: 기록했습니다. 동글의 응답을 기다리는 중...
+  - [ ] OK    Fix: 
+
+- **`checkingUnit`**
+  - EN: Written. Waiting for the dongle to hear the head unit...
+  - KO: 기록했습니다. 동글이 헤드 유닛을 수신하기를 기다리는 중...
+  - [ ] OK    Fix: 
+
+- **`dongleCurrent`**
+  - EN: Dongle: firmware {version}
+  - KO: 동글: 펌웨어 {version}
+  - [ ] OK    Fix: 
+
+- **`dongleIncompatible`**
+  - EN: The connected dongle does not work with this app. Set it up again.
+  - KO: 연결된 동글은 이 앱에서 작동하지 않습니다. 다시 설정하십시오.
+  - [ ] OK    Fix: 
+
+- **`dongleOther`**
+  - EN: Dongle: firmware {version}. This app brings {wanted}: set the dongle up again, and all head units too.
+  - KO: 동글: 펌웨어 {version}. 이 앱에는 {wanted}이(가) 포함되어 있습니다. 동글과 모든 헤드 유닛을 다시 설정하십시오.
+  - [ ] OK    Fix: 
+
+- **`dongleSilent`**
+  - EN: The firmware is written, but the dongle does not answer. Disconnect it, connect it again, and close other programs that use it.
+  - KO: 펌웨어를 기록했지만 동글이 응답하지 않습니다. 분리했다가 다시 연결하고, 동글을 사용하는 다른 프로그램을 종료하십시오.
+  - [ ] OK    Fix: 
+
+- **`dongleWorks`**
+  - EN: The dongle works, with firmware {version}. Label it, because all boards look the same. Now set up the head units.
+  - KO: 동글이 작동합니다(펌웨어 {version}). 보드가 모두 똑같이 생겼으므로 라벨을 붙이십시오. 이제 헤드 유닛을 설정하십시오.
+  - [ ] OK    Fix: 
+
+- **`found`**
+  - EN: Board found on {drive}. What should it be?
+  - KO: {drive}에서 보드를 찾았습니다. 무엇으로 사용하시겠습니까?
+  - [ ] OK    Fix: 
+
+- **`foundNoSensor`**
+  - EN: Board found on {drive}. It has no motion sensor, so it can only be a dongle.
+  - KO: {drive}에서 보드를 찾았습니다. 모션 센서가 없어 동글로만 사용할 수 있습니다.
+  - [ ] OK    Fix: 
+
+- **`intro`**
+  - EN: Makes a Seeed XIAO nRF52840 Sense into the dongle, which stays on the computer, or into a head unit. Connect one board by USB and press its reset button (RST) twice quickly.
+  - KO: Seeed XIAO nRF52840 Sense를 컴퓨터에 연결해 두는 동글이나 헤드 유닛으로 만듭니다. 보드 하나만 USB로 연결하고 리셋 버튼(RST)을 빠르게 두 번 누르십시오.
+  - [ ] OK    Fix: 
+
+- **`noDongle`**
+  - EN: No dongle connected.
+  - KO: 연결된 동글이 없습니다.
+  - [ ] OK    Fix: 
+
+- **`noDrive`**
+  - EN: If no board is found, try another USB cable: many only carry power.
+  - KO: 보드를 찾을 수 없으면 다른 USB 케이블을 사용해 보십시오. 전원만 공급하는 케이블이 많습니다.
+  - [ ] OK    Fix: 
+
+- **`noUnits`**
+  - EN: No head unit is heard. One with other firmware may not be: set it up again.
+  - KO: 수신되는 헤드 유닛이 없습니다. 펌웨어가 다르면 수신되지 않을 수 있습니다. 다시 설정하십시오.
+  - [ ] OK    Fix: 
+
+- **`notChecked`**
+  - EN: The firmware is written, but could not be checked: no dongle was connected. With one, the head unit appears below.
+  - KO: 펌웨어를 기록했지만 연결된 동글이 없어 확인하지 못했습니다. 동글을 연결하면 헤드 유닛이 아래에 표시됩니다.
+  - [ ] OK    Fix: 
+
+- **`otherBoard`**
+  - EN: The board on {drive} is not a XIAO nRF52840 ({board}).
+  - KO: {drive}의 보드는 XIAO nRF52840이 아닙니다({board}).
+  - [ ] OK    Fix: 
+
+- **`otherDongle`**
+  - EN: The firmware is written, but the dongle that answers has firmware {version}. Is another dongle connected?
+  - KO: 펌웨어를 기록했지만 응답한 동글의 펌웨어는 {version}입니다. 다른 동글이 연결되어 있습니까?
+  - [ ] OK    Fix: 
+
+- **`receiverOff`**
+  - EN: USB head trackers are switched off in the settings file (headtrackUsbEnabled).
+  - KO: USB 헤드 트래커가 설정 파일에서 꺼져 있습니다(headtrackUsbEnabled).
+  - [ ] OK    Fix: 
+
+- **`several`**
+  - EN: More than one board is in setup mode. Leave only one connected.
+  - KO: 설정 모드의 보드가 둘 이상입니다. 하나만 연결해 두십시오.
+  - [ ] OK    Fix: 
+
+- **`unitSilent`**
+  - EN: The firmware is written, but the dongle does not hear the head unit. Keep it powered and near the dongle, and try again.
+  - KO: 펌웨어를 기록했지만 동글이 헤드 유닛을 수신하지 못합니다. 전원을 켠 채 동글 가까이에 두고 다시 시도하십시오.
+  - [ ] OK    Fix: 
+
+- **`unitSilentOldDongle`**
+  - EN: The firmware is written, but the dongle has firmware {version} and may not hear the head unit. Set up the dongle with {wanted} too.
+  - KO: 펌웨어를 기록했지만 동글의 펌웨어가 {version}이라서 헤드 유닛을 수신하지 못할 수 있습니다. 동글도 {wanted}(으)로 설정하십시오.
+  - [ ] OK    Fix: 
+
+- **`unitWorks`**
+  - EN: Head unit {unit} works, with firmware {version}. Label it with this name: it is now in the Head Tracking list.
+  - KO: 헤드 유닛 {unit}이(가) 작동합니다(펌웨어 {version}). 이 이름으로 라벨을 붙이십시오. 이제 Head Tracking 목록에 표시됩니다.
+  - [ ] OK    Fix: 
+
+- **`unitsHeard`**
+  - EN: Head units heard: {units}
+  - KO: 수신 중인 헤드 유닛: {units}
+  - [ ] OK    Fix: 
+
+- **`versionNote`**
+  - EN: This app brings firmware {version}. Set up the dongle and all head units with it: boards with different firmware may not hear each other.
+  - KO: 이 앱에는 펌웨어 {version}이(가) 포함되어 있습니다. 동글과 모든 헤드 유닛을 이 버전으로 설정하십시오. 펌웨어가 다른 보드끼리는 서로 통신하지 못할 수 있습니다.
+  - [ ] OK    Fix: 
+
+- **`waiting`**
+  - EN: Waiting for a board in setup mode...
+  - KO: 설정 모드의 보드를 기다리는 중...
+  - [ ] OK    Fix: 
+
+- **`writeFailed`**
+  - EN: The firmware could not be written ({reason}). Press the board's reset button twice quickly and try again.
+  - KO: 펌웨어를 기록하지 못했습니다({reason}). 보드의 리셋 버튼을 빠르게 두 번 누르고 다시 시도하십시오.
+  - [ ] OK    Fix: 
+
+- **`writing`**
+  - EN: Writing the firmware. Leave the board connected...
+  - KO: 펌웨어를 쓰는 중입니다. 보드를 연결해 두십시오...
   - [ ] OK    Fix: 
 
 ## `help.admOsc`

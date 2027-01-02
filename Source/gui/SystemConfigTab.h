@@ -1070,6 +1070,13 @@ public:
         binauralTrackerSelector.onChange = [this]() {
             if (isLoadingParameters)
                 return;
+            if (binauralTrackerSelector.getSelectedId() == setUpBoardsItemId)
+            {
+                rebuildBinauralTrackerList();   // back to what is selected
+                if (onHeadTrackerSetUpBoards)
+                    onHeadTrackerSetUpBoards();
+                return;
+            }
             const int idx = binauralTrackerSelector.getSelectedId() - 1;
             if (idx >= 0 && idx < binauralTrackerIds.size())
                 parameters.getValueTreeState().getBinauralState().setProperty(
@@ -2365,6 +2372,14 @@ public:
     void setHeadTrackerSetZeroCallback(std::function<void()> callback)
     {
         onHeadTrackerSetZero = std::move(callback);
+    }
+
+    /** "Set up boards..." in the head-tracker dropdown. Set by MainComponent,
+        which owns the window. */
+    void setHeadTrackerSetUpBoardsCallback(std::function<void()> callback)
+    {
+        onHeadTrackerSetUpBoards = std::move(callback);
+        rebuildBinauralTrackerList();
     }
 
     /** Live attitude for the tracker readout: fills yaw/pitch/roll (radians)
@@ -3816,6 +3831,13 @@ public:
                     selectedId = itemId;
                 ++itemId;
             }
+        }
+
+        // Not a source: opens the window that makes new boards into head trackers
+        if (onHeadTrackerSetUpBoards)
+        {
+            binauralTrackerSelector.addSeparator();
+            binauralTrackerSelector.addItem(LOC("headTrackerSetup.menuItem"), setUpBoardsItemId);
         }
 
         binauralTrackerSelector.setSelectedId(selectedId, juce::dontSendNotification);
@@ -5360,6 +5382,8 @@ public:
     juce::Label binauralTrackerLabel;
     RefreshableComboBox binauralTrackerSelector;
     juce::StringArray binauralTrackerIds;   // combo item index → stable source id
+    static constexpr int setUpBoardsItemId = 10000;   // the last entry, which is no source
+    std::function<void()> onHeadTrackerSetUpBoards;
     HeadTrackerListProvider headTrackerListProvider;
     juce::TextButton binauralSetZeroButton;
     std::function<void()> onHeadTrackerSetZero;

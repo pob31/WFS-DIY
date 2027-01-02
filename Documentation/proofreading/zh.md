@@ -1,6 +1,6 @@
 # Proofreading checklist — Chinese (中文)
 
-Locale: `zh`  |  Total keys: 1265  |  Source: `Resources/lang/en.json` vs `Resources/lang/zh.json`
+Locale: `zh`  |  Total keys: 1291  |  Source: `Resources/lang/en.json` vs `Resources/lang/zh.json`
 
 ## How to use this file
 
@@ -1876,6 +1876,138 @@ Walk through each section. For every entry:
 - **`notOpened`**
   - EN: (not opened)
   - ZH: （未打开）
+  - [ ] OK    Fix: 
+
+## `headTrackerSetup`
+
+- **`checkingDongle`**
+  - EN: Written. Waiting for the dongle to answer...
+  - ZH: 已写入。正在等待接收器响应...
+  - [ ] OK    Fix: 
+
+- **`checkingUnit`**
+  - EN: Written. Waiting for the dongle to hear the head unit...
+  - ZH: 已写入。正在等待接收器收到头戴单元的信号...
+  - [ ] OK    Fix: 
+
+- **`dongleCurrent`**
+  - EN: Dongle: firmware {version}
+  - ZH: 接收器：固件 {version}
+  - [ ] OK    Fix: 
+
+- **`dongleIncompatible`**
+  - EN: The connected dongle does not work with this app. Set it up again.
+  - ZH: 所连接的接收器无法与本应用配合使用。请重新设置。
+  - [ ] OK    Fix: 
+
+- **`dongleOther`**
+  - EN: Dongle: firmware {version}. This app brings {wanted}: set the dongle up again, and all head units too.
+  - ZH: 接收器：固件 {version}。本应用附带 {wanted}：请重新设置接收器和所有头戴单元。
+  - [ ] OK    Fix: 
+
+- **`dongleSilent`**
+  - EN: The firmware is written, but the dongle does not answer. Disconnect it, connect it again, and close other programs that use it.
+  - ZH: 固件已写入，但接收器没有响应。请拔下后重新连接，并关闭其他正在使用它的程序。
+  - [ ] OK    Fix: 
+
+- **`dongleWorks`**
+  - EN: The dongle works, with firmware {version}. Label it, because all boards look the same. Now set up the head units.
+  - ZH: 接收器工作正常，固件 {version}。所有开发板外观相同，请贴上标签。现在请设置头戴单元。
+  - [ ] OK    Fix: 
+
+- **`found`**
+  - EN: Board found on {drive}. What should it be?
+  - ZH: 在 {drive} 找到开发板。要将它设置为什么？
+  - [ ] OK    Fix: 
+
+- **`foundNoSensor`**
+  - EN: Board found on {drive}. It has no motion sensor, so it can only be a dongle.
+  - ZH: 在 {drive} 找到开发板。它没有运动传感器，只能用作接收器。
+  - [ ] OK    Fix: 
+
+- **`intro`**
+  - EN: Makes a Seeed XIAO nRF52840 Sense into the dongle, which stays on the computer, or into a head unit. Connect one board by USB and press its reset button (RST) twice quickly.
+  - ZH: 将 Seeed XIAO nRF52840 Sense 设置为留在电脑上的接收器，或设置为头戴单元。请用 USB 只连接一块开发板，并快速按两次复位按钮（RST）。
+  - [ ] OK    Fix: 
+
+- **`noDongle`**
+  - EN: No dongle connected.
+  - ZH: 未连接接收器。
+  - [ ] OK    Fix: 
+
+- **`noDrive`**
+  - EN: If no board is found, try another USB cable: many only carry power.
+  - ZH: 如果找不到开发板，请换一根 USB 线：许多线只能供电。
+  - [ ] OK    Fix: 
+
+- **`noUnits`**
+  - EN: No head unit is heard. One with other firmware may not be: set it up again.
+  - ZH: 没有收到任何头戴单元的信号。固件不同的头戴单元可能收不到：请重新设置。
+  - [ ] OK    Fix: 
+
+- **`notChecked`**
+  - EN: The firmware is written, but could not be checked: no dongle was connected. With one, the head unit appears below.
+  - ZH: 固件已写入，但无法检查：没有连接接收器。连接接收器后，头戴单元会显示在下方。
+  - [ ] OK    Fix: 
+
+- **`otherBoard`**
+  - EN: The board on {drive} is not a XIAO nRF52840 ({board}).
+  - ZH: {drive} 上的开发板不是 XIAO nRF52840（{board}）。
+  - [ ] OK    Fix: 
+
+- **`otherDongle`**
+  - EN: The firmware is written, but the dongle that answers has firmware {version}. Is another dongle connected?
+  - ZH: 固件已写入，但响应的接收器固件为 {version}。是否连接了另一个接收器？
+  - [ ] OK    Fix: 
+
+- **`receiverOff`**
+  - EN: USB head trackers are switched off in the settings file (headtrackUsbEnabled).
+  - ZH: USB 头部追踪器已在设置文件中关闭（headtrackUsbEnabled）。
+  - [ ] OK    Fix: 
+
+- **`several`**
+  - EN: More than one board is in setup mode. Leave only one connected.
+  - ZH: 有多块开发板处于设置模式。请只保留一块连接。
+  - [ ] OK    Fix: 
+
+- **`unitSilent`**
+  - EN: The firmware is written, but the dongle does not hear the head unit. Keep it powered and near the dongle, and try again.
+  - ZH: 固件已写入，但接收器收不到头戴单元的信号。请保持其通电并靠近接收器，然后重试。
+  - [ ] OK    Fix: 
+
+- **`unitSilentOldDongle`**
+  - EN: The firmware is written, but the dongle has firmware {version} and may not hear the head unit. Set up the dongle with {wanted} too.
+  - ZH: 固件已写入，但接收器的固件为 {version}，可能收不到头戴单元的信号。请将接收器也设置为 {wanted}。
+  - [ ] OK    Fix: 
+
+- **`unitWorks`**
+  - EN: Head unit {unit} works, with firmware {version}. Label it with this name: it is now in the Head Tracking list.
+  - ZH: 头戴单元 {unit} 工作正常，固件 {version}。请贴上写有此名称的标签：它现在已出现在 Head Tracking 列表中。
+  - [ ] OK    Fix: 
+
+- **`unitsHeard`**
+  - EN: Head units heard: {units}
+  - ZH: 收到信号的头戴单元：{units}
+  - [ ] OK    Fix: 
+
+- **`versionNote`**
+  - EN: This app brings firmware {version}. Set up the dongle and all head units with it: boards with different firmware may not hear each other.
+  - ZH: 本应用附带固件 {version}。请用它设置接收器和所有头戴单元：固件不同的开发板之间可能无法通信。
+  - [ ] OK    Fix: 
+
+- **`waiting`**
+  - EN: Waiting for a board in setup mode...
+  - ZH: 正在等待处于设置模式的开发板...
+  - [ ] OK    Fix: 
+
+- **`writeFailed`**
+  - EN: The firmware could not be written ({reason}). Press the board's reset button twice quickly and try again.
+  - ZH: 无法写入固件（{reason}）。请快速按两次开发板的复位按钮，然后重试。
+  - [ ] OK    Fix: 
+
+- **`writing`**
+  - EN: Writing the firmware. Leave the board connected...
+  - ZH: 正在写入固件。请保持开发板连接...
   - [ ] OK    Fix: 
 
 ## `help.admOsc`

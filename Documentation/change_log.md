@@ -12,6 +12,7 @@ Most of what follows comes from two audits of 2027-01-02: of the fixes of beta79
 - **Main and backup on one MIDI controller:** the note of a snapshot recalls it once. The backup's goes to the main marked as MIDI, and the main leaves it out when it has a MIDI input of its own. Since beta79 the main recalled twice, which ended a movement or a fade that the same cue had started. A note that comes while the main falls silent is recalled by the backup.
 
 ### Added
+- **New boards become head trackers from within the app.** System Config > Head Tracking > Set up boards: connect a Seeed XIAO nRF52840 Sense, press its reset button twice, and choose dongle or head unit. The app writes the firmware it brings (0.3.0) and then says whether the board works, or why it may not be heard. It also shows the firmware of the connected dongle and of the head units that are heard.
 - **The main says when its backup would take over in silence:** the backup's audio interface is gone (with its name), its processing was switched off there, or does not run.
 - **An input interface of its own that disappears is named, and the show can go on without it.** The message named the output, which stops along with it, and offered nothing. Another buffer size or sample rate chosen meanwhile no longer makes what is open the chosen device.
 
@@ -30,8 +31,8 @@ Most of what follows comes from two audits of 2027-01-02: of the fixes of beta79
 - Reload Complete Config. Backup loads the backup it asked about, also when the show is stored while the question is open.
 - An assistant's undo that is refused names the newer changes it went past.
 
-### Head tracker firmware 0.3 (head units and dongle, to be flashed by hand)
-- **Flash the dongle and every head unit together:** 0.3 and older versions do not hear each other. `docs/FLASHING.md` in github.com/pob31/headtracker_v1 says how, also for new boards; no programming tools are needed.
+### Head tracker firmware 0.3 (head units and dongle)
+- **Flash the dongle and every head unit together:** 0.3 and older versions do not hear each other. The app does it, see above; `docs/FLASHING.md` in github.com/pob31/headtracker_v1 says how to do it without the app.
 - A unit that is worn drops out far less: it sends with full power and at a rate that is still received when the signal is weak. On a turning head, 0.7 % of the samples were lost instead of 6.2 %.
 - Two head units at a time no longer silence each other for several samples in a row. They still overlap, one sample at a time.
 - Wear the unit flat on the headband with the antenna end, opposite the USB plug, in free air. Put the dongle in view of the head, and not on the lid of a laptop.

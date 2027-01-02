@@ -1,6 +1,6 @@
 # Proofreading checklist — German (Deutsch)
 
-Locale: `de`  |  Total keys: 1265  |  Source: `Resources/lang/en.json` vs `Resources/lang/de.json`
+Locale: `de`  |  Total keys: 1291  |  Source: `Resources/lang/en.json` vs `Resources/lang/de.json`
 
 ## How to use this file
 
@@ -1876,6 +1876,138 @@ Walk through each section. For every entry:
 - **`notOpened`**
   - EN: (not opened)
   - DE: (nicht geöffnet)
+  - [ ] OK    Fix: 
+
+## `headTrackerSetup`
+
+- **`checkingDongle`**
+  - EN: Written. Waiting for the dongle to answer...
+  - DE: Geschrieben. Warten auf die Antwort des Dongles...
+  - [ ] OK    Fix: 
+
+- **`checkingUnit`**
+  - EN: Written. Waiting for the dongle to hear the head unit...
+  - DE: Geschrieben. Warten, bis der Dongle die Kopfeinheit hört...
+  - [ ] OK    Fix: 
+
+- **`dongleCurrent`**
+  - EN: Dongle: firmware {version}
+  - DE: Dongle: Firmware {version}
+  - [ ] OK    Fix: 
+
+- **`dongleIncompatible`**
+  - EN: The connected dongle does not work with this app. Set it up again.
+  - DE: Der angeschlossene Dongle funktioniert nicht mit dieser App. Richten Sie ihn neu ein.
+  - [ ] OK    Fix: 
+
+- **`dongleOther`**
+  - EN: Dongle: firmware {version}. This app brings {wanted}: set the dongle up again, and all head units too.
+  - DE: Dongle: Firmware {version}. Diese App bringt {wanted} mit: Richten Sie den Dongle und alle Kopfeinheiten neu ein.
+  - [ ] OK    Fix: 
+
+- **`dongleSilent`**
+  - EN: The firmware is written, but the dongle does not answer. Disconnect it, connect it again, and close other programs that use it.
+  - DE: Die Firmware ist geschrieben, aber der Dongle antwortet nicht. Ziehen Sie ihn ab, schließen Sie ihn wieder an und beenden Sie andere Programme, die ihn benutzen.
+  - [ ] OK    Fix: 
+
+- **`dongleWorks`**
+  - EN: The dongle works, with firmware {version}. Label it, because all boards look the same. Now set up the head units.
+  - DE: Der Dongle funktioniert, mit Firmware {version}. Beschriften Sie ihn, denn alle Platinen sehen gleich aus. Richten Sie nun die Kopfeinheiten ein.
+  - [ ] OK    Fix: 
+
+- **`found`**
+  - EN: Board found on {drive}. What should it be?
+  - DE: Platine auf {drive} gefunden. Was soll sie werden?
+  - [ ] OK    Fix: 
+
+- **`foundNoSensor`**
+  - EN: Board found on {drive}. It has no motion sensor, so it can only be a dongle.
+  - DE: Platine auf {drive} gefunden. Sie hat keinen Bewegungssensor und kann nur ein Dongle werden.
+  - [ ] OK    Fix: 
+
+- **`intro`**
+  - EN: Makes a Seeed XIAO nRF52840 Sense into the dongle, which stays on the computer, or into a head unit. Connect one board by USB and press its reset button (RST) twice quickly.
+  - DE: Macht aus einem Seeed XIAO nRF52840 Sense den Dongle, der am Computer bleibt, oder eine Kopfeinheit. Schließen Sie eine Platine per USB an und drücken Sie ihre Reset-Taste (RST) zweimal schnell.
+  - [ ] OK    Fix: 
+
+- **`noDongle`**
+  - EN: No dongle connected.
+  - DE: Kein Dongle angeschlossen.
+  - [ ] OK    Fix: 
+
+- **`noDrive`**
+  - EN: If no board is found, try another USB cable: many only carry power.
+  - DE: Wird keine Platine gefunden, versuchen Sie ein anderes USB-Kabel: Viele liefern nur Strom.
+  - [ ] OK    Fix: 
+
+- **`noUnits`**
+  - EN: No head unit is heard. One with other firmware may not be: set it up again.
+  - DE: Keine Kopfeinheit zu hören. Eine mit anderer Firmware ist es unter Umständen nicht: Richten Sie sie neu ein.
+  - [ ] OK    Fix: 
+
+- **`notChecked`**
+  - EN: The firmware is written, but could not be checked: no dongle was connected. With one, the head unit appears below.
+  - DE: Die Firmware ist geschrieben, konnte aber nicht geprüft werden: Es war kein Dongle angeschlossen. Mit einem Dongle erscheint die Kopfeinheit unten.
+  - [ ] OK    Fix: 
+
+- **`otherBoard`**
+  - EN: The board on {drive} is not a XIAO nRF52840 ({board}).
+  - DE: Die Platine auf {drive} ist kein XIAO nRF52840 ({board}).
+  - [ ] OK    Fix: 
+
+- **`otherDongle`**
+  - EN: The firmware is written, but the dongle that answers has firmware {version}. Is another dongle connected?
+  - DE: Die Firmware ist geschrieben, aber der Dongle, der antwortet, hat die Firmware {version}. Ist noch ein anderer Dongle angeschlossen?
+  - [ ] OK    Fix: 
+
+- **`receiverOff`**
+  - EN: USB head trackers are switched off in the settings file (headtrackUsbEnabled).
+  - DE: USB-Head-Tracker sind in der Einstellungsdatei ausgeschaltet (headtrackUsbEnabled).
+  - [ ] OK    Fix: 
+
+- **`several`**
+  - EN: More than one board is in setup mode. Leave only one connected.
+  - DE: Mehr als eine Platine ist im Einrichtungsmodus. Lassen Sie nur eine angeschlossen.
+  - [ ] OK    Fix: 
+
+- **`unitSilent`**
+  - EN: The firmware is written, but the dongle does not hear the head unit. Keep it powered and near the dongle, and try again.
+  - DE: Die Firmware ist geschrieben, aber der Dongle hört die Kopfeinheit nicht. Lassen Sie sie eingeschaltet und in der Nähe des Dongles und versuchen Sie es erneut.
+  - [ ] OK    Fix: 
+
+- **`unitSilentOldDongle`**
+  - EN: The firmware is written, but the dongle has firmware {version} and may not hear the head unit. Set up the dongle with {wanted} too.
+  - DE: Die Firmware ist geschrieben, aber der Dongle hat die Firmware {version} und hört die Kopfeinheit unter Umständen nicht. Richten Sie auch den Dongle mit {wanted} ein.
+  - [ ] OK    Fix: 
+
+- **`unitWorks`**
+  - EN: Head unit {unit} works, with firmware {version}. Label it with this name: it is now in the Head Tracking list.
+  - DE: Die Kopfeinheit {unit} funktioniert, mit Firmware {version}. Beschriften Sie sie mit diesem Namen: Sie steht jetzt in der Liste Head Tracking.
+  - [ ] OK    Fix: 
+
+- **`unitsHeard`**
+  - EN: Head units heard: {units}
+  - DE: Gehörte Kopfeinheiten: {units}
+  - [ ] OK    Fix: 
+
+- **`versionNote`**
+  - EN: This app brings firmware {version}. Set up the dongle and all head units with it: boards with different firmware may not hear each other.
+  - DE: Diese App bringt die Firmware {version} mit. Richten Sie den Dongle und alle Kopfeinheiten damit ein: Platinen mit unterschiedlicher Firmware hören einander unter Umständen nicht.
+  - [ ] OK    Fix: 
+
+- **`waiting`**
+  - EN: Waiting for a board in setup mode...
+  - DE: Warten auf eine Platine im Einrichtungsmodus...
+  - [ ] OK    Fix: 
+
+- **`writeFailed`**
+  - EN: The firmware could not be written ({reason}). Press the board's reset button twice quickly and try again.
+  - DE: Die Firmware konnte nicht geschrieben werden ({reason}). Drücken Sie die Reset-Taste der Platine zweimal schnell und versuchen Sie es erneut.
+  - [ ] OK    Fix: 
+
+- **`writing`**
+  - EN: Writing the firmware. Leave the board connected...
+  - DE: Firmware wird geschrieben. Lassen Sie die Platine angeschlossen...
   - [ ] OK    Fix: 
 
 ## `help.admOsc`

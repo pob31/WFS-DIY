@@ -68,6 +68,7 @@
 #include "DSP/LevelMeteringManager.h"
 #include "gui/WfsLookAndFeel.h"
 #include "gui/GettingStartedWizard.h"
+#include "gui/HeadTrackerSetupWindow.h"
 #include "Network/OSCManager.h"
 #include "Network/MCP/MCPServer.h"
 #include "../spatcore/controllers/streamdeck/StreamDeckManager.h"
@@ -734,6 +735,7 @@ private:
     // first is fine — the processor's worker is stopped in our destructor
     // before members go away, and sources must outlive the running worker.
     std::unique_ptr<HeadTrackerManager> headTrackerManager;
+    std::unique_ptr<HeadTrackerSetupWindow> headTrackerSetupWindow;   // Head Tracking > Set up boards; asks the manager
     juce::String lastAppliedHeadTrackerSource;
     juce::uint32 lastHeadTrackerRebindMs = 0;   // rate-limits the re-bind probe
     juce::uint32 headTrackerRetryMs = 500;      // grows while the tracker will not open
@@ -1033,6 +1035,10 @@ private:
     /** Hidden diagnostic (WFS_TEST_SHOW_FILES=1): what a folder holds after
         stores and auto-saves, and what opening it gives (ShowFilesSelfTest). */
     void runShowFilesSelfTest();
+
+    /** Hidden diagnostic (WFS_TEST_HEADTRACK_SETUP=1): new boards made into
+        head trackers, without one (HeadTrackerBoardsSelfTest). */
+    void runHeadTrackerBoardsSelfTest();
 
     /** Hidden diagnostic (WFS_TEST_DEVICE_LOSS=1): the audio interface goes,
         refuses to open again, comes back, or stops asking for sound. With two

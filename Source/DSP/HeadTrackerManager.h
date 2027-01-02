@@ -148,6 +148,13 @@ public:
         return false;
     }
 
+    /** What the dongle hears at the moment, for the window that sets boards up.
+        Message thread. */
+    HeadTrackerBoards::Receiver getReceiver() const
+    {
+        return dongle != nullptr ? dongle->getReceiver() : HeadTrackerBoards::Receiver();
+    }
+
 private:
     /** Message thread, called by the dongle's discovery timer. Appending here
         is what keeps the lock-free contract honest: the render worker holds a

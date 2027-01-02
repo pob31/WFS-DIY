@@ -2,6 +2,7 @@
 
 #include <JuceHeader.h>
 #include "UsbHeadTrackerSource.h"
+#include "HeadTrackerBoards.h"
 #include "../WFSLogger.h"
 #include "../AppSettings.h"
 #include "headtracker/client.hpp"
@@ -65,7 +66,9 @@ public:
             // The trackers hear of it here, on the thread that brings their
             // samples: later, on the message thread, it could land on the next
             // connection and between two of its samples.
-            if (s != htk::ConnState::Ready)
+            if (s == htk::ConnState::Ready)
+                ++sessionCount;
+            else
                 for (int i = 0; i < slotCount.load (std::memory_order_acquire); ++i)
                     slots[i].load (std::memory_order_acquire)->onLinkDown();
 
@@ -102,6 +105,34 @@ public:
     /** True while a dongle session is up (message thread; also drives the
         "is this source real" question for the UI). */
     bool isConnected() const { return client.state() == htk::ConnState::Ready; }
+
+    /** What is heard at the moment, for the window that sets boards up.
+        Message thread. */
+    HeadTrackerBoards::Receiver getReceiver() const
+    {
+        const auto version = [] (uint8_t major, uint8_t minor, uint8_t patch)
+        {
+            return juce::String (major) + "." + juce::String (minor) + "." + juce::String (patch);
+        };
+
+        HeadTrackerBoards::Receiver r;
+        r.enabled = client.running() || refusedPort.isNotEmpty();
+        r.ready = isConnected();
+        r.otherProtocol = refusedPort.isNotEmpty() || client.state() == htk::ConnState::Incompatible;
+        r.sessions = sessionCount.load();
+        if (r.ready)
+        {
+            const auto d = client.device();
+            r.version = version (d.fw_major, d.fw_minor, d.fw_patch);
+            for (const auto& t : client.trackers())
+            {
+                const bool said = t.fw_major != 0 || t.fw_minor != 0 || t.fw_patch != 0;
+                r.units.push_back ({ t.id, said ? version (t.fw_major, t.fw_minor, t.fw_patch) : juce::String(),
+                                     t.link_up && t.age_ms < 1500 });
+            }
+        }
+        return r;
+    }
 
 private:
     void openSession()
@@ -158,6 +189,11 @@ private:
                 "Head tracker: dongle ready on " + juce::String (d.port)
                 + " (firmware " + juce::String (d.fw_major) + "." + juce::String (d.fw_minor)
                 + "." + juce::String (d.fw_patch) + ", protocol " + juce::String (d.proto_ver) + ")");
+            if (const auto version = getReceiver().version; version.isNotEmpty() && version != HeadTrackerBoards::bundledVersion())
+                WFSLogger::getInstance().logInfo (
+                    "Head tracker: this app brings firmware " + HeadTrackerBoards::bundledVersion()
+                    + " for the dongle and the head units (System Config > Head Tracking > Set up boards)."
+                      " Boards with different firmware may not hear each other");
         }
         else if (s == htk::ConnState::Incompatible)
         {
@@ -352,6 +388,7 @@ private:
 
     std::atomic<UsbHeadTrackerSource*> slots[kMaxTrackers] {};
     std::atomic<int> slotCount { 0 };
+    std::atomic<int> sessionCount { 0 };   // how many times a dongle has answered
     bool wasStreaming[kMaxTrackers] {};    // all message thread only
     bool wasWorn[kMaxTrackers] {};
     bool wasLevelReady[kMaxTrackers] {};

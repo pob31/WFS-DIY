@@ -3515,5 +3515,38 @@
       "shapeElsewhere": "Dieser Computer folgt: Kanäle, Formen, Sampler-Sets und Netzwerkziele werden auf dem anderen hinzugefügt, verschoben oder entfernt. Er wird wieder angeglichen.",
       "importElsewhere": "Dieser Computer folgt: die Datei auf dem anderen importieren. Dateien werden zwischen den beiden nicht übertragen."
     }
+  },
+  "headTrackerSetup": {
+    "windowTitle": "Head-Tracker-Platinen einrichten",
+    "menuItem": "Platinen einrichten...",
+    "intro": "Macht aus einem Seeed XIAO nRF52840 Sense den Dongle, der am Computer bleibt, oder eine Kopfeinheit. Schließen Sie eine Platine per USB an und drücken Sie ihre Reset-Taste (RST) zweimal schnell.",
+    "noDrive": "Wird keine Platine gefunden, versuchen Sie ein anderes USB-Kabel: Viele liefern nur Strom.",
+    "versionNote": "Diese App bringt die Firmware {version} mit. Richten Sie den Dongle und alle Kopfeinheiten damit ein: Platinen mit unterschiedlicher Firmware hören einander unter Umständen nicht.",
+    "makeDongle": "Als Dongle einrichten",
+    "makeHeadUnit": "Als Kopfeinheit einrichten",
+    "guide": "Anleitung",
+    "waiting": "Warten auf eine Platine im Einrichtungsmodus...",
+    "found": "Platine auf {drive} gefunden. Was soll sie werden?",
+    "foundNoSensor": "Platine auf {drive} gefunden. Sie hat keinen Bewegungssensor und kann nur ein Dongle werden.",
+    "several": "Mehr als eine Platine ist im Einrichtungsmodus. Lassen Sie nur eine angeschlossen.",
+    "otherBoard": "Die Platine auf {drive} ist kein XIAO nRF52840 ({board}).",
+    "writing": "Firmware wird geschrieben. Lassen Sie die Platine angeschlossen...",
+    "checkingDongle": "Geschrieben. Warten auf die Antwort des Dongles...",
+    "checkingUnit": "Geschrieben. Warten, bis der Dongle die Kopfeinheit hört...",
+    "dongleWorks": "Der Dongle funktioniert, mit Firmware {version}. Beschriften Sie ihn, denn alle Platinen sehen gleich aus. Richten Sie nun die Kopfeinheiten ein.",
+    "unitWorks": "Die Kopfeinheit {unit} funktioniert, mit Firmware {version}. Beschriften Sie sie mit diesem Namen: Sie steht jetzt in der Liste Kopf-Tracking.",
+    "notChecked": "Die Firmware ist geschrieben, konnte aber nicht geprüft werden: Es war kein Dongle angeschlossen. Mit einem Dongle erscheint die Kopfeinheit unten.",
+    "dongleSilent": "Die Firmware ist geschrieben, aber der Dongle antwortet nicht. Ziehen Sie ihn ab, schließen Sie ihn wieder an und beenden Sie andere Programme, die ihn benutzen.",
+    "otherDongle": "Die Firmware ist geschrieben, aber der Dongle, der antwortet, hat die Firmware {version}. Ist noch ein anderer Dongle angeschlossen?",
+    "unitSilent": "Die Firmware ist geschrieben, aber der Dongle hört die Kopfeinheit nicht. Lassen Sie sie eingeschaltet und in der Nähe des Dongles und versuchen Sie es erneut.",
+    "unitSilentOldDongle": "Die Firmware ist geschrieben, aber der Dongle hat die Firmware {version} und hört die Kopfeinheit unter Umständen nicht. Richten Sie auch den Dongle mit {wanted} ein.",
+    "writeFailed": "Die Firmware konnte nicht geschrieben werden ({reason}). Drücken Sie die Reset-Taste der Platine zweimal schnell und versuchen Sie es erneut.",
+    "receiverOff": "USB-Head-Tracker sind in der Einstellungsdatei ausgeschaltet (headtrackUsbEnabled).",
+    "dongleCurrent": "Dongle: Firmware {version}",
+    "dongleOther": "Dongle: Firmware {version}. Diese App bringt {wanted} mit: Richten Sie den Dongle und alle Kopfeinheiten neu ein.",
+    "dongleIncompatible": "Der angeschlossene Dongle funktioniert nicht mit dieser App. Richten Sie ihn neu ein.",
+    "noDongle": "Kein Dongle angeschlossen.",
+    "noUnits": "Keine Kopfeinheit zu hören. Eine mit anderer Firmware ist es unter Umständen nicht: Richten Sie sie neu ein.",
+    "unitsHeard": "Gehörte Kopfeinheiten: {units}"
   }
 }

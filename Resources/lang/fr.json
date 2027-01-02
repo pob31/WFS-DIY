@@ -1414,5 +1414,33 @@
       "shapeElsewhere": "Cet ordinateur suit : les canaux, les formes, les sets de sampler et les cibles réseau s'ajoutent, se déplacent ou se suppriment sur l'autre. Il est remis en accord.",
       "importElsewhere": "Cet ordinateur suit : importez le fichier sur l'autre. Les fichiers ne sont pas envoyés de l'un à l'autre."
     }
+  },
+  "headTrackerSetup": {
+    "intro": "Fait d'une Seeed XIAO nRF52840 Sense le dongle, qui reste sur l'ordinateur, ou une unité de tête. Branchez une carte en USB et appuyez deux fois rapidement sur son bouton de réinitialisation (RST).",
+    "noDrive": "Si aucune carte n'est trouvée, essayez un autre câble USB : beaucoup ne transportent que l'alimentation.",
+    "versionNote": "Cette application fournit le firmware {version}. Préparez le dongle et toutes les unités de tête avec lui : des cartes dont le firmware diffère peuvent ne pas s'entendre.",
+    "waiting": "En attente d'une carte en mode préparation...",
+    "found": "Carte trouvée sur {drive}. Que doit-elle devenir ?",
+    "foundNoSensor": "Carte trouvée sur {drive}. Elle n'a pas de capteur de mouvement et ne peut être qu'un dongle.",
+    "several": "Plusieurs cartes sont en mode préparation. N'en laissez qu'une branchée.",
+    "otherBoard": "La carte sur {drive} n'est pas une XIAO nRF52840 ({board}).",
+    "writing": "Écriture du firmware. Laissez la carte branchée...",
+    "checkingDongle": "Écrit. En attente de la réponse du dongle...",
+    "checkingUnit": "Écrit. En attente que le dongle entende l'unité de tête...",
+    "dongleWorks": "Le dongle fonctionne, avec le firmware {version}. Étiquetez-le, car toutes les cartes se ressemblent. Préparez maintenant les unités de tête.",
+    "unitWorks": "L'unité de tête {unit} fonctionne, avec le firmware {version}. Étiquetez-la avec ce nom : elle est maintenant dans la liste Head Tracking.",
+    "notChecked": "Le firmware est écrit, mais n'a pas pu être vérifié : aucun dongle n'était branché. Avec un dongle, l'unité de tête apparaît ci-dessous.",
+    "dongleSilent": "Le firmware est écrit, mais le dongle ne répond pas. Débranchez-le, rebranchez-le et fermez les autres programmes qui l'utilisent.",
+    "otherDongle": "Le firmware est écrit, mais le dongle qui répond a le firmware {version}. Un autre dongle est-il branché ?",
+    "unitSilent": "Le firmware est écrit, mais le dongle n'entend pas l'unité de tête. Gardez-la alimentée et près du dongle, puis réessayez.",
+    "unitSilentOldDongle": "Le firmware est écrit, mais le dongle a le firmware {version} et peut ne pas entendre l'unité de tête. Préparez aussi le dongle avec {wanted}.",
+    "writeFailed": "Le firmware n'a pas pu être écrit ({reason}). Appuyez deux fois rapidement sur le bouton de réinitialisation de la carte et réessayez.",
+    "receiverOff": "Les suivis de tête USB sont désactivés dans le fichier de réglages (headtrackUsbEnabled).",
+    "dongleCurrent": "Dongle : firmware {version}",
+    "dongleOther": "Dongle : firmware {version}. Cette application fournit {wanted} : préparez à nouveau le dongle et toutes les unités de tête.",
+    "dongleIncompatible": "Le dongle branché ne fonctionne pas avec cette application. Préparez-le à nouveau.",
+    "noDongle": "Aucun dongle branché.",
+    "noUnits": "Aucune unité de tête n'est entendue. Une unité avec un autre firmware peut ne pas l'être : préparez-la à nouveau.",
+    "unitsHeard": "Unités de tête entendues : {units}"
   }
 }

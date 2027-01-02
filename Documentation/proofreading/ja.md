@@ -1,6 +1,6 @@
 # Proofreading checklist — Japanese (日本語)
 
-Locale: `ja`  |  Total keys: 1265  |  Source: `Resources/lang/en.json` vs `Resources/lang/ja.json`
+Locale: `ja`  |  Total keys: 1291  |  Source: `Resources/lang/en.json` vs `Resources/lang/ja.json`
 
 ## How to use this file
 
@@ -1876,6 +1876,138 @@ Walk through each section. For every entry:
 - **`notOpened`**
   - EN: (not opened)
   - JA: （未読み込み）
+  - [ ] OK    Fix: 
+
+## `headTrackerSetup`
+
+- **`checkingDongle`**
+  - EN: Written. Waiting for the dongle to answer...
+  - JA: 書き込みました。ドングルの応答を待っています...
+  - [ ] OK    Fix: 
+
+- **`checkingUnit`**
+  - EN: Written. Waiting for the dongle to hear the head unit...
+  - JA: 書き込みました。ドングルがヘッドユニットを受信するのを待っています...
+  - [ ] OK    Fix: 
+
+- **`dongleCurrent`**
+  - EN: Dongle: firmware {version}
+  - JA: ドングル：ファームウェア{version}
+  - [ ] OK    Fix: 
+
+- **`dongleIncompatible`**
+  - EN: The connected dongle does not work with this app. Set it up again.
+  - JA: 接続されているドングルはこのアプリでは動作しません。設定し直してください。
+  - [ ] OK    Fix: 
+
+- **`dongleOther`**
+  - EN: Dongle: firmware {version}. This app brings {wanted}: set the dongle up again, and all head units too.
+  - JA: ドングル：ファームウェア{version}。このアプリに含まれるのは{wanted}です。ドングルとすべてのヘッドユニットを設定し直してください。
+  - [ ] OK    Fix: 
+
+- **`dongleSilent`**
+  - EN: The firmware is written, but the dongle does not answer. Disconnect it, connect it again, and close other programs that use it.
+  - JA: ファームウェアは書き込まれましたが、ドングルが応答しません。取り外して接続し直し、ドングルを使用している他のプログラムを終了してください。
+  - [ ] OK    Fix: 
+
+- **`dongleWorks`**
+  - EN: The dongle works, with firmware {version}. Label it, because all boards look the same. Now set up the head units.
+  - JA: ドングルが動作しています（ファームウェア{version}）。ボードはどれも同じ外観なので、ラベルを貼ってください。次にヘッドユニットを設定してください。
+  - [ ] OK    Fix: 
+
+- **`found`**
+  - EN: Board found on {drive}. What should it be?
+  - JA: {drive}にボードが見つかりました。何として使いますか？
+  - [ ] OK    Fix: 
+
+- **`foundNoSensor`**
+  - EN: Board found on {drive}. It has no motion sensor, so it can only be a dongle.
+  - JA: {drive}にボードが見つかりました。モーションセンサーがないため、ドングルとしてのみ使えます。
+  - [ ] OK    Fix: 
+
+- **`intro`**
+  - EN: Makes a Seeed XIAO nRF52840 Sense into the dongle, which stays on the computer, or into a head unit. Connect one board by USB and press its reset button (RST) twice quickly.
+  - JA: Seeed XIAO nRF52840 Senseを、コンピューターに接続したままにするドングル、またはヘッドユニットにします。ボードを1枚だけUSBで接続し、リセットボタン（RST）を素早く2回押してください。
+  - [ ] OK    Fix: 
+
+- **`noDongle`**
+  - EN: No dongle connected.
+  - JA: ドングルが接続されていません。
+  - [ ] OK    Fix: 
+
+- **`noDrive`**
+  - EN: If no board is found, try another USB cable: many only carry power.
+  - JA: ボードが見つからない場合は、別のUSBケーブルを試してください。給電専用のケーブルも多くあります。
+  - [ ] OK    Fix: 
+
+- **`noUnits`**
+  - EN: No head unit is heard. One with other firmware may not be: set it up again.
+  - JA: ヘッドユニットを受信していません。ファームウェアが異なるものは受信できないことがあります。設定し直してください。
+  - [ ] OK    Fix: 
+
+- **`notChecked`**
+  - EN: The firmware is written, but could not be checked: no dongle was connected. With one, the head unit appears below.
+  - JA: ファームウェアは書き込まれましたが、ドングルが接続されていなかったため確認できませんでした。ドングルを接続すると、ヘッドユニットが下に表示されます。
+  - [ ] OK    Fix: 
+
+- **`otherBoard`**
+  - EN: The board on {drive} is not a XIAO nRF52840 ({board}).
+  - JA: {drive}のボードはXIAO nRF52840ではありません（{board}）。
+  - [ ] OK    Fix: 
+
+- **`otherDongle`**
+  - EN: The firmware is written, but the dongle that answers has firmware {version}. Is another dongle connected?
+  - JA: ファームウェアは書き込まれましたが、応答したドングルのファームウェアは{version}です。別のドングルが接続されていませんか？
+  - [ ] OK    Fix: 
+
+- **`receiverOff`**
+  - EN: USB head trackers are switched off in the settings file (headtrackUsbEnabled).
+  - JA: USBヘッドトラッカーは設定ファイルで無効になっています（headtrackUsbEnabled）。
+  - [ ] OK    Fix: 
+
+- **`several`**
+  - EN: More than one board is in setup mode. Leave only one connected.
+  - JA: 設定モードのボードが複数あります。1枚だけ接続してください。
+  - [ ] OK    Fix: 
+
+- **`unitSilent`**
+  - EN: The firmware is written, but the dongle does not hear the head unit. Keep it powered and near the dongle, and try again.
+  - JA: ファームウェアは書き込まれましたが、ドングルがヘッドユニットを受信できません。電源を入れたままドングルの近くに置き、もう一度試してください。
+  - [ ] OK    Fix: 
+
+- **`unitSilentOldDongle`**
+  - EN: The firmware is written, but the dongle has firmware {version} and may not hear the head unit. Set up the dongle with {wanted} too.
+  - JA: ファームウェアは書き込まれましたが、ドングルのファームウェアは{version}のため、ヘッドユニットを受信できない可能性があります。ドングルも{wanted}で設定してください。
+  - [ ] OK    Fix: 
+
+- **`unitWorks`**
+  - EN: Head unit {unit} works, with firmware {version}. Label it with this name: it is now in the Head Tracking list.
+  - JA: ヘッドユニット{unit}が動作しています（ファームウェア{version}）。この名前のラベルを貼ってください。「Head Tracking」の一覧に表示されています。
+  - [ ] OK    Fix: 
+
+- **`unitsHeard`**
+  - EN: Head units heard: {units}
+  - JA: 受信中のヘッドユニット：{units}
+  - [ ] OK    Fix: 
+
+- **`versionNote`**
+  - EN: This app brings firmware {version}. Set up the dongle and all head units with it: boards with different firmware may not hear each other.
+  - JA: このアプリにはファームウェア{version}が含まれています。ドングルとすべてのヘッドユニットをこのバージョンで設定してください。ファームウェアが異なるボード同士は通信できないことがあります。
+  - [ ] OK    Fix: 
+
+- **`waiting`**
+  - EN: Waiting for a board in setup mode...
+  - JA: 設定モードのボードを待っています...
+  - [ ] OK    Fix: 
+
+- **`writeFailed`**
+  - EN: The firmware could not be written ({reason}). Press the board's reset button twice quickly and try again.
+  - JA: ファームウェアを書き込めませんでした（{reason}）。ボードのリセットボタンを素早く2回押して、もう一度試してください。
+  - [ ] OK    Fix: 
+
+- **`writing`**
+  - EN: Writing the firmware. Leave the board connected...
+  - JA: ファームウェアを書き込んでいます。ボードを接続したままにしてください...
   - [ ] OK    Fix: 
 
 ## `help.admOsc`

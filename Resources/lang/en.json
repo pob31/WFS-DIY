@@ -3804,5 +3804,38 @@
       "shapeElsewhere": "This computer follows: channels, shapes, sampler sets and network targets are added, moved or removed on the other one. It is put back.",
       "importElsewhere": "This computer follows: bring the file in on the other one. Files are not sent between the two."
     }
+  },
+  "headTrackerSetup": {
+    "windowTitle": "Set Up Head Tracker Boards",
+    "menuItem": "Set up boards...",
+    "intro": "Makes a Seeed XIAO nRF52840 Sense into the dongle, which stays on the computer, or into a head unit. Connect one board by USB and press its reset button (RST) twice quickly.",
+    "noDrive": "If no board is found, try another USB cable: many only carry power.",
+    "versionNote": "This app brings firmware {version}. Set up the dongle and all head units with it: boards with different firmware may not hear each other.",
+    "makeDongle": "Set Up as Dongle",
+    "makeHeadUnit": "Set Up as Head Unit",
+    "guide": "Guide",
+    "waiting": "Waiting for a board in setup mode...",
+    "found": "Board found on {drive}. What should it be?",
+    "foundNoSensor": "Board found on {drive}. It has no motion sensor, so it can only be a dongle.",
+    "several": "More than one board is in setup mode. Leave only one connected.",
+    "otherBoard": "The board on {drive} is not a XIAO nRF52840 ({board}).",
+    "writing": "Writing the firmware. Leave the board connected...",
+    "checkingDongle": "Written. Waiting for the dongle to answer...",
+    "checkingUnit": "Written. Waiting for the dongle to hear the head unit...",
+    "dongleWorks": "The dongle works, with firmware {version}. Label it, because all boards look the same. Now set up the head units.",
+    "unitWorks": "Head unit {unit} works, with firmware {version}. Label it with this name: it is now in the Head Tracking list.",
+    "notChecked": "The firmware is written, but could not be checked: no dongle was connected. With one, the head unit appears below.",
+    "dongleSilent": "The firmware is written, but the dongle does not answer. Disconnect it, connect it again, and close other programs that use it.",
+    "otherDongle": "The firmware is written, but the dongle that answers has firmware {version}. Is another dongle connected?",
+    "unitSilent": "The firmware is written, but the dongle does not hear the head unit. Keep it powered and near the dongle, and try again.",
+    "unitSilentOldDongle": "The firmware is written, but the dongle has firmware {version} and may not hear the head unit. Set up the dongle with {wanted} too.",
+    "writeFailed": "The firmware could not be written ({reason}). Press the board's reset button twice quickly and try again.",
+    "receiverOff": "USB head trackers are switched off in the settings file (headtrackUsbEnabled).",
+    "dongleCurrent": "Dongle: firmware {version}",
+    "dongleOther": "Dongle: firmware {version}. This app brings {wanted}: set the dongle up again, and all head units too.",
+    "dongleIncompatible": "The connected dongle does not work with this app. Set it up again.",
+    "noDongle": "No dongle connected.",
+    "noUnits": "No head unit is heard. One with other firmware may not be: set it up again.",
+    "unitsHeard": "Head units heard: {units}"
   }
 }

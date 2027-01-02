@@ -1417,5 +1417,33 @@
       "shapeElsewhere": "Questo computer segue l'altro: canali, forme, set del sampler e destinazioni di rete si aggiungono, spostano o eliminano sull'altro. Viene riallineato.",
       "importElsewhere": "Questo computer segue l'altro: importate il file sull'altro. I file non vengono inviati tra i due."
     }
+  },
+  "headTrackerSetup": {
+    "intro": "Trasforma una Seeed XIAO nRF52840 Sense nel dongle, che resta collegato al computer, o in un'unità da testa. Collegare una scheda via USB e premere due volte rapidamente il suo pulsante di reset (RST).",
+    "noDrive": "Se non viene trovata alcuna scheda, provare un altro cavo USB: molti portano solo l'alimentazione.",
+    "versionNote": "Questa app include il firmware {version}. Preparare con esso il dongle e tutte le unità da testa: schede con firmware diverso potrebbero non sentirsi.",
+    "waiting": "In attesa di una scheda in modalità di preparazione...",
+    "found": "Scheda trovata su {drive}. Che cosa deve diventare?",
+    "foundNoSensor": "Scheda trovata su {drive}. Non ha un sensore di movimento, quindi può essere solo un dongle.",
+    "several": "Più di una scheda è in modalità di preparazione. Lasciarne collegata solo una.",
+    "otherBoard": "La scheda su {drive} non è una XIAO nRF52840 ({board}).",
+    "writing": "Scrittura del firmware. Lasciare collegata la scheda...",
+    "checkingDongle": "Scritto. In attesa della risposta del dongle...",
+    "checkingUnit": "Scritto. In attesa che il dongle senta l'unità da testa...",
+    "dongleWorks": "Il dongle funziona, con il firmware {version}. Etichettarlo, perché tutte le schede sono uguali. Ora preparare le unità da testa.",
+    "unitWorks": "L'unità da testa {unit} funziona, con il firmware {version}. Etichettarla con questo nome: ora è nell'elenco Head Tracking.",
+    "notChecked": "Il firmware è stato scritto, ma non è stato possibile verificarlo: nessun dongle era collegato. Con un dongle, l'unità da testa appare qui sotto.",
+    "dongleSilent": "Il firmware è stato scritto, ma il dongle non risponde. Scollegarlo, ricollegarlo e chiudere gli altri programmi che lo usano.",
+    "otherDongle": "Il firmware è stato scritto, ma il dongle che risponde ha il firmware {version}. È collegato un altro dongle?",
+    "unitSilent": "Il firmware è stato scritto, ma il dongle non sente l'unità da testa. Tenerla alimentata e vicina al dongle, poi riprovare.",
+    "unitSilentOldDongle": "Il firmware è stato scritto, ma il dongle ha il firmware {version} e potrebbe non sentire l'unità da testa. Preparare anche il dongle con {wanted}.",
+    "writeFailed": "Impossibile scrivere il firmware ({reason}). Premere due volte rapidamente il pulsante di reset della scheda e riprovare.",
+    "receiverOff": "Gli head tracker USB sono disattivati nel file delle impostazioni (headtrackUsbEnabled).",
+    "dongleCurrent": "Dongle: firmware {version}",
+    "dongleOther": "Dongle: firmware {version}. Questa app include {wanted}: preparare di nuovo il dongle e tutte le unità da testa.",
+    "dongleIncompatible": "Il dongle collegato non funziona con questa app. Prepararlo di nuovo.",
+    "noDongle": "Nessun dongle collegato.",
+    "noUnits": "Nessuna unità da testa ricevuta. Una con un altro firmware potrebbe non esserlo: prepararla di nuovo.",
+    "unitsHeard": "Unità da testa ricevute: {units}"
   }
 }

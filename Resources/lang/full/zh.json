@@ -3531,5 +3531,38 @@
       "shapeElsewhere": "本机为跟随方：通道、图形、采样器组和网络目标须在另一台计算机上添加、移动或删除。本机将恢复原状。",
       "importElsewhere": "本机为跟随方：请在另一台计算机上导入文件。两台计算机之间不传送文件。"
     }
+  },
+  "headTrackerSetup": {
+    "windowTitle": "设置头部追踪器开发板",
+    "menuItem": "设置开发板...",
+    "intro": "将 Seeed XIAO nRF52840 Sense 设置为留在电脑上的接收器，或设置为头戴单元。请用 USB 只连接一块开发板，并快速按两次复位按钮（RST）。",
+    "noDrive": "如果找不到开发板，请换一根 USB 线：许多线只能供电。",
+    "versionNote": "本应用附带固件 {version}。请用它设置接收器和所有头戴单元：固件不同的开发板之间可能无法通信。",
+    "makeDongle": "设置为接收器",
+    "makeHeadUnit": "设置为头戴单元",
+    "guide": "指南",
+    "waiting": "正在等待处于设置模式的开发板...",
+    "found": "在 {drive} 找到开发板。要将它设置为什么？",
+    "foundNoSensor": "在 {drive} 找到开发板。它没有运动传感器，只能用作接收器。",
+    "several": "有多块开发板处于设置模式。请只保留一块连接。",
+    "otherBoard": "{drive} 上的开发板不是 XIAO nRF52840（{board}）。",
+    "writing": "正在写入固件。请保持开发板连接...",
+    "checkingDongle": "已写入。正在等待接收器响应...",
+    "checkingUnit": "已写入。正在等待接收器收到头戴单元的信号...",
+    "dongleWorks": "接收器工作正常，固件 {version}。所有开发板外观相同，请贴上标签。现在请设置头戴单元。",
+    "unitWorks": "头戴单元 {unit} 工作正常，固件 {version}。请贴上写有此名称的标签：它现在已出现在头部追踪列表中。",
+    "notChecked": "固件已写入，但无法检查：没有连接接收器。连接接收器后，头戴单元会显示在下方。",
+    "dongleSilent": "固件已写入，但接收器没有响应。请拔下后重新连接，并关闭其他正在使用它的程序。",
+    "otherDongle": "固件已写入，但响应的接收器固件为 {version}。是否连接了另一个接收器？",
+    "unitSilent": "固件已写入，但接收器收不到头戴单元的信号。请保持其通电并靠近接收器，然后重试。",
+    "unitSilentOldDongle": "固件已写入，但接收器的固件为 {version}，可能收不到头戴单元的信号。请将接收器也设置为 {wanted}。",
+    "writeFailed": "无法写入固件（{reason}）。请快速按两次开发板的复位按钮，然后重试。",
+    "receiverOff": "USB 头部追踪器已在设置文件中关闭（headtrackUsbEnabled）。",
+    "dongleCurrent": "接收器：固件 {version}",
+    "dongleOther": "接收器：固件 {version}。本应用附带 {wanted}：请重新设置接收器和所有头戴单元。",
+    "dongleIncompatible": "所连接的接收器无法与本应用配合使用。请重新设置。",
+    "noDongle": "未连接接收器。",
+    "noUnits": "没有收到任何头戴单元的信号。固件不同的头戴单元可能收不到：请重新设置。",
+    "unitsHeard": "收到信号的头戴单元：{units}"
   }
 }

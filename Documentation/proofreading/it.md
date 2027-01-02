@@ -1,6 +1,6 @@
 # Proofreading checklist — Italian (Italiano)
 
-Locale: `it`  |  Total keys: 1265  |  Source: `Resources/lang/en.json` vs `Resources/lang/it.json`
+Locale: `it`  |  Total keys: 1291  |  Source: `Resources/lang/en.json` vs `Resources/lang/it.json`
 
 ## How to use this file
 
@@ -1876,6 +1876,138 @@ Walk through each section. For every entry:
 - **`notOpened`**
   - EN: (not opened)
   - IT: (non aperto)
+  - [ ] OK    Fix: 
+
+## `headTrackerSetup`
+
+- **`checkingDongle`**
+  - EN: Written. Waiting for the dongle to answer...
+  - IT: Scritto. In attesa della risposta del dongle...
+  - [ ] OK    Fix: 
+
+- **`checkingUnit`**
+  - EN: Written. Waiting for the dongle to hear the head unit...
+  - IT: Scritto. In attesa che il dongle senta l'unità da testa...
+  - [ ] OK    Fix: 
+
+- **`dongleCurrent`**
+  - EN: Dongle: firmware {version}
+  - IT: Dongle: firmware {version}
+  - [ ] OK    Fix: 
+
+- **`dongleIncompatible`**
+  - EN: The connected dongle does not work with this app. Set it up again.
+  - IT: Il dongle collegato non funziona con questa app. Prepararlo di nuovo.
+  - [ ] OK    Fix: 
+
+- **`dongleOther`**
+  - EN: Dongle: firmware {version}. This app brings {wanted}: set the dongle up again, and all head units too.
+  - IT: Dongle: firmware {version}. Questa app include {wanted}: preparare di nuovo il dongle e tutte le unità da testa.
+  - [ ] OK    Fix: 
+
+- **`dongleSilent`**
+  - EN: The firmware is written, but the dongle does not answer. Disconnect it, connect it again, and close other programs that use it.
+  - IT: Il firmware è stato scritto, ma il dongle non risponde. Scollegarlo, ricollegarlo e chiudere gli altri programmi che lo usano.
+  - [ ] OK    Fix: 
+
+- **`dongleWorks`**
+  - EN: The dongle works, with firmware {version}. Label it, because all boards look the same. Now set up the head units.
+  - IT: Il dongle funziona, con il firmware {version}. Etichettarlo, perché tutte le schede sono uguali. Ora preparare le unità da testa.
+  - [ ] OK    Fix: 
+
+- **`found`**
+  - EN: Board found on {drive}. What should it be?
+  - IT: Scheda trovata su {drive}. Che cosa deve diventare?
+  - [ ] OK    Fix: 
+
+- **`foundNoSensor`**
+  - EN: Board found on {drive}. It has no motion sensor, so it can only be a dongle.
+  - IT: Scheda trovata su {drive}. Non ha un sensore di movimento, quindi può essere solo un dongle.
+  - [ ] OK    Fix: 
+
+- **`intro`**
+  - EN: Makes a Seeed XIAO nRF52840 Sense into the dongle, which stays on the computer, or into a head unit. Connect one board by USB and press its reset button (RST) twice quickly.
+  - IT: Trasforma una Seeed XIAO nRF52840 Sense nel dongle, che resta collegato al computer, o in un'unità da testa. Collegare una scheda via USB e premere due volte rapidamente il suo pulsante di reset (RST).
+  - [ ] OK    Fix: 
+
+- **`noDongle`**
+  - EN: No dongle connected.
+  - IT: Nessun dongle collegato.
+  - [ ] OK    Fix: 
+
+- **`noDrive`**
+  - EN: If no board is found, try another USB cable: many only carry power.
+  - IT: Se non viene trovata alcuna scheda, provare un altro cavo USB: molti portano solo l'alimentazione.
+  - [ ] OK    Fix: 
+
+- **`noUnits`**
+  - EN: No head unit is heard. One with other firmware may not be: set it up again.
+  - IT: Nessuna unità da testa ricevuta. Una con un altro firmware potrebbe non esserlo: prepararla di nuovo.
+  - [ ] OK    Fix: 
+
+- **`notChecked`**
+  - EN: The firmware is written, but could not be checked: no dongle was connected. With one, the head unit appears below.
+  - IT: Il firmware è stato scritto, ma non è stato possibile verificarlo: nessun dongle era collegato. Con un dongle, l'unità da testa appare qui sotto.
+  - [ ] OK    Fix: 
+
+- **`otherBoard`**
+  - EN: The board on {drive} is not a XIAO nRF52840 ({board}).
+  - IT: La scheda su {drive} non è una XIAO nRF52840 ({board}).
+  - [ ] OK    Fix: 
+
+- **`otherDongle`**
+  - EN: The firmware is written, but the dongle that answers has firmware {version}. Is another dongle connected?
+  - IT: Il firmware è stato scritto, ma il dongle che risponde ha il firmware {version}. È collegato un altro dongle?
+  - [ ] OK    Fix: 
+
+- **`receiverOff`**
+  - EN: USB head trackers are switched off in the settings file (headtrackUsbEnabled).
+  - IT: Gli head tracker USB sono disattivati nel file delle impostazioni (headtrackUsbEnabled).
+  - [ ] OK    Fix: 
+
+- **`several`**
+  - EN: More than one board is in setup mode. Leave only one connected.
+  - IT: Più di una scheda è in modalità di preparazione. Lasciarne collegata solo una.
+  - [ ] OK    Fix: 
+
+- **`unitSilent`**
+  - EN: The firmware is written, but the dongle does not hear the head unit. Keep it powered and near the dongle, and try again.
+  - IT: Il firmware è stato scritto, ma il dongle non sente l'unità da testa. Tenerla alimentata e vicina al dongle, poi riprovare.
+  - [ ] OK    Fix: 
+
+- **`unitSilentOldDongle`**
+  - EN: The firmware is written, but the dongle has firmware {version} and may not hear the head unit. Set up the dongle with {wanted} too.
+  - IT: Il firmware è stato scritto, ma il dongle ha il firmware {version} e potrebbe non sentire l'unità da testa. Preparare anche il dongle con {wanted}.
+  - [ ] OK    Fix: 
+
+- **`unitWorks`**
+  - EN: Head unit {unit} works, with firmware {version}. Label it with this name: it is now in the Head Tracking list.
+  - IT: L'unità da testa {unit} funziona, con il firmware {version}. Etichettarla con questo nome: ora è nell'elenco Head Tracking.
+  - [ ] OK    Fix: 
+
+- **`unitsHeard`**
+  - EN: Head units heard: {units}
+  - IT: Unità da testa ricevute: {units}
+  - [ ] OK    Fix: 
+
+- **`versionNote`**
+  - EN: This app brings firmware {version}. Set up the dongle and all head units with it: boards with different firmware may not hear each other.
+  - IT: Questa app include il firmware {version}. Preparare con esso il dongle e tutte le unità da testa: schede con firmware diverso potrebbero non sentirsi.
+  - [ ] OK    Fix: 
+
+- **`waiting`**
+  - EN: Waiting for a board in setup mode...
+  - IT: In attesa di una scheda in modalità di preparazione...
+  - [ ] OK    Fix: 
+
+- **`writeFailed`**
+  - EN: The firmware could not be written ({reason}). Press the board's reset button twice quickly and try again.
+  - IT: Impossibile scrivere il firmware ({reason}). Premere due volte rapidamente il pulsante di reset della scheda e riprovare.
+  - [ ] OK    Fix: 
+
+- **`writing`**
+  - EN: Writing the firmware. Leave the board connected...
+  - IT: Scrittura del firmware. Lasciare collegata la scheda...
   - [ ] OK    Fix: 
 
 ## `help.admOsc`

@@ -21,6 +21,7 @@
 #include "Helpers/LaunchOptions.h"
 #include "SelfTests/ChannelOrderSelfTest.h"
 #include "SelfTests/ShowFilesSelfTest.h"
+#include "SelfTests/HeadTrackerBoardsSelfTest.h"
 #include "SelfTests/PairSelfTest.h"
 #include "SelfTests/FakeAudioDevices.h"
 #include <numeric>
@@ -2521,6 +2522,17 @@ MainComponent::MainComponent()
         });
 
     if (systemConfigTab != nullptr)
+        systemConfigTab->setHeadTrackerSetUpBoardsCallback([this]()
+        {
+            if (headTrackerSetupWindow == nullptr)
+                headTrackerSetupWindow = std::make_unique<HeadTrackerSetupWindow>([this]()
+                {
+                    return headTrackerManager != nullptr ? headTrackerManager->getReceiver() : HeadTrackerBoards::Receiver();
+                });
+            headTrackerSetupWindow->open();
+        });
+
+    if (systemConfigTab != nullptr)
         systemConfigTab->setHeadTrackerAttitudeProvider([this](float& yaw, float& pitch, float& roll)
         {
             if (headTrackerManager == nullptr)
@@ -3384,6 +3396,10 @@ MainComponent::MainComponent()
     // Hidden diagnostic: WFS_TEST_SHOW_FILES=1 - a show and its folder, on its own.
     if (std::getenv("WFS_TEST_SHOW_FILES") != nullptr)
         runShowFilesSelfTest();
+
+    // Hidden diagnostic: WFS_TEST_HEADTRACK_SETUP=1 - new head tracker boards, without one.
+    if (std::getenv("WFS_TEST_HEADTRACK_SETUP") != nullptr)
+        runHeadTrackerBoardsSelfTest();
 
     // Hidden diagnostic: WFS_TEST_STEREO_GEOMETRY=1 exercises the stereo image
     // mapping on its own. Kept out of the chain above because it shares nothing
@@ -4427,6 +4443,30 @@ void MainComponent::renderUiSnapshots (const juce::File& dir)
 
     // The whole window as it stands: the tab bar, the status bar and what a pair says in it
     save (*this, "window");
+
+    // Setting up a head tracker's boards: waiting, one found, done, and not heard
+    {
+        const auto version = HeadTrackerBoards::bundledVersion();
+        HeadTrackerBoards::Receiver heard;
+        heard.ready = true;
+        heard.version = version;
+        heard.units = { { 0x79D0, version, true }, { 0x21F7, version, true } };
+        const HeadTrackerBoards::Drive board { juce::File::getSpecialLocation (juce::File::tempDirectory), "Seeed_XIAO_nRF52840_Sense", true, true };
+
+        HeadTrackerSetupContent waiting ([] { return HeadTrackerBoards::Receiver(); });
+        save (waiting, "boards-waiting");
+        HeadTrackerSetupContent found ([heard] { return heard; });
+        found.showForTest ({ board }, {}, {}, true);
+        save (found, "boards-found");
+        HeadTrackerSetupContent done ([heard] { return heard; });
+        done.showForTest ({}, "headTrackerSetup.unitWorks", {{ "unit", "79D0" }, { "version", version }}, true);
+        save (done, "boards-done");
+        heard.version = "0.2.0";
+        heard.units.clear();
+        HeadTrackerSetupContent silent ([heard] { return heard; });
+        silent.showForTest ({}, "headTrackerSetup.unitSilentOldDongle", {{ "version", "0.2.0" }, { "wanted", version }}, false);
+        save (silent, "boards-old-dongle");
+    }
 
     // The Arrange windows, with two rows selected, on the colour their dialog has
     struct Backdrop : juce::Component
@@ -8573,6 +8613,23 @@ void MainComponent::runShowFilesSelfTest()
 
     const auto scratch = juce::File::getSpecialLocation (juce::File::tempDirectory).getNonexistentChildFile ("wfs-show-files", {}, false);
     ShowFilesSelfTest::run (check, scratch);
+    scratch.deleteRecursively();
+
+    WFSLogger::getInstance().logInfo (failures == 0 ? juce::String ("SELF-TEST RESULT: ALL PASS")
+                                                    : "SELF-TEST RESULT: " + juce::String (failures) + " FAILURE(S)");
+}
+
+void MainComponent::runHeadTrackerBoardsSelfTest()
+{
+    int failures = 0;
+    const auto check = [&failures] (bool ok, const juce::String& what)
+    {
+        failures += ok ? 0 : 1;
+        WFSLogger::getInstance().logInfo (juce::String ("SELF-TEST ") + (ok ? "PASS " : "FAIL ") + what);
+    };
+
+    const auto scratch = juce::File::getSpecialLocation (juce::File::tempDirectory).getNonexistentChildFile ("wfs-boards", {}, false);
+    HeadTrackerBoardsSelfTest::run (check, scratch);
     scratch.deleteRecursively();
 
     WFSLogger::getInstance().logInfo (failures == 0 ? juce::String ("SELF-TEST RESULT: ALL PASS")
@@ -19301,6 +19358,9 @@ MainComponent::~MainComponent()
 
     // Invalidate in-flight SOFA loader callbacks (they capture this).
     *sofaLoadAlive = false;
+
+    // Asks the head tracker manager, and has a thread of its own
+    headTrackerSetupWindow.reset();
 
     // The Audio Interface window's MIDI selector listens to the trigger and
     // unregisters in its destructor, so it goes first.

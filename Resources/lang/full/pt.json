@@ -3484,5 +3484,38 @@
       "shapeElsewhere": "Este computador segue o outro: os canais, as formas, os sets do sampler e os destinos de rede são adicionados, movidos ou removidos no outro. Volta a ficar como estava.",
       "importElsewhere": "Este computador segue o outro: importe o ficheiro no outro. Os ficheiros não são enviados entre os dois."
     }
+  },
+  "headTrackerSetup": {
+    "windowTitle": "Preparar placas do rastreador de cabeça",
+    "menuItem": "Preparar placas...",
+    "intro": "Transforma uma Seeed XIAO nRF52840 Sense no dongle, que fica no computador, ou numa unidade de cabeça. Ligue uma placa por USB e prima duas vezes rapidamente o botão de reset (RST).",
+    "noDrive": "Se não for encontrada nenhuma placa, experimente outro cabo USB: muitos só transportam energia.",
+    "versionNote": "Esta aplicação inclui o firmware {version}. Prepare com ele o dongle e todas as unidades de cabeça: placas com firmware diferente podem não se ouvir.",
+    "makeDongle": "Preparar como dongle",
+    "makeHeadUnit": "Preparar como unidade de cabeça",
+    "guide": "Guia",
+    "waiting": "À espera de uma placa em modo de preparação...",
+    "found": "Placa encontrada em {drive}. O que deve ser?",
+    "foundNoSensor": "Placa encontrada em {drive}. Não tem sensor de movimento, por isso só pode ser um dongle.",
+    "several": "Há mais do que uma placa em modo de preparação. Deixe apenas uma ligada.",
+    "otherBoard": "A placa em {drive} não é uma XIAO nRF52840 ({board}).",
+    "writing": "A escrever o firmware. Deixe a placa ligada...",
+    "checkingDongle": "Escrito. À espera da resposta do dongle...",
+    "checkingUnit": "Escrito. À espera de que o dongle ouça a unidade de cabeça...",
+    "dongleWorks": "O dongle funciona, com o firmware {version}. Coloque-lhe uma etiqueta, porque todas as placas são iguais. Agora prepare as unidades de cabeça.",
+    "unitWorks": "A unidade de cabeça {unit} funciona, com o firmware {version}. Coloque-lhe uma etiqueta com este nome: já está na lista Tracking da cabeça.",
+    "notChecked": "O firmware está escrito, mas não foi possível verificá-lo: não havia nenhum dongle ligado. Com um, a unidade de cabeça aparece abaixo.",
+    "dongleSilent": "O firmware está escrito, mas o dongle não responde. Desligue-o, volte a ligá-lo e feche outros programas que o usem.",
+    "otherDongle": "O firmware está escrito, mas o dongle que responde tem o firmware {version}. Há outro dongle ligado?",
+    "unitSilent": "O firmware está escrito, mas o dongle não ouve a unidade de cabeça. Mantenha-a alimentada e perto do dongle e tente de novo.",
+    "unitSilentOldDongle": "O firmware está escrito, mas o dongle tem o firmware {version} e pode não ouvir a unidade de cabeça. Prepare também o dongle com {wanted}.",
+    "writeFailed": "Não foi possível escrever o firmware ({reason}). Prima duas vezes rapidamente o botão de reset da placa e tente de novo.",
+    "receiverOff": "Os rastreadores de cabeça USB estão desativados no ficheiro de definições (headtrackUsbEnabled).",
+    "dongleCurrent": "Dongle: firmware {version}",
+    "dongleOther": "Dongle: firmware {version}. Esta aplicação inclui {wanted}: volte a preparar o dongle e todas as unidades de cabeça.",
+    "dongleIncompatible": "O dongle ligado não funciona com esta aplicação. Volte a prepará-lo.",
+    "noDongle": "Nenhum dongle ligado.",
+    "noUnits": "Nenhuma unidade de cabeça é ouvida. Uma com outro firmware pode não o ser: volte a prepará-la.",
+    "unitsHeard": "Unidades de cabeça ouvidas: {units}"
   }
 }
