@@ -11,9 +11,9 @@
 /**
     The channel lists of a show's files.
 
-    system.xml says which inputs, outputs and effects a show has, in what order
-    and on what hardware; their settings are in inputs.xml, outputs.xml and
-    effects.xml. Written on its own (at quit, after a patch edit, by Store
+    system.xml says which inputs, outputs, effects and reverbs a show has, in
+    what order and on what hardware; their settings are in inputs.xml,
+    outputs.xml, effects.xml and reverbs.xml. Written on its own (at quit, after a patch edit, by Store
     System Configuration) it used to take the session's list along, and a channel
     added or deleted since the last store left a folder whose files disagree: no
     longer opened by a launch with nobody at the screen, a deleted output back
@@ -30,7 +30,7 @@ namespace ShowFileLists
     struct Family
     {
         juce::Identifier section, channel;      // <Inputs>, <Input>
-        juce::Identifier list, count;           // in <Config><IO>
+        juce::Identifier list, count;           // in <Config><IO>; no list for the reverbs, which are 1 to their count
         juce::Identifier patch;                 // in <AudioPatch>; null for a family without one
         const char* file;                       // for the log
     };
@@ -53,6 +53,13 @@ namespace ShowFileLists
     {
         static const Family f { WFSParameterIDs::Effects, WFSParameterIDs::Effect, WFSParameterIDs::EffectChannelList,
                                 WFSParameterIDs::effectChannels, {}, "effects.xml" };
+        return f;
+    }
+
+    inline const Family& reverbs()
+    {
+        static const Family f { WFSParameterIDs::Reverbs, WFSParameterIDs::Reverb, {},
+                                WFSParameterIDs::reverbChannels, {}, "reverbs.xml" };
         return f;
     }
 
@@ -84,7 +91,7 @@ namespace ShowFileLists
     {
         Channels out;
         std::set<int> seen;
-        for (const auto& ch : ioOf (systemFile).getChildWithName (family.list))
+        for (const auto& ch : family.list.isNull() ? juce::ValueTree() : ioOf (systemFile).getChildWithName (family.list))
             if (const int number = static_cast<int> (ch.getProperty (WFSParameterIDs::chNumber, 0));
                 number > 0 && seen.insert (number).second)
                 out.push_back ({ number, ch.getProperty (WFSParameterIDs::chType).toString() == WFSParameterDefaults::inputChannelTypeStereo, {}, {} });
@@ -138,8 +145,9 @@ namespace ShowFileLists
         if (! io.isValid())
             return;
 
-        io.removeChild (io.getChildWithName (family.list), nullptr);
-        if (! channels.empty())
+        if (family.list.isValid())
+            io.removeChild (io.getChildWithName (family.list), nullptr);
+        if (family.list.isValid() && ! channels.empty())
         {
             juce::ValueTree list (family.list);
             for (const auto& c : channels)

@@ -564,8 +564,11 @@ void WFSFileManager::keepListsOfSectionFiles (juce::ValueTree& systemFile)
         auto wanted = ShowFileLists::ofSectionFile (section, family);
 
         // No list to keep: nothing stored yet, or a file that does not read. A
-        // show from before there were effects has no effects.xml, and none.
-        if (wanted.empty() && ! (family.section == Effects && getInputConfigFile().existsAsFile() && (section.isValid() || ! file.existsAsFile())))
+        // show from before there were effects has no effects.xml, and none; a
+        // reverbs.xml that reads may have none in it, as a new show has.
+        const bool keepsNone = (family.section == Effects && getInputConfigFile().existsAsFile() && (section.isValid() || ! file.existsAsFile()))
+                            || (family.section == Reverbs && section.getChildWithName (Reverbs).isValid());
+        if (wanted.empty() && ! keepsNone)
             return;
 
         const auto session = ShowFileLists::ofSystemFile (systemFile, family);
@@ -584,6 +587,7 @@ void WFSFileManager::keepListsOfSectionFiles (juce::ValueTree& systemFile)
     keep (ShowFileLists::inputs(),  getInputConfigFile());
     keep (ShowFileLists::outputs(), getOutputConfigFile());
     keep (ShowFileLists::effects(), getEffectsConfigFile());
+    keep (ShowFileLists::reverbs(), getReverbConfigFile());
 }
 
 bool WFSFileManager::bringListIntoSystemFile (const ShowFileLists::Family& family)
@@ -636,9 +640,10 @@ void WFSFileManager::noteListsThatDiffer (const ShowFileLists::Family& family, c
     // Opened all the same: a backup computer that refused would have no show
     WFSLogger::getInstance().logWarning ("system.xml and " + juce::String (family.file) + " disagree about the channels: "
                                          + ShowFileLists::describe (back) + " only in " + family.file
-                                         + " (back in the show, check the hardware outputs), " + ShowFileLists::describe (bare)
+                                         + (family.patch.isNull() ? " (back in the show), " : " (back in the show, check the hardware outputs), ")
+                                         + ShowFileLists::describe (bare)
                                          + " only in system.xml (with default settings)");
-    loadNotes.add (LOC ("fileManager.warnings.listsDiffer").replace ("{file}", family.file)
+    loadNotes.add (LOC (family.patch.isNull() ? "fileManager.warnings.listsDifferNoPatch" : "fileManager.warnings.listsDiffer").replace ("{file}", family.file)
                        .replace ("{channels}", ShowFileLists::describe (back.empty() ? bare : back)));
 }
 
@@ -954,6 +959,15 @@ static juce::int64 backupTimeFromName (const juce::File& file, const juce::Strin
     // As if it were UTC: this only orders and spaces them, and in the hour that
     // comes twice at the end of summer time a local time says neither
     return juce::Time (year, month - 1, day, hour, minute, second, juce::jmax (0, digits (16, 3)), false).toMilliseconds();
+}
+
+int WFSFileManager::indexOfCompleteBackup (const juce::File& system) const
+{
+    const auto sets = getCompleteBackups();
+    for (int i = 0; i < sets.size(); ++i)
+        if (sets.getReference (i).system == system)
+            return i;
+    return -1;
 }
 
 juce::Array<WFSFileManager::CompleteBackup> WFSFileManager::getCompleteBackups() const
@@ -1529,7 +1543,7 @@ bool WFSFileManager::saveReverbConfig()
     reverbState.setProperty (WFSParameterIDs::version, "1.0", nullptr);
     reverbState.appendChild (extractReverbsSection().createCopy(), nullptr);
 
-    return writeToXmlFile (reverbState, file);
+    return writeToXmlFile (reverbState, file) && bringListIntoSystemFile (ShowFileLists::reverbs());
 }
 
 bool WFSFileManager::loadReverbConfig()
@@ -4591,6 +4605,7 @@ bool WFSFileManager::applyReverbsSection (const juce::ValueTree& reverbsTree)
     auto existingReverbs = valueTreeState.getReverbsState();
     if (existingReverbs.isValid())
     {
+        noteListsThatDiffer (ShowFileLists::reverbs(), reverbsTree);
         valueTreeState.forgetEqShapes (existingReverbs);
         mergeTreeRecursive (existingReverbs, reverbsTree, valueTreeState.getUndoManager());
         valueTreeState.backfillChannelsFromTemplate (Reverb);

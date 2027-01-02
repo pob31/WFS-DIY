@@ -236,6 +236,9 @@ public:
         system.xml alone), so the nth of each list are not of one save. */
     juce::Array<CompleteBackup> getCompleteBackups() const;
 
+    /** Where the set with this system.xml copy is by now; -1 when it is not there any more. */
+    int indexOfCompleteBackup (const juce::File& system) const;
+
     /** False, with the error set, when a file of the set cannot be read. */
     bool isBackupReadable (const CompleteBackup& set);
 

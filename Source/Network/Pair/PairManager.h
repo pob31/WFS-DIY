@@ -135,7 +135,22 @@ struct Settings
 
 /** What the operator has to know, as a kind: the screen says it in its own
     language, the log and the wire in English (Status::alarm). */
-enum class Alarm { none, twoMains, waiting, peerLost, sameRole, linkVersion, noPeerAddress, peerStalled, differs, cannotListen };
+enum class Alarm { none, twoMains, waiting, peerLost, sameRole, linkVersion, noPeerAddress, peerStalled, differs, cannotListen, peerSilent };
+
+/** Why the computer that follows makes no sound while the one that leads does. */
+enum class PeerSilence { none, deviceGone, switchedOff, noSound };
+
+inline juce::String describe (PeerSilence silence, const juce::String& device)
+{
+    switch (silence)
+    {
+        case PeerSilence::deviceGone:   return "The other computer makes no sound: its audio interface (" + device + ") is gone.";
+        case PeerSilence::switchedOff:  return "Processing was switched off on the other computer: it would take over in silence.";
+        case PeerSilence::noSound:      return "The other computer makes no sound: its processing does not run.";
+        case PeerSilence::none:         break;
+    }
+    return {};
+}
 
 /** What the screen, the log and (stage R7) the controllers are told. */
 struct Status
@@ -161,6 +176,8 @@ struct Status
     int peerShowMatch = -1;
     juce::String peerShowDiffers;
     int peerProcessing = -1;        // the other machine's audio engine runs: 1, 0, -1 not known
+    PeerSilence peerSilence = PeerSilence::none;    // for some seconds now
+    juce::String peerSilentDevice;  // the interface it has lost, for deviceGone
 
     // Where the other machine takes its control messages (stage R7): for the
     // controllers that are told where both processors are
@@ -455,6 +472,16 @@ public:
         status.peerShowDiffers = showDiffers;
         status.peerProcessing = processing;
         noteDiffering();
+        changed();
+    }
+
+    void setPeerSilence (PeerSilence silence, const juce::String& device)
+    {
+        if (status.peerSilence == silence && status.peerSilentDevice == device)
+            return;
+        status.peerSilence = silence;
+        status.peerSilentDevice = device;
+        refreshAlarm();
         changed();
     }
 
@@ -1125,6 +1152,8 @@ private:
         else if (status.state == State::alone && everLinked)
                                                         set (Alarm::peerLost, "The other computer is lost. This one is sending.");
         else if (status.linked && peerStalledSaid)      set (Alarm::peerStalled, "The other computer is there but acts on nothing.");
+        else if (status.state == State::leading && status.linked && status.peerSilence != PeerSilence::none)
+                                                        set (Alarm::peerSilent, describe (status.peerSilence, status.peerSilentDevice));
         else if (status.linked && differsAlarmed && status.whatDiffers().isNotEmpty())
                                                         set (Alarm::differs, "The two computers do not hold the same show: " + status.whatDiffers());
         else                                            set (Alarm::none, {});

@@ -2,6 +2,7 @@
 
 #include <JuceHeader.h>
 #include "../WfsParameters.h"
+#include "../../spatcore/rt/SteadyTime.h"
 #include "../Parameters/WFSParameterIDs.h"
 #include "../Parameters/WFSParameterDefaults.h"
 #include "../Sampler/SamplerData.h"
@@ -691,9 +692,9 @@ public:
         {
             // Playback just stopped — hold highlight briefly
             if (playEndTime == 0)
-                playEndTime = juce::Time::currentTimeMillis();
+                playEndTime = spatcore::rt::steadyMs();
 
-            if (juce::Time::currentTimeMillis() - playEndTime > 150)
+            if (spatcore::rt::steadyMs() - playEndTime > 150)
             {
                 lastPlayingCell = -1;
                 playEndTime = 0;

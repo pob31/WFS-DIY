@@ -4,14 +4,15 @@
 
 /** Two audio interfaces that do not exist, for WFS_TEST_DEVICE_LOSS: one that
     can be taken away, refuse to open or stop asking for sound, and one the
-    system falls back to. They play when pump() is called, on the caller's
-    thread, and never by themselves. */
+    system falls back to. And a microphone, which is an input only. They play
+    when pump() is called, on the caller's thread, and never by themselves. */
 class FakeAudioDevices : public juce::AudioIODeviceType
 {
 public:
     static constexpr const char* typeName = "Self-test";
     static constexpr const char* show = "Show interface";
     static constexpr const char* laptop = "Laptop speakers";
+    static constexpr const char* microphone = "Microphone";
 
     struct Behaviour
     {
@@ -19,6 +20,8 @@ public:
         bool opens = true;          // and opens when asked to
         bool keepsAsking = true;    // its driver goes on calling back
         bool resetInVain = false;   // its driver has closed it and left the object there
+        bool separate = false;      // inputs and outputs are chosen apart, and the microphone exists
+        bool microphoneListed = true;
         int tries = 0;              // to open it
         std::atomic<juce::AudioIODeviceCallback*> showCallback { nullptr };
         juce::AudioIODevice* showDevice = nullptr;
@@ -27,20 +30,23 @@ public:
     explicit FakeAudioDevices (Behaviour& b) : juce::AudioIODeviceType (typeName), behaviour (b) {}
 
     void scanForDevices() override {}
-    juce::StringArray getDeviceNames (bool) const override
+    juce::StringArray getDeviceNames (bool inputs) const override
     {
-        return behaviour.listed ? juce::StringArray { laptop, show } : juce::StringArray { laptop };
+        auto names = behaviour.listed ? juce::StringArray { laptop, show } : juce::StringArray { laptop };
+        if (inputs && behaviour.separate && behaviour.microphoneListed)
+            names.add (microphone);
+        return names;
     }
     int getDefaultDeviceIndex (bool) const override { return 0; }
     int getIndexOfDevice (juce::AudioIODevice* device, bool) const override
     {
         return device != nullptr ? getDeviceNames (false).indexOf (device->getName()) : -1;
     }
-    bool hasSeparateInputsAndOutputs() const override { return false; }
+    bool hasSeparateInputsAndOutputs() const override { return behaviour.separate; }
     juce::AudioIODevice* createDevice (const juce::String& output, const juce::String& input) override
     {
         const auto name = output.isNotEmpty() ? output : input;
-        return getDeviceNames (false).contains (name) ? new Device (name, behaviour) : nullptr;
+        return getDeviceNames (output.isEmpty()).contains (name) ? new Device (name, behaviour) : nullptr;
     }
 
     /** What the system says when a device comes or goes. */
@@ -52,11 +58,14 @@ public:
         auto* callback = b.showCallback.load();
         if (callback == nullptr || ! b.keepsAsking)
             return;
+        // As a driver does: the channels it was opened with, and no others
         const int size = b.showDevice->getCurrentBufferSizeSamples();
-        juce::AudioBuffer<float> in (channels, size), out (channels, size);
+        const int ins = b.showDevice->getActiveInputChannels().countNumberOfSetBits(),
+                  outs = b.showDevice->getActiveOutputChannels().countNumberOfSetBits();
+        juce::AudioBuffer<float> in (ins, size), out (outs, size);
         in.clear();
         for (int i = 0; i < blocks; ++i)
-            callback->audioDeviceIOCallbackWithContext (in.getArrayOfReadPointers(), channels, out.getArrayOfWritePointers(), channels, size, {});
+            callback->audioDeviceIOCallbackWithContext (in.getArrayOfReadPointers(), ins, out.getArrayOfWritePointers(), outs, size, {});
     }
 
 private:

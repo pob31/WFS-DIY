@@ -1,6 +1,7 @@
 #pragma once
 
 #include <JuceHeader.h>
+#include "../../spatcore/rt/SteadyTime.h"
 
 /**
  * TTSManager - Centralized Text-to-Speech manager for accessibility
@@ -113,7 +114,7 @@ public:
         currentComponentName = componentName;
         pendingHelpText = helpText;
         helpTextAnnounced = false;
-        componentEnteredTime = juce::Time::currentTimeMillis();
+        componentEnteredTime = spatcore::rt::steadyMs();
 
         // Build immediate announcement: "Parameter Name: Value" or just "Parameter Name"
         juce::String immediateText = componentName;
@@ -123,7 +124,7 @@ public:
         // Announce immediately, or as soon as the rate limit allows: the control
         // the pointer settles on is the one to name.
         nameTimer.stopTimer();
-        const auto sinceLast = juce::Time::currentTimeMillis() - lastAnnouncementTime;
+        const auto sinceLast = spatcore::rt::steadyMs() - lastAnnouncementTime;
         if (canAnnounce() || sinceLast < 0)
             doAnnouncement(immediateText, juce::AccessibilityHandler::AnnouncementPriority::medium);
         else
@@ -169,7 +170,7 @@ public:
         if (priority == juce::AccessibilityHandler::AnnouncementPriority::high)
         {
             juce::AccessibilityHandler::postAnnouncement(text, priority);
-            lastAnnouncementTime = juce::Time::currentTimeMillis();
+            lastAnnouncementTime = spatcore::rt::steadyMs();
         }
         else
         {
@@ -218,7 +219,7 @@ public:
             {
                 juce::AccessibilityHandler::postAnnouncement(debouncedText,
                     juce::AccessibilityHandler::AnnouncementPriority::medium);
-                lastAnnouncementTime = juce::Time::currentTimeMillis();
+                lastAnnouncementTime = spatcore::rt::steadyMs();
                 debouncedText.clear();
             }
         };
@@ -367,7 +368,7 @@ private:
 
     bool canAnnounce() const
     {
-        auto now = juce::Time::currentTimeMillis();
+        auto now = spatcore::rt::steadyMs();
         return (now - lastAnnouncementTime) >= minAnnouncementIntervalMs;
     }
 
@@ -381,7 +382,7 @@ private:
             return;
 
         juce::AccessibilityHandler::postAnnouncement(text, priority);
-        lastAnnouncementTime = juce::Time::currentTimeMillis();
+        lastAnnouncementTime = spatcore::rt::steadyMs();
     }
 
     juce::File getSettingsFile() const

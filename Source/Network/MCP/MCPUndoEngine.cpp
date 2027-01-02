@@ -882,6 +882,7 @@ UndoResult MCPUndoEngine::undoLast()
             rec.undoable = false;       // for good: the next undo steps over it
         undoRing.push (std::move (rec));
         restoreSkipped();
+        staleness.steppedOver = steppedOver;
         return staleness;
     }
 
@@ -892,6 +893,7 @@ UndoResult MCPUndoEngine::undoLast()
         // silently lose the entry.
         undoRing.push (rec);
         restoreSkipped();
+        outcome.steppedOver = steppedOver;
         return outcome;
     }
 

@@ -704,6 +704,9 @@
       "nothing": "{device} is gone, and no other output is open. The sound comes back with it.",
       "playingOn": "{device} is gone. The show plays on {substitute} until it is back.",
       "playOn": "Play on here",
+      "input": "The input {device} is gone, and {output} is silent until it is back.",
+      "withoutInput": "The input {device} is gone. The show plays on {output} without it until it is back.",
+      "goOnWithoutInput": "Go on without input",
       "back": "{device} is back.",
       "startWaits": "Processing is on, but no audio device is open. It starts when one opens."
     },
@@ -2934,6 +2937,7 @@
       "noShowAt": "No show is opened: there is none at {path}",
       "noLastShow": "No show is opened: there is no last show to open.",
       "listsDiffer": "system.xml and {file} list different channels ({channels}). The show has them all: check their hardware patch, then store the complete config.",
+      "listsDifferNoPatch": "system.xml and {file} list different channels ({channels}). The show has them all: check them, then store the complete config.",
       "notOpened": "(not opened)"
     },
     "dialogs": {
@@ -3773,7 +3777,10 @@
       "noPeer": "The backup computer needs the address of the main computer.",
       "peerStalled": "The other computer is there but acts on nothing.",
       "differs": "The two computers do not hold the same show: {what}",
-      "cannotListen": "Another program holds the link's TCP port: the backup computer cannot reach this one. Choose another port on both."
+      "cannotListen": "Another program holds the link's TCP port: the backup computer cannot reach this one. Choose another port on both.",
+      "peerDeviceGone": "The other computer makes no sound: its audio interface ({device}) is gone.",
+      "peerSwitchedOff": "Processing was switched off on the other computer: it would take over in silence.",
+      "peerNoSound": "The other computer makes no sound: its processing does not run."
     },
     "help": {
       "role": "This computer's part in a pair of processors. The main computer sends; the backup computer follows it and takes over when it falls silent. Kept on this computer, never in the show.",

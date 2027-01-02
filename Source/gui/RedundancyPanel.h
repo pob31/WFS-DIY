@@ -78,6 +78,10 @@ namespace PairText
             case Pair::Alarm::noPeerAddress:  return LOC ("redundancy.alarm.noPeer");
             case Pair::Alarm::peerStalled:    return LOC ("redundancy.alarm.peerStalled");
             case Pair::Alarm::cannotListen:   return LOC ("redundancy.alarm.cannotListen");
+            case Pair::Alarm::peerSilent:     return LOC (status.peerSilence == Pair::PeerSilence::deviceGone  ? "redundancy.alarm.peerDeviceGone"
+                                                        : status.peerSilence == Pair::PeerSilence::switchedOff ? "redundancy.alarm.peerSwitchedOff"
+                                                                                                               : "redundancy.alarm.peerNoSound")
+                                                         .replace ("{device}", status.peerSilentDevice);
             case Pair::Alarm::differs:        return LOC ("redundancy.alarm.differs").replace ("{what}", status.whatDiffers());
             case Pair::Alarm::none:           break;
         }

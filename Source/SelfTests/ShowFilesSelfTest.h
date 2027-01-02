@@ -291,6 +291,74 @@ inline void run (const Check& check, const juce::File& scratch)
                    && to.getChildFile ("samples/bell.wav").loadFileAsString() == "bell",
                "SF10: they are copied over, and one deleted meanwhile does not come back");
     }
+
+    // SF11: the reverbs, which have a count and no list of numbers
+    {
+        const auto folder = newFolder();
+        const auto reverbsOf = [] (const Session& s) { return s.state.getNumReverbChannels(); };
+        Session a (folder);
+        setUp (a);
+        a.state.setNumReverbChannels (3);
+        check (a.files.saveCompleteConfig(), "SF11: (set-up) stored with 3 reverbs");
+
+        // One less, then one more, and the system config auto-saved as at quit
+        for (const int count : { 1, 5 })
+        {
+            a.state.setNumReverbChannels (count);
+            check (a.files.autoSaveSystemConfig() == WFSFileManager::AutoSave::saved && a.files.didLastStoreKeepFileLists(),
+                   "SF11: " + juce::String (count) + " reverbs now: the auto-save keeps the count of reverbs.xml");
+            Session b (folder);
+            check (b.files.loadCompleteConfig() && reverbsOf (b) == 3 && b.files.getLoadNotes().isEmpty(),
+                   "SF11: the show opens with the 3 that were stored, and nothing to say (" + juce::String (reverbsOf (b)) + ")");
+        }
+
+        a.state.setNumReverbChannels (1);
+        check (a.files.saveReverbConfig(), "SF11: (set-up) Store Reverb Config with 1");
+        Session c (folder);
+        check (c.files.loadCompleteConfig() && reverbsOf (c) == 1 && c.files.getLoadNotes().isEmpty(), "SF11: the show opens with that one");
+
+        // A folder from a version that let the two disagree
+        a.state.setNumReverbChannels (3);
+        check (a.files.saveCompleteConfig(), "SF11: (set-up) 3 again");
+        const auto reverbsFile = a.files.getReverbConfigFile().loadFileAsString();
+        a.state.setNumReverbChannels (1);
+        check (a.files.saveCompleteConfig(), "SF11: (set-up) stored with 1");
+        a.files.getReverbConfigFile().replaceWithText (reverbsFile);
+        Session d (folder);
+        check (d.files.loadCompleteConfig() && reverbsOf (d) == 3 && d.files.getLoadNotes().contains ("2 3"),
+               "SF11: one whose files disagree opens with all of them, and says which came back: " + d.files.getLoadNotes());
+
+        // None stored, as in a new show; and no file at all, as in an old one
+        a.state.setNumReverbChannels (0);
+        check (a.files.saveCompleteConfig(), "SF11: (set-up) stored without reverbs");
+        a.state.setNumReverbChannels (2);
+        check (a.files.autoSaveSystemConfig() == WFSFileManager::AutoSave::saved, "SF11: (set-up) 2 added and not stored");
+        Session e (folder);
+        check (e.files.loadCompleteConfig() && reverbsOf (e) == 0 && e.files.getLoadNotes().isEmpty(), "SF11: a show stored without reverbs opens without");
+        a.files.getReverbConfigFile().deleteFile();
+        Session f (folder);
+        f.files.loadCompleteConfig();
+        check (f.files.getLoadNotes().isEmpty(), "SF11: a show without a reverbs.xml says nothing of its list");
+    }
+
+    // SF12: a store while "load this backup?" is on the screen
+    {
+        Session a (newFolder());
+        setUp (a);
+        check (a.files.saveCompleteConfig() && a.files.saveCompleteConfig(), "SF12: (set-up) stored twice");
+        const auto before = a.files.getCompleteBackups();
+        if (before.isEmpty())
+            check (false, "SF12: there is a backup");
+        else
+        {
+            const auto asked = before[0].system;
+            check (a.files.indexOfCompleteBackup (asked) == 0, "SF12: it asks about the newest set");
+            juce::Thread::sleep (1100);         // the sets are told apart by the second
+            check (a.files.saveCompleteConfig() && a.files.indexOfCompleteBackup (asked) == 1, "SF12: stored meanwhile, the one it asked about is found in its new place");
+            check (a.files.indexOfCompleteBackup (asked.getSiblingFile ("gone.xml")) == -1 && ! a.files.loadCompleteConfigBackup (-1),
+                   "SF12: and one that is not there any more loads nothing");
+        }
+    }
 }
 
 } // namespace ShowFilesSelfTest
