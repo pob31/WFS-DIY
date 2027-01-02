@@ -31,7 +31,7 @@ Most of what follows comes from two audits of 2027-01-02: of the fixes of beta79
 - An assistant's undo that is refused names the newer changes it went past.
 
 ### Head tracker firmware 0.3 (head units and dongle, to be flashed by hand)
-- **Flash the dongle and every head unit together:** 0.3 and older versions do not hear each other.
+- **Flash the dongle and every head unit together:** 0.3 and older versions do not hear each other. `docs/FLASHING.md` in github.com/pob31/headtracker_v1 says how, also for new boards; no programming tools are needed.
 - A unit that is worn drops out far less: it sends with full power and at a rate that is still received when the signal is weak. On a turning head, 0.7 % of the samples were lost instead of 6.2 %.
 - Two head units at a time no longer silence each other for several samples in a row. They still overlap, one sample at a time.
 - Wear the unit flat on the headband with the antenna end, opposite the USB plug, in free air. Put the dongle in view of the head, and not on the lid of a laptop.

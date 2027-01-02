@@ -122,7 +122,7 @@ Boost Software License 1.0.
 ## headtracker_v1 (host client library)
 
 - **Website**: https://github.com/pob31/headtracker_v1
-- **License**: GPLv3
+- **License**: GPLv3; the protocol code it shares with the firmware (`firmware/`): MIT
 - **Copyright**: (c) Pierre-Olivier Boulant
 
 First-party sibling project, vendored as the submodule
