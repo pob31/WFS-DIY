@@ -1,6 +1,6 @@
 # Proofreading checklist — Italian (Italiano)
 
-Locale: `it`  |  Total keys: 1291  |  Source: `Resources/lang/en.json` vs `Resources/lang/it.json`
+Locale: `it`  |  Total keys: 1308  |  Source: `Resources/lang/en.json` vs `Resources/lang/it.json`
 
 ## How to use this file
 
@@ -4577,6 +4577,11 @@ Walk through each section. For every entry:
   - IT: Salvare la configurazione delle uscite su file (con backup).
   - [ ] OK    Fix: 
 
+- **`systemImport`**
+  - EN: Open the speaker system of a d&b ArrayCalc project or a Holophonix preset, rearrange it and write it to the outputs.
+  - IT: Aprire il sistema di altoparlanti di un progetto d&b ArrayCalc o di un preset Holophonix, riorganizzarlo e scriverlo nelle uscite.
+  - [ ] OK    Fix: 
+
 - **`vParallax`**
   - EN: Vertical Distance from Speaker to 'Targeted' Listener. Positive when the Speaker is Below the head of the Listener. (changes may affect the rest of the array)
   - IT: Distanza verticale dall'altoparlante all'ascoltatore « mirato ». Positivo quando l'altoparlante è sotto la testa dell'ascoltatore. (le modifiche possono influenzare il resto dell'array)
@@ -6572,6 +6577,92 @@ Walk through each section. For every entry:
 - **`title`**
   - EN: Arrange Outputs
   - IT: Organizza uscite
+  - [ ] OK    Fix: 
+
+## `systemImport`
+
+- **`hint`**
+  - EN: Each group becomes an output array, and each row in it one output. Untick what you do not need, drag rows to another place or group, double-click a name to change it.
+  - IT: Ogni gruppo diventa un array di uscite e ogni sua riga un'uscita. Deselezionare ciò che non serve, trascinare le righe in un altro posto o gruppo, fare doppio clic su un nome per cambiarlo.
+  - [ ] OK    Fix: 
+
+- **`noFile`**
+  - EN: No file is open.
+  - IT: Nessun file aperto.
+  - [ ] OK    Fix: 
+
+- **`windowTitle`**
+  - EN: Import a Speaker System
+  - IT: Importa un sistema di altoparlanti
+  - [ ] OK    Fix: 
+
+## `systemImport.problems`
+
+- **`cannotRead`**
+  - EN: {file} could not be read.
+  - IT: Impossibile leggere {file}.
+  - [ ] OK    Fix: 
+
+- **`damaged`**
+  - EN: {file} is damaged or not complete.
+  - IT: {file} è danneggiato o incompleto.
+  - [ ] OK    Fix: 
+
+- **`noSpeakers`**
+  - EN: There are no speakers in {file}.
+  - IT: Non ci sono altoparlanti in {file}.
+  - [ ] OK    Fix: 
+
+- **`notRecognised`**
+  - EN: {file} is not a file of a system that can be imported. d&b ArrayCalc projects (.dbpr) and Holophonix presets (.hol) can.
+  - IT: {file} non è un file di un sistema che si può importare. Si possono importare i progetti d&b ArrayCalc (.dbpr) e i preset Holophonix (.hol).
+  - [ ] OK    Fix: 
+
+## `systemImport.status`
+
+- **`added`**
+  - EN: {count} outputs will be added.
+  - IT: Saranno aggiunte {count} uscite.
+  - [ ] OK    Fix: 
+
+- **`formats`**
+  - EN: Opens d&b ArrayCalc projects (.dbpr) and Holophonix presets (.hol).
+  - IT: Apre progetti d&b ArrayCalc (.dbpr) e preset Holophonix (.hol).
+  - [ ] OK    Fix: 
+
+- **`notFed`**
+  - EN: {count} are unticked because the DS100 does not feed them.
+  - IT: {count} sono deselezionati perché il DS100 non li alimenta.
+  - [ ] OK    Fix: 
+
+- **`nothing`**
+  - EN: Nothing is ticked.
+  - IT: Non è selezionato nulla.
+  - [ ] OK    Fix: 
+
+- **`range`**
+  - EN: {count} speakers, for outputs {first} to {last}: name, array, position, orientation and pitch will be replaced.
+  - IT: {count} altoparlanti, per le uscite da {first} a {last}: nome, array, posizione, orientamento e inclinazione saranno sostituiti.
+  - [ ] OK    Fix: 
+
+- **`stopFirst`**
+  - EN: {count} more outputs are needed: stop the processing first.
+  - IT: Mancano {count} uscite: fermare prima l'elaborazione.
+  - [ ] OK    Fix: 
+
+- **`tooFar`**
+  - EN: {count} are more than {limit} m from the origin and will be held at that limit.
+  - IT: {count} sono a più di {limit} m dall'origine e saranno tenuti a quel limite.
+  - [ ] OK    Fix: 
+
+- **`tooMany`**
+  - EN: There can be no more than {most} outputs.
+  - IT: Non ci possono essere più di {most} uscite.
+  - [ ] OK    Fix: 
+
+- **`written`**
+  - EN: {count} outputs written. Undo on the Outputs tab takes them back.
+  - IT: {count} uscite scritte. Annulla, nella scheda Outputs, le ripristina.
   - [ ] OK    Fix: 
 
 ## `updateBanner`

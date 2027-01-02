@@ -1,6 +1,6 @@
 # Proofreading checklist — Korean (한국어)
 
-Locale: `ko`  |  Total keys: 1291  |  Source: `Resources/lang/en.json` vs `Resources/lang/ko.json`
+Locale: `ko`  |  Total keys: 1308  |  Source: `Resources/lang/en.json` vs `Resources/lang/ko.json`
 
 ## How to use this file
 
@@ -4577,6 +4577,11 @@ Walk through each section. For every entry:
   - KO: 출력 설정을 파일로 저장합니다 (백업 포함).
   - [ ] OK    Fix: 
 
+- **`systemImport`**
+  - EN: Open the speaker system of a d&b ArrayCalc project or a Holophonix preset, rearrange it and write it to the outputs.
+  - KO: d&b ArrayCalc 프로젝트 또는 Holophonix 프리셋의 스피커 시스템을 열고 정리하여 출력에 기록합니다.
+  - [ ] OK    Fix: 
+
 - **`vParallax`**
   - EN: Vertical Distance from Speaker to 'Targeted' Listener. Positive when the Speaker is Below the head of the Listener. (changes may affect the rest of the array)
   - KO: 스피커에서 '대상' 청취자까지의 수직 거리. 스피커가 청취자의 머리 아래에 있을 때 양수. (변경 사항이 어레이의 나머지에 영향을 줄 수 있습니다)
@@ -6572,6 +6577,92 @@ Walk through each section. For every entry:
 - **`title`**
   - EN: Arrange Outputs
   - KO: 출력 정렬
+  - [ ] OK    Fix: 
+
+## `systemImport`
+
+- **`hint`**
+  - EN: Each group becomes an output array, and each row in it one output. Untick what you do not need, drag rows to another place or group, double-click a name to change it.
+  - KO: 각 그룹은 출력 어레이가 되고 그 안의 각 행은 하나의 출력이 됩니다. 필요 없는 것은 선택을 해제하고, 행을 다른 위치나 그룹으로 끌고, 이름은 두 번 클릭하여 바꿉니다.
+  - [ ] OK    Fix: 
+
+- **`noFile`**
+  - EN: No file is open.
+  - KO: 열린 파일이 없습니다.
+  - [ ] OK    Fix: 
+
+- **`windowTitle`**
+  - EN: Import a Speaker System
+  - KO: 스피커 시스템 가져오기
+  - [ ] OK    Fix: 
+
+## `systemImport.problems`
+
+- **`cannotRead`**
+  - EN: {file} could not be read.
+  - KO: {file}을(를) 읽을 수 없습니다.
+  - [ ] OK    Fix: 
+
+- **`damaged`**
+  - EN: {file} is damaged or not complete.
+  - KO: {file}이(가) 손상되었거나 완전하지 않습니다.
+  - [ ] OK    Fix: 
+
+- **`noSpeakers`**
+  - EN: There are no speakers in {file}.
+  - KO: {file}에 스피커가 없습니다.
+  - [ ] OK    Fix: 
+
+- **`notRecognised`**
+  - EN: {file} is not a file of a system that can be imported. d&b ArrayCalc projects (.dbpr) and Holophonix presets (.hol) can.
+  - KO: {file}은(는) 가져올 수 있는 시스템의 파일이 아닙니다. d&b ArrayCalc 프로젝트(.dbpr)와 Holophonix 프리셋(.hol)을 가져올 수 있습니다.
+  - [ ] OK    Fix: 
+
+## `systemImport.status`
+
+- **`added`**
+  - EN: {count} outputs will be added.
+  - KO: 출력 {count}개가 추가됩니다.
+  - [ ] OK    Fix: 
+
+- **`formats`**
+  - EN: Opens d&b ArrayCalc projects (.dbpr) and Holophonix presets (.hol).
+  - KO: d&b ArrayCalc 프로젝트(.dbpr)와 Holophonix 프리셋(.hol)을 엽니다.
+  - [ ] OK    Fix: 
+
+- **`notFed`**
+  - EN: {count} are unticked because the DS100 does not feed them.
+  - KO: {count}개는 DS100이 신호를 보내지 않아 선택이 해제되어 있습니다.
+  - [ ] OK    Fix: 
+
+- **`nothing`**
+  - EN: Nothing is ticked.
+  - KO: 선택된 것이 없습니다.
+  - [ ] OK    Fix: 
+
+- **`range`**
+  - EN: {count} speakers, for outputs {first} to {last}: name, array, position, orientation and pitch will be replaced.
+  - KO: 스피커 {count}개, 출력 {first}~{last}: 이름, 어레이, 위치, 방향, 피치가 바뀝니다.
+  - [ ] OK    Fix: 
+
+- **`stopFirst`**
+  - EN: {count} more outputs are needed: stop the processing first.
+  - KO: 출력이 {count}개 더 필요합니다. 먼저 처리를 중지하세요.
+  - [ ] OK    Fix: 
+
+- **`tooFar`**
+  - EN: {count} are more than {limit} m from the origin and will be held at that limit.
+  - KO: {count}개는 원점에서 {limit} m보다 멀어 그 한계에 놓입니다.
+  - [ ] OK    Fix: 
+
+- **`tooMany`**
+  - EN: There can be no more than {most} outputs.
+  - KO: 출력은 {most}개를 넘을 수 없습니다.
+  - [ ] OK    Fix: 
+
+- **`written`**
+  - EN: {count} outputs written. Undo on the Outputs tab takes them back.
+  - KO: 출력 {count}개를 기록했습니다. Outputs 탭의 실행 취소로 되돌릴 수 있습니다.
   - [ ] OK    Fix: 
 
 ## `updateBanner`

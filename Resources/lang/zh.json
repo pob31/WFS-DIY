@@ -559,6 +559,7 @@
       "pitch": "用于确定哪些对象被放大的输出通道垂直朝向。（更改可能影响阵列的其余部分）",
       "hfDamping": "根据对象到输出的距离产生的高频损失。（更改可能影响阵列的其余部分）",
       "wizardOfOutZ": "打开 Wizard of OutZ 以便捷地定位扬声器阵列。",
+      "systemImport": "打开 d&b ArrayCalc 工程或 Holophonix 预设中的扬声器系统，重新整理并写入输出。",
       "mapVisibility": "在地图上显示或隐藏选定的输出。",
       "outputOn": "在整场演出中关闭此输出，或重新打开。关闭后不向其发送信号，并在地图、平板和输入可视化中隐藏。它保留其编号、硬件输出、静音和阵列设置。",
       "arrayMute": "静音或取消静音此输出所属阵列的所有扬声器。仅在本次会话有效：不随项目保存，加载项目时会被清除。Single输出不可用。",
@@ -1585,5 +1586,27 @@
     "noDongle": "未连接接收器。",
     "noUnits": "没有收到任何头戴单元的信号。固件不同的头戴单元可能收不到：请重新设置。",
     "unitsHeard": "收到信号的头戴单元：{units}"
+  },
+  "systemImport": {
+    "windowTitle": "导入扬声器系统",
+    "noFile": "未打开文件。",
+    "hint": "每个组成为一个输出阵列，其中每一行成为一个输出。取消勾选不需要的内容，将行拖到其他位置或组，双击名称可修改。",
+    "status": {
+      "formats": "可打开 d&b ArrayCalc 工程 (.dbpr) 和 Holophonix 预设 (.hol)。",
+      "range": "{count} 只扬声器，对应输出 {first} 至 {last}：名称、阵列、位置、朝向和俯仰角将被替换。",
+      "added": "将添加 {count} 个输出。",
+      "stopFirst": "还需要 {count} 个输出：请先停止处理。",
+      "tooMany": "输出不能超过 {most} 个。",
+      "tooFar": "{count} 只距原点超过 {limit} m，将停在该界限处。",
+      "notFed": "{count} 只未勾选，因为 DS100 没有向它们送信号。",
+      "nothing": "没有勾选任何内容。",
+      "written": "已写入 {count} 个输出。可在 Outputs 选项卡中撤销。"
+    },
+    "problems": {
+      "cannotRead": "无法读取 {file}。",
+      "notRecognised": "{file} 不是可导入系统的文件。可以导入 d&b ArrayCalc 工程 (.dbpr) 和 Holophonix 预设 (.hol)。",
+      "damaged": "{file} 已损坏或不完整。",
+      "noSpeakers": "{file} 中没有扬声器。"
+    }
   }
 }

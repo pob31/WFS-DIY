@@ -192,6 +192,7 @@
     <ClCompile Include="..\..\Source\gui\PatchMatrixShim.cpp"/>
     <ClCompile Include="..\..\spatcore\ui\patch\PatchMatrixComponent.cpp"/>
     <ClCompile Include="..\..\Source\gui\AudioPatchTab.cpp"/>
+    <ClCompile Include="..\..\Source\Helpers\SystemImport\ArrayCalcReader.cpp"/>
     <ClCompile Include="..\..\Source\Helpers\ArrayGeometryCalculator.cpp"/>
     <ClCompile Include="..\..\Source\Localization\LocalizationManager.cpp"/>
     <ClCompile Include="..\..\Source\Network\OSCConnection.cpp"/>
@@ -236,6 +237,7 @@
     <ClCompile Include="..\..\ThirdParty\headtracker\host\libheadtracker\src\transport.cpp"/>
     <ClCompile Include="..\..\ThirdParty\headtracker\host\libheadtracker\src\client.cpp"/>
     <ClCompile Include="..\..\ThirdParty\headtracker\host\libheadtracker\src\stabilizer.cpp"/>
+    <ClCompile Include="..\..\ThirdParty\sqlite\wfs_sqlite3.c"/>
     <ClCompile Include="..\..\ThirdParty\libmysofa\src\hrtf\reader.c"/>
     <ClCompile Include="..\..\ThirdParty\libmysofa\src\hrtf\check.c"/>
     <ClCompile Include="..\..\ThirdParty\libmysofa\src\hrtf\spherical.c"/>
@@ -4410,6 +4412,11 @@
     <ClInclude Include="..\..\spatcore\ui\patch\PatchMatrixConfig.h"/>
     <ClInclude Include="..\..\spatcore\ui\patch\PatchMatrixComponent.h"/>
     <ClInclude Include="..\..\Source\gui\AudioPatchTab.h"/>
+    <ClInclude Include="..\..\Source\Helpers\SystemImport\ImportedSystem.h"/>
+    <ClInclude Include="..\..\Source\Helpers\SystemImport\SystemImport.h"/>
+    <ClInclude Include="..\..\Source\Helpers\SystemImport\ImportWriter.h"/>
+    <ClInclude Include="..\..\Source\Helpers\SystemImport\HolophonixReader.h"/>
+    <ClInclude Include="..\..\Source\Helpers\SystemImport\ArrayCalcReader.h"/>
     <ClInclude Include="..\..\Source\Helpers\ArrayGeometryCalculator.h"/>
     <ClInclude Include="..\..\spatcore\dsp\NumericGuards.h"/>
     <ClInclude Include="..\..\Source\Accessibility\TTSManager.h"/>
@@ -4469,6 +4476,7 @@
     <ClInclude Include="..\..\Source\Network\MCP\tools\StateInspectionTools.h"/>
     <ClInclude Include="..\..\Source\Network\MCP\tools\StateDeltaTool.h"/>
     <ClInclude Include="..\..\Source\Network\MCP\tools\ChannelLifecycleTools.h"/>
+    <ClInclude Include="..\..\Source\Network\MCP\tools\ReverbAutoLayoutTool.h"/>
     <ClInclude Include="..\..\Source\Network\MCP\tools\ClusterTransformTools.h"/>
     <ClInclude Include="..\..\Source\Network\MCP\tools\GradientShapeTools.h"/>
     <ClInclude Include="..\..\Source\Network\MCP\tools\StageTools.h"/>
@@ -4481,7 +4489,6 @@
     <ClInclude Include="..\..\Source\Network\MCP\tools\EffectSendTools.h"/>
     <ClInclude Include="..\..\Source\Network\MCP\tools\EffectTools.h"/>
     <ClInclude Include="..\..\Source\Network\MCP\tools\MapShapeTools.h"/>
-    <ClInclude Include="..\..\Source\Network\MCP\tools\ReverbAutoLayoutTool.h"/>
     <ClInclude Include="..\..\spatcore\controllers\ControllerEvent.h"/>
     <ClInclude Include="..\..\spatcore\controllers\ControllerDevice.h"/>
     <ClInclude Include="..\..\spatcore\controllers\spacemouse\SpaceMouseDevice.h"/>
@@ -4520,6 +4527,7 @@
     <ClInclude Include="..\..\ThirdParty\headtracker\host\libheadtracker\include\headtracker\transport.hpp"/>
     <ClInclude Include="..\..\ThirdParty\headtracker\host\libheadtracker\include\headtracker\client.hpp"/>
     <ClInclude Include="..\..\ThirdParty\headtracker\host\libheadtracker\include\headtracker\stabilizer.hpp"/>
+    <ClInclude Include="..\..\ThirdParty\sqlite\sqlite3.h"/>
     <ClInclude Include="..\..\ThirdParty\libmysofa\src\hrtf\mysofa.h"/>
     <ClInclude Include="..\..\Source\MainComponent.h"/>
     <ClInclude Include="..\..\Source\WfsParameters.h"/>

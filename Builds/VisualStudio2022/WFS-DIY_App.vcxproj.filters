@@ -62,6 +62,9 @@
     <Filter Include="WFS-DIY\Source\headtracker">
       <UniqueIdentifier>{FFFED7A9-EBA3-116D-AF43-7AC9428FBAA0}</UniqueIdentifier>
     </Filter>
+    <Filter Include="WFS-DIY\Source\sqlite">
+      <UniqueIdentifier>{6325DF6F-DD60-3ED3-0661-EB243287E0FB}</UniqueIdentifier>
+    </Filter>
     <Filter Include="WFS-DIY\Source\libmysofa">
       <UniqueIdentifier>{1419E34F-BCDD-0F2F-7173-FA6DE3135C2D}</UniqueIdentifier>
     </Filter>
@@ -1093,6 +1096,9 @@
     <ClCompile Include="..\..\Source\gui\AudioPatchTab.cpp">
       <Filter>WFS-DIY\Source\gui</Filter>
     </ClCompile>
+    <ClCompile Include="..\..\Source\Helpers\SystemImport\ArrayCalcReader.cpp">
+      <Filter>WFS-DIY\Source\Helpers</Filter>
+    </ClCompile>
     <ClCompile Include="..\..\Source\Helpers\ArrayGeometryCalculator.cpp">
       <Filter>WFS-DIY\Source\Helpers</Filter>
     </ClCompile>
@@ -1227,6 +1233,9 @@
     </ClCompile>
     <ClCompile Include="..\..\ThirdParty\headtracker\host\libheadtracker\src\stabilizer.cpp">
       <Filter>WFS-DIY\Source\headtracker</Filter>
+    </ClCompile>
+    <ClCompile Include="..\..\ThirdParty\sqlite\wfs_sqlite3.c">
+      <Filter>WFS-DIY\Source\sqlite</Filter>
     </ClCompile>
     <ClCompile Include="..\..\ThirdParty\libmysofa\src\hrtf\reader.c">
       <Filter>WFS-DIY\Source\libmysofa</Filter>
@@ -5847,6 +5856,21 @@
     <ClInclude Include="..\..\Source\gui\AudioPatchTab.h">
       <Filter>WFS-DIY\Source\gui</Filter>
     </ClInclude>
+    <ClInclude Include="..\..\Source\Helpers\SystemImport\ImportedSystem.h">
+      <Filter>WFS-DIY\Source\Helpers</Filter>
+    </ClInclude>
+    <ClInclude Include="..\..\Source\Helpers\SystemImport\SystemImport.h">
+      <Filter>WFS-DIY\Source\Helpers</Filter>
+    </ClInclude>
+    <ClInclude Include="..\..\Source\Helpers\SystemImport\ImportWriter.h">
+      <Filter>WFS-DIY\Source\Helpers</Filter>
+    </ClInclude>
+    <ClInclude Include="..\..\Source\Helpers\SystemImport\HolophonixReader.h">
+      <Filter>WFS-DIY\Source\Helpers</Filter>
+    </ClInclude>
+    <ClInclude Include="..\..\Source\Helpers\SystemImport\ArrayCalcReader.h">
+      <Filter>WFS-DIY\Source\Helpers</Filter>
+    </ClInclude>
     <ClInclude Include="..\..\Source\Helpers\ArrayGeometryCalculator.h">
       <Filter>WFS-DIY\Source\Helpers</Filter>
     </ClInclude>
@@ -6024,6 +6048,9 @@
     <ClInclude Include="..\..\Source\Network\MCP\tools\ChannelLifecycleTools.h">
       <Filter>WFS-DIY\Source\Network\MCP\tools</Filter>
     </ClInclude>
+    <ClInclude Include="..\..\Source\Network\MCP\tools\ReverbAutoLayoutTool.h">
+      <Filter>WFS-DIY\Source\Network\MCP\tools</Filter>
+    </ClInclude>
     <ClInclude Include="..\..\Source\Network\MCP\tools\ClusterTransformTools.h">
       <Filter>WFS-DIY\Source\Network\MCP\tools</Filter>
     </ClInclude>
@@ -6058,9 +6085,6 @@
       <Filter>WFS-DIY\Source\Network\MCP\tools</Filter>
     </ClInclude>
     <ClInclude Include="..\..\Source\Network\MCP\tools\MapShapeTools.h">
-      <Filter>WFS-DIY\Source\Network\MCP\tools</Filter>
-    </ClInclude>
-    <ClInclude Include="..\..\Source\Network\MCP\tools\ReverbAutoLayoutTool.h">
       <Filter>WFS-DIY\Source\Network\MCP\tools</Filter>
     </ClInclude>
     <ClInclude Include="..\..\spatcore\controllers\ControllerEvent.h">
@@ -6176,6 +6200,9 @@
     </ClInclude>
     <ClInclude Include="..\..\ThirdParty\headtracker\host\libheadtracker\include\headtracker\stabilizer.hpp">
       <Filter>WFS-DIY\Source\headtracker</Filter>
+    </ClInclude>
+    <ClInclude Include="..\..\ThirdParty\sqlite\sqlite3.h">
+      <Filter>WFS-DIY\Source\sqlite</Filter>
     </ClInclude>
     <ClInclude Include="..\..\ThirdParty\libmysofa\src\hrtf\mysofa.h">
       <Filter>WFS-DIY\Source\libmysofa</Filter>

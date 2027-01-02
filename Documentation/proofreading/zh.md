@@ -1,6 +1,6 @@
 # Proofreading checklist — Chinese (中文)
 
-Locale: `zh`  |  Total keys: 1291  |  Source: `Resources/lang/en.json` vs `Resources/lang/zh.json`
+Locale: `zh`  |  Total keys: 1308  |  Source: `Resources/lang/en.json` vs `Resources/lang/zh.json`
 
 ## How to use this file
 
@@ -4577,6 +4577,11 @@ Walk through each section. For every entry:
   - ZH: 将输出配置存储到文件（含备份）。
   - [ ] OK    Fix: 
 
+- **`systemImport`**
+  - EN: Open the speaker system of a d&b ArrayCalc project or a Holophonix preset, rearrange it and write it to the outputs.
+  - ZH: 打开 d&b ArrayCalc 工程或 Holophonix 预设中的扬声器系统，重新整理并写入输出。
+  - [ ] OK    Fix: 
+
 - **`vParallax`**
   - EN: Vertical Distance from Speaker to 'Targeted' Listener. Positive when the Speaker is Below the head of the Listener. (changes may affect the rest of the array)
   - ZH: 扬声器到“目标”听众的垂直距离。当扬声器位于听众头部下方时为正值。（更改可能影响阵列的其余部分）
@@ -6572,6 +6577,92 @@ Walk through each section. For every entry:
 - **`title`**
   - EN: Arrange Outputs
   - ZH: 排列输出
+  - [ ] OK    Fix: 
+
+## `systemImport`
+
+- **`hint`**
+  - EN: Each group becomes an output array, and each row in it one output. Untick what you do not need, drag rows to another place or group, double-click a name to change it.
+  - ZH: 每个组成为一个输出阵列，其中每一行成为一个输出。取消勾选不需要的内容，将行拖到其他位置或组，双击名称可修改。
+  - [ ] OK    Fix: 
+
+- **`noFile`**
+  - EN: No file is open.
+  - ZH: 未打开文件。
+  - [ ] OK    Fix: 
+
+- **`windowTitle`**
+  - EN: Import a Speaker System
+  - ZH: 导入扬声器系统
+  - [ ] OK    Fix: 
+
+## `systemImport.problems`
+
+- **`cannotRead`**
+  - EN: {file} could not be read.
+  - ZH: 无法读取 {file}。
+  - [ ] OK    Fix: 
+
+- **`damaged`**
+  - EN: {file} is damaged or not complete.
+  - ZH: {file} 已损坏或不完整。
+  - [ ] OK    Fix: 
+
+- **`noSpeakers`**
+  - EN: There are no speakers in {file}.
+  - ZH: {file} 中没有扬声器。
+  - [ ] OK    Fix: 
+
+- **`notRecognised`**
+  - EN: {file} is not a file of a system that can be imported. d&b ArrayCalc projects (.dbpr) and Holophonix presets (.hol) can.
+  - ZH: {file} 不是可导入系统的文件。可以导入 d&b ArrayCalc 工程 (.dbpr) 和 Holophonix 预设 (.hol)。
+  - [ ] OK    Fix: 
+
+## `systemImport.status`
+
+- **`added`**
+  - EN: {count} outputs will be added.
+  - ZH: 将添加 {count} 个输出。
+  - [ ] OK    Fix: 
+
+- **`formats`**
+  - EN: Opens d&b ArrayCalc projects (.dbpr) and Holophonix presets (.hol).
+  - ZH: 可打开 d&b ArrayCalc 工程 (.dbpr) 和 Holophonix 预设 (.hol)。
+  - [ ] OK    Fix: 
+
+- **`notFed`**
+  - EN: {count} are unticked because the DS100 does not feed them.
+  - ZH: {count} 只未勾选，因为 DS100 没有向它们送信号。
+  - [ ] OK    Fix: 
+
+- **`nothing`**
+  - EN: Nothing is ticked.
+  - ZH: 没有勾选任何内容。
+  - [ ] OK    Fix: 
+
+- **`range`**
+  - EN: {count} speakers, for outputs {first} to {last}: name, array, position, orientation and pitch will be replaced.
+  - ZH: {count} 只扬声器，对应输出 {first} 至 {last}：名称、阵列、位置、朝向和俯仰角将被替换。
+  - [ ] OK    Fix: 
+
+- **`stopFirst`**
+  - EN: {count} more outputs are needed: stop the processing first.
+  - ZH: 还需要 {count} 个输出：请先停止处理。
+  - [ ] OK    Fix: 
+
+- **`tooFar`**
+  - EN: {count} are more than {limit} m from the origin and will be held at that limit.
+  - ZH: {count} 只距原点超过 {limit} m，将停在该界限处。
+  - [ ] OK    Fix: 
+
+- **`tooMany`**
+  - EN: There can be no more than {most} outputs.
+  - ZH: 输出不能超过 {most} 个。
+  - [ ] OK    Fix: 
+
+- **`written`**
+  - EN: {count} outputs written. Undo on the Outputs tab takes them back.
+  - ZH: 已写入 {count} 个输出。可在 Outputs 选项卡中撤销。
   - [ ] OK    Fix: 
 
 ## `updateBanner`

@@ -301,6 +301,16 @@ BSD-3-Clause license are met. THIS SOFTWARE IS PROVIDED BY THE AUTHOR
 
 ---
 
+## SQLite
+
+- **Website**: https://www.sqlite.org
+- **License**: Public domain (https://www.sqlite.org/copyright.html)
+
+The amalgamation is vendored unchanged at `ThirdParty/sqlite`. It reads d&b
+ArrayCalc projects for the import of speaker systems.
+
+---
+
 ## zlib (inflate subset)
 
 - **Website**: https://zlib.net

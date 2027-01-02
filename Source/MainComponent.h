@@ -1040,6 +1040,11 @@ private:
         head trackers, without one (HeadTrackerBoardsSelfTest). */
     void runHeadTrackerBoardsSelfTest();
 
+    /** Hidden diagnostic (WFS_TEST_SYSTEM_IMPORT=1, or the path of a file, which
+        is then listed too): speaker systems of other makers, read and rearranged
+        (SystemImportSelfTest), then written to the live outputs. */
+    void runSystemImportSelfTest (const juce::String& file);
+
     /** Hidden diagnostic (WFS_TEST_DEVICE_LOSS=1): the audio interface goes,
         refuses to open again, comes back, or stops asking for sound. With two
         interfaces that do not exist (FakeAudioDevices). */

@@ -86,6 +86,7 @@ OBJECTS_APP := \
   $(JUCE_OBJDIR)/PatchMatrixShim_1e35ae8f.o \
   $(JUCE_OBJDIR)/PatchMatrixComponent_3d54aeb.o \
   $(JUCE_OBJDIR)/AudioPatchTab_4fba5830.o \
+  $(JUCE_OBJDIR)/ArrayCalcReader_43cd4d29.o \
   $(JUCE_OBJDIR)/ArrayGeometryCalculator_9da01084.o \
   $(JUCE_OBJDIR)/LocalizationManager_cd7d45c7.o \
   $(JUCE_OBJDIR)/OSCConnection_e11ce5d.o \
@@ -130,6 +131,7 @@ OBJECTS_APP := \
   $(JUCE_OBJDIR)/transport_2b9c2497.o \
   $(JUCE_OBJDIR)/client_a7a5f467.o \
   $(JUCE_OBJDIR)/stabilizer_8e603b1f.o \
+  $(JUCE_OBJDIR)/wfs_sqlite3_f68cfaae.o \
   $(JUCE_OBJDIR)/reader_1d246e69.o \
   $(JUCE_OBJDIR)/check_f50bc26c.o \
   $(JUCE_OBJDIR)/spherical_7f9a4701.o \
@@ -301,6 +303,11 @@ $(JUCE_OBJDIR)/PatchMatrixComponent_3d54aeb.o: ../../spatcore/ui/patch/PatchMatr
 $(JUCE_OBJDIR)/AudioPatchTab_4fba5830.o: ../../Source/gui/AudioPatchTab.cpp
 	-$(V_AT)mkdir -p $(@D)
 	@echo "Compiling AudioPatchTab.cpp"
+	$(V_AT)$(CXX) $(JUCE_CXXFLAGS) $(JUCE_CPPFLAGS_APP) $(JUCE_CFLAGS_APP) -o "$@" -c "$<"
+
+$(JUCE_OBJDIR)/ArrayCalcReader_43cd4d29.o: ../../Source/Helpers/SystemImport/ArrayCalcReader.cpp
+	-$(V_AT)mkdir -p $(@D)
+	@echo "Compiling ArrayCalcReader.cpp"
 	$(V_AT)$(CXX) $(JUCE_CXXFLAGS) $(JUCE_CPPFLAGS_APP) $(JUCE_CFLAGS_APP) -o "$@" -c "$<"
 
 $(JUCE_OBJDIR)/ArrayGeometryCalculator_9da01084.o: ../../Source/Helpers/ArrayGeometryCalculator.cpp
@@ -522,6 +529,11 @@ $(JUCE_OBJDIR)/stabilizer_8e603b1f.o: ../../ThirdParty/headtracker/host/libheadt
 	-$(V_AT)mkdir -p $(@D)
 	@echo "Compiling stabilizer.cpp"
 	$(V_AT)$(CXX) $(JUCE_CXXFLAGS) $(JUCE_CPPFLAGS_APP) $(JUCE_CFLAGS_APP) -o "$@" -c "$<"
+
+$(JUCE_OBJDIR)/wfs_sqlite3_f68cfaae.o: ../../ThirdParty/sqlite/wfs_sqlite3.c
+	-$(V_AT)mkdir -p $(@D)
+	@echo "Compiling wfs_sqlite3.c"
+	$(V_AT)$(CC) $(JUCE_CFLAGS) $(JUCE_CPPFLAGS_APP) $(JUCE_CFLAGS_APP) -o "$@" -c "$<"
 
 $(JUCE_OBJDIR)/reader_1d246e69.o: ../../ThirdParty/libmysofa/src/hrtf/reader.c
 	-$(V_AT)mkdir -p $(@D)

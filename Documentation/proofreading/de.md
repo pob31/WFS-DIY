@@ -1,6 +1,6 @@
 # Proofreading checklist — German (Deutsch)
 
-Locale: `de`  |  Total keys: 1291  |  Source: `Resources/lang/en.json` vs `Resources/lang/de.json`
+Locale: `de`  |  Total keys: 1308  |  Source: `Resources/lang/en.json` vs `Resources/lang/de.json`
 
 ## How to use this file
 
@@ -4577,6 +4577,11 @@ Walk through each section. For every entry:
   - DE: Ausgangskonfiguration in Datei speichern (mit Backup).
   - [ ] OK    Fix: 
 
+- **`systemImport`**
+  - EN: Open the speaker system of a d&b ArrayCalc project or a Holophonix preset, rearrange it and write it to the outputs.
+  - DE: Das Lautsprechersystem eines d&b ArrayCalc-Projekts oder eines Holophonix-Presets öffnen, neu ordnen und in die Ausgänge schreiben.
+  - [ ] OK    Fix: 
+
 - **`vParallax`**
   - EN: Vertical Distance from Speaker to 'Targeted' Listener. Positive when the Speaker is Below the head of the Listener. (changes may affect the rest of the array)
   - DE: Vertikaler Abstand vom Lautsprecher zum „anvisierten“ Zuhörer. Positiv, wenn der Lautsprecher unter dem Kopf des Zuhörers ist. (Änderungen können den Rest des Arrays betreffen)
@@ -6572,6 +6577,92 @@ Walk through each section. For every entry:
 - **`title`**
   - EN: Arrange Outputs
   - DE: Ausgänge anordnen
+  - [ ] OK    Fix: 
+
+## `systemImport`
+
+- **`hint`**
+  - EN: Each group becomes an output array, and each row in it one output. Untick what you do not need, drag rows to another place or group, double-click a name to change it.
+  - DE: Jede Gruppe wird ein Ausgangs-Array und jede Zeile darin ein Ausgang. Nicht Benötigtes abwählen, Zeilen an eine andere Stelle oder in eine andere Gruppe ziehen, einen Namen zum Ändern doppelklicken.
+  - [ ] OK    Fix: 
+
+- **`noFile`**
+  - EN: No file is open.
+  - DE: Keine Datei geöffnet.
+  - [ ] OK    Fix: 
+
+- **`windowTitle`**
+  - EN: Import a Speaker System
+  - DE: Lautsprechersystem importieren
+  - [ ] OK    Fix: 
+
+## `systemImport.problems`
+
+- **`cannotRead`**
+  - EN: {file} could not be read.
+  - DE: {file} konnte nicht gelesen werden.
+  - [ ] OK    Fix: 
+
+- **`damaged`**
+  - EN: {file} is damaged or not complete.
+  - DE: {file} ist beschädigt oder unvollständig.
+  - [ ] OK    Fix: 
+
+- **`noSpeakers`**
+  - EN: There are no speakers in {file}.
+  - DE: In {file} sind keine Lautsprecher.
+  - [ ] OK    Fix: 
+
+- **`notRecognised`**
+  - EN: {file} is not a file of a system that can be imported. d&b ArrayCalc projects (.dbpr) and Holophonix presets (.hol) can.
+  - DE: {file} ist keine Datei eines Systems, das importiert werden kann. Möglich sind d&b ArrayCalc-Projekte (.dbpr) und Holophonix-Presets (.hol).
+  - [ ] OK    Fix: 
+
+## `systemImport.status`
+
+- **`added`**
+  - EN: {count} outputs will be added.
+  - DE: {count} Ausgänge werden hinzugefügt.
+  - [ ] OK    Fix: 
+
+- **`formats`**
+  - EN: Opens d&b ArrayCalc projects (.dbpr) and Holophonix presets (.hol).
+  - DE: Öffnet d&b ArrayCalc-Projekte (.dbpr) und Holophonix-Presets (.hol).
+  - [ ] OK    Fix: 
+
+- **`notFed`**
+  - EN: {count} are unticked because the DS100 does not feed them.
+  - DE: {count} sind abgewählt, weil der DS100 sie nicht speist.
+  - [ ] OK    Fix: 
+
+- **`nothing`**
+  - EN: Nothing is ticked.
+  - DE: Nichts ist ausgewählt.
+  - [ ] OK    Fix: 
+
+- **`range`**
+  - EN: {count} speakers, for outputs {first} to {last}: name, array, position, orientation and pitch will be replaced.
+  - DE: {count} Lautsprecher für die Ausgänge {first} bis {last}: Name, Array, Position, Ausrichtung und Neigung werden ersetzt.
+  - [ ] OK    Fix: 
+
+- **`stopFirst`**
+  - EN: {count} more outputs are needed: stop the processing first.
+  - DE: {count} weitere Ausgänge sind nötig: zuerst die Verarbeitung stoppen.
+  - [ ] OK    Fix: 
+
+- **`tooFar`**
+  - EN: {count} are more than {limit} m from the origin and will be held at that limit.
+  - DE: {count} sind mehr als {limit} m vom Ursprung entfernt und werden an dieser Grenze gehalten.
+  - [ ] OK    Fix: 
+
+- **`tooMany`**
+  - EN: There can be no more than {most} outputs.
+  - DE: Mehr als {most} Ausgänge sind nicht möglich.
+  - [ ] OK    Fix: 
+
+- **`written`**
+  - EN: {count} outputs written. Undo on the Outputs tab takes them back.
+  - DE: {count} Ausgänge geschrieben. Rückgängig im Tab Outputs nimmt sie zurück.
   - [ ] OK    Fix: 
 
 ## `updateBanner`

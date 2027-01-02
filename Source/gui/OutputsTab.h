@@ -13,6 +13,7 @@
 #include "DialUIComponents.h"
 #include "StatusBar.h"
 #include "OutputArrayHelperWindow.h"
+#include "SystemImportWindow.h"
 #include "EQDisplayComponent.h"
 #include "ColouredIndexComboBox.h"
 #include "../Helpers/CoordinateConverter.h"
@@ -260,6 +261,11 @@ public:
         subTabBar.setCurrentTabIndex(0);
         subTabBar.addChangeListener(static_cast<juce::ChangeListener*>(this));
 
+        // Speaker systems of other makers (d&b ArrayCalc, Holophonix), at the free end of the sub-tab row
+        addAndMakeVisible(systemImportButton);
+        systemImportButton.setButtonText(LOC("outputs.buttons.systemImport"));
+        systemImportButton.onClick = [this]() { openSystemImport(); };
+
         // ==================== OUTPUT PROPERTIES SUB-TAB ====================
         setupOutputPropertiesTab();
 
@@ -411,7 +417,13 @@ public:
         // It stays open while the outputs are rearranged
         if (arrayHelperWindow != nullptr)
             arrayHelperWindow->refreshOutputChannels();
+        if (systemImportWindow != nullptr)
+            systemImportWindow->refreshOutputs();
     }
+
+    /** Callback when more outputs are needed for an imported speaker system:
+        makes the show have so many, engine and tabs included */
+    std::function<void(int total)> onOutputsNeeded;
 
     /** Callback when output config is reloaded - for triggering DSP recalculation */
     std::function<void()> onConfigReloaded;
@@ -561,6 +573,7 @@ public:
         // ==================== SUB-TABS AREA ====================
         auto tabBarArea = bounds.removeFromTop(scaled(32));  // No left padding for tab bar
         subTabBar.setBounds(tabBarArea);
+        systemImportButton.setBounds(tabBarArea.withTrimmedRight(padding).removeFromRight(scaled(170)).reduced(0, scaled(2)));
 
         // Content area for sub-tabs (with padding)
         auto contentArea = bounds.reduced(padding, 0);
@@ -2603,6 +2616,17 @@ private:
             onArrayHelperOpened();
     }
 
+    void openSystemImport()
+    {
+        if (systemImportWindow == nullptr)
+            systemImportWindow = std::make_unique<SystemImportWindow>(parameters, [this](int total)
+            {
+                if (onOutputsNeeded)
+                    onOutputsNeeded(total);
+            });
+        systemImportWindow->open();
+    }
+
     //==============================================================================
     // Status bar helper methods
 
@@ -2629,6 +2653,7 @@ private:
         helpTextMap[&pitchSlider] = LOC("outputs.help.pitch");
         helpTextMap[&hfDampingSlider] = LOC("outputs.help.hfDamping");
         helpTextMap[&arrayPositionHelperButton] = LOC("outputs.help.wizardOfOutZ");
+        helpTextMap[&systemImportButton] = LOC("outputs.help.systemImport");
         helpTextMap[&outputHelpButton] = LOC("help.outputs.title");
         helpTextMap[&parallaxHelpButton] = LOC("help.parallax.title");
         helpTextMap[&tuningHelpButton] = LOC("help.tuning.title");
@@ -2889,6 +2914,7 @@ private:
     WfsStandardSlider hfDampingSlider;
     juce::Label hfDampingValueLabel;
     juce::TextButton arrayPositionHelperButton;
+    juce::TextButton systemImportButton;
 
     // EQ tab components
     static constexpr int numEqBands = 6;
@@ -2941,6 +2967,7 @@ private:
 
     // Array Position Helper window
     std::unique_ptr<OutputArrayHelperWindow> arrayHelperWindow;
+    std::unique_ptr<SystemImportWindow> systemImportWindow;
 
     // Output Parameters tab circuits for Tab navigation (one loop per column)
     std::vector<std::vector<juce::Component*>> outputParamCircuits;

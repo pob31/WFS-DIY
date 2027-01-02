@@ -150,6 +150,18 @@
               file="Source/gui/AudioPatchTab.cpp"/>
       </GROUP>
       <GROUP id="{HELPERSGROUP}" name="Helpers">
+        <FILE id="sysImpModel" name="ImportedSystem.h" compile="0" resource="0"
+              file="Source/Helpers/SystemImport/ImportedSystem.h"/>
+        <FILE id="sysImpMain" name="SystemImport.h" compile="0" resource="0"
+              file="Source/Helpers/SystemImport/SystemImport.h"/>
+        <FILE id="sysImpWrite" name="ImportWriter.h" compile="0" resource="0"
+              file="Source/Helpers/SystemImport/ImportWriter.h"/>
+        <FILE id="sysImpHolo" name="HolophonixReader.h" compile="0" resource="0"
+              file="Source/Helpers/SystemImport/HolophonixReader.h"/>
+        <FILE id="sysImpAcH" name="ArrayCalcReader.h" compile="0" resource="0"
+              file="Source/Helpers/SystemImport/ArrayCalcReader.h"/>
+        <FILE id="sysImpAcCpp" name="ArrayCalcReader.cpp" compile="1" resource="0"
+              file="Source/Helpers/SystemImport/ArrayCalcReader.cpp"/>
         <FILE id="arrGeomH" name="ArrayGeometryCalculator.h" compile="0" resource="0"
               file="Source/Helpers/ArrayGeometryCalculator.h"/>
         <FILE id="arrGeomCpp" name="ArrayGeometryCalculator.cpp" compile="1"
@@ -483,6 +495,10 @@
               file="ThirdParty/headtracker/host/libheadtracker/include/headtracker/stabilizer.hpp"/>
         <FILE id="htkStabCpp" name="stabilizer.cpp" compile="1" resource="0"
               file="ThirdParty/headtracker/host/libheadtracker/src/stabilizer.cpp"/>
+      </GROUP>
+      <GROUP id="{SQLITEGROUP}" name="sqlite">
+        <FILE id="sqliteHdr" name="sqlite3.h" compile="0" resource="0" file="ThirdParty/sqlite/sqlite3.h"/>
+        <FILE id="sqliteSrc" name="wfs_sqlite3.c" compile="1" resource="0" file="ThirdParty/sqlite/wfs_sqlite3.c"/>
       </GROUP>
       <GROUP id="{MYSOFAGROUP}" name="libmysofa">
         <FILE id="msofaHdr" name="mysofa.h" compile="0" resource="0" file="ThirdParty/libmysofa/src/hrtf/mysofa.h"/>

@@ -1139,6 +1139,7 @@
       "muteArray": "어레이: 뮤트",
       "arrayMuted": "어레이: 뮤트됨",
       "wizardOfOutZ": "OutZ 마법사...",
+      "systemImport": "시스템 가져오기...",
       "storeConfig": "출력 설정 저장",
       "reloadConfig": "출력 설정 다시 불러오기",
       "reloadBackup": "백업 불러오기",
@@ -1212,6 +1213,7 @@
       "pitch": "어떤 오브젝트가 증폭되는지 결정하는 데 사용되는 출력 채널의 수직 방향. (변경 사항이 어레이의 나머지에 영향을 줄 수 있습니다)",
       "hfDamping": "오브젝트에서 출력까지의 거리에 따른 고주파 손실. (변경 사항이 어레이의 나머지에 영향을 줄 수 있습니다)",
       "wizardOfOutZ": "Wizard of OutZ를 열어 스피커 어레이를 편리하게 배치합니다.",
+      "systemImport": "d&b ArrayCalc 프로젝트 또는 Holophonix 프리셋의 스피커 시스템을 열고 정리하여 출력에 기록합니다.",
       "mapVisibility": "선택한 출력을 맵에서 보이게 하거나 숨깁니다.",
       "outputOn": "이 출력을 공연 전체에 걸쳐 끄거나 다시 켭니다. 꺼져 있는 동안에는 신호가 전송되지 않으며 맵, 태블릿, 입력 시각화에 표시되지 않습니다. 번호, 하드웨어 출력, 뮤트, 어레이 설정은 유지됩니다.",
       "arrayMute": "이 출력이 속한 어레이의 모든 스피커를 뮤트하거나 뮤트 해제합니다. 세션 동안만 유지되며 프로젝트에 저장되지 않고 프로젝트를 불러오면 해제됩니다. 단일 출력에서는 사용할 수 없습니다.",
@@ -3511,5 +3513,41 @@
     "noDongle": "연결된 동글이 없습니다.",
     "noUnits": "수신되는 헤드 유닛이 없습니다. 펌웨어가 다르면 수신되지 않을 수 있습니다. 다시 설정하십시오.",
     "unitsHeard": "수신 중인 헤드 유닛: {units}"
+  },
+  "systemImport": {
+    "windowTitle": "스피커 시스템 가져오기",
+    "open": "파일 열기...",
+    "noFile": "열린 파일이 없습니다.",
+    "hint": "각 그룹은 출력 어레이가 되고 그 안의 각 행은 하나의 출력이 됩니다. 필요 없는 것은 선택을 해제하고, 행을 다른 위치나 그룹으로 끌고, 이름은 두 번 클릭하여 바꿉니다.",
+    "merge": "하나로 합치기",
+    "split": "나누기",
+    "gather": "그룹 만들기",
+    "undo": "실행 취소",
+    "write": "출력에 기록",
+    "mirror": "좌우 바꾸기",
+    "rotation": "회전 (°):",
+    "x": "X 이동 (m):",
+    "y": "Y 이동 (m):",
+    "z": "Z 이동 (m):",
+    "firstOutput": "첫 출력:",
+    "groupCount": "{ticked} / {count}",
+    "otherSpeakers": "기타 스피커",
+    "status": {
+      "formats": "d&b ArrayCalc 프로젝트(.dbpr)와 Holophonix 프리셋(.hol)을 엽니다.",
+      "range": "스피커 {count}개, 출력 {first}~{last}: 이름, 어레이, 위치, 방향, 피치가 바뀝니다.",
+      "added": "출력 {count}개가 추가됩니다.",
+      "stopFirst": "출력이 {count}개 더 필요합니다. 먼저 처리를 중지하세요.",
+      "tooMany": "출력은 {most}개를 넘을 수 없습니다.",
+      "tooFar": "{count}개는 원점에서 {limit} m보다 멀어 그 한계에 놓입니다.",
+      "notFed": "{count}개는 DS100이 신호를 보내지 않아 선택이 해제되어 있습니다.",
+      "nothing": "선택된 것이 없습니다.",
+      "written": "출력 {count}개를 기록했습니다. 출력 탭의 실행 취소로 되돌릴 수 있습니다."
+    },
+    "problems": {
+      "cannotRead": "{file}을(를) 읽을 수 없습니다.",
+      "notRecognised": "{file}은(는) 가져올 수 있는 시스템의 파일이 아닙니다. d&b ArrayCalc 프로젝트(.dbpr)와 Holophonix 프리셋(.hol)을 가져올 수 있습니다.",
+      "damaged": "{file}이(가) 손상되었거나 완전하지 않습니다.",
+      "noSpeakers": "{file}에 스피커가 없습니다."
+    }
   }
 }

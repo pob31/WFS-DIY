@@ -549,6 +549,7 @@
       "pitch": "Orientation verticale du canal de sortie utilisée pour déterminer quels objets sont amplifiés. (les modifications peuvent affecter le reste du groupe)",
       "hfDamping": "Perte de hautes fréquences en fonction de la distance de l'objet à la sortie. (les modifications peuvent affecter le reste du groupe)",
       "wizardOfOutZ": "Ouvrir le Wizard of OutZ pour positionner les groupes d'enceintes facilement.",
+      "systemImport": "Ouvrir le système de diffusion d'un projet d&b ArrayCalc ou d'un preset Holophonix, le réorganiser et l'écrire dans les sorties.",
       "mapVisibility": "Rendre visible ou masquer la sortie sélectionnée sur la carte.",
       "outputOn": "Désactiver cette sortie pour tout le spectacle, ou la réactiver. Désactivée, elle ne reçoit plus rien et est masquée sur la carte, sur la tablette et dans la visualisation des entrées. Elle garde son numéro, sa sortie matérielle, ses mutes et les réglages de son groupe.",
       "arrayMute": "Couper ou rétablir tous les haut-parleurs du groupe de cette sortie. Valable pour la session seulement : non enregistré avec le projet et annulé au chargement d'un projet. Indisponible pour les sorties Single.",
@@ -1442,5 +1443,27 @@
     "noDongle": "Aucun dongle branché.",
     "noUnits": "Aucune unité de tête n'est entendue. Une unité avec un autre firmware peut ne pas l'être : préparez-la à nouveau.",
     "unitsHeard": "Unités de tête entendues : {units}"
+  },
+  "systemImport": {
+    "windowTitle": "Importer un système de diffusion",
+    "noFile": "Aucun fichier ouvert.",
+    "hint": "Chaque groupe devient un groupe de sorties, et chacune de ses lignes une sortie. Décochez ce qui ne sert pas, glissez des lignes vers une autre place ou un autre groupe, double-cliquez sur un nom pour le changer.",
+    "status": {
+      "formats": "Ouvre les projets d&b ArrayCalc (.dbpr) et les presets Holophonix (.hol).",
+      "range": "{count} enceintes, pour les sorties {first} à {last} : nom, groupe, position, orientation et inclinaison seront remplacés.",
+      "added": "{count} sorties seront ajoutées.",
+      "stopFirst": "Il manque {count} sorties : arrêtez d'abord le traitement.",
+      "tooMany": "Il ne peut pas y avoir plus de {most} sorties.",
+      "tooFar": "{count} sont à plus de {limit} m de l'origine et seront ramenées à cette limite.",
+      "notFed": "{count} sont décochées parce que le DS100 ne les alimente pas.",
+      "nothing": "Rien n'est coché.",
+      "written": "{count} sorties écrites. Annuler, dans l'onglet Outputs, les rétablit."
+    },
+    "problems": {
+      "cannotRead": "Impossible de lire {file}.",
+      "notRecognised": "{file} n'est pas un fichier d'un système qui peut être importé. Les projets d&b ArrayCalc (.dbpr) et les presets Holophonix (.hol) le peuvent.",
+      "damaged": "{file} est endommagé ou incomplet.",
+      "noSpeakers": "Il n'y a pas d'enceintes dans {file}."
+    }
   }
 }

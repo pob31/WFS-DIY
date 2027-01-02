@@ -94,6 +94,7 @@ The application has established a solid foundation with infrastructure and core 
 - **AudioInterfaceWindow** - Audio device settings and input/output patching with test signal generation
 - **NetworkLogWindow** - Network traffic monitoring with filtering and export
 - **OutputArrayHelperWindow** - "Wizard of OutZ" for speaker array positioning
+- **SystemImportWindow** - speaker systems of other makers, read from their files into the outputs (see "Import of speaker systems")
 - **SetAllInputsWindow** - Bulk parameter changes across all inputs (long-press access)
 - **SnapshotScopeWindow** - Extended scope editing for snapshots (parameter-level, per-channel), an Inputs tab and an Effects tab over one snapshot's two grids; opened from either tab's snapshot row
 - **LevelMeterWindow** - Real-time level metering with input/output meters, solo buttons, and thread performance
@@ -2617,6 +2618,25 @@ reverbsMapVisible   - Show all reverbs on map (0/1, global)
 ```
 
 ---
+
+## Import of speaker systems
+
+Outputs tab, right end of the sub-tab row: "Import System...". Opens a file of another maker, shows its groups (the output arrays to be) and outputs, and writes name, array, position, orientation and pitch to the outputs from a chosen one on. Nothing of the show changes before "Write to the outputs"; that is one undo step of the Output domain. Missing outputs are added first, never while processing runs.
+
+| File | Role |
+|---|---|
+| `Source/Helpers/SystemImport/ImportedSystem.h` | The model: System > Group > Output > Box, and what the window does to it (tick, merge, split, gather, move, rename) plus the placement. No GUI, no state |
+| `SystemImport.h` | `readFile()`: tells the formats apart by content. A new format is a reader and a line here |
+| `ArrayCalcReader.cpp` | d&b ArrayCalc / R1 `.dbpr` (SQLite, loaded into memory, read only; `ThirdParty/sqlite`) |
+| `HolophonixReader.h` | Holophonix `.hol` (JSON) |
+| `ImportWriter.h` | Plan (rounding, limits) and the write to `WFSValueTreeState` |
+| `Source/gui/SystemImportWindow.h` | List, plan view, placement |
+| `Source/SelfTests/SystemImportSelfTest.h` | `WFS_TEST_SYSTEM_IMPORT=1`, or a file path to have its content listed in the log too |
+
+Readers deliver our axes (+X house right, +Y upstage, orientation 0 = facing the audience, pitch up positive):
+
+- **ArrayCalc**: `x = Y, y = -X, z = Z`, orientation = horizontal angle, pitch = vertical angle. House right as +Y was concluded from a project with "Jardin" and "Cour" patch devices, not from d&b documentation; it agrees with what the ArrayCAD project found (right-handed, Z up, +X into the audience: https://github.com/stoatworks-labs/arraycad). `SourceGroups.Type`: 1 line array, 2 point sources, 3 sub array, 5 unused amplifier channels. With a DS100, `MatrixOutputs` are the outputs, with d&b's own centre of audio; what it does not feed comes unticked. Without one, a line array is heard from its middle box (within 3 cm of d&b's centre on the project at hand).
+- **Holophonix**: azimuth 0 = upstage, clockwise. A speaker faces the origin unless `view3D/autoOrientation` is off. The signs of `pan` and `tilt` are undocumented and were concluded from one preset.
 
 ## Wizard of OutZ (Output Array Helper)
 A wizard-style dialog for quickly configuring speaker array positions with preset acoustic defaults.

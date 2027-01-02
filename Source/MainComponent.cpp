@@ -23,6 +23,7 @@
 #include "SelfTests/ShowFilesSelfTest.h"
 #include "SelfTests/HeadTrackerBoardsSelfTest.h"
 #include "SelfTests/PairSelfTest.h"
+#include "SelfTests/SystemImportSelfTest.h"
 #include "SelfTests/FakeAudioDevices.h"
 #include <numeric>
 #include <deque>
@@ -585,6 +586,12 @@ MainComponent::MainComponent()
     // Set up callbacks for individual tab config reloads
     outputsTab->onConfigReloaded = [this]() {
         handleConfigReloaded();
+    };
+
+    // More outputs for an imported speaker system, as from System Config
+    outputsTab->onOutputsNeeded = [this](int total) {
+        parameters.setNumOutputChannels(total);
+        handleChannelCountChange();
     };
 
     // A relabel or rearrangement done from an identity dialog on the Inputs
@@ -3401,6 +3408,10 @@ MainComponent::MainComponent()
     if (std::getenv("WFS_TEST_HEADTRACK_SETUP") != nullptr)
         runHeadTrackerBoardsSelfTest();
 
+    // Hidden diagnostic: WFS_TEST_SYSTEM_IMPORT=1, or a file to list as well.
+    if (const char* file = std::getenv("WFS_TEST_SYSTEM_IMPORT"))
+        runSystemImportSelfTest (juce::String::fromUTF8 (file));
+
     // Hidden diagnostic: WFS_TEST_STEREO_GEOMETRY=1 exercises the stereo image
     // mapping on its own. Kept out of the chain above because it shares nothing
     // with the channel-list test — that one must stay purely structural, and
@@ -4466,6 +4477,29 @@ void MainComponent::renderUiSnapshots (const juce::File& dir)
         HeadTrackerSetupContent silent ([heard] { return heard; });
         silent.showForTest ({}, "headTrackerSetup.unitSilentOldDongle", {{ "version", "0.2.0" }, { "wanted", version }}, false);
         save (silent, "boards-old-dongle");
+    }
+
+    // A speaker system on its way in: before a file, and with one. WFS_TEST_RENDER_IMPORT
+    // names a real one; the test's own is small.
+    {
+        SystemImportContent window (parameters, nullptr);
+        window.setLookAndFeel (&getLookAndFeel());
+        window.setSize (1180, 720);
+        save (window, "import-empty");
+        const char* real = std::getenv ("WFS_TEST_RENDER_IMPORT");
+        const auto file = real != nullptr ? juce::File (juce::String::fromUTF8 (real)) : juce::File::createTempFile (".dbpr");
+        if (real == nullptr)
+        {
+            const auto bytes = SystemImportSelfTest::makeProject (true, true);
+            file.replaceWithData (bytes.getData(), bytes.getSize());
+        }
+        window.open (file);
+        if (! window.getSystem().groups.empty())
+            window.selectForTest ({ window.getSystem().groups.front().outputs.front().id });
+        save (window, "import-open");
+        if (real == nullptr)
+            file.deleteFile();
+        window.setLookAndFeel (nullptr);
     }
 
     // The Arrange windows, with two rows selected, on the colour their dialog has
@@ -8631,6 +8665,78 @@ void MainComponent::runHeadTrackerBoardsSelfTest()
     const auto scratch = juce::File::getSpecialLocation (juce::File::tempDirectory).getNonexistentChildFile ("wfs-boards", {}, false);
     HeadTrackerBoardsSelfTest::run (check, scratch);
     scratch.deleteRecursively();
+
+    WFSLogger::getInstance().logInfo (failures == 0 ? juce::String ("SELF-TEST RESULT: ALL PASS")
+                                                    : "SELF-TEST RESULT: " + juce::String (failures) + " FAILURE(S)");
+}
+
+void MainComponent::runSystemImportSelfTest (const juce::String& file)
+{
+    using namespace WFSParameterIDs;
+    namespace Test = SystemImportSelfTest;
+    int failures = 0;
+    const auto say = [] (const juce::String& line) { WFSLogger::getInstance().logInfo ("SYSTEM-IMPORT " + line); };
+    const auto check = [&failures] (bool ok, const juce::String& what)
+    {
+        failures += ok ? 0 : 1;
+        WFSLogger::getInstance().logInfo (juce::String ("SELF-TEST ") + (ok ? "PASS " : "FAIL ") + what);
+    };
+    if (juce::File::isAbsolutePath (file))
+        Test::list (juce::File (file), say);
+
+    Test::run (check);
+
+    // The window on the live outputs: its five outputs, from the first one on
+    auto& vts = parameters.getValueTreeState();
+    const int before = vts.getNumOutputChannels();
+    if (before >= 1 && ! vts.isProcessingEnabled())
+    {
+        const auto project = juce::File::createTempFile (".dbpr");
+        const auto bytes = Test::makeProject (true, true);
+        project.replaceWithData (bytes.getData(), bytes.getSize());
+
+        SystemImportContent window (parameters, [this] (int total) { outputsTab->onOutputsNeeded (total); });
+        window.setSize (1180, 720);
+        window.open (project);
+        auto& system = window.getSystem();
+        check (system.countIncluded() == 5 && window.canWriteForTest(), "W1: the window opens it");
+        window.writeForTest();      // from the first output
+        const auto value = [&vts] (int slot, const juce::Identifier& id) { return vts.getOutputParameter (slot, id).toString(); };
+        const int expected = juce::jmax (before, 5);
+        check (vts.getNumOutputChannels() == expected && numOutputChannels == expected, "W2: outputs are added when there are too few, the engine with them");
+        check (value (0, outputName) == "Cluster 1" && value (0, outputArray).getIntValue() == 1 && value (4, outputName) == "Front Fill 2"
+                   && value (4, outputArray).getIntValue() == 2 && value (2, outputArray).getIntValue() == 0, "W3: names and arrays");
+        check (std::abs (value (0, outputPositionX).getFloatValue() + 3.2f) < 0.001f && std::abs (value (0, outputPositionY).getFloatValue() + 1.95f) < 0.001f
+                   && std::abs (value (0, outputPositionZ).getFloatValue() - 6.59f) < 0.001f && value (0, outputOrientation).getIntValue() == 10
+                   && value (0, outputPitch).getIntValue() == -6, "W4: position and aim");
+
+        auto* um = vts.getUndoManagerForDomain (UndoDomain::Output);
+        check (um->undo() && value (0, outputName) != "Cluster 1" && value (4, outputName) != "Front Fill 2", "W5: taken back as one step");
+        check (um->redo() && value (4, outputName) == "Front Fill 2", "W6: and done again");
+
+        // The list as it is used. Rows: Main, Cluster 1, Cluster 2, SUB array 1 (group), ...
+        const auto start = Test::outline (system);
+        window.tickForTest (1);
+        check (! system.groups[0].outputs[0].included && system.countIncluded() == 4, "W7: a row unticked");
+        window.tickForTest (0);
+        check (system.countIncluded() == 3, "W8: a group with something ticked is unticked as a whole");
+        window.tickForTest (0);
+        check (system.countIncluded() == 5, "W9: and ticked again");
+        const int main = system.groups[0].id, sub = system.groups[1].outputs[0].id;
+        window.selectForTest ({ sub });
+        window.dropSelectionBefore (2);
+        check (system.groups[0].outputs.size() == 3 && system.groups[0].outputs[1].id == sub, "W10: an output dropped between two others");
+        window.selectForTest ({ main });
+        window.dropSelectionBefore ((int) 1e6);
+        check (system.groups.back().id == main, "W11: a group dropped at the end");
+        window.mergeForTest();
+        check (system.groups.back().outputs.size() == 1 && system.groups.back().outputs[0].boxes.size() == 12, "W12: merged into one output");
+        for (int i = 0; i < 6; ++i)
+            window.undoForTest();
+        check (Test::outline (system) == start, "W13: and all of it undone: " + Test::outline (system));
+        window.undoForTest();       // with nothing left
+        project.deleteFile();
+    }
 
     WFSLogger::getInstance().logInfo (failures == 0 ? juce::String ("SELF-TEST RESULT: ALL PASS")
                                                     : "SELF-TEST RESULT: " + juce::String (failures) + " FAILURE(S)");

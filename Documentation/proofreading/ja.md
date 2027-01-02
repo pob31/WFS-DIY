@@ -1,6 +1,6 @@
 # Proofreading checklist — Japanese (日本語)
 
-Locale: `ja`  |  Total keys: 1291  |  Source: `Resources/lang/en.json` vs `Resources/lang/ja.json`
+Locale: `ja`  |  Total keys: 1308  |  Source: `Resources/lang/en.json` vs `Resources/lang/ja.json`
 
 ## How to use this file
 
@@ -4577,6 +4577,11 @@ Walk through each section. For every entry:
   - JA: 出力設定をファイルに保存します（バックアップ付き）。
   - [ ] OK    Fix: 
 
+- **`systemImport`**
+  - EN: Open the speaker system of a d&b ArrayCalc project or a Holophonix preset, rearrange it and write it to the outputs.
+  - JA: d&b ArrayCalcプロジェクトまたはHolophonixプリセットのスピーカーシステムを開き、整理して出力に書き込みます。
+  - [ ] OK    Fix: 
+
 - **`vParallax`**
   - EN: Vertical Distance from Speaker to 'Targeted' Listener. Positive when the Speaker is Below the head of the Listener. (changes may affect the rest of the array)
   - JA: スピーカーから「ターゲット」リスナーまでの垂直距離。スピーカーがリスナーの頭より下にある場合は正の値。（変更はアレイの残りに影響する場合があります）
@@ -6572,6 +6577,92 @@ Walk through each section. For every entry:
 - **`title`**
   - EN: Arrange Outputs
   - JA: 出力を並べ替え
+  - [ ] OK    Fix: 
+
+## `systemImport`
+
+- **`hint`**
+  - EN: Each group becomes an output array, and each row in it one output. Untick what you do not need, drag rows to another place or group, double-click a name to change it.
+  - JA: 各グループは出力アレイに、その中の各行は1つの出力になります。不要なものはチェックを外し、行をドラッグして別の場所やグループに移動し、名前はダブルクリックで変更します。
+  - [ ] OK    Fix: 
+
+- **`noFile`**
+  - EN: No file is open.
+  - JA: ファイルが開かれていません。
+  - [ ] OK    Fix: 
+
+- **`windowTitle`**
+  - EN: Import a Speaker System
+  - JA: スピーカーシステムの読み込み
+  - [ ] OK    Fix: 
+
+## `systemImport.problems`
+
+- **`cannotRead`**
+  - EN: {file} could not be read.
+  - JA: {file}を読み込めませんでした。
+  - [ ] OK    Fix: 
+
+- **`damaged`**
+  - EN: {file} is damaged or not complete.
+  - JA: {file}は破損しているか、不完全です。
+  - [ ] OK    Fix: 
+
+- **`noSpeakers`**
+  - EN: There are no speakers in {file}.
+  - JA: {file}にスピーカーがありません。
+  - [ ] OK    Fix: 
+
+- **`notRecognised`**
+  - EN: {file} is not a file of a system that can be imported. d&b ArrayCalc projects (.dbpr) and Holophonix presets (.hol) can.
+  - JA: {file}は読み込めるシステムのファイルではありません。d&b ArrayCalcプロジェクト (.dbpr) とHolophonixプリセット (.hol) を読み込めます。
+  - [ ] OK    Fix: 
+
+## `systemImport.status`
+
+- **`added`**
+  - EN: {count} outputs will be added.
+  - JA: {count}個の出力が追加されます。
+  - [ ] OK    Fix: 
+
+- **`formats`**
+  - EN: Opens d&b ArrayCalc projects (.dbpr) and Holophonix presets (.hol).
+  - JA: d&b ArrayCalcプロジェクト (.dbpr) とHolophonixプリセット (.hol) を開きます。
+  - [ ] OK    Fix: 
+
+- **`notFed`**
+  - EN: {count} are unticked because the DS100 does not feed them.
+  - JA: {count}台はDS100から信号が送られていないため、チェックが外れています。
+  - [ ] OK    Fix: 
+
+- **`nothing`**
+  - EN: Nothing is ticked.
+  - JA: 何もチェックされていません。
+  - [ ] OK    Fix: 
+
+- **`range`**
+  - EN: {count} speakers, for outputs {first} to {last}: name, array, position, orientation and pitch will be replaced.
+  - JA: スピーカー{count}台、出力{first}～{last}: 名前、アレイ、位置、向き、ピッチが置き換えられます。
+  - [ ] OK    Fix: 
+
+- **`stopFirst`**
+  - EN: {count} more outputs are needed: stop the processing first.
+  - JA: 出力があと{count}個必要です。先に処理を停止してください。
+  - [ ] OK    Fix: 
+
+- **`tooFar`**
+  - EN: {count} are more than {limit} m from the origin and will be held at that limit.
+  - JA: {count}台は原点から{limit} mより遠く、その限界の位置に置かれます。
+  - [ ] OK    Fix: 
+
+- **`tooMany`**
+  - EN: There can be no more than {most} outputs.
+  - JA: 出力は{most}個までです。
+  - [ ] OK    Fix: 
+
+- **`written`**
+  - EN: {count} outputs written. Undo on the Outputs tab takes them back.
+  - JA: {count}個の出力に書き込みました。Outputsタブの「元に戻す」で取り消せます。
   - [ ] OK    Fix: 
 
 ## `updateBanner`

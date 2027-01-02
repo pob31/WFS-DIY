@@ -1130,6 +1130,7 @@
       "muteArray": "Silenzia array",
       "arrayMuted": "Array silenziato",
       "wizardOfOutZ": "Procedura OutZ...",
+      "systemImport": "Importa sistema...",
       "storeConfig": "Memorizza Config Uscite",
       "reloadConfig": "Ricarica Config Uscite",
       "reloadBackup": "Ricarica Backup",
@@ -1203,6 +1204,7 @@
       "pitch": "Orientamento verticale del canale di uscita usato per determinare quali oggetti vengono amplificati. (le modifiche possono influenzare il resto dell'array)",
       "hfDamping": "Perdita di alte frequenze in funzione della distanza dall'oggetto all'uscita. (le modifiche possono influenzare il resto dell'array)",
       "wizardOfOutZ": "Aprire il Wizard of OutZ per posizionare comodamente gli array di altoparlanti.",
+      "systemImport": "Aprire il sistema di altoparlanti di un progetto d&b ArrayCalc o di un preset Holophonix, riorganizzarlo e scriverlo nelle uscite.",
       "mapVisibility": "Rendere visibile o nascondere l'uscita selezionata sulla mappa.",
       "outputOn": "Disattivare questa uscita per tutto lo spettacolo, o riattivarla. Disattivata, non riceve nulla ed è nascosta sulla mappa, sul tablet e nella visualizzazione degli ingressi. Mantiene il suo numero, la sua uscita hardware, i suoi mute e le impostazioni del suo array.",
       "arrayMute": "Silenzia o riattiva tutti i diffusori dell'array di questa uscita. Solo per la sessione: non viene salvato con il progetto e si annulla quando se ne carica uno. Non disponibile per le uscite Singolo.",
@@ -3535,5 +3537,41 @@
     "noDongle": "Nessun dongle collegato.",
     "noUnits": "Nessuna unità da testa ricevuta. Una con un altro firmware potrebbe non esserlo: prepararla di nuovo.",
     "unitsHeard": "Unità da testa ricevute: {units}"
+  },
+  "systemImport": {
+    "windowTitle": "Importa un sistema di altoparlanti",
+    "open": "Apri un file...",
+    "noFile": "Nessun file aperto.",
+    "hint": "Ogni gruppo diventa un array di uscite e ogni sua riga un'uscita. Deselezionare ciò che non serve, trascinare le righe in un altro posto o gruppo, fare doppio clic su un nome per cambiarlo.",
+    "merge": "Unisci",
+    "split": "Dividi",
+    "gather": "Raggruppa",
+    "undo": "Annulla",
+    "write": "Scrivi nelle uscite",
+    "mirror": "Scambia sinistra e destra",
+    "rotation": "Rotazione (°):",
+    "x": "Sposta X (m):",
+    "y": "Sposta Y (m):",
+    "z": "Sposta Z (m):",
+    "firstOutput": "Prima uscita:",
+    "groupCount": "{ticked} di {count}",
+    "otherSpeakers": "Altri altoparlanti",
+    "status": {
+      "formats": "Apre progetti d&b ArrayCalc (.dbpr) e preset Holophonix (.hol).",
+      "range": "{count} altoparlanti, per le uscite da {first} a {last}: nome, array, posizione, orientamento e inclinazione saranno sostituiti.",
+      "added": "Saranno aggiunte {count} uscite.",
+      "stopFirst": "Mancano {count} uscite: fermare prima l'elaborazione.",
+      "tooMany": "Non ci possono essere più di {most} uscite.",
+      "tooFar": "{count} sono a più di {limit} m dall'origine e saranno tenuti a quel limite.",
+      "notFed": "{count} sono deselezionati perché il DS100 non li alimenta.",
+      "nothing": "Non è selezionato nulla.",
+      "written": "{count} uscite scritte. Annulla, nella scheda Uscite, le ripristina."
+    },
+    "problems": {
+      "cannotRead": "Impossibile leggere {file}.",
+      "notRecognised": "{file} non è un file di un sistema che si può importare. Si possono importare i progetti d&b ArrayCalc (.dbpr) e i preset Holophonix (.hol).",
+      "damaged": "{file} è danneggiato o incompleto.",
+      "noSpeakers": "Non ci sono altoparlanti in {file}."
+    }
   }
 }

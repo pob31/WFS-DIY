@@ -24,6 +24,7 @@
 		178AAAFBA10B6850F5EAB0CB /* OSCMessageRouter.cpp */ = {isa = PBXBuildFile; fileRef = 7487EFE20AF4642E34D9A9BB; };
 		17DB4EB66BADCE1A88E54FC8 /* gunzip.c */ = {isa = PBXBuildFile; fileRef = 852ED67C5C7B5077D194973D; };
 		1857D3C5EFA36298D5E86CD1 /* zutil.c */ = {isa = PBXBuildFile; fileRef = D07FA404513B4AA9B62D68F9; };
+		1B083E0C6D32ECA3B0CD4666 /* wfs_sqlite3.c */ = {isa = PBXBuildFile; fileRef = C7B639266B2EA816EF77605E; };
 		1B6C5852A24A95BC815C34D7 /* include_juce_audio_formats_flac_1.c */ = {isa = PBXBuildFile; fileRef = D72FC10880D0962577B1DE1E; };
 		1D8099373F6399B76409B2AB /* orientation.cpp */ = {isa = PBXBuildFile; fileRef = 12E15F6ACBDA94EC636A4A31; };
 		1E5650EC9E5F8F71C8838B90 /* DiscRecording.framework */ = {isa = PBXBuildFile; fileRef = BB988ACB6CA5DBAAB5D3F273; };
@@ -69,6 +70,7 @@
 		5D0636565D7171BAD27B09AD /* lookup.c */ = {isa = PBXBuildFile; fileRef = 0B8F55D3642FB94A31002CCE; };
 		5D4E9619AEF393D1B45801B4 /* include_juce_audio_processors_headless_ara.cpp */ = {isa = PBXBuildFile; fileRef = A578604C7C69A5F0AB6D4219; };
 		65CEC8646F411DBDCBDE08B6 /* include_juce_audio_processors_headless_lv2_libs.cpp */ = {isa = PBXBuildFile; fileRef = 83CB49A396A11EA46FF029C1; };
+		6798EFCE71CC061DDFDCA5A7 /* ArrayCalcReader.cpp */ = {isa = PBXBuildFile; fileRef = 243D3CD5C0A8788AB6E67489; };
 		681459C610B545C295D12AC7 /* MCPDispatcher.cpp */ = {isa = PBXBuildFile; fileRef = CA1E9F9547203C0558722585; };
 		6AC135A310BA786DD00B6650 /* include_juce_graphics_libwebp_dsp_enc_sse41.c */ = {isa = PBXBuildFile; fileRef = C59F2DB3E7C472DF4E97E3EA; };
 		6D07F065D7F9C1CE939923C9 /* MCPPromptRegistry.cpp */ = {isa = PBXBuildFile; fileRef = 0ED92E1B92ACB8538C3876E4; };
@@ -225,6 +227,7 @@
 		180E7A156998A0F9908403E9 /* superblock.c */ /* superblock.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; name = superblock.c; path = ../../ThirdParty/libmysofa/src/hdf/superblock.c; sourceTree = SOURCE_ROOT; };
 		1852742AC74CE662EF91C229 /* include_juce_core_CompilationTime.cpp */ /* include_juce_core_CompilationTime.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; name = include_juce_core_CompilationTime.cpp; path = ../../JuceLibraryCode/include_juce_core_CompilationTime.cpp; sourceTree = SOURCE_ROOT; };
 		18BAAE04F2746A361A9DB983 /* OSCTCPReceiver.h */ /* OSCTCPReceiver.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; name = OSCTCPReceiver.h; path = ../../spatcore/control/osc/OSCTCPReceiver.h; sourceTree = SOURCE_ROOT; };
+		19D1D78D727220913DFB1ADF /* ImportWriter.h */ /* ImportWriter.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; name = ImportWriter.h; path = ../../Source/Helpers/SystemImport/ImportWriter.h; sourceTree = SOURCE_ROOT; };
 		1A10EA3687120F02EC073242 /* include_juce_graphics_Harfbuzz.cpp */ /* include_juce_graphics_Harfbuzz.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; name = include_juce_graphics_Harfbuzz.cpp; path = ../../JuceLibraryCode/include_juce_graphics_Harfbuzz.cpp; sourceTree = SOURCE_ROOT; };
 		1ABC3B390474FF4A8F755E15 /* WFSLogger.h */ /* WFSLogger.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; name = WFSLogger.h; path = ../../Source/WFSLogger.h; sourceTree = SOURCE_ROOT; };
 		1B28B101927A84789B514315 /* StreamDeckRenderer.h */ /* StreamDeckRenderer.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; name = StreamDeckRenderer.h; path = ../../spatcore/controllers/streamdeck/StreamDeckRenderer.h; sourceTree = SOURCE_ROOT; };
@@ -246,6 +249,8 @@
 		23EC5C0EFA931E9866518795 /* OutputsTab.h */ /* OutputsTab.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; name = OutputsTab.h; path = ../../Source/gui/OutputsTab.h; sourceTree = SOURCE_ROOT; };
 		24194EC8FA3D7640AD94933E /* include_juce_graphics_libwebp_dec.c */ /* include_juce_graphics_libwebp_dec.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; name = include_juce_graphics_libwebp_dec.c; path = ../../JuceLibraryCode/include_juce_graphics_libwebp_dec.c; sourceTree = SOURCE_ROOT; };
 		243596956D1F1E105817EA65 /* GpuDeviceManager.h */ /* GpuDeviceManager.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; name = GpuDeviceManager.h; path = ../../spatcore/gpu/GpuDeviceManager.h; sourceTree = SOURCE_ROOT; };
+		243D3CD5C0A8788AB6E67489 /* ArrayCalcReader.cpp */ /* ArrayCalcReader.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; name = ArrayCalcReader.cpp; path = ../../Source/Helpers/SystemImport/ArrayCalcReader.cpp; sourceTree = SOURCE_ROOT; };
+		2473EEF21F03059466B7FA47 /* EffectSendTools.h */ /* EffectSendTools.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; name = EffectSendTools.h; path = ../../Source/Network/MCP/tools/EffectSendTools.h; sourceTree = SOURCE_ROOT; };
 		2731CE0C917293AC5CD57BDB /* interpolate.c */ /* interpolate.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; name = interpolate.c; path = ../../ThirdParty/libmysofa/src/hrtf/interpolate.c; sourceTree = SOURCE_ROOT; };
 		274261DEA354E004534C46E8 /* juce_audio_formats */ /* juce_audio_formats */ = {isa = PBXFileReference; lastKnownFileType = folder; name = juce_audio_formats; path = ../../ThirdParty/JUCE/modules/juce_audio_formats; sourceTree = SOURCE_ROOT; };
 		27C38CBA50A052A050BD5462 /* TrackingMQTTReceiver.cpp */ /* TrackingMQTTReceiver.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; name = TrackingMQTTReceiver.cpp; path = ../../Source/Network/TrackingMQTTReceiver.cpp; sourceTree = SOURCE_ROOT; };
@@ -260,6 +265,7 @@
 		2EB98E621EA18E52DDD6C666 /* SnapshotTools.h */ /* SnapshotTools.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; name = SnapshotTools.h; path = ../../Source/Network/MCP/tools/SnapshotTools.h; sourceTree = SOURCE_ROOT; };
 		2F0AEF01382622E2313D95F5 /* MetalFdnBackend.mm */ /* MetalFdnBackend.mm */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.objcpp; name = MetalFdnBackend.mm; path = ../../spatcore/gpu/MetalFdnBackend.mm; sourceTree = SOURCE_ROOT; };
 		2F0E437F79A9CD920C46E9AD /* EffectsMovementsPanel.h */ /* EffectsMovementsPanel.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; name = EffectsMovementsPanel.h; path = ../../Source/gui/effects/EffectsMovementsPanel.h; sourceTree = SOURCE_ROOT; };
+		2F2377194B9895DC3ADD11CE /* EffectTools.h */ /* EffectTools.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; name = EffectTools.h; path = ../../Source/Network/MCP/tools/EffectTools.h; sourceTree = SOURCE_ROOT; };
 		2F4BD502150B3B79E5519EDB /* MCPHistoryWindow.h */ /* MCPHistoryWindow.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; name = MCPHistoryWindow.h; path = ../../Source/gui/MCPHistoryWindow.h; sourceTree = SOURCE_ROOT; };
 		2F5E4B751764BFC5158BF8A5 /* minphase.c */ /* minphase.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; name = minphase.c; path = ../../ThirdParty/libmysofa/src/hrtf/minphase.c; sourceTree = SOURCE_ROOT; };
 		2FD26C6C45DE46887E1B022A /* OSCParser.h */ /* OSCParser.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; name = OSCParser.h; path = ../../spatcore/control/osc/OSCParser.h; sourceTree = SOURCE_ROOT; };
@@ -272,6 +278,7 @@
 		3368E01879592D2507FF8567 /* SnapshotRow.h */ /* SnapshotRow.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; name = SnapshotRow.h; path = ../../Source/gui/snapshots/SnapshotRow.h; sourceTree = SOURCE_ROOT; };
 		3376D9E78846859775CC0715 /* include_juce_gui_basics_3.cpp */ /* include_juce_gui_basics_3.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; name = include_juce_gui_basics_3.cpp; path = ../../JuceLibraryCode/include_juce_gui_basics_3.cpp; sourceTree = SOURCE_ROOT; };
 		339C2DC4E32B5FBFC1C2B2B2 /* include_juce_core_zlib.c */ /* include_juce_core_zlib.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; name = include_juce_core_zlib.c; path = ../../JuceLibraryCode/include_juce_core_zlib.c; sourceTree = SOURCE_ROOT; };
+		3426D259D44A23F24648B6DC /* GradientShapeTools.h */ /* GradientShapeTools.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; name = GradientShapeTools.h; path = ../../Source/Network/MCP/tools/GradientShapeTools.h; sourceTree = SOURCE_ROOT; };
 		344E94DE75CE8AD15E5DF4F7 /* SystemConfigTab.h */ /* SystemConfigTab.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; name = SystemConfigTab.h; path = ../../Source/gui/SystemConfigTab.h; sourceTree = SOURCE_ROOT; };
 		3490B82F1263703CAD0AD65B /* MCPServer.h */ /* MCPServer.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; name = MCPServer.h; path = ../../Source/Network/MCP/MCPServer.h; sourceTree = SOURCE_ROOT; };
 		34EFFCC800FCC66BA545C8F2 /* dataobject.c */ /* dataobject.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; name = dataobject.c; path = ../../ThirdParty/libmysofa/src/hdf/dataobject.c; sourceTree = SOURCE_ROOT; };
@@ -289,6 +296,7 @@
 		39BBD31F38FCE0CC2798F3E1 /* include_juce_graphics_libwebp_enc.c */ /* include_juce_graphics_libwebp_enc.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; name = include_juce_graphics_libwebp_enc.c; path = ../../JuceLibraryCode/include_juce_graphics_libwebp_enc.c; sourceTree = SOURCE_ROOT; };
 		3A82FF6B3C74A853F61B5AEE /* MCPTierEnforcement.h */ /* MCPTierEnforcement.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; name = MCPTierEnforcement.h; path = ../../spatcore/control/mcp/MCPTierEnforcement.h; sourceTree = SOURCE_ROOT; };
 		3B762799D2662B552253B03C /* juce_core */ /* juce_core */ = {isa = PBXFileReference; lastKnownFileType = folder; name = juce_core; path = ../../ThirdParty/JUCE/modules/juce_core; sourceTree = SOURCE_ROOT; };
+		3CCF9A941E0B407D3C9BAEE7 /* MCPOutputWrites.h */ /* MCPOutputWrites.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; name = MCPOutputWrites.h; path = ../../Source/Network/MCP/MCPOutputWrites.h; sourceTree = SOURCE_ROOT; };
 		3D0F33852F8295A2C72FF119 /* MCPGenericDispatch.h */ /* MCPGenericDispatch.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; name = MCPGenericDispatch.h; path = ../../Source/Network/MCP/MCPGenericDispatch.h; sourceTree = SOURCE_ROOT; };
 		3EFC5B41D0460E19582925AE /* juce_audio_basics */ /* juce_audio_basics */ = {isa = PBXFileReference; lastKnownFileType = folder; name = juce_audio_basics; path = ../../ThirdParty/JUCE/modules/juce_audio_basics; sourceTree = SOURCE_ROOT; };
 		3FF29F71D97D69B1B619CBDC /* OSCConnection.h */ /* OSCConnection.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; name = OSCConnection.h; path = ../../Source/Network/OSCConnection.h; sourceTree = SOURCE_ROOT; };
@@ -308,17 +316,20 @@
 		48D14721841738FD158C9ED7 /* NetworkLogWindow.h */ /* NetworkLogWindow.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; name = NetworkLogWindow.h; path = ../../Source/gui/NetworkLogWindow.h; sourceTree = SOURCE_ROOT; };
 		496A4AFADE7E2E14B6D013E2 /* CoreAudio.framework */ /* CoreAudio.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = CoreAudio.framework; path = System/Library/Frameworks/CoreAudio.framework; sourceTree = SDKROOT; };
 		49B4DD71B5401B3D22E619EE /* SystemConfigTabPages.h */ /* SystemConfigTabPages.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; name = SystemConfigTabPages.h; path = ../../Source/Controllers/DialsAndButtons/pages/SystemConfigTabPages.h; sourceTree = SOURCE_ROOT; };
+		49D0B61082E3A7C5A60864E4 /* MCPEffectWrites.h */ /* MCPEffectWrites.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; name = MCPEffectWrites.h; path = ../../Source/Network/MCP/MCPEffectWrites.h; sourceTree = SOURCE_ROOT; };
 		4A16DC18372B564F3D925253 /* NativeGpuWfsAlgorithm.h */ /* NativeGpuWfsAlgorithm.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; name = NativeGpuWfsAlgorithm.h; path = ../../spatcore/wfs/NativeGpuWfsAlgorithm.h; sourceTree = SOURCE_ROOT; };
 		4B6061E2662DD31DD344DA07 /* MCPServer.cpp */ /* MCPServer.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; name = MCPServer.cpp; path = ../../Source/Network/MCP/MCPServer.cpp; sourceTree = SOURCE_ROOT; };
 		4B6A4F6DF6F5F747DA7F9572 /* PatchMatrixConfig.h */ /* PatchMatrixConfig.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; name = PatchMatrixConfig.h; path = ../../spatcore/ui/patch/PatchMatrixConfig.h; sourceTree = SOURCE_ROOT; };
 		4BAE219BEA140C849F862D6A /* HipIrBackend.cpp */ /* HipIrBackend.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; name = HipIrBackend.cpp; path = ../../spatcore/gpu/HipIrBackend.cpp; sourceTree = SOURCE_ROOT; };
 		4C334641BCD17BEF2B52C9EF /* MCPGeneratedToolLoader.cpp */ /* MCPGeneratedToolLoader.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; name = MCPGeneratedToolLoader.cpp; path = ../../Source/Network/MCP/MCPGeneratedToolLoader.cpp; sourceTree = SOURCE_ROOT; };
 		4C9492EFADED32085FE9ECF8 /* VarCoercion.h */ /* VarCoercion.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; name = VarCoercion.h; path = ../../Source/Parameters/VarCoercion.h; sourceTree = SOURCE_ROOT; };
+		4CE60B0866373E34CE189DAA /* StageTools.h */ /* StageTools.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; name = StageTools.h; path = ../../Source/Network/MCP/tools/StageTools.h; sourceTree = SOURCE_ROOT; };
 		4E47CBDA2F72471CB13EF459 /* MCPOSCQueryAuditor.cpp */ /* MCPOSCQueryAuditor.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; name = MCPOSCQueryAuditor.cpp; path = ../../Source/Network/MCP/MCPOSCQueryAuditor.cpp; sourceTree = SOURCE_ROOT; };
 		4E8151BD7996DAFDF5833EEF /* MCPChangeRecords.h */ /* MCPChangeRecords.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; name = MCPChangeRecords.h; path = ../../spatcore/control/mcp/MCPChangeRecords.h; sourceTree = SOURCE_ROOT; };
 		52195E18FE0EE1007ED6D692 /* TrackingPositionFilter.h */ /* TrackingPositionFilter.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; name = TrackingPositionFilter.h; path = ../../spatcore/dsp/TrackingPositionFilter.h; sourceTree = SOURCE_ROOT; };
 		527DE6F349B1DF165D7D2BF1 /* ClustersTabPages.h */ /* ClustersTabPages.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; name = ClustersTabPages.h; path = ../../Source/Controllers/DialsAndButtons/pages/ClustersTabPages.h; sourceTree = SOURCE_ROOT; };
 		53A6762DF42601763B3AF752 /* cache.c */ /* cache.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; name = cache.c; path = ../../ThirdParty/libmysofa/src/hrtf/cache.c; sourceTree = SOURCE_ROOT; };
+		547700BA53D1C617F4FC03C9 /* ImportedSystem.h */ /* ImportedSystem.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; name = ImportedSystem.h; path = ../../Source/Helpers/SystemImport/ImportedSystem.h; sourceTree = SOURCE_ROOT; };
 		54B2A0562D44FAFD14948BD4 /* Accelerate.framework */ /* Accelerate.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Accelerate.framework; path = System/Library/Frameworks/Accelerate.framework; sourceTree = SDKROOT; };
 		54E85BAC79019DC48894463B /* include_juce_audio_formats_opus.c */ /* include_juce_audio_formats_opus.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; name = include_juce_audio_formats_opus.c; path = ../../JuceLibraryCode/include_juce_audio_formats_opus.c; sourceTree = SOURCE_ROOT; };
 		554578EEC863D3A58E2DC1DC /* ObGpuBackend.h */ /* ObGpuBackend.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; name = ObGpuBackend.h; path = ../../spatcore/gpu/ObGpuBackend.h; sourceTree = SOURCE_ROOT; };
@@ -333,12 +344,14 @@
 		5887A796DF1FB3E3F1EB274D /* ChannelLifecycleTools.h */ /* ChannelLifecycleTools.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; name = ChannelLifecycleTools.h; path = ../../Source/Network/MCP/tools/ChannelLifecycleTools.h; sourceTree = SOURCE_ROOT; };
 		58B15A1EA6AB2A5DFAC9B83B /* OSCTCPReceiver.cpp */ /* OSCTCPReceiver.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; name = OSCTCPReceiver.cpp; path = ../../spatcore/control/osc/OSCTCPReceiver.cpp; sourceTree = SOURCE_ROOT; };
 		5A315C25BA6DBB1BB7BC4AF0 /* TreeParameterStore.h */ /* TreeParameterStore.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; name = TreeParameterStore.h; path = ../../spatcore/control/state/TreeParameterStore.h; sourceTree = SOURCE_ROOT; };
+		5C7BF9426A6C50ABD6476650 /* PatchTools.h */ /* PatchTools.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; name = PatchTools.h; path = ../../Source/Network/MCP/tools/PatchTools.h; sourceTree = SOURCE_ROOT; };
 		5CCD12F48481E10E41BE46DA /* HipFdnBackend.cpp */ /* HipFdnBackend.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; name = HipFdnBackend.cpp; path = ../../spatcore/gpu/HipFdnBackend.cpp; sourceTree = SOURCE_ROOT; };
 		5D1984E28D7BAC5B5AF934B5 /* juce_audio_processors */ /* juce_audio_processors */ = {isa = PBXFileReference; lastKnownFileType = folder; name = juce_audio_processors; path = ../../ThirdParty/JUCE/modules/juce_audio_processors; sourceTree = SOURCE_ROOT; };
 		5D5B1B273C74327EAFD83543 /* MCPTransport.cpp */ /* MCPTransport.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; name = MCPTransport.cpp; path = ../../spatcore/control/mcp/MCPTransport.cpp; sourceTree = SOURCE_ROOT; };
 		5DCF6592130A5D09FC39EB71 /* AudioInterfaceWindow.cpp */ /* AudioInterfaceWindow.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; name = AudioInterfaceWindow.cpp; path = ../../Source/gui/AudioInterfaceWindow.cpp; sourceTree = SOURCE_ROOT; };
 		5EAAD8FC61C4D28235C79867 /* htk_frame.c */ /* htk_frame.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; name = htk_frame.c; path = ../../ThirdParty/headtracker/firmware/common/protocol/htk_frame.c; sourceTree = SOURCE_ROOT; };
 		5F29AE3042C22D68310A37B5 /* InputBufferAlgorithm.h */ /* InputBufferAlgorithm.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; name = InputBufferAlgorithm.h; path = ../../spatcore/wfs/InputBufferAlgorithm.h; sourceTree = SOURCE_ROOT; };
+		5F35C1542E2D3A11C61724B4 /* ClusterTransformTools.h */ /* ClusterTransformTools.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; name = ClusterTransformTools.h; path = ../../Source/Network/MCP/tools/ClusterTransformTools.h; sourceTree = SOURCE_ROOT; };
 		5FCE45D2144A43E8AFA8F60A /* ReverbSDNAlgorithmGPU.h */ /* ReverbSDNAlgorithmGPU.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; name = ReverbSDNAlgorithmGPU.h; path = ../../spatcore/reverb/ReverbSDNAlgorithmGPU.h; sourceTree = SOURCE_ROOT; };
 		601124A6913C54CD5AC91469 /* OSCMessageRouter.h */ /* OSCMessageRouter.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; name = OSCMessageRouter.h; path = ../../Source/Network/OSCMessageRouter.h; sourceTree = SOURCE_ROOT; };
 		642B404DC1044240DDD7FD3A /* PatchMatrixShim.cpp */ /* PatchMatrixShim.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; name = PatchMatrixShim.cpp; path = ../../Source/gui/PatchMatrixShim.cpp; sourceTree = SOURCE_ROOT; };
@@ -348,9 +361,11 @@
 		66551D52C0A4830C24A57285 /* juce_osc */ /* juce_osc */ = {isa = PBXFileReference; lastKnownFileType = folder; name = juce_osc; path = ../../ThirdParty/JUCE/modules/juce_osc; sourceTree = SOURCE_ROOT; };
 		6853F259D734E247030942FD /* include_juce_graphics_libwebp_dsp_dec.c */ /* include_juce_graphics_libwebp_dsp_dec.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; name = include_juce_graphics_libwebp_dsp_dec.c; path = ../../JuceLibraryCode/include_juce_graphics_libwebp_dsp_dec.c; sourceTree = SOURCE_ROOT; };
 		6936BB0D06E3B9DC81A2FAB5 /* TouchPanelRegistry.h */ /* TouchPanelRegistry.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; name = TouchPanelRegistry.h; path = ../../spatcore/controllers/touch/TouchPanelRegistry.h; sourceTree = SOURCE_ROOT; };
+		69865EA573B7A55B10EA3CDA /* MuteTools.h */ /* MuteTools.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; name = MuteTools.h; path = ../../Source/Network/MCP/tools/MuteTools.h; sourceTree = SOURCE_ROOT; };
 		69B2087E3025EB27857CB870 /* MCPUndoOverlay.h */ /* MCPUndoOverlay.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; name = MCPUndoOverlay.h; path = ../../Source/gui/MCPUndoOverlay.h; sourceTree = SOURCE_ROOT; };
 		69C917578578859B1CE878B8 /* GradientMapEditor.h */ /* GradientMapEditor.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; name = GradientMapEditor.h; path = ../../Source/GradientMap/GradientMapEditor.h; sourceTree = SOURCE_ROOT; };
 		6A24677DF371FEEAE8B9B546 /* OSCReceiverWithSenderIP.h */ /* OSCReceiverWithSenderIP.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; name = OSCReceiverWithSenderIP.h; path = ../../spatcore/control/osc/OSCReceiverWithSenderIP.h; sourceTree = SOURCE_ROOT; };
+		6A98AA8F21F14EAB9970CEE1 /* ArrayCalcReader.h */ /* ArrayCalcReader.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; name = ArrayCalcReader.h; path = ../../Source/Helpers/SystemImport/ArrayCalcReader.h; sourceTree = SOURCE_ROOT; };
 		6AA9CC541A6780CA2F4D0EE1 /* TriangleIndicator.h */ /* TriangleIndicator.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; name = TriangleIndicator.h; path = ../../Source/gui/TriangleIndicator.h; sourceTree = SOURCE_ROOT; };
 		6BABB0D22DF0B0DEF97EC39A /* Foundation.framework */ /* Foundation.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Foundation.framework; path = System/Library/Frameworks/Foundation.framework; sourceTree = SDKROOT; };
 		6C197DB268211A0714D027CE /* StereoDecomposer.h */ /* StereoDecomposer.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; name = StereoDecomposer.h; path = ../../spatcore/dsp/StereoDecomposer.h; sourceTree = SOURCE_ROOT; };
@@ -383,6 +398,7 @@
 		78E9E9816A661EAA7E514FDF /* StreamDeckPage.h */ /* StreamDeckPage.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; name = StreamDeckPage.h; path = ../../spatcore/controllers/streamdeck/StreamDeckPage.h; sourceTree = SOURCE_ROOT; };
 		7A262E709A4F48BE09BF5CC4 /* include_juce_graphics_libwebp_sharpyuv.c */ /* include_juce_graphics_libwebp_sharpyuv.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; name = include_juce_graphics_libwebp_sharpyuv.c; path = ../../JuceLibraryCode/include_juce_graphics_libwebp_sharpyuv.c; sourceTree = SOURCE_ROOT; };
 		7A54176DB331E6CFDFC348CA /* BinaryData.h */ /* BinaryData.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; name = BinaryData.h; path = ../../JuceLibraryCode/BinaryData.h; sourceTree = SOURCE_ROOT; };
+		7A545C01C092631777A4449D /* sqlite3.h */ /* sqlite3.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; name = sqlite3.h; path = ../../ThirdParty/sqlite/sqlite3.h; sourceTree = SOURCE_ROOT; };
 		7A72B859DF78898474724661 /* GpuHostWorkPool.h */ /* GpuHostWorkPool.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; name = GpuHostWorkPool.h; path = ../../spatcore/gpu/GpuHostWorkPool.h; sourceTree = SOURCE_ROOT; };
 		7AF01C6195783B0A22B6D3F0 /* HidDigitizerDescriptor.h */ /* HidDigitizerDescriptor.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; name = HidDigitizerDescriptor.h; path = ../../spatcore/controllers/touch/hid/HidDigitizerDescriptor.h; sourceTree = SOURCE_ROOT; };
 		7AFF9282759B81540BA02DCC /* MapTab.h */ /* MapTab.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; name = MapTab.h; path = ../../Source/gui/MapTab.h; sourceTree = SOURCE_ROOT; };
@@ -406,6 +422,7 @@
 		852ED67C5C7B5077D194973D /* gunzip.c */ /* gunzip.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; name = gunzip.c; path = ../../ThirdParty/libmysofa/src/hdf/gunzip.c; sourceTree = SOURCE_ROOT; };
 		856AD36078496D6DCDDD3DE3 /* MCPToolRegistry.cpp */ /* MCPToolRegistry.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; name = MCPToolRegistry.cpp; path = ../../spatcore/control/mcp/MCPToolRegistry.cpp; sourceTree = SOURCE_ROOT; };
 		860EE861EDA4574D404FAFDE /* OutputsTabPages.h */ /* OutputsTabPages.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; name = OutputsTabPages.h; path = ../../Source/Controllers/DialsAndButtons/pages/OutputsTabPages.h; sourceTree = SOURCE_ROOT; };
+		867F49B18CBDFF96BAD57135 /* ToolArgs.h */ /* ToolArgs.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; name = ToolArgs.h; path = ../../Source/Network/MCP/tools/ToolArgs.h; sourceTree = SOURCE_ROOT; };
 		868254CCFF4A0FB7BEF84A0C /* CudaWfsBackend.cpp */ /* CudaWfsBackend.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; name = CudaWfsBackend.cpp; path = ../../spatcore/gpu/CudaWfsBackend.cpp; sourceTree = SOURCE_ROOT; };
 		86ACB563EE1E39D812C368F8 /* include_juce_audio_processors_headless.mm */ /* include_juce_audio_processors_headless.mm */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.objcpp; name = include_juce_audio_processors_headless.mm; path = ../../JuceLibraryCode/include_juce_audio_processors_headless.mm; sourceTree = SOURCE_ROOT; };
 		88828B243F838905A44A3AE5 /* include_juce_audio_formats.mm */ /* include_juce_audio_formats.mm */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.objcpp; name = include_juce_audio_formats.mm; path = ../../JuceLibraryCode/include_juce_audio_formats.mm; sourceTree = SOURCE_ROOT; };
@@ -448,6 +465,7 @@
 		A400E7223FA1004C445B4EC0 /* GettingStartedWizard.h */ /* GettingStartedWizard.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; name = GettingStartedWizard.h; path = ../../Source/gui/GettingStartedWizard.h; sourceTree = SOURCE_ROOT; };
 		A4263BB14366FF8E243CD76F /* CudaSdnBackend.h */ /* CudaSdnBackend.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; name = CudaSdnBackend.h; path = ../../spatcore/gpu/CudaSdnBackend.h; sourceTree = SOURCE_ROOT; };
 		A43A175CA1FA862F3071E4B5 /* GpuAsyncPipeline.h */ /* GpuAsyncPipeline.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; name = GpuAsyncPipeline.h; path = ../../spatcore/gpu/GpuAsyncPipeline.h; sourceTree = SOURCE_ROOT; };
+		A48E38E2104058D840E10217 /* HolophonixReader.h */ /* HolophonixReader.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; name = HolophonixReader.h; path = ../../Source/Helpers/SystemImport/HolophonixReader.h; sourceTree = SOURCE_ROOT; };
 		A4BE0330554E297098822C44 /* FdnHostConfig.h */ /* FdnHostConfig.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; name = FdnHostConfig.h; path = ../../spatcore/gpu/FdnHostConfig.h; sourceTree = SOURCE_ROOT; };
 		A578604C7C69A5F0AB6D4219 /* include_juce_audio_processors_headless_ara.cpp */ /* include_juce_audio_processors_headless_ara.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; name = include_juce_audio_processors_headless_ara.cpp; path = ../../JuceLibraryCode/include_juce_audio_processors_headless_ara.cpp; sourceTree = SOURCE_ROOT; };
 		A6107472373FC76F35C046C0 /* MainComponent.cpp */ /* MainComponent.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; name = MainComponent.cpp; path = ../../Source/MainComponent.cpp; sourceTree = SOURCE_ROOT; };
@@ -490,6 +508,7 @@
 		BE55F08F3864E443618D3902 /* transport.hpp */ /* transport.hpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; name = transport.hpp; path = ../../ThirdParty/headtracker/host/libheadtracker/include/headtracker/transport.hpp; sourceTree = SOURCE_ROOT; };
 		BE841F6F8529ACBA1DD567B6 /* OSCManager.h */ /* OSCManager.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; name = OSCManager.h; path = ../../Source/Network/OSCManager.h; sourceTree = SOURCE_ROOT; };
 		BE8BE8B3EF21641DF0FE9A1A /* GpuVendorPlugin.cpp */ /* GpuVendorPlugin.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; name = GpuVendorPlugin.cpp; path = ../../spatcore/gpu/plugin/GpuVendorPlugin.cpp; sourceTree = SOURCE_ROOT; };
+		BF06B7774452F455E9FA92E6 /* ArrayWizardTools.h */ /* ArrayWizardTools.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; name = ArrayWizardTools.h; path = ../../Source/Network/MCP/tools/ArrayWizardTools.h; sourceTree = SOURCE_ROOT; };
 		BF2FC14F568AE9298EDB4688 /* OutputTools.h */ /* OutputTools.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; name = OutputTools.h; path = ../../Source/Network/MCP/tools/OutputTools.h; sourceTree = SOURCE_ROOT; };
 		BF3B70E6EBD69DB5A62A50E7 /* MapTabPages.h */ /* MapTabPages.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; name = MapTabPages.h; path = ../../Source/Controllers/DialsAndButtons/pages/MapTabPages.h; sourceTree = SOURCE_ROOT; };
 		BFF797621D3CFE302606C8C8 /* IrConvHostState.h */ /* IrConvHostState.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; name = IrConvHostState.h; path = ../../spatcore/gpu/IrConvHostState.h; sourceTree = SOURCE_ROOT; };
@@ -507,6 +526,7 @@
 		C6B0605F76D14A66C76C43C5 /* GetParameterTool.h */ /* GetParameterTool.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; name = GetParameterTool.h; path = ../../Source/Network/MCP/tools/GetParameterTool.h; sourceTree = SOURCE_ROOT; };
 		C76B234E02F32DF1865B2F27 /* NetworkTab.h */ /* NetworkTab.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; name = NetworkTab.h; path = ../../Source/gui/NetworkTab.h; sourceTree = SOURCE_ROOT; };
 		C7954DCF4E6A85985F98667B /* juce_graphics */ /* juce_graphics */ = {isa = PBXFileReference; lastKnownFileType = folder; name = juce_graphics; path = ../../ThirdParty/JUCE/modules/juce_graphics; sourceTree = SOURCE_ROOT; };
+		C7B639266B2EA816EF77605E /* wfs_sqlite3.c */ /* wfs_sqlite3.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; name = wfs_sqlite3.c; path = ../../ThirdParty/sqlite/wfs_sqlite3.c; sourceTree = SOURCE_ROOT; };
 		C7C47F0656977414C3A87685 /* JuceHeader.h */ /* JuceHeader.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; name = JuceHeader.h; path = ../../JuceLibraryCode/JuceHeader.h; sourceTree = SOURCE_ROOT; };
 		C8A9B2AE6E06248A092E14C1 /* WFSHighShelfFilter.h */ /* WFSHighShelfFilter.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; name = WFSHighShelfFilter.h; path = ../../spatcore/dsp/WFSHighShelfFilter.h; sourceTree = SOURCE_ROOT; };
 		C94088A46A7C54A130D9648C /* SendMatrixComponent.cpp */ /* SendMatrixComponent.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; name = SendMatrixComponent.cpp; path = ../../spatcore/ui/sends/SendMatrixComponent.cpp; sourceTree = SOURCE_ROOT; };
@@ -533,6 +553,7 @@
 		D477110C8373179499E19443 /* include_juce_osc.cpp */ /* include_juce_osc.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; name = include_juce_osc.cpp; path = ../../JuceLibraryCode/include_juce_osc.cpp; sourceTree = SOURCE_ROOT; };
 		D58538C0D4D28062E527FEC4 /* OutputBufferProcessor.h */ /* OutputBufferProcessor.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; name = OutputBufferProcessor.h; path = ../../spatcore/wfs/OutputBufferProcessor.h; sourceTree = SOURCE_ROOT; };
 		D66F14AF4EFB90CB4068CAEB /* CudaIrBackend.h */ /* CudaIrBackend.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; name = CudaIrBackend.h; path = ../../spatcore/gpu/CudaIrBackend.h; sourceTree = SOURCE_ROOT; };
+		D694F0B078233CA5C1C4CC84 /* SystemImport.h */ /* SystemImport.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; name = SystemImport.h; path = ../../Source/Helpers/SystemImport/SystemImport.h; sourceTree = SOURCE_ROOT; };
 		D72FC10880D0962577B1DE1E /* include_juce_audio_formats_flac_1.c */ /* include_juce_audio_formats_flac_1.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; name = include_juce_audio_formats_flac_1.c; path = ../../JuceLibraryCode/include_juce_audio_formats_flac_1.c; sourceTree = SOURCE_ROOT; };
 		D7C4755CB02AB2A87557F96A /* OSCRateLimiter.cpp */ /* OSCRateLimiter.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; name = OSCRateLimiter.cpp; path = ../../spatcore/control/osc/OSCRateLimiter.cpp; sourceTree = SOURCE_ROOT; };
 		D7D6EA277D386B1CEFF06D51 /* ReverbIRLoader.h */ /* ReverbIRLoader.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; name = ReverbIRLoader.h; path = ../../Source/DSP/ReverbIRLoader.h; sourceTree = SOURCE_ROOT; };
@@ -541,6 +562,7 @@
 		DAF0A8D52DEC4B51BA171B78 /* OSCQueryServer.h */ /* OSCQueryServer.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; name = OSCQueryServer.h; path = ../../Source/Network/OSCQueryServer.h; sourceTree = SOURCE_ROOT; };
 		DAF8F992F5710B0186D52495 /* CudaIrKernels.h */ /* CudaIrKernels.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; name = CudaIrKernels.h; path = ../../spatcore/gpu/CudaIrKernels.h; sourceTree = SOURCE_ROOT; };
 		DB5876E9C4AB938D271F414A /* OutputArrayHelperWindow.cpp */ /* OutputArrayHelperWindow.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; name = OutputArrayHelperWindow.cpp; path = ../../Source/gui/OutputArrayHelperWindow.cpp; sourceTree = SOURCE_ROOT; };
+		DB5B9BBE4F9AFA606229EFE3 /* MapShapeTools.h */ /* MapShapeTools.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; name = MapShapeTools.h; path = ../../Source/Network/MCP/tools/MapShapeTools.h; sourceTree = SOURCE_ROOT; };
 		DDB582A41B703BC8E9140D94 /* uncompr.c */ /* uncompr.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; name = uncompr.c; path = ../../ThirdParty/zlib/uncompr.c; sourceTree = SOURCE_ROOT; };
 		DE14BD20BA58B9D03EEBABCE /* OSCQueryServer.cpp */ /* OSCQueryServer.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; name = OSCQueryServer.cpp; path = ../../Source/Network/OSCQueryServer.cpp; sourceTree = SOURCE_ROOT; };
 		DE62AC3E9F89D15215493F80 /* HipSdnBackend.cpp */ /* HipSdnBackend.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; name = HipSdnBackend.cpp; path = ../../spatcore/gpu/HipSdnBackend.cpp; sourceTree = SOURCE_ROOT; };
@@ -569,6 +591,7 @@
 		F16B3589838847415A448F1F /* CudaIrBackend.cpp */ /* CudaIrBackend.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; name = CudaIrBackend.cpp; path = ../../spatcore/gpu/CudaIrBackend.cpp; sourceTree = SOURCE_ROOT; };
 		F1915AE0BCEA97699FD1F419 /* EffectsModulePanel.h */ /* EffectsModulePanel.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; name = EffectsModulePanel.h; path = ../../Source/gui/effects/EffectsModulePanel.h; sourceTree = SOURCE_ROOT; };
 		F2B42823EF4F0DD61B685289 /* roli_blocks_basics */ /* roli_blocks_basics */ = {isa = PBXFileReference; lastKnownFileType = folder; name = roli_blocks_basics; path = ../../ThirdParty/roli_blocks_basics; sourceTree = SOURCE_ROOT; };
+		F2F73ECCD36E21E53B505D77 /* ClusterPresetTools.h */ /* ClusterPresetTools.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; name = ClusterPresetTools.h; path = ../../Source/Network/MCP/tools/ClusterPresetTools.h; sourceTree = SOURCE_ROOT; };
 		F3038ABC5FF727EC20CC551C /* include_juce_graphics_libjpg_2.c */ /* include_juce_graphics_libjpg_2.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; name = include_juce_graphics_libjpg_2.c; path = ../../JuceLibraryCode/include_juce_graphics_libjpg_2.c; sourceTree = SOURCE_ROOT; };
 		F3A42BE562AB161EC4D151FA /* NetworkTabPages.h */ /* NetworkTabPages.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; name = NetworkTabPages.h; path = ../../Source/Controllers/DialsAndButtons/pages/NetworkTabPages.h; sourceTree = SOURCE_ROOT; };
 		F501EC4AF4B2C1E8EFCCF28A /* GradientMapData.h */ /* GradientMapData.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; name = GradientMapData.h; path = ../../Source/GradientMap/GradientMapData.h; sourceTree = SOURCE_ROOT; };
@@ -577,6 +600,7 @@
 		F5D339D7516D1546650003C2 /* include_juce_audio_formats_ogg.c */ /* include_juce_audio_formats_ogg.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; name = include_juce_audio_formats_ogg.c; path = ../../JuceLibraryCode/include_juce_audio_formats_ogg.c; sourceTree = SOURCE_ROOT; };
 		F64B4CF71AC3C68B406743A1 /* PatchMatrixComponent.h */ /* PatchMatrixComponent.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; name = PatchMatrixComponent.h; path = ../../Source/gui/PatchMatrixComponent.h; sourceTree = SOURCE_ROOT; };
 		F88CD0C4C00C3B79368EFE7A /* SpaceMouseDevice.h */ /* SpaceMouseDevice.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; name = SpaceMouseDevice.h; path = ../../spatcore/controllers/spacemouse/SpaceMouseDevice.h; sourceTree = SOURCE_ROOT; };
+		F8CAB1E69464BC3816B894FB /* NetworkTargetTools.h */ /* NetworkTargetTools.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; name = NetworkTargetTools.h; path = ../../Source/Network/MCP/tools/NetworkTargetTools.h; sourceTree = SOURCE_ROOT; };
 		F915D7D1297230F5EE7F1F0E /* EffectsSendMatrixShim.cpp */ /* EffectsSendMatrixShim.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; name = EffectsSendMatrixShim.cpp; path = ../../Source/gui/effects/EffectsSendMatrixShim.cpp; sourceTree = SOURCE_ROOT; };
 		F92F41AD7A59BCB8CE6CFEA3 /* MCPUndoOverlay.cpp */ /* MCPUndoOverlay.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; name = MCPUndoOverlay.cpp; path = ../../Source/gui/MCPUndoOverlay.cpp; sourceTree = SOURCE_ROOT; };
 		F9DE7E32A4C4D2AAEBBFC546 /* ReverbTabPages.h */ /* ReverbTabPages.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; name = ReverbTabPages.h; path = ../../Source/Controllers/DialsAndButtons/pages/ReverbTabPages.h; sourceTree = SOURCE_ROOT; };
@@ -749,6 +773,18 @@
 				E3BBC26EC616B8996F69FB3E,
 				5887A796DF1FB3E3F1EB274D,
 				E0ED792E850ECE52872FBCAD,
+				5F35C1542E2D3A11C61724B4,
+				3426D259D44A23F24648B6DC,
+				4CE60B0866373E34CE189DAA,
+				5C7BF9426A6C50ABD6476650,
+				BF06B7774452F455E9FA92E6,
+				F8CAB1E69464BC3816B894FB,
+				69865EA573B7A55B10EA3CDA,
+				F2F73ECCD36E21E53B505D77,
+				867F49B18CBDFF96BAD57135,
+				2473EEF21F03059466B7FA47,
+				2F2377194B9895DC3ADD11CE,
+				DB5B9BBE4F9AFA606229EFE3,
 			);
 			name = tools;
 			sourceTree = "<group>";
@@ -766,6 +802,7 @@
 				8793A4061608B71DC46C0B52,
 				0555190B41B975F3FF79C3DD,
 				F9B8F5320F10ADD930264640,
+				ACC6D6771A2C9A76757EC9A3,
 				5D715816C68B9E01B94EB24A,
 				46671364821BCB5DCF52BC95,
 				AE1207ECC59B747C80031900,
@@ -857,6 +894,8 @@
 				6FEDBAFEF6FC82D102F18212,
 				0BF4874371E5B9D696B96D28,
 				3D0F33852F8295A2C72FF119,
+				3CCF9A941E0B407D3C9BAEE7,
+				49D0B61082E3A7C5A60864E4,
 				39582B30061C39A6ED7B2849,
 			);
 			name = MCP;
@@ -930,6 +969,12 @@
 		7C0C2570DC7D2D132EAEFC02 /* Helpers */ = {
 			isa = PBXGroup;
 			children = (
+				547700BA53D1C617F4FC03C9,
+				D694F0B078233CA5C1C4CC84,
+				19D1D78D727220913DFB1ADF,
+				A48E38E2104058D840E10217,
+				6A98AA8F21F14EAB9970CEE1,
+				243D3CD5C0A8788AB6E67489,
 				11DA25FE53363679529C4A42,
 				400EA6B8131021F017321A16,
 				1EFDB9EA59803579E0783B3B,
@@ -1007,6 +1052,15 @@
 				366967657B27DF70D955B956,
 			);
 			name = pages;
+			sourceTree = "<group>";
+		};
+		ACC6D6771A2C9A76757EC9A3 /* sqlite */ = {
+			isa = PBXGroup;
+			children = (
+				7A545C01C092631777A4449D,
+				C7B639266B2EA816EF77605E,
+			);
+			name = sqlite;
 			sourceTree = "<group>";
 		};
 		B1458AF34AA6B9088758B69E /* DialsAndButtons */ = {
@@ -1390,6 +1444,7 @@
 				3E6370CF69F496FEC46111AE,
 				D7FDEC1BF0700D1F0D123F74,
 				D9184EC1A9127109C87CC204,
+				6798EFCE71CC061DDFDCA5A7,
 				C5AA8699307DEBD9EE73CB9C,
 				B5998BA8416CF7672D91E3A8,
 				99BBB112459F918510B37CA3,
@@ -1435,6 +1490,7 @@
 				3E7B7B561E9084B4A9893314,
 				F4F71FEACF37E32845A465B5,
 				23CB50B5DA0A1EE2F2B8F557,
+				1B083E0C6D32ECA3B0CD4666,
 				305776F6357D7FAD1FBB0ACE,
 				80D766CB701639E994BA7E9F,
 				F20E30E12BDD3C861C65C476,
