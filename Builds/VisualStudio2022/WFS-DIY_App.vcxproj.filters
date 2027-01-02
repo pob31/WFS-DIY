@@ -5868,6 +5868,12 @@
     <ClInclude Include="..\..\Source\Helpers\SystemImport\HolophonixReader.h">
       <Filter>WFS-DIY\Source\Helpers</Filter>
     </ClInclude>
+    <ClInclude Include="..\..\Source\Helpers\SystemImport\SoundvisionReader.h">
+      <Filter>WFS-DIY\Source\Helpers</Filter>
+    </ClInclude>
+    <ClInclude Include="..\..\Source\Helpers\SystemImport\PdfText.h">
+      <Filter>WFS-DIY\Source\Helpers</Filter>
+    </ClInclude>
     <ClInclude Include="..\..\Source\Helpers\SystemImport\ArrayCalcReader.h">
       <Filter>WFS-DIY\Source\Helpers</Filter>
     </ClInclude>

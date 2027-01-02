@@ -1,6 +1,6 @@
 # Proofreading checklist — Japanese (日本語)
 
-Locale: `ja`  |  Total keys: 1308  |  Source: `Resources/lang/en.json` vs `Resources/lang/ja.json`
+Locale: `ja`  |  Total keys: 1309  |  Source: `Resources/lang/en.json` vs `Resources/lang/ja.json`
 
 ## How to use this file
 
@@ -4578,8 +4578,8 @@ Walk through each section. For every entry:
   - [ ] OK    Fix: 
 
 - **`systemImport`**
-  - EN: Open the speaker system of a d&b ArrayCalc project or a Holophonix preset, rearrange it and write it to the outputs.
-  - JA: d&b ArrayCalcプロジェクトまたはHolophonixプリセットのスピーカーシステムを開き、整理して出力に書き込みます。
+  - EN: Open the speaker system of a d&b ArrayCalc project, an L-Acoustics Soundvision report or a Holophonix preset, rearrange it and write it to the outputs.
+  - JA: d&b ArrayCalcプロジェクト、L-Acoustics SoundvisionレポートまたはHolophonixプリセットのスピーカーシステムを開き、整理して出力に書き込みます。
   - [ ] OK    Fix: 
 
 - **`vParallax`**
@@ -6614,8 +6614,13 @@ Walk through each section. For every entry:
   - [ ] OK    Fix: 
 
 - **`notRecognised`**
-  - EN: {file} is not a file of a system that can be imported. d&b ArrayCalc projects (.dbpr) and Holophonix presets (.hol) can.
-  - JA: {file}は読み込めるシステムのファイルではありません。d&b ArrayCalcプロジェクト (.dbpr) とHolophonixプリセット (.hol) を読み込めます。
+  - EN: {file} is not a file of a system that can be imported. d&b ArrayCalc projects (.dbpr), L-Acoustics Soundvision reports (.pdf) and Holophonix presets (.hol) can.
+  - JA: {file}は読み込めるシステムのファイルではありません。d&b ArrayCalcプロジェクト (.dbpr)、L-Acoustics Soundvisionレポート (.pdf)、Holophonixプリセット (.hol) を読み込めます。
+  - [ ] OK    Fix: 
+
+- **`soundvision`**
+  - EN: Soundvision projects are encrypted and cannot be read. Make a report of the project in Soundvision and open that PDF instead of {file}.
+  - JA: Soundvisionプロジェクトは暗号化されているため読み込めません。Soundvisionでプロジェクトのレポートを作成し、{file}の代わりにそのPDFを開いてください。
   - [ ] OK    Fix: 
 
 ## `systemImport.status`
@@ -6626,8 +6631,8 @@ Walk through each section. For every entry:
   - [ ] OK    Fix: 
 
 - **`formats`**
-  - EN: Opens d&b ArrayCalc projects (.dbpr) and Holophonix presets (.hol).
-  - JA: d&b ArrayCalcプロジェクト (.dbpr) とHolophonixプリセット (.hol) を開きます。
+  - EN: Opens d&b ArrayCalc projects (.dbpr), L-Acoustics Soundvision reports (.pdf) and Holophonix presets (.hol).
+  - JA: d&b ArrayCalcプロジェクト (.dbpr)、L-Acoustics Soundvisionレポート (.pdf)、Holophonixプリセット (.hol) を開きます。
   - [ ] OK    Fix: 
 
 - **`notFed`**

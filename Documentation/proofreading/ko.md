@@ -1,6 +1,6 @@
 # Proofreading checklist — Korean (한국어)
 
-Locale: `ko`  |  Total keys: 1308  |  Source: `Resources/lang/en.json` vs `Resources/lang/ko.json`
+Locale: `ko`  |  Total keys: 1309  |  Source: `Resources/lang/en.json` vs `Resources/lang/ko.json`
 
 ## How to use this file
 
@@ -4578,8 +4578,8 @@ Walk through each section. For every entry:
   - [ ] OK    Fix: 
 
 - **`systemImport`**
-  - EN: Open the speaker system of a d&b ArrayCalc project or a Holophonix preset, rearrange it and write it to the outputs.
-  - KO: d&b ArrayCalc 프로젝트 또는 Holophonix 프리셋의 스피커 시스템을 열고 정리하여 출력에 기록합니다.
+  - EN: Open the speaker system of a d&b ArrayCalc project, an L-Acoustics Soundvision report or a Holophonix preset, rearrange it and write it to the outputs.
+  - KO: d&b ArrayCalc 프로젝트, L-Acoustics Soundvision 보고서 또는 Holophonix 프리셋의 스피커 시스템을 열고 정리하여 출력에 기록합니다.
   - [ ] OK    Fix: 
 
 - **`vParallax`**
@@ -6614,8 +6614,13 @@ Walk through each section. For every entry:
   - [ ] OK    Fix: 
 
 - **`notRecognised`**
-  - EN: {file} is not a file of a system that can be imported. d&b ArrayCalc projects (.dbpr) and Holophonix presets (.hol) can.
-  - KO: {file}은(는) 가져올 수 있는 시스템의 파일이 아닙니다. d&b ArrayCalc 프로젝트(.dbpr)와 Holophonix 프리셋(.hol)을 가져올 수 있습니다.
+  - EN: {file} is not a file of a system that can be imported. d&b ArrayCalc projects (.dbpr), L-Acoustics Soundvision reports (.pdf) and Holophonix presets (.hol) can.
+  - KO: {file}은(는) 가져올 수 있는 시스템의 파일이 아닙니다. d&b ArrayCalc 프로젝트(.dbpr), L-Acoustics Soundvision 보고서(.pdf), Holophonix 프리셋(.hol)을 가져올 수 있습니다.
+  - [ ] OK    Fix: 
+
+- **`soundvision`**
+  - EN: Soundvision projects are encrypted and cannot be read. Make a report of the project in Soundvision and open that PDF instead of {file}.
+  - KO: Soundvision 프로젝트는 암호화되어 있어 읽을 수 없습니다. Soundvision에서 프로젝트 보고서를 만들고 {file} 대신 그 PDF를 여세요.
   - [ ] OK    Fix: 
 
 ## `systemImport.status`
@@ -6626,8 +6631,8 @@ Walk through each section. For every entry:
   - [ ] OK    Fix: 
 
 - **`formats`**
-  - EN: Opens d&b ArrayCalc projects (.dbpr) and Holophonix presets (.hol).
-  - KO: d&b ArrayCalc 프로젝트(.dbpr)와 Holophonix 프리셋(.hol)을 엽니다.
+  - EN: Opens d&b ArrayCalc projects (.dbpr), L-Acoustics Soundvision reports (.pdf) and Holophonix presets (.hol).
+  - KO: d&b ArrayCalc 프로젝트(.dbpr), L-Acoustics Soundvision 보고서(.pdf), Holophonix 프리셋(.hol)을 엽니다.
   - [ ] OK    Fix: 
 
 - **`notFed`**

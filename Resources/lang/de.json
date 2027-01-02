@@ -558,7 +558,7 @@
       "pitch": "Vertikale Orientierung des Ausgangskanals zur Bestimmung, welche Objekte verstärkt werden. (Änderungen können den Rest des Arrays betreffen)",
       "hfDamping": "Hochfrequenzverlust abhängig von der Entfernung des Objekts zum Ausgang. (Änderungen können den Rest des Arrays betreffen)",
       "wizardOfOutZ": "Wizard of OutZ öffnen, um Lautsprecher-Arrays bequem zu positionieren.",
-      "systemImport": "Das Lautsprechersystem eines d&b ArrayCalc-Projekts oder eines Holophonix-Presets öffnen, neu ordnen und in die Ausgänge schreiben.",
+      "systemImport": "Das Lautsprechersystem eines d&b ArrayCalc-Projekts, eines L-Acoustics Soundvision-Berichts oder eines Holophonix-Presets öffnen, neu ordnen und in die Ausgänge schreiben.",
       "mapVisibility": "Den ausgewählten Ausgang auf der Karte sichtbar machen oder ausblenden.",
       "outputOn": "Diesen Ausgang für die ganze Show abschalten oder wieder einschalten. Abgeschaltet erhält er kein Signal und ist auf der Karte, auf dem Tablet und in der Eingangsvisualisierung ausgeblendet. Er behält seine Nummer, seinen Hardware-Ausgang, seine Mutes und die Einstellungen seines Arrays.",
       "arrayMute": "Alle Lautsprecher des Arrays dieses Ausgangs stummschalten oder wieder freigeben. Nur für die Sitzung: wird nicht mit dem Projekt gespeichert und beim Laden eines Projekts aufgehoben. Für Single-Ausgänge nicht verfügbar.",
@@ -1580,7 +1580,7 @@
     "noFile": "Keine Datei geöffnet.",
     "hint": "Jede Gruppe wird ein Ausgangs-Array und jede Zeile darin ein Ausgang. Nicht Benötigtes abwählen, Zeilen an eine andere Stelle oder in eine andere Gruppe ziehen, einen Namen zum Ändern doppelklicken.",
     "status": {
-      "formats": "Öffnet d&b ArrayCalc-Projekte (.dbpr) und Holophonix-Presets (.hol).",
+      "formats": "Öffnet d&b ArrayCalc-Projekte (.dbpr), L-Acoustics Soundvision-Berichte (.pdf) und Holophonix-Presets (.hol).",
       "range": "{count} Lautsprecher für die Ausgänge {first} bis {last}: Name, Array, Position, Ausrichtung und Neigung werden ersetzt.",
       "added": "{count} Ausgänge werden hinzugefügt.",
       "stopFirst": "{count} weitere Ausgänge sind nötig: zuerst die Verarbeitung stoppen.",
@@ -1592,7 +1592,8 @@
     },
     "problems": {
       "cannotRead": "{file} konnte nicht gelesen werden.",
-      "notRecognised": "{file} ist keine Datei eines Systems, das importiert werden kann. Möglich sind d&b ArrayCalc-Projekte (.dbpr) und Holophonix-Presets (.hol).",
+      "notRecognised": "{file} ist keine Datei eines Systems, das importiert werden kann. Möglich sind d&b ArrayCalc-Projekte (.dbpr), L-Acoustics Soundvision-Berichte (.pdf) und Holophonix-Presets (.hol).",
+      "soundvision": "Soundvision-Projekte sind verschlüsselt und können nicht gelesen werden. Erstellen Sie in Soundvision einen Bericht des Projekts und öffnen Sie dieses PDF statt {file}.",
       "damaged": "{file} ist beschädigt oder unvollständig.",
       "noSpeakers": "In {file} sind keine Lautsprecher."
     }

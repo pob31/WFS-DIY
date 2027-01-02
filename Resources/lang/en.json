@@ -1268,7 +1268,7 @@
       "pitch": "Output Channel Vertical Orientation used to Determine which Objects get amplified. (changes may affect the rest of the array)",
       "hfDamping": "Loss of High Frequency Depending on Distance from Object to Output. (changes may affect the rest of the array)",
       "wizardOfOutZ": "Open Wizard of OutZ to Position Speaker Arrays Conveniently.",
-      "systemImport": "Open the speaker system of a d&b ArrayCalc project or a Holophonix preset, rearrange it and write it to the outputs.",
+      "systemImport": "Open the speaker system of a d&b ArrayCalc project, an L-Acoustics Soundvision report or a Holophonix preset, rearrange it and write it to the outputs.",
       "mapVisibility": "Make Visible or Hide The Selected Output on the Map.",
       "outputOn": "Switch this output off for the whole show, or back on. Off, nothing is sent to it and it is hidden on the Map, on the tablet and in the input visualisation. It keeps its number, its hardware output, its mutes and its array settings.",
       "arrayMute": "Mute or unmute every speaker of this output's array. Session only: not saved with the project and cleared when one is loaded. Unavailable for Single outputs.",
@@ -3859,7 +3859,7 @@
     "groupCount": "{ticked} of {count}",
     "otherSpeakers": "Other speakers",
     "status": {
-      "formats": "Opens d&b ArrayCalc projects (.dbpr) and Holophonix presets (.hol).",
+      "formats": "Opens d&b ArrayCalc projects (.dbpr), L-Acoustics Soundvision reports (.pdf) and Holophonix presets (.hol).",
       "range": "{count} speakers, for outputs {first} to {last}: name, array, position, orientation and pitch will be replaced.",
       "added": "{count} outputs will be added.",
       "stopFirst": "{count} more outputs are needed: stop the processing first.",
@@ -3871,7 +3871,8 @@
     },
     "problems": {
       "cannotRead": "{file} could not be read.",
-      "notRecognised": "{file} is not a file of a system that can be imported. d&b ArrayCalc projects (.dbpr) and Holophonix presets (.hol) can.",
+      "notRecognised": "{file} is not a file of a system that can be imported. d&b ArrayCalc projects (.dbpr), L-Acoustics Soundvision reports (.pdf) and Holophonix presets (.hol) can.",
+      "soundvision": "Soundvision projects are encrypted and cannot be read. Make a report of the project in Soundvision and open that PDF instead of {file}.",
       "damaged": "{file} is damaged or not complete.",
       "noSpeakers": "There are no speakers in {file}."
     }

@@ -550,7 +550,7 @@
       "pitch": "どのオブジェクトを増幅するかを決定するための出力チャンネルの垂直方向。（変更はアレイの残りに影響する場合があります）",
       "hfDamping": "オブジェクトから出力までの距離に応じた高周波の損失。（変更はアレイの残りに影響する場合があります）",
       "wizardOfOutZ": "Wizard of OutZを開いてスピーカーアレイを簡単に配置します。",
-      "systemImport": "d&b ArrayCalcプロジェクトまたはHolophonixプリセットのスピーカーシステムを開き、整理して出力に書き込みます。",
+      "systemImport": "d&b ArrayCalcプロジェクト、L-Acoustics SoundvisionレポートまたはHolophonixプリセットのスピーカーシステムを開き、整理して出力に書き込みます。",
       "mapVisibility": "選択した出力をマップ上で表示または非表示にします。",
       "outputOn": "この出力を公演全体を通してオフ、またはオンに戻します。オフの間は信号が送られず、マップ、タブレット、入力ビジュアライゼーションに表示されません。番号、ハードウェア出力、ミュート、アレイの設定は保持されます。",
       "arrayMute": "この出力のアレイに属するすべてのスピーカーをミュート／ミュート解除します。セッション中のみ有効で、プロジェクトには保存されず、プロジェクトを読み込むと解除されます。Single の出力では使用できません。",
@@ -1499,7 +1499,7 @@
     "noFile": "ファイルが開かれていません。",
     "hint": "各グループは出力アレイに、その中の各行は1つの出力になります。不要なものはチェックを外し、行をドラッグして別の場所やグループに移動し、名前はダブルクリックで変更します。",
     "status": {
-      "formats": "d&b ArrayCalcプロジェクト (.dbpr) とHolophonixプリセット (.hol) を開きます。",
+      "formats": "d&b ArrayCalcプロジェクト (.dbpr)、L-Acoustics Soundvisionレポート (.pdf)、Holophonixプリセット (.hol) を開きます。",
       "range": "スピーカー{count}台、出力{first}～{last}: 名前、アレイ、位置、向き、ピッチが置き換えられます。",
       "added": "{count}個の出力が追加されます。",
       "stopFirst": "出力があと{count}個必要です。先に処理を停止してください。",
@@ -1511,7 +1511,8 @@
     },
     "problems": {
       "cannotRead": "{file}を読み込めませんでした。",
-      "notRecognised": "{file}は読み込めるシステムのファイルではありません。d&b ArrayCalcプロジェクト (.dbpr) とHolophonixプリセット (.hol) を読み込めます。",
+      "notRecognised": "{file}は読み込めるシステムのファイルではありません。d&b ArrayCalcプロジェクト (.dbpr)、L-Acoustics Soundvisionレポート (.pdf)、Holophonixプリセット (.hol) を読み込めます。",
+      "soundvision": "Soundvisionプロジェクトは暗号化されているため読み込めません。Soundvisionでプロジェクトのレポートを作成し、{file}の代わりにそのPDFを開いてください。",
       "damaged": "{file}は破損しているか、不完全です。",
       "noSpeakers": "{file}にスピーカーがありません。"
     }

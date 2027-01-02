@@ -4416,6 +4416,8 @@
     <ClInclude Include="..\..\Source\Helpers\SystemImport\SystemImport.h"/>
     <ClInclude Include="..\..\Source\Helpers\SystemImport\ImportWriter.h"/>
     <ClInclude Include="..\..\Source\Helpers\SystemImport\HolophonixReader.h"/>
+    <ClInclude Include="..\..\Source\Helpers\SystemImport\SoundvisionReader.h"/>
+    <ClInclude Include="..\..\Source\Helpers\SystemImport\PdfText.h"/>
     <ClInclude Include="..\..\Source\Helpers\SystemImport\ArrayCalcReader.h"/>
     <ClInclude Include="..\..\Source\Helpers\ArrayGeometryCalculator.h"/>
     <ClInclude Include="..\..\spatcore\dsp\NumericGuards.h"/>

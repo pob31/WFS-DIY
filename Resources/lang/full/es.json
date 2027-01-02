@@ -1204,7 +1204,7 @@
       "pitch": "Orientación vertical del canal de salida utilizada para determinar qué objetos se amplifican. (los cambios pueden afectar al resto del grupo)",
       "hfDamping": "Pérdida de altas frecuencias según la distancia del objeto a la salida. (los cambios pueden afectar al resto del grupo)",
       "wizardOfOutZ": "Abrir el Wizard of OutZ para posicionar grupos de altavoces cómodamente.",
-      "systemImport": "Abrir el sistema de altavoces de un proyecto d&b ArrayCalc o de un preset Holophonix, reorganizarlo y escribirlo en las salidas.",
+      "systemImport": "Abrir el sistema de altavoces de un proyecto d&b ArrayCalc, de un informe L-Acoustics Soundvision o de un preset Holophonix, reorganizarlo y escribirlo en las salidas.",
       "mapVisibility": "Hacer visible u ocultar la salida seleccionada en el mapa.",
       "outputOn": "Desactivar esta salida para todo el espectáculo, o reactivarla. Desactivada, no recibe nada y queda oculta en el mapa, en la tableta y en la visualización de entradas. Conserva su número, su salida de hardware, sus mutes y los ajustes de su grupo.",
       "arrayMute": "Silenciar o reactivar todos los altavoces del grupo de esta salida. Solo para la sesión: no se guarda con el proyecto y se anula al cargar uno. No disponible para salidas Individual.",
@@ -3524,7 +3524,7 @@
     "groupCount": "{ticked} de {count}",
     "otherSpeakers": "Otros altavoces",
     "status": {
-      "formats": "Abre proyectos d&b ArrayCalc (.dbpr) y presets Holophonix (.hol).",
+      "formats": "Abre proyectos d&b ArrayCalc (.dbpr), informes L-Acoustics Soundvision (.pdf) y presets Holophonix (.hol).",
       "range": "{count} altavoces, para las salidas {first} a {last}: se reemplazarán nombre, grupo, posición, orientación e inclinación.",
       "added": "Se añadirán {count} salidas.",
       "stopFirst": "Faltan {count} salidas: detenga primero el procesamiento.",
@@ -3536,7 +3536,8 @@
     },
     "problems": {
       "cannotRead": "No se pudo leer {file}.",
-      "notRecognised": "{file} no es un archivo de un sistema que se pueda importar. Sí se puede con los proyectos d&b ArrayCalc (.dbpr) y los presets Holophonix (.hol).",
+      "notRecognised": "{file} no es un archivo de un sistema que se pueda importar. Sí se puede con los proyectos d&b ArrayCalc (.dbpr), los informes L-Acoustics Soundvision (.pdf) y los presets Holophonix (.hol).",
+      "soundvision": "Los proyectos de Soundvision están cifrados y no se pueden leer. Cree un informe del proyecto en Soundvision y abra ese PDF en lugar de {file}.",
       "damaged": "{file} está dañado o incompleto.",
       "noSpeakers": "No hay altavoces en {file}."
     }

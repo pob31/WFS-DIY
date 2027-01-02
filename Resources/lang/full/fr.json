@@ -1220,7 +1220,7 @@
       "pitch": "Orientation verticale du canal de sortie utilisée pour déterminer quels objets sont amplifiés. (les modifications peuvent affecter le reste du groupe)",
       "hfDamping": "Perte de hautes fréquences en fonction de la distance de l'objet à la sortie. (les modifications peuvent affecter le reste du groupe)",
       "wizardOfOutZ": "Ouvrir le Wizard of OutZ pour positionner les groupes d'enceintes facilement.",
-      "systemImport": "Ouvrir le système de diffusion d'un projet d&b ArrayCalc ou d'un preset Holophonix, le réorganiser et l'écrire dans les sorties.",
+      "systemImport": "Ouvrir le système de diffusion d'un projet d&b ArrayCalc, d'un rapport L-Acoustics Soundvision ou d'un preset Holophonix, le réorganiser et l'écrire dans les sorties.",
       "mapVisibility": "Rendre visible ou masquer la sortie sélectionnée sur la carte.",
       "outputOn": "Désactiver cette sortie pour tout le spectacle, ou la réactiver. Désactivée, elle ne reçoit plus rien et est masquée sur la carte, sur la tablette et dans la visualisation des entrées. Elle garde son numéro, sa sortie matérielle, ses mutes et les réglages de son groupe.",
       "arrayMute": "Couper ou rétablir tous les haut-parleurs du groupe de cette sortie. Valable pour la session seulement : non enregistré avec le projet et annulé au chargement d'un projet. Indisponible pour les sorties Individuel.",
@@ -3538,7 +3538,7 @@
     "groupCount": "{ticked} sur {count}",
     "otherSpeakers": "Autres enceintes",
     "status": {
-      "formats": "Ouvre les projets d&b ArrayCalc (.dbpr) et les presets Holophonix (.hol).",
+      "formats": "Ouvre les projets d&b ArrayCalc (.dbpr), les rapports L-Acoustics Soundvision (.pdf) et les presets Holophonix (.hol).",
       "range": "{count} enceintes, pour les sorties {first} à {last} : nom, groupe, position, orientation et inclinaison seront remplacés.",
       "added": "{count} sorties seront ajoutées.",
       "stopFirst": "Il manque {count} sorties : arrêtez d'abord le traitement.",
@@ -3550,7 +3550,8 @@
     },
     "problems": {
       "cannotRead": "Impossible de lire {file}.",
-      "notRecognised": "{file} n'est pas un fichier d'un système qui peut être importé. Les projets d&b ArrayCalc (.dbpr) et les presets Holophonix (.hol) le peuvent.",
+      "notRecognised": "{file} n'est pas un fichier d'un système qui peut être importé. Les projets d&b ArrayCalc (.dbpr), les rapports L-Acoustics Soundvision (.pdf) et les presets Holophonix (.hol) le peuvent.",
+      "soundvision": "Les projets Soundvision sont chiffrés et ne peuvent pas être lus. Créez un rapport du projet dans Soundvision et ouvrez ce PDF au lieu de {file}.",
       "damaged": "{file} est endommagé ou incomplet.",
       "noSpeakers": "Il n'y a pas d'enceintes dans {file}."
     }

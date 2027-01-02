@@ -1,6 +1,6 @@
 # Proofreading checklist — Portuguese (Português)
 
-Locale: `pt`  |  Total keys: 1308  |  Source: `Resources/lang/en.json` vs `Resources/lang/pt.json`
+Locale: `pt`  |  Total keys: 1309  |  Source: `Resources/lang/en.json` vs `Resources/lang/pt.json`
 
 ## How to use this file
 
@@ -4578,8 +4578,8 @@ Walk through each section. For every entry:
   - [ ] OK    Fix: 
 
 - **`systemImport`**
-  - EN: Open the speaker system of a d&b ArrayCalc project or a Holophonix preset, rearrange it and write it to the outputs.
-  - PT: Abrir o sistema de altifalantes de um projeto d&b ArrayCalc ou de um preset Holophonix, reorganizá-lo e escrevê-lo nas saídas.
+  - EN: Open the speaker system of a d&b ArrayCalc project, an L-Acoustics Soundvision report or a Holophonix preset, rearrange it and write it to the outputs.
+  - PT: Abrir o sistema de altifalantes de um projeto d&b ArrayCalc, de um relatório L-Acoustics Soundvision ou de um preset Holophonix, reorganizá-lo e escrevê-lo nas saídas.
   - [ ] OK    Fix: 
 
 - **`vParallax`**
@@ -6614,8 +6614,13 @@ Walk through each section. For every entry:
   - [ ] OK    Fix: 
 
 - **`notRecognised`**
-  - EN: {file} is not a file of a system that can be imported. d&b ArrayCalc projects (.dbpr) and Holophonix presets (.hol) can.
-  - PT: {file} não é um ficheiro de um sistema que possa ser importado. Podem sê-lo os projetos d&b ArrayCalc (.dbpr) e os presets Holophonix (.hol).
+  - EN: {file} is not a file of a system that can be imported. d&b ArrayCalc projects (.dbpr), L-Acoustics Soundvision reports (.pdf) and Holophonix presets (.hol) can.
+  - PT: {file} não é um ficheiro de um sistema que possa ser importado. Podem sê-lo os projetos d&b ArrayCalc (.dbpr), os relatórios L-Acoustics Soundvision (.pdf) e os presets Holophonix (.hol).
+  - [ ] OK    Fix: 
+
+- **`soundvision`**
+  - EN: Soundvision projects are encrypted and cannot be read. Make a report of the project in Soundvision and open that PDF instead of {file}.
+  - PT: Os projetos Soundvision estão encriptados e não podem ser lidos. Crie um relatório do projeto no Soundvision e abra esse PDF em vez de {file}.
   - [ ] OK    Fix: 
 
 ## `systemImport.status`
@@ -6626,8 +6631,8 @@ Walk through each section. For every entry:
   - [ ] OK    Fix: 
 
 - **`formats`**
-  - EN: Opens d&b ArrayCalc projects (.dbpr) and Holophonix presets (.hol).
-  - PT: Abre projetos d&b ArrayCalc (.dbpr) e presets Holophonix (.hol).
+  - EN: Opens d&b ArrayCalc projects (.dbpr), L-Acoustics Soundvision reports (.pdf) and Holophonix presets (.hol).
+  - PT: Abre projetos d&b ArrayCalc (.dbpr), relatórios L-Acoustics Soundvision (.pdf) e presets Holophonix (.hol).
   - [ ] OK    Fix: 
 
 - **`notFed`**

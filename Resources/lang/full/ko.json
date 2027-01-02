@@ -1213,7 +1213,7 @@
       "pitch": "어떤 오브젝트가 증폭되는지 결정하는 데 사용되는 출력 채널의 수직 방향. (변경 사항이 어레이의 나머지에 영향을 줄 수 있습니다)",
       "hfDamping": "오브젝트에서 출력까지의 거리에 따른 고주파 손실. (변경 사항이 어레이의 나머지에 영향을 줄 수 있습니다)",
       "wizardOfOutZ": "Wizard of OutZ를 열어 스피커 어레이를 편리하게 배치합니다.",
-      "systemImport": "d&b ArrayCalc 프로젝트 또는 Holophonix 프리셋의 스피커 시스템을 열고 정리하여 출력에 기록합니다.",
+      "systemImport": "d&b ArrayCalc 프로젝트, L-Acoustics Soundvision 보고서 또는 Holophonix 프리셋의 스피커 시스템을 열고 정리하여 출력에 기록합니다.",
       "mapVisibility": "선택한 출력을 맵에서 보이게 하거나 숨깁니다.",
       "outputOn": "이 출력을 공연 전체에 걸쳐 끄거나 다시 켭니다. 꺼져 있는 동안에는 신호가 전송되지 않으며 맵, 태블릿, 입력 시각화에 표시되지 않습니다. 번호, 하드웨어 출력, 뮤트, 어레이 설정은 유지됩니다.",
       "arrayMute": "이 출력이 속한 어레이의 모든 스피커를 뮤트하거나 뮤트 해제합니다. 세션 동안만 유지되며 프로젝트에 저장되지 않고 프로젝트를 불러오면 해제됩니다. 단일 출력에서는 사용할 수 없습니다.",
@@ -3533,7 +3533,7 @@
     "groupCount": "{ticked} / {count}",
     "otherSpeakers": "기타 스피커",
     "status": {
-      "formats": "d&b ArrayCalc 프로젝트(.dbpr)와 Holophonix 프리셋(.hol)을 엽니다.",
+      "formats": "d&b ArrayCalc 프로젝트(.dbpr), L-Acoustics Soundvision 보고서(.pdf), Holophonix 프리셋(.hol)을 엽니다.",
       "range": "스피커 {count}개, 출력 {first}~{last}: 이름, 어레이, 위치, 방향, 피치가 바뀝니다.",
       "added": "출력 {count}개가 추가됩니다.",
       "stopFirst": "출력이 {count}개 더 필요합니다. 먼저 처리를 중지하세요.",
@@ -3545,7 +3545,8 @@
     },
     "problems": {
       "cannotRead": "{file}을(를) 읽을 수 없습니다.",
-      "notRecognised": "{file}은(는) 가져올 수 있는 시스템의 파일이 아닙니다. d&b ArrayCalc 프로젝트(.dbpr)와 Holophonix 프리셋(.hol)을 가져올 수 있습니다.",
+      "notRecognised": "{file}은(는) 가져올 수 있는 시스템의 파일이 아닙니다. d&b ArrayCalc 프로젝트(.dbpr), L-Acoustics Soundvision 보고서(.pdf), Holophonix 프리셋(.hol)을 가져올 수 있습니다.",
+      "soundvision": "Soundvision 프로젝트는 암호화되어 있어 읽을 수 없습니다. Soundvision에서 프로젝트 보고서를 만들고 {file} 대신 그 PDF를 여세요.",
       "damaged": "{file}이(가) 손상되었거나 완전하지 않습니다.",
       "noSpeakers": "{file}에 스피커가 없습니다."
     }

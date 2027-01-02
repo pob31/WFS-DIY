@@ -558,7 +558,7 @@
       "pitch": "Orientação vertical do canal de saída usada para determinar quais objetos são amplificados. (as alterações podem afetar o resto do array)",
       "hfDamping": "Perda de altas frequências em função da distância do objeto à saída. (as alterações podem afetar o resto do array)",
       "wizardOfOutZ": "Abrir o Wizard of OutZ para posicionar arrays de altifalantes convenientemente.",
-      "systemImport": "Abrir o sistema de altifalantes de um projeto d&b ArrayCalc ou de um preset Holophonix, reorganizá-lo e escrevê-lo nas saídas.",
+      "systemImport": "Abrir o sistema de altifalantes de um projeto d&b ArrayCalc, de um relatório L-Acoustics Soundvision ou de um preset Holophonix, reorganizá-lo e escrevê-lo nas saídas.",
       "mapVisibility": "Tornar visível ou ocultar a saída selecionada no mapa.",
       "outputOn": "Desativar esta saída para todo o espetáculo, ou reativá-la. Desativada, não recebe nada e fica oculta no mapa, no tablet e na visualização das entradas. Mantém o seu número, a sua saída de hardware, os seus mutes e as definições do seu array.",
       "arrayMute": "Silenciar ou reativar todos os altifalantes do array desta saída. Apenas para a sessão: não é guardado com o projeto e é anulado ao carregar um. Indisponível para saídas Single.",
@@ -1588,7 +1588,7 @@
     "noFile": "Nenhum ficheiro aberto.",
     "hint": "Cada grupo torna-se um array de saídas, e cada uma das suas linhas uma saída. Desmarque o que não precisa, arraste linhas para outro lugar ou grupo, faça duplo clique num nome para o mudar.",
     "status": {
-      "formats": "Abre projetos d&b ArrayCalc (.dbpr) e presets Holophonix (.hol).",
+      "formats": "Abre projetos d&b ArrayCalc (.dbpr), relatórios L-Acoustics Soundvision (.pdf) e presets Holophonix (.hol).",
       "range": "{count} altifalantes, para as saídas {first} a {last}: nome, array, posição, orientação e inclinação serão substituídos.",
       "added": "Serão adicionadas {count} saídas.",
       "stopFirst": "Faltam {count} saídas: pare primeiro o processamento.",
@@ -1600,7 +1600,8 @@
     },
     "problems": {
       "cannotRead": "Não foi possível ler {file}.",
-      "notRecognised": "{file} não é um ficheiro de um sistema que possa ser importado. Podem sê-lo os projetos d&b ArrayCalc (.dbpr) e os presets Holophonix (.hol).",
+      "notRecognised": "{file} não é um ficheiro de um sistema que possa ser importado. Podem sê-lo os projetos d&b ArrayCalc (.dbpr), os relatórios L-Acoustics Soundvision (.pdf) e os presets Holophonix (.hol).",
+      "soundvision": "Os projetos Soundvision estão encriptados e não podem ser lidos. Crie um relatório do projeto no Soundvision e abra esse PDF em vez de {file}.",
       "damaged": "{file} está danificado ou incompleto.",
       "noSpeakers": "Não há altifalantes em {file}."
     }

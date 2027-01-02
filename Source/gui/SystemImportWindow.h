@@ -281,6 +281,7 @@ public:
             const char* key = read.problem == P::cannotRead    ? "systemImport.problems.cannotRead"
                             : read.problem == P::damaged       ? "systemImport.problems.damaged"
                             : read.problem == P::noSpeakers    ? "systemImport.problems.noSpeakers"
+                            : read.problem == P::encryptedSoundvision ? "systemImport.problems.soundvision"
                                                                : "systemImport.problems.notRecognised";
             MessageBoxes::showAsync (juce::MessageBoxOptions()
                                          .withIconType (juce::MessageBoxIconType::WarningIcon)

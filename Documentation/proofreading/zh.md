@@ -1,6 +1,6 @@
 # Proofreading checklist — Chinese (中文)
 
-Locale: `zh`  |  Total keys: 1308  |  Source: `Resources/lang/en.json` vs `Resources/lang/zh.json`
+Locale: `zh`  |  Total keys: 1309  |  Source: `Resources/lang/en.json` vs `Resources/lang/zh.json`
 
 ## How to use this file
 
@@ -4578,8 +4578,8 @@ Walk through each section. For every entry:
   - [ ] OK    Fix: 
 
 - **`systemImport`**
-  - EN: Open the speaker system of a d&b ArrayCalc project or a Holophonix preset, rearrange it and write it to the outputs.
-  - ZH: 打开 d&b ArrayCalc 工程或 Holophonix 预设中的扬声器系统，重新整理并写入输出。
+  - EN: Open the speaker system of a d&b ArrayCalc project, an L-Acoustics Soundvision report or a Holophonix preset, rearrange it and write it to the outputs.
+  - ZH: 打开 d&b ArrayCalc 工程、L-Acoustics Soundvision 报告或 Holophonix 预设中的扬声器系统，重新整理并写入输出。
   - [ ] OK    Fix: 
 
 - **`vParallax`**
@@ -6614,8 +6614,13 @@ Walk through each section. For every entry:
   - [ ] OK    Fix: 
 
 - **`notRecognised`**
-  - EN: {file} is not a file of a system that can be imported. d&b ArrayCalc projects (.dbpr) and Holophonix presets (.hol) can.
-  - ZH: {file} 不是可导入系统的文件。可以导入 d&b ArrayCalc 工程 (.dbpr) 和 Holophonix 预设 (.hol)。
+  - EN: {file} is not a file of a system that can be imported. d&b ArrayCalc projects (.dbpr), L-Acoustics Soundvision reports (.pdf) and Holophonix presets (.hol) can.
+  - ZH: {file} 不是可导入系统的文件。可以导入 d&b ArrayCalc 工程 (.dbpr)、L-Acoustics Soundvision 报告 (.pdf) 和 Holophonix 预设 (.hol)。
+  - [ ] OK    Fix: 
+
+- **`soundvision`**
+  - EN: Soundvision projects are encrypted and cannot be read. Make a report of the project in Soundvision and open that PDF instead of {file}.
+  - ZH: Soundvision 工程是加密的，无法读取。请在 Soundvision 中为该工程生成报告，并打开该 PDF，而不是 {file}。
   - [ ] OK    Fix: 
 
 ## `systemImport.status`
@@ -6626,8 +6631,8 @@ Walk through each section. For every entry:
   - [ ] OK    Fix: 
 
 - **`formats`**
-  - EN: Opens d&b ArrayCalc projects (.dbpr) and Holophonix presets (.hol).
-  - ZH: 可打开 d&b ArrayCalc 工程 (.dbpr) 和 Holophonix 预设 (.hol)。
+  - EN: Opens d&b ArrayCalc projects (.dbpr), L-Acoustics Soundvision reports (.pdf) and Holophonix presets (.hol).
+  - ZH: 可打开 d&b ArrayCalc 工程 (.dbpr)、L-Acoustics Soundvision 报告 (.pdf) 和 Holophonix 预设 (.hol)。
   - [ ] OK    Fix: 
 
 - **`notFed`**

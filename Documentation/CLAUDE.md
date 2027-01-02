@@ -2629,6 +2629,7 @@ Outputs tab, right end of the sub-tab row: "Import System...". Opens a file of a
 | `SystemImport.h` | `readFile()`: tells the formats apart by content. A new format is a reader and a line here |
 | `ArrayCalcReader.cpp` | d&b ArrayCalc / R1 `.dbpr` (SQLite, loaded into memory, read only; `ThirdParty/sqlite`) |
 | `HolophonixReader.h` | Holophonix `.hol` (JSON) |
+| `SoundvisionReader.h`, `PdfText.h` | The PDF report of an L-Acoustics Soundvision project. The project files (`.xmlp`, `.xmlc`, `.xmls`) are encrypted by their maker and are not read: the window asks for the report. `PdfText` reads only what libHaru writes, text stored as its characters |
 | `ImportWriter.h` | Plan (rounding, limits) and the write to `WFSValueTreeState` |
 | `Source/gui/SystemImportWindow.h` | List, plan view, placement |
 | `Source/SelfTests/SystemImportSelfTest.h` | `WFS_TEST_SYSTEM_IMPORT=1`, or a file path to have its content listed in the log too |
@@ -2637,6 +2638,7 @@ Readers deliver our axes (+X house right, +Y upstage, orientation 0 = facing the
 
 - **ArrayCalc**: `x = Y, y = -X, z = Z`, orientation = horizontal angle, pitch = vertical angle. House right as +Y was concluded from a project with "Jardin" and "Cour" patch devices, not from d&b documentation; it agrees with what the ArrayCAD project found (right-handed, Z up, +X into the audience: https://github.com/stoatworks-labs/arraycad). `SourceGroups.Type`: 1 line array, 2 point sources, 3 sub array, 5 unused amplifier channels. With a DS100, `MatrixOutputs` are the outputs, with d&b's own centre of audio; what it does not feed comes unticked. Without one, a line array is heard from its middle box (within 3 cm of d&b's centre on the project at hand).
 - **Holophonix**: azimuth 0 = upstage, clockwise. A speaker faces the origin unless `view3D/autoOrientation` is off. The signs of `pan` and `tilt` are undocumented and were concluded from one preset.
+- **Soundvision**: `x = -X, y = -Y, z = Z`, pitch = site, orientation = -azimuth. Right-handed with azimuth 0 facing +Y (seen in the application). That a positive azimuth turns clockwise from above is an assumption: no report at hand has another azimuth than 0.
 
 ## Wizard of OutZ (Output Array Helper)
 A wizard-style dialog for quickly configuring speaker array positions with preset acoustic defaults.

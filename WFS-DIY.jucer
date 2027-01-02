@@ -158,6 +158,10 @@
               file="Source/Helpers/SystemImport/ImportWriter.h"/>
         <FILE id="sysImpHolo" name="HolophonixReader.h" compile="0" resource="0"
               file="Source/Helpers/SystemImport/HolophonixReader.h"/>
+        <FILE id="sysImpSv" name="SoundvisionReader.h" compile="0" resource="0"
+              file="Source/Helpers/SystemImport/SoundvisionReader.h"/>
+        <FILE id="sysImpPdf" name="PdfText.h" compile="0" resource="0"
+              file="Source/Helpers/SystemImport/PdfText.h"/>
         <FILE id="sysImpAcH" name="ArrayCalcReader.h" compile="0" resource="0"
               file="Source/Helpers/SystemImport/ArrayCalcReader.h"/>
         <FILE id="sysImpAcCpp" name="ArrayCalcReader.cpp" compile="1" resource="0"

@@ -261,7 +261,7 @@ public:
         subTabBar.setCurrentTabIndex(0);
         subTabBar.addChangeListener(static_cast<juce::ChangeListener*>(this));
 
-        // Speaker systems of other makers (d&b ArrayCalc, Holophonix), at the free end of the sub-tab row
+        // Speaker systems of other makers (d&b ArrayCalc, Soundvision, Holophonix), at the free end of the sub-tab row
         addAndMakeVisible(systemImportButton);
         systemImportButton.setButtonText(LOC("outputs.buttons.systemImport"));
         systemImportButton.onClick = [this]() { openSystemImport(); };

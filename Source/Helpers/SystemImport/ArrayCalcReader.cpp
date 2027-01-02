@@ -217,11 +217,10 @@ ReadResult readArrayCalc (const juce::MemoryBlock& file)
 
     // Without them, line arrays that are only told apart by a number ("Cluster 1",
     // "Cluster 2") belong together
-    const auto stem = [] (const juce::String& name) { return name.trimCharactersAtEnd ("0123456789 -_#"); };
     std::map<juce::String, int> arraysNamed;
     for (const auto& [id, g] : sourceGroups)
         if (g.kind == Kind::lineArray)
-            ++arraysNamed[stem (g.name)];
+            ++arraysNamed[withoutCount (g.name)];
 
     auto& system = result.system;
     const auto add = [&] (Output output, const Cabinet& reference)
@@ -229,8 +228,8 @@ ReadResult readArrayCalc (const juce::MemoryBlock& file)
         const auto function = functionGroupOf.find (reference.id);
         const auto& source = sourceGroups[reference.sourceGroup];
         auto name = function != functionGroupOf.end() ? function->second : source.name;
-        if (function == functionGroupOf.end() && source.kind == Kind::lineArray && stem (name).isNotEmpty() && arraysNamed[stem (name)] > 1)
-            name = stem (name);
+        if (function == functionGroupOf.end() && source.kind == Kind::lineArray && arraysNamed[withoutCount (name)] > 1)
+            name = withoutCount (name);
         output.id = system.newId();
         system.groupNamed (name).outputs.push_back (std::move (output));
     };

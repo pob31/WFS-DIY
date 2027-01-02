@@ -244,6 +244,7 @@
 		2005A065341F1626D8F31859 /* AudioToolbox.framework */ /* AudioToolbox.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = AudioToolbox.framework; path = System/Library/Frameworks/AudioToolbox.framework; sourceTree = SDKROOT; };
 		227E033B18F6304BAF888B94 /* WFSCalculationEngine.h */ /* WFSCalculationEngine.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; name = WFSCalculationEngine.h; path = ../../Source/DSP/WFSCalculationEngine.h; sourceTree = SOURCE_ROOT; };
 		229DF65578A1BC3F82152487 /* DescribeParametersTool.h */ /* DescribeParametersTool.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; name = DescribeParametersTool.h; path = ../../Source/Network/MCP/tools/DescribeParametersTool.h; sourceTree = SOURCE_ROOT; };
+		22CCE142942E34B8F68D9D59 /* SoundvisionReader.h */ /* SoundvisionReader.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; name = SoundvisionReader.h; path = ../../Source/Helpers/SystemImport/SoundvisionReader.h; sourceTree = SOURCE_ROOT; };
 		22EB7FCB0C950C037C0CD000 /* fractalhead.c */ /* fractalhead.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; name = fractalhead.c; path = ../../ThirdParty/libmysofa/src/hdf/fractalhead.c; sourceTree = SOURCE_ROOT; };
 		231528DBC6556603FCFF060E /* inflate.c */ /* inflate.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; name = inflate.c; path = ../../ThirdParty/zlib/inflate.c; sourceTree = SOURCE_ROOT; };
 		23EC5C0EFA931E9866518795 /* OutputsTab.h */ /* OutputsTab.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; name = OutputsTab.h; path = ../../Source/gui/OutputsTab.h; sourceTree = SOURCE_ROOT; };
@@ -451,6 +452,7 @@
 		985483A84729EE26DE85D575 /* TrackingRTTrPReceiver.h */ /* TrackingRTTrPReceiver.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; name = TrackingRTTrPReceiver.h; path = ../../Source/Network/TrackingRTTrPReceiver.h; sourceTree = SOURCE_ROOT; };
 		99189007A033AABBA19BF2E8 /* include_juce_audio_formats_flac_2.c */ /* include_juce_audio_formats_flac_2.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; name = include_juce_audio_formats_flac_2.c; path = ../../JuceLibraryCode/include_juce_audio_formats_flac_2.c; sourceTree = SOURCE_ROOT; };
 		99AE1FAA30FD5B63D542E1D6 /* StereoChannelManager.h */ /* StereoChannelManager.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; name = StereoChannelManager.h; path = ../../Source/DSP/StereoChannelManager.h; sourceTree = SOURCE_ROOT; };
+		9A807305FCCF406D3BD4DB76 /* PdfText.h */ /* PdfText.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; name = PdfText.h; path = ../../Source/Helpers/SystemImport/PdfText.h; sourceTree = SOURCE_ROOT; };
 		9B25AB972DBE727A1323F4F8 /* EffectsTabPages.h */ /* EffectsTabPages.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; name = EffectsTabPages.h; path = ../../Source/Controllers/DialsAndButtons/pages/EffectsTabPages.h; sourceTree = SOURCE_ROOT; };
 		9D694DF0A6065B72BB8A4A10 /* StreamDeckManager.h */ /* StreamDeckManager.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; name = StreamDeckManager.h; path = ../../spatcore/controllers/streamdeck/StreamDeckManager.h; sourceTree = SOURCE_ROOT; };
 		9F2BD03DF373651E39BEDFE5 /* TrackingMQTTReceiver.h */ /* TrackingMQTTReceiver.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; name = TrackingMQTTReceiver.h; path = ../../Source/Network/TrackingMQTTReceiver.h; sourceTree = SOURCE_ROOT; };
@@ -973,6 +975,8 @@
 				D694F0B078233CA5C1C4CC84,
 				19D1D78D727220913DFB1ADF,
 				A48E38E2104058D840E10217,
+				22CCE142942E34B8F68D9D59,
+				9A807305FCCF406D3BD4DB76,
 				6A98AA8F21F14EAB9970CEE1,
 				243D3CD5C0A8788AB6E67489,
 				11DA25FE53363679529C4A42,

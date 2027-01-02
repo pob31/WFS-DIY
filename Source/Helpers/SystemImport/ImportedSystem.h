@@ -39,6 +39,18 @@ inline double wrapDegrees (double degrees)
     return wrapped <= -180.0 ? wrapped + 360.0 : wrapped;
 }
 
+/** The name without the number at its end: "X8 1" and "X8 2" are "X8". Digits
+    that belong to a short word, a model, stay. */
+inline juce::String withoutCount (const juce::String& name)
+{
+    const juce::String separators (" -_#");
+    const auto head = name.trim().trimCharactersAtEnd ("0123456789");
+    if (head.isNotEmpty() && separators.containsChar (head.getLastCharacter()))
+        return head.trimCharactersAtEnd (separators);
+    const auto word = head.substring (head.lastIndexOfAnyOf (separators) + 1);
+    return word.length() > 3 ? head : name.trim();
+}
+
 struct Box
 {
     juce::String model;
@@ -525,7 +537,8 @@ enum class Problem
     cannotRead,         ///< not there, not readable, or far too large
     notRecognised,      ///< not a file of a system that can be read
     damaged,            ///< one of theirs, but not whole
-    noSpeakers          ///< read, and nothing in it
+    noSpeakers,         ///< read, and nothing in it
+    encryptedSoundvision        ///< a Soundvision project: its report can be read instead
 };
 
 struct ReadResult

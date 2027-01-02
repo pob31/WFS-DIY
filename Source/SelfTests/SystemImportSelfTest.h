@@ -204,6 +204,101 @@ inline void holophonix (const Check& check)
     check (readData (bytesOf ("{ \"hol\": " + juce::String::repeatedString ("[", 100000))).problem == Problem::damaged, "H13: a file that nests without end");
 }
 
+/** A PDF as Soundvision writes its reports: every text with its place, and a page
+    that comes before another in the file need not in the report. */
+inline juce::MemoryBlock makeReport (const std::vector<juce::String>& pages, bool packed = true)
+{
+    // A page: lines from top to bottom, the cells of a table row parted by "|"
+    juce::MemoryOutputStream pdf;
+    pdf << "%PDF-1.3\r\n";
+    juce::String kids;
+    for (int page = (int) pages.size(); --page >= 0;)
+    {
+        juce::String content;
+        int y = 780;
+        for (const auto& line : juce::StringArray::fromLines (pages[(size_t) page]))
+        {
+            int x = 70;
+            for (const auto& cell : juce::StringArray::fromTokens (line, "|", ""))
+            {
+                juce::String hex;
+                for (auto c = cell.getCharPointer(); ! c.isEmpty(); ++c)
+                    hex << juce::String::toHexString ((int) *c).paddedLeft ('0', 4);
+                content << "BT\n/F1 12 Tf\n16.88399 TL\n" << x << ".5 " << y << ".25 Td\n<" << hex << "> '\nET\n";
+                x += 60;
+            }
+            y -= 20;
+        }
+        juce::MemoryOutputStream stream;
+        if (packed)
+        {
+            juce::GZIPCompressorOutputStream zlib (stream, 9);
+            zlib << content;
+        }
+        else
+            stream << content;
+        pdf << (10 + 2 * page) << " 0 obj\r<</Contents " << (11 + 2 * page) << " 0 R/Parent 2 0 R/Type/Page>>\rendobj\r"
+            << (11 + 2 * page) << " 0 obj\r<<" << (packed ? "/Filter[/FlateDecode]" : "") << "/Length " << (int) stream.getDataSize() << ">>stream\r\n";
+        pdf.write (stream.getData(), stream.getDataSize());
+        pdf << "\r\nendstream\rendobj\r";
+        kids = juce::String (10 + 2 * page) + " 0 R " + kids;
+    }
+    pdf << "2 0 obj\r<</Count " << (int) pages.size() << "/Kids[" << kids.trim() << "]/Type/Pages>>\rendobj\r1 0 obj\r<</Pages 2 0 R/Type/Catalog>>\rendobj\r%%EOF\r\n";
+    return pdf.getMemoryBlock();
+}
+
+inline void soundvision (const Check& check)
+{
+    const auto expect = [&check] (const juce::String& got, const juce::String& wanted, const juce::String& what)
+    {
+        check (got == wanted, got == wanted ? what : what + " - wanted \"" + wanted + "\", got \"" + got + "\"");
+    };
+    const auto degree = juce::String::charToString (0xb0);
+    const auto source = [&degree] (const char* n, const char* name, const char* position, int site, int azimuth)
+    {
+        return juce::String (n) + ". Source: " + name + "\n" + n + ". 1. Physical configuration\nConfiguration: vertical, flown array\nPosition (X; Y; Z, m): " + position
+             + "\nSite: " + juce::String (site) + " " + degree + "\nAzimuth: " + juce::String (azimuth) + " " + degree + "\nBottom elevation: 4.87 m\n";
+    };
+    const auto title = "#|Type|Site (" + degree + ")|Top Z (m)|Bottom Z (m)\n";
+    const std::vector<juce::String> pages {
+        "Soundvision\nVersion: 2026.3.1\nFile name: show.xmlp\nDistance unit:|m\n" + source ("1", "X8 1", "-1; 0; 5", -10, 0) + "Page 1 of 3",
+        title + "#1|X8|-10|5.12|4.87\n1. 2. Acoustic configuration\nNone\n" + source ("2", "K2 L", "-6; 0,5; 8", 0, 20)
+              + title + "#1|K2|1|8.2|7.8\n#2|K2|0|7.8|7.4\n#3|K2|-4|7.4|7",
+        "#4|K2|-9|7|6.6\n" + source ("3", "X8 1_YZ Sym", "1; 0; 5", -10, 0) + title + "#1|X8|-10|5.12|4.87" };
+
+    auto r = readData (makeReport (pages));
+    check (r.problem == Problem::none && r.system.format == "L-Acoustics Soundvision" && r.system.project == "show.xmlp", "S1: a report is read");
+    expect (outline (r.system), "X8[1]: X8 1_YZ Sym, X8 1 | K2 L: K2 L*4", "S2: a source is an output, a mirror image in the same group, from left to right");
+    expect (text (poseNamed (r.system, "X8 1")), "1.00 0.00 5.00 @ 0.00 / -10.00", "S3: seen from the audience at +Y, -X is on the right");
+    expect (text (poseNamed (r.system, "K2 L")), "6.00 -0.50 7.20 @ -20.00 / -3.00", "S4: an array: its middle box, its mean angle, its table over two pages");
+    expect (outline (readData (makeReport (pages, false)).system), outline (r.system), "S5: a PDF that is not packed");
+
+    auto feet = pages;
+    feet[0] = feet[0].replace ("(X; Y; Z, m): -1; 0; 5", "(X; Y; Z, ft): -10; 0; 20");
+    expect (text (poseNamed (readData (makeReport (feet)).system, "X8 1")), "3.05 0.00 6.10 @ 0.00 / -10.00", "S6: in feet");
+
+    check (readData (makeReport ({ "Invoice\n1. Source: a shop" })).problem == Problem::notRecognised, "S7: another PDF");
+    check (readData (makeReport ({ "Soundvision\nVersion: 1" })).problem == Problem::noSpeakers, "S8: a report without sources");
+    const auto report = makeReport (pages);
+    juce::Random random (20270102);
+    for (int round = 0; round < 300; ++round)
+    {
+        auto noise = report;
+        for (int n = 0; n < 30; ++n)
+            noise[5 + random.nextInt ((int) noise.getSize() - 5)] = (char) random.nextInt (256);
+        noise.setSize (noise.getSize() - (size_t) random.nextInt ((int) noise.getSize() / 2));
+        readData (noise);
+    }
+    check (true, "S9: 300 damaged ones are survived");
+    check (readData (bytesOf ("%PDF-1.3 2 0 obj <</Type/Pages/Kids[2 0 R 3 0 R]>> endobj 3 0 obj <</Type/Pages/Parent 2 0 R/Kids[2 0 R 3 0 R]>> endobj")).problem == Problem::notRecognised,
+           "S10: pages that hold each other");
+
+    const auto project = juce::File::createTempFile (".xmlp");
+    project.replaceWithData ("\x74\xd5\x86\x12", 4);
+    check (readFile (project).problem == Problem::encryptedSoundvision, "S11: the project itself: it is said that its report is needed");
+    project.deleteFile();
+}
+
 inline void editing (const Check& check)
 {
     const auto expect = [&check] (const System& got, const juce::String& wanted, const juce::String& what)
@@ -254,6 +349,9 @@ inline void editing (const Check& check)
     check (s.setIncluded ({ id ("Main") }, false) && s.countIncluded() == 3, "E18: a group left out");
     check (s.rename (id ("Main"), " Face ") && s.groups[0].name == "Face" && ! s.rename (id ("Main"), "  "), "E19: renamed, never to nothing");
 
+    for (const auto& [name, wanted] : { std::pair { "X8 1", "X8" }, std::pair { "K2", "K2" }, std::pair { "Cluster12", "Cluster" }, std::pair { "Left - 3", "Left" }, std::pair { "7", "7" } })
+        check (withoutCount (name) == wanted, "E22: " + juce::String (name) + " without its count is " + withoutCount (name));
+
     Placement p;
     p.mirrored = true;
     check (text (p.apply ({ 2.0, -3.0, 1.0, 30.0, -5.0 })) == "-2.00 -3.00 1.00 @ -30.00 / -5.00", "E20: mirrored");
@@ -267,6 +365,7 @@ inline void run (const Check& check)
 {
     arrayCalc (check);
     holophonix (check);
+    soundvision (check);
     editing (check);
 }
 
