@@ -59,6 +59,10 @@ the stream's records, /pair/osc.
               is told that it did not take; with --device, as MAIN a start and
               a stop at the screen are told and are in the show it sends, and
               as BACKUP the engine starts and stops with the main's
+  note        a MIDI note that recalls a snapshot: as BACKUP it goes up, marked
+              as one, and is recalled here when the main falls silent just then;
+              as MAIN the backup's is acted on, and not when this computer has a
+              MIDI input of its own (with the virtual MIDI driver only)
   step        the same show on both (stage R5): as MAIN, twice a second a
               number for each section of its show, which changes with the
               section and with nothing else, and the list of its media files;
@@ -1889,13 +1893,62 @@ def main() -> int:
                 refused = wait_cmd(peer, "processingRefused")
                 check(refused and refused[0][2] == "no audio device is open",
                       f"processing (no device): it tells the main that it did not start, and why ({refused})")
+                time.sleep(1.2)
+                with peer.lock:
+                    said = [args for a, args in peer.frames if a == "/pair/verdict"]
+                check(said and said[-1][9:] in (["device", ""], ["busy", ""]),
+                      f"processing (no device): and goes on saying why it makes no sound ({said[-1][9:] if said else None})")
                 peer.send("/pair/cmd", 2, "processing", 0)
                 check(run.wait("Pair: processing switched off, as on the other computer"), "processing (no device): the main stops, and so does it")
                 check(cmds(peer, "processing") == [], "processing (no device): what it is asked is not told back")
+                time.sleep(1.2)
+                with peer.lock:
+                    said = [args for a, args in peer.frames if a == "/pair/verdict"]
+                check(said and said[-1][9:] == ["", ""], "processing (no device): with the main's processing off there is nothing to say")
             finally:
                 run.end()
                 if peer is not None:
                     peer.close()
+
+            # As MAIN: a backup that makes no sound is on the screen (no device needed here)
+            ran += 1
+            peer = Peer(as_main=False)
+            run = Run(exe, as_main, {"WFS_TEST_PAIR_LOCAL": "processingon@20000"}, wfs=show_with_tablet())
+            try:
+                run.app.wait_for_oscquery()
+                check(peer.connect(), "processing (silent backup): a backup dials it")
+                peer.wait_frame("/pair/hello")
+                peer.hello("backup", sending=0, fresh=1)
+                peer.beating = True
+                check(run.wait("Pair: Main - sending [leading] (link up)"), "processing (silent backup): leads")
+
+                def verdicts(seconds, heard, why, device_name):
+                    until = time.monotonic() + seconds
+                    while time.monotonic() < until:
+                        peer.send("/pair/verdict", 1, 1, "", heard, 1, "Laptop", 0, 12, "", why, device_name)
+                        time.sleep(0.5)
+
+                def alarm():
+                    got = common.oscquery_get("/wfs/pair/alarm")
+                    return got[0] if isinstance(got, list) else got
+
+                verdicts(4.5, 0, "", "")
+                check("makes no sound" not in run.text(), "processing (silent backup): with this one's processing off, nothing is said")
+                check(run.wait("TEST: at the screen, processingon", 30.0), "processing (silent backup): processing is switched on")
+                verdicts(5.0, 0, "busy", "")
+                check("makes no sound" not in run.text(), "processing (silent backup): while it takes a show, nothing is said")
+                verdicts(2.0, 0, "device", "Show interface")
+                check("makes no sound" not in run.text(), "processing (silent backup): nor for a moment without sound")
+                verdicts(2.5, 0, "device", "Show interface")
+                gone = "The other computer makes no sound: its audio interface (Show interface) is gone."
+                check(run.wait("Pair: " + gone, 3.0) and alarm() == gone, f"processing (silent backup): then it is, with the interface's name ({alarm()})")
+                verdicts(1.0, 0, "off", "")
+                check(run.wait("Pair: Processing was switched off on the other computer", 3.0), "processing (silent backup): switched off by hand there: said in other words")
+                verdicts(1.0, 1, "", "")
+                check(run.wait("Pair: no more to say of the other computer's sound", 3.0) and alarm() == "", "processing (silent backup): it makes sound, and the alarm goes")
+            finally:
+                run.end()
+                peer.close()
                 write_settings(base, device, None, open_last=False)
 
             if args.device is None:
@@ -1965,6 +2018,97 @@ def main() -> int:
                     run.end()
                     if peer is not None:
                         peer.close()
+
+        if wanted("note"):
+            def recalls(p):
+                with p.lock:
+                    return [args[1:] for a, args in p.frames if a == "/pair/cmd" and len(args) > 1 and args[1] == "recall"]
+
+            # As MAIN, without a MIDI input and then with one: the backup's note
+            try:
+                import vmidi
+                port = vmidi.VirtualPort("WFS pair check")
+            except Exception as e:  # noqa: BLE001 - no virtual MIDI driver here
+                port = None
+                print(f"SKIP note with a MIDI input of its own: {e}", flush=True)
+
+            snapshot = None
+            for own_input in (False, True):
+                if own_input and port is None:
+                    continue
+                ran += 1
+                how = "note (main with a MIDI input)" if own_input else "note (main)"
+                if own_input:
+                    from midi_snapshot_check import inject_settings      # the port is found by its name
+                    inject_settings("pair-check", port.name)
+                peer = Peer(as_main=False)
+                osc = common.OSCSender()
+                wfs_note = show_with_tablet()
+                run = Run(exe, as_main, wfs=wfs_note, ai=True)
+                try:
+                    run.app.wait_for_mcp()
+                    run.app.wait_for_oscquery()
+                    check(run.wait("Configuration reloaded", 30.0), f"{how}: its show is open")
+                    check(peer.connect(), f"{how}: a backup dials it")
+                    peer.wait_frame("/pair/hello")
+                    peer.hello("backup", sending=0, fresh=1)
+                    peer.beating = True
+                    check(run.wait("Pair: Main - sending [leading] (link up)"), f"{how}: leads")
+                    osc.send("/wfs/input/positionX", [("i", 1), ("f", 2.75)])
+                    check(wait_value("/wfs/input/1/positionX", 2.75), f"{how}: a value to store")
+                    run.app.tool_confirmed("snapshot_store", {"name": "Pair Note"})
+                    osc.send("/wfs/input/positionX", [("i", 1), ("f", -1.5)])
+                    check(wait_value("/wfs/input/1/positionX", -1.5), f"{how}: and moved away from")
+                    peer.send("/pair/cmd", 1, "recall", "golden-project", "Pair Note", 1, 1)
+                    if own_input:
+                        check(run.wait("is left out: this one listens to its own MIDI input"), f"{how}: the backup's note is left out")
+                        time.sleep(1.0)
+                        check(abs(value_of("/wfs/input/1/positionX") + 1.5) < 0.01, f"{how}: and nothing is recalled")
+                        peer.send("/pair/cmd", 2, "recall", "golden-project", "Pair Note", 1, 0)
+                    check(wait_value("/wfs/input/1/positionX", 2.75, 6.0),
+                          f"{how}: " + ("recalled at the backup's screen, it still is here" if own_input else "the backup's note recalls the snapshot"))
+                    snapshot = (wfs_note.parent / "snapshots" / "inputs" / "Pair Note.xml").read_bytes()
+                finally:
+                    run.end()
+                    peer.close()
+                    osc.close()
+                    write_settings(base, device, None, open_last=False)
+            if port is not None:
+                port.close()
+
+            # As BACKUP: its own note goes up; one that comes while the main falls silent is recalled here
+            ran += 1
+            peer = None
+            wfs_note = show_with_tablet()
+            (wfs_note.parent / "snapshots" / "inputs").mkdir(parents=True, exist_ok=True)
+            (wfs_note.parent / "snapshots" / "inputs" / "Pair Note.xml").write_bytes(snapshot)
+            later = ",".join(f"midinote@{ms}" for ms in range(36000, 44000, 250))
+            run = Run(exe, as_backup + ["--link-timeout=1.5"], {"WFS_TEST_PAIR_LOCAL": "midinote@26000," + later}, wfs=wfs_note)
+            try:
+                run.app.wait_for_oscquery()
+                check(run.wait("Configuration reloaded", 30.0), "note (backup): its show is open")
+                peer = Peer(as_main=True)
+                check(peer.connect(), "note (backup): it dials its main")
+                peer.wait_frame("/pair/hello")
+                peer.hello("main", sending=1, fresh=0)
+                peer.beating = True
+                check(run.wait("Pair: gate closed"), "note (backup): follows")
+                check("TEST: at the screen" not in run.text(), "note (backup): linked before the note")
+                deadline = time.monotonic() + 30.0
+                while not recalls(peer) and time.monotonic() < deadline:
+                    time.sleep(0.05)
+                check(recalls(peer) == [["recall", "golden-project", "Pair Note", 1, 1]], f"note (backup): a note goes up, marked as one ({recalls(peer)})")
+                time.sleep(0.5)
+                check(abs(value_of("/wfs/input/1/positionX") - 2.75) > 0.01, "note (backup): and is not recalled here")
+                while len(recalls(peer)) < 2 and time.monotonic() < deadline + 15.0:
+                    time.sleep(0.02)
+                peer.beating = False        # the main dies; the notes go on for longer than the link's timeout
+                check(run.wait("came while the other computer fell silent, is recalled here", 10.0), "note (backup): the main silent: the note it was sent last is recalled here")
+                check(wait_value("/wfs/input/1/positionX", 2.75, 6.0), "note (backup): with its values")
+            finally:
+                run.end()
+                if peer is not None:
+                    peer.close()
 
         if wanted("step"):
             import zlib
@@ -2125,7 +2269,7 @@ def main() -> int:
                     check(v is not None and v[0] == 1 and v[1] == 1 and v[2] == "",
                           f"step (backup): the same show as the main's: it says so ({v})")
                     check(run.wait("Pair: this computer holds the same show as the other one"), "step (backup): and in its log")
-                    check(v is not None and len(v) == 9 and v[3] == 0 and isinstance(v[5], str),
+                    check(v is not None and len(v) == 11 and v[3] == 0 and isinstance(v[5], str) and v[9] == "",
                           f"step (backup): with its processing, its audio device, its dropouts and its load ({v[3:] if v else None})")
 
                     # A main that is not at rest is not compared with

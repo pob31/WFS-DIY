@@ -1,6 +1,6 @@
 # Proofreading checklist — Korean (한국어)
 
-Locale: `ko`  |  Total keys: 1258  |  Source: `Resources/lang/en.json` vs `Resources/lang/ko.json`
+Locale: `ko`  |  Total keys: 1265  |  Source: `Resources/lang/en.json` vs `Resources/lang/ko.json`
 
 ## How to use this file
 
@@ -118,6 +118,16 @@ Walk through each section. For every entry:
   - KO: {device}이(가) 돌아왔습니다.
   - [ ] OK    Fix: 
 
+- **`goOnWithoutInput`**
+  - EN: Go on without input
+  - KO: 입력 없이 계속
+  - [ ] OK    Fix: 
+
+- **`input`**
+  - EN: The input {device} is gone, and {output} is silent until it is back.
+  - KO: 입력 {device}이(가) 사라졌습니다. 돌아올 때까지 {output}은(는) 무음입니다.
+  - [ ] OK    Fix: 
+
 - **`nothing`**
   - EN: {device} is gone, and no other output is open. The sound comes back with it.
   - KO: {device}이(가) 사라졌고 열려 있는 다른 출력이 없습니다. 장치가 돌아오면 소리도 돌아옵니다.
@@ -141,6 +151,11 @@ Walk through each section. For every entry:
 - **`startWaits`**
   - EN: Processing is on, but no audio device is open. It starts when one opens.
   - KO: 프로세싱이 켜져 있지만 열려 있는 오디오 장치가 없습니다. 장치가 열리면 시작합니다.
+  - [ ] OK    Fix: 
+
+- **`withoutInput`**
+  - EN: The input {device} is gone. The show plays on {output} without it until it is back.
+  - KO: 입력 {device}이(가) 사라졌습니다. 돌아올 때까지 쇼는 입력 없이 {output}(으)로 재생됩니다.
   - [ ] OK    Fix: 
 
 ## `audioPatch.deviceSettings`
@@ -1841,6 +1856,11 @@ Walk through each section. For every entry:
 - **`listsDiffer`**
   - EN: system.xml and {file} list different channels ({channels}). The show has them all: check their hardware patch, then store the complete config.
   - KO: system.xml과 {file}의 채널 목록이 다릅니다({channels}). 쇼에는 모두 들어 있습니다. 하드웨어 패치를 확인한 다음 전체 설정을 저장하세요.
+  - [ ] OK    Fix: 
+
+- **`listsDifferNoPatch`**
+  - EN: system.xml and {file} list different channels ({channels}). The show has them all: check them, then store the complete config.
+  - KO: system.xml과 {file}의 채널 목록이 다릅니다({channels}). 쇼에는 모두 들어 있습니다. 확인한 다음 전체 설정을 저장하세요.
   - [ ] OK    Fix: 
 
 - **`noLastShow`**
@@ -4529,14 +4549,29 @@ Walk through each section. For every entry:
   - KO: Backup 컴퓨터에는 Main 컴퓨터의 주소가 필요합니다.
   - [ ] OK    Fix: 
 
+- **`peerDeviceGone`**
+  - EN: The other computer makes no sound: its audio interface ({device}) is gone.
+  - KO: 다른 컴퓨터에서 소리가 나지 않습니다. 오디오 인터페이스({device})가 사라졌습니다.
+  - [ ] OK    Fix: 
+
 - **`peerLost`**
   - EN: The other computer is lost. This one is sending.
   - KO: 다른 컴퓨터와의 연결이 끊겼습니다. 이 컴퓨터가 송신하고 있습니다.
   - [ ] OK    Fix: 
 
+- **`peerNoSound`**
+  - EN: The other computer makes no sound: its processing does not run.
+  - KO: 다른 컴퓨터에서 소리가 나지 않습니다. 프로세싱이 실행되고 있지 않습니다.
+  - [ ] OK    Fix: 
+
 - **`peerStalled`**
   - EN: The other computer is there but acts on nothing.
   - KO: 다른 컴퓨터가 연결되어 있지만 반응하지 않습니다.
+  - [ ] OK    Fix: 
+
+- **`peerSwitchedOff`**
+  - EN: Processing was switched off on the other computer: it would take over in silence.
+  - KO: 다른 컴퓨터에서 프로세싱이 꺼졌습니다. 이어받아도 무음이 됩니다.
   - [ ] OK    Fix: 
 
 - **`sameRole`**

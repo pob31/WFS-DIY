@@ -1,6 +1,6 @@
 # WFS-DIY: audit of the beta79 fixes (2027-01-02)
 
-`main` @ `be840c2` (v1.0.0beta79, plugins 0.0.16), spatcore @ `98b8a49`, JUCE 9.0.6. Follows `WFS-DIY-audit_20261231.md` and covers what was done about it: pull request #42, `7468c86`..`be840c2`, with spatcore `8145022`..`98b8a49`. **Nothing in the code was changed.**
+`main` @ `be840c2` (v1.0.0beta79, plugins 0.0.16), spatcore @ `98b8a49`, JUCE 9.0.6. Follows `WFS-DIY-audit_20261231.md` and covers what was done about it: pull request #42, `7468c86`..`be840c2`, with spatcore `8145022`..`98b8a49`. **Nothing in the code was changed by the audit itself;** what has been fixed since is under Status, in section 1.
 
 The question was whether each of the 158 fixes holds and whether the cases next to it are covered too. New findings have IDs with a D. The audit of the GPU code and the head trackers of the same day is another document, `WFS-DIY-audit_20270102.md`; its IDs begin with `gpu-D` and `headtrack-D`.
 
@@ -18,6 +18,21 @@ What matters most:
 - **One check is not settled:** `press_layer_check` on a value field that closes by itself, most likely the test and not the app (section 8).
 
 Security findings are not in this file. They are reported to the maintainer separately.
+
+### Status: what has been fixed since
+
+2027-01-02, branch `fix/audit-2027-01-02` in the app and in spatcore. **All 10 are fixed.** What changed for a user is in the change log.
+
+- **Decided by the maintainer, pair-D1:** neither of the two suggestions. The follower's note goes up marked as MIDI, and the leader decides: it leaves the note out when it has a MIDI input of its own open, and recalls when it has none. So one controller on both computers recalls once, and one on the backup alone still works. What is left: a main whose MIDI input is open and does not get the note recalls nothing. A note sent up while the main falls silent is recalled by the backup when it takes over, as OSC cues are.
+- **Taken as suggested, state-D1:** the show opens with all the reverbs, and the log and the status bar say so.
+- **pair-D2:** the follower also says why it makes no sound (the interface that is gone, switched off there, the engine, a show on its way), and the main has an alarm for it after 3 s. beta79 and this version still take each other as the other computer.
+- **audio-D1:** the interface that is missing is named. "Go on without input" opens the output alone; the two together stay the chosen device and are opened again when the input is back. An output that then goes too is not covered by that agreement.
+- **network-D1:** also the edit steps of the undo, the channel keys, and one the report does not name: an assistant's five minutes of critical actions, and a confirmation, lasted for as long as the clock had been set back. Times that are times of day (files, mouse events, the log) stay so.
+- **network-D2:** the reason is the one supposed: a tap time sent a tenth of a second after the pattern always took the delay off it. For half a second after a pattern has come by OSC, a tap time is stored and the pattern stays. By itself it takes the delay off the pattern as before.
+- **tools-D1:** the line is printed. On the Windows computer the test itself has 7 failures on beta79 and before, with the cause not found.
+- **Small things of section 6:** not changed.
+- **New or longer checks:** `WFS_TEST_SHOW_FILES` (SF11, SF12), `WFS_TEST_DEVICE_LOSS` (DL7), `pair_check` (`note`, and a silent backup in `processing`), `cue_order_check`, `mcp_undo_check`, the plugin link test, spatcore's tests.
+- **Not tried by hand:** two real computers with one MIDI controller, a real input interface pulled out, a DAW with a processor that changes its address.
 
 ### What was not tried
 

@@ -1,6 +1,6 @@
 # WFS-DIY: audit of the GPU code and the head trackers (2027-01-02)
 
-`main` @ `be840c2` (v1.0.0beta79), spatcore @ `98b8a49`, `ThirdParty/headtracker` (headtracker_v1) @ `612f6ed`. Follows `WFS-DIY-audit_20261231.md` and covers two areas which that audit lists as not covered: the Metal, HIP and CUDA code beyond its host side, and the webcam head tracker. **Nothing in the code was changed.**
+`main` @ `be840c2` (v1.0.0beta79), spatcore @ `98b8a49`, `ThirdParty/headtracker` (headtracker_v1) @ `612f6ed`. Follows `WFS-DIY-audit_20261231.md` and covers two areas which that audit lists as not covered: the Metal, HIP and CUDA code beyond its host side, and the webcam head tracker. **Nothing in the code was changed by the audit itself;** what has been fixed since is under Status, in section 1.
 
 - **GPU:** the kernels and backends of the five families (WFS input buffer, output buffer, IR convolution, FDN, SDN) for CUDA, HIP and Metal, with the host state and the loading of the vendor plugins.
 - **Head trackers:** the webcam plugin (`tools/headtrack`), the app's side of both trackers, and the `ThirdParty/headtracker` submodule: the library for the USB dongle and the firmware of the dongle and of the head unit.
@@ -21,6 +21,23 @@ What matters most:
 - **The USB tracker freezes for about 0.1 s every second (headtrack-D6)**, by design of its radio, and no document says so.
 
 Security findings are not in this file. They are reported to the maintainer separately.
+
+### Status: what has been fixed since
+
+2027-01-02, branch `fix/audit-2027-01-02` in the app, in spatcore and in headtracker_v1. **All 24 are fixed**, gpu-D2 by another cure than the one proposed. What changed for a user is in the change log. **The firmware (headtrack-D5, D6, D9, D10, D11, D19) is built and has not run on a unit.**
+
+- **Decided by the maintainer, headtrack-D4:** the face tracked so far, and the largest one after it has been gone for a second.
+- **Taken as suggested:** headtrack-D6, headtrack-D7 (2 s), gpu-D2 (measured first).
+- **gpu-D2, measured** with `tools/gpu-first-block.cpp` (new) at 32 x 32 and 64 x 64 channels, 16 and 32 reverb nodes. On an NVIDIA card no first block takes more than 2 ms. On an Apple M4 Pro they take up to 12 ms. Neither needs a warm-up with a cushion of 20 ms. On a Radeon 780M the output buffer's first block took 22 ms at 64 x 64, and a warm-up changed nothing: it waited for the GPU to clear 800 MB, which `hipMemset` only queues. Waited for in `prepare()` and `reset()`, it takes 9 ms.
+- **gpu-D1:** both copies, with a test that compares with a sweep of one sample at a time. Five to eighteen dB below the signal before, 90 dB now. Found on the way and not changed: a path at the end of its ring (57 m at scale 1, 14 m at scale 4) makes the sweep one sample long for as long as it is there, and the GPU then computes the nodes in step. With 32 nodes that took 22 ms a block on the Radeon and 26 on the M4 Pro, where a block of 256 lasts 5.
+- **headtrack-D1:** yaw and pitch as proposed. The made-up head reads 11, 22, 32, 42 and 61 degrees for 10, 20, 30, 40 and 60, and a pitch between -3.5 and +1.1.
+- **headtrack-D2 and D3:** a thread of its own opens, closes and reopens the camera. It keeps the zero of a camera that was only unplugged.
+- **headtrack-D5:** a gap between two samples starts the measurement again, and a rate more than 10 % off is not taken.
+- **headtrack-D6:** a window of 6 ms at most for each receiver that is known, and the long one to find others: every 10 s when the head is at rest, after a minute if it never is. A receiver that is new waits that long for its first command.
+- **headtrack-D8:** two threads, one on a computer with fewer than 8 logical cores.
+- **headtrack-D15:** also for paths of more than 260 letters.
+- **New checks:** `tools/headtrack/test-headtrack-parts.cpp` (angles, whose face, a camera that goes), `host/tests/test_listen.cpp` in headtracker_v1 (when the unit listens, its sample rate), two in spatcore's tests.
+- **Not tried by hand:** a real webcam and real people, the new firmware, listening.
 
 ## 2. Order of work
 

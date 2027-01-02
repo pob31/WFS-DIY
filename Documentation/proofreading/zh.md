@@ -1,6 +1,6 @@
 # Proofreading checklist — Chinese (中文)
 
-Locale: `zh`  |  Total keys: 1258  |  Source: `Resources/lang/en.json` vs `Resources/lang/zh.json`
+Locale: `zh`  |  Total keys: 1265  |  Source: `Resources/lang/en.json` vs `Resources/lang/zh.json`
 
 ## How to use this file
 
@@ -118,6 +118,16 @@ Walk through each section. For every entry:
   - ZH: {device} 已恢复。
   - [ ] OK    Fix: 
 
+- **`goOnWithoutInput`**
+  - EN: Go on without input
+  - ZH: 无输入继续
+  - [ ] OK    Fix: 
+
+- **`input`**
+  - EN: The input {device} is gone, and {output} is silent until it is back.
+  - ZH: 输入 {device} 已断开，在其恢复之前 {output} 保持静音。
+  - [ ] OK    Fix: 
+
 - **`nothing`**
   - EN: {device} is gone, and no other output is open. The sound comes back with it.
   - ZH: {device} 已断开，且没有其他输出打开。它恢复后声音也会恢复。
@@ -141,6 +151,11 @@ Walk through each section. For every entry:
 - **`startWaits`**
   - EN: Processing is on, but no audio device is open. It starts when one opens.
   - ZH: 处理已开启，但没有打开的音频设备。打开设备后即开始。
+  - [ ] OK    Fix: 
+
+- **`withoutInput`**
+  - EN: The input {device} is gone. The show plays on {output} without it until it is back.
+  - ZH: 输入 {device} 已断开。在其恢复之前，演出在没有该输入的情况下通过 {output} 播放。
   - [ ] OK    Fix: 
 
 ## `audioPatch.deviceSettings`
@@ -1841,6 +1856,11 @@ Walk through each section. For every entry:
 - **`listsDiffer`**
   - EN: system.xml and {file} list different channels ({channels}). The show has them all: check their hardware patch, then store the complete config.
   - ZH: system.xml 与 {file} 列出的通道不同（{channels}）。演出中包含全部通道：请检查它们的硬件跳线，然后保存完整配置。
+  - [ ] OK    Fix: 
+
+- **`listsDifferNoPatch`**
+  - EN: system.xml and {file} list different channels ({channels}). The show has them all: check them, then store the complete config.
+  - ZH: system.xml 与 {file} 列出的通道不同（{channels}）。演出中包含全部通道：请检查它们，然后保存完整配置。
   - [ ] OK    Fix: 
 
 - **`noLastShow`**
@@ -4529,14 +4549,29 @@ Walk through each section. For every entry:
   - ZH: Backup 计算机需要 Main 计算机的地址。
   - [ ] OK    Fix: 
 
+- **`peerDeviceGone`**
+  - EN: The other computer makes no sound: its audio interface ({device}) is gone.
+  - ZH: 另一台计算机没有声音：其音频接口（{device}）已断开。
+  - [ ] OK    Fix: 
+
 - **`peerLost`**
   - EN: The other computer is lost. This one is sending.
   - ZH: 另一台计算机已失联。本机正在发送。
   - [ ] OK    Fix: 
 
+- **`peerNoSound`**
+  - EN: The other computer makes no sound: its processing does not run.
+  - ZH: 另一台计算机没有声音：其处理未运行。
+  - [ ] OK    Fix: 
+
 - **`peerStalled`**
   - EN: The other computer is there but acts on nothing.
   - ZH: 另一台电脑在线但没有响应。
+  - [ ] OK    Fix: 
+
+- **`peerSwitchedOff`**
+  - EN: Processing was switched off on the other computer: it would take over in silence.
+  - ZH: 另一台计算机上的处理已被关闭：它接管后将没有声音。
   - [ ] OK    Fix: 
 
 - **`sameRole`**

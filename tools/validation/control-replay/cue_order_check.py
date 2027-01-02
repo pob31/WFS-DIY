@@ -173,6 +173,15 @@ def main() -> int:
                 settle()
                 check(f"{how}: a delay sent its pattern and a tap time plays the pattern", effect_value(app, "effectDelayTapMode"), 1.0)
 
+                # Two datagrams can arrive far enough apart to be taken one by one
+                put(effect("delayTapMode", ("i", 0)), effect("delayTapTime", ("i", 2), ("f", 300.0)))
+                put(effect("delayTapMode", ("i", 1)), wait=0.05)
+                put(effect("delayTapTime", ("i", 2), ("f", 480.0)))
+                check(f"{how}: ...also when the tap time comes a tenth of a second later", effect_value(app, "effectDelayTapMode"), 1.0)
+                time.sleep(0.6)
+                put(effect("delayTapTime", ("i", 2), ("f", 510.0)))
+                check(f"{how}: a tap time sent by itself takes the delay off its pattern", effect_value(app, "effectDelayTapMode"), 0.0)
+
                 put(level(1, -10.0))
                 step = ("/remoteInput/attenuation", [("i", 1), ("s", "dec"), ("f", 1.0)])
                 fire(as_bundle, step, step, step, step)

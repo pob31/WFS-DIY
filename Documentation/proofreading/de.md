@@ -1,6 +1,6 @@
 # Proofreading checklist — German (Deutsch)
 
-Locale: `de`  |  Total keys: 1258  |  Source: `Resources/lang/en.json` vs `Resources/lang/de.json`
+Locale: `de`  |  Total keys: 1265  |  Source: `Resources/lang/en.json` vs `Resources/lang/de.json`
 
 ## How to use this file
 
@@ -118,6 +118,16 @@ Walk through each section. For every entry:
   - DE: {device} ist wieder da.
   - [ ] OK    Fix: 
 
+- **`goOnWithoutInput`**
+  - EN: Go on without input
+  - DE: Ohne Eingang weiter
+  - [ ] OK    Fix: 
+
+- **`input`**
+  - EN: The input {device} is gone, and {output} is silent until it is back.
+  - DE: Der Eingang {device} ist weg, und {output} bleibt stumm, bis er wieder da ist.
+  - [ ] OK    Fix: 
+
 - **`nothing`**
   - EN: {device} is gone, and no other output is open. The sound comes back with it.
   - DE: {device} ist weg, und kein anderer Ausgang ist offen. Der Ton kommt mit ihm zurück.
@@ -141,6 +151,11 @@ Walk through each section. For every entry:
 - **`startWaits`**
   - EN: Processing is on, but no audio device is open. It starts when one opens.
   - DE: Die Verarbeitung ist eingeschaltet, aber kein Audiogerät ist offen. Sie startet, sobald eines geöffnet wird.
+  - [ ] OK    Fix: 
+
+- **`withoutInput`**
+  - EN: The input {device} is gone. The show plays on {output} without it until it is back.
+  - DE: Der Eingang {device} ist weg. Die Show läuft ohne ihn über {output}, bis er wieder da ist.
   - [ ] OK    Fix: 
 
 ## `audioPatch.deviceSettings`
@@ -1841,6 +1856,11 @@ Walk through each section. For every entry:
 - **`listsDiffer`**
   - EN: system.xml and {file} list different channels ({channels}). The show has them all: check their hardware patch, then store the complete config.
   - DE: system.xml und {file} führen verschiedene Kanäle auf ({channels}). Die Show hat sie alle: Hardware-Patch prüfen und dann die komplette Konfiguration speichern.
+  - [ ] OK    Fix: 
+
+- **`listsDifferNoPatch`**
+  - EN: system.xml and {file} list different channels ({channels}). The show has them all: check them, then store the complete config.
+  - DE: system.xml und {file} führen verschiedene Kanäle auf ({channels}). Die Show hat sie alle: prüfen und dann die komplette Konfiguration speichern.
   - [ ] OK    Fix: 
 
 - **`noLastShow`**
@@ -4529,14 +4549,29 @@ Walk through each section. For every entry:
   - DE: Der Backup-Rechner braucht die Adresse des Main-Rechners.
   - [ ] OK    Fix: 
 
+- **`peerDeviceGone`**
+  - EN: The other computer makes no sound: its audio interface ({device}) is gone.
+  - DE: Der andere Rechner gibt keinen Ton aus: Sein Audio-Interface ({device}) ist weg.
+  - [ ] OK    Fix: 
+
 - **`peerLost`**
   - EN: The other computer is lost. This one is sending.
   - DE: Der andere Rechner ist verloren. Dieser sendet.
   - [ ] OK    Fix: 
 
+- **`peerNoSound`**
+  - EN: The other computer makes no sound: its processing does not run.
+  - DE: Der andere Rechner gibt keinen Ton aus: Seine Verarbeitung läuft nicht.
+  - [ ] OK    Fix: 
+
 - **`peerStalled`**
   - EN: The other computer is there but acts on nothing.
   - DE: Der andere Rechner ist da, reagiert aber nicht.
+  - [ ] OK    Fix: 
+
+- **`peerSwitchedOff`**
+  - EN: Processing was switched off on the other computer: it would take over in silence.
+  - DE: Auf dem anderen Rechner wurde die Verarbeitung ausgeschaltet: Er würde stumm übernehmen.
   - [ ] OK    Fix: 
 
 - **`sameRole`**

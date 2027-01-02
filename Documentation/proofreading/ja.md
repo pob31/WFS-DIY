@@ -1,6 +1,6 @@
 # Proofreading checklist — Japanese (日本語)
 
-Locale: `ja`  |  Total keys: 1258  |  Source: `Resources/lang/en.json` vs `Resources/lang/ja.json`
+Locale: `ja`  |  Total keys: 1265  |  Source: `Resources/lang/en.json` vs `Resources/lang/ja.json`
 
 ## How to use this file
 
@@ -118,6 +118,16 @@ Walk through each section. For every entry:
   - JA: {device} が戻りました。
   - [ ] OK    Fix: 
 
+- **`goOnWithoutInput`**
+  - EN: Go on without input
+  - JA: 入力なしで続ける
+  - [ ] OK    Fix: 
+
+- **`input`**
+  - EN: The input {device} is gone, and {output} is silent until it is back.
+  - JA: 入力 {device} がなくなりました。戻るまで {output} は無音です。
+  - [ ] OK    Fix: 
+
 - **`nothing`**
   - EN: {device} is gone, and no other output is open. The sound comes back with it.
   - JA: {device} がなくなり、他の出力も開いていません。戻ると音も戻ります。
@@ -141,6 +151,11 @@ Walk through each section. For every entry:
 - **`startWaits`**
   - EN: Processing is on, but no audio device is open. It starts when one opens.
   - JA: 処理はオンですが、オーディオデバイスが開いていません。開くと開始します。
+  - [ ] OK    Fix: 
+
+- **`withoutInput`**
+  - EN: The input {device} is gone. The show plays on {output} without it until it is back.
+  - JA: 入力 {device} がなくなりました。戻るまでショーは入力なしで {output} から再生されます。
   - [ ] OK    Fix: 
 
 ## `audioPatch.deviceSettings`
@@ -1841,6 +1856,11 @@ Walk through each section. For every entry:
 - **`listsDiffer`**
   - EN: system.xml and {file} list different channels ({channels}). The show has them all: check their hardware patch, then store the complete config.
   - JA: system.xml と {file} のチャンネル一覧が異なります（{channels}）。ショーにはすべて入っています。ハードウェアパッチを確認してから、完全な設定を保存してください。
+  - [ ] OK    Fix: 
+
+- **`listsDifferNoPatch`**
+  - EN: system.xml and {file} list different channels ({channels}). The show has them all: check them, then store the complete config.
+  - JA: system.xml と {file} のチャンネル一覧が異なります（{channels}）。ショーにはすべて入っています。確認してから、完全な設定を保存してください。
   - [ ] OK    Fix: 
 
 - **`noLastShow`**
@@ -4529,14 +4549,29 @@ Walk through each section. For every entry:
   - JA: Backup コンピューターにはMain コンピューターのアドレスが必要です。
   - [ ] OK    Fix: 
 
+- **`peerDeviceGone`**
+  - EN: The other computer makes no sound: its audio interface ({device}) is gone.
+  - JA: もう一方のコンピューターから音が出ていません。オーディオインターフェース（{device}）がなくなりました。
+  - [ ] OK    Fix: 
+
 - **`peerLost`**
   - EN: The other computer is lost. This one is sending.
   - JA: もう一方のコンピューターを見失いました。このコンピューターが送信しています。
   - [ ] OK    Fix: 
 
+- **`peerNoSound`**
+  - EN: The other computer makes no sound: its processing does not run.
+  - JA: もう一方のコンピューターから音が出ていません。処理が動作していません。
+  - [ ] OK    Fix: 
+
 - **`peerStalled`**
   - EN: The other computer is there but acts on nothing.
   - JA: もう一方のコンピューターは接続されていますが、反応していません。
+  - [ ] OK    Fix: 
+
+- **`peerSwitchedOff`**
+  - EN: Processing was switched off on the other computer: it would take over in silence.
+  - JA: もう一方のコンピューターで処理がオフにされました。引き継いでも無音になります。
   - [ ] OK    Fix: 
 
 - **`sameRole`**
