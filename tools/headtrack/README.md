@@ -66,7 +66,9 @@ If a camera/driver mirrors, flip the `kSign*` constants in
 System Config → Binaural Renderer → render mode Structural HRTF or SOFA →
 Head Tracking → **Webcam**. The camera opens on selection (reason logged on
 failure; manual orientation until it works). One that is unplugged, or used by
-another application, is tried again every few seconds. Look at the stage center and press
+another application, is tried again every few seconds. It is known by its number
+only: with a second camera connected, that one can have the number until the
+first is plugged in again. Look at the stage center and press
 **Set Zero**. Camera index is machine-local: `headtrackCameraIndex` in
 `WFS-DIY.settings`.
 

@@ -57,8 +57,13 @@ public:
         cap.set (cv::CAP_PROP_FPS,          fps);
         cap.set (cv::CAP_PROP_BUFFERSIZE,   1);   // best-effort; the mailbox is the real defence
 
+        // DirectShow waits a second for each picture: some cameras take longer
+        // than that for their first
         cv::Mat probe;
-        if (! cap.read (probe) || probe.empty())
+        bool came = false;
+        for (int tries = 0; tries < 4 && ! came; ++tries)
+            came = next (probe);
+        if (! came)
         {
             lastError = "Camera opened but delivered no frames";
             cap.release();
@@ -116,6 +121,11 @@ public:
     double getGrantedFps()             const { return grantedFps; }
 
 private:
+    /** Not read(): that one is true whenever the Mat has a size, and DirectShow
+        gives it one before it waits for a picture in vain. An unplugged camera
+        then went on sending its last picture, once a second. */
+    bool next (cv::Mat& picture) { return cap.grab() && cap.retrieve (picture) && ! picture.empty(); }
+
     /** Under the lock: between the waiter's test and its sleep the change would
         go unseen, and no picture of a dead camera would wake it either. */
     void end()
@@ -137,7 +147,7 @@ private:
             auto lastPicture = Clock::now();
             while (running.load (std::memory_order_acquire))
             {
-                if (! cap.read (frame) || frame.empty())
+                if (! next (frame))
                 {
                     // A hiccup (USB re-enumeration, sleep/wake): back off
                     // briefly rather than spinning

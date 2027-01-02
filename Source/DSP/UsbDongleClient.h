@@ -252,9 +252,17 @@ private:
         if (refusedPort.isEmpty())
             return false;
         if (AppSettings::getHeadtrackUsbPort() == refusedPort)
+        {
+           #if JUCE_WINDOWS
+            const auto name = refusedPort.fromLastOccurrenceOf ("\\", false, false);     // COM12 of \\.\COM12
             for (const auto& port : htk::enumerate_ports())
-                if (refusedPort.equalsIgnoreCase (juce::String (port.path)))
+                if (name.equalsIgnoreCase (juce::String (port.path).fromLastOccurrenceOf ("\\", false, false)))
                     return true;
+           #else
+            if (juce::File::createFileWithoutCheckingPath (refusedPort).exists())           // also a link, as in /dev/serial/by-id
+                return true;
+           #endif
+        }
         refusedPort.clear();
         return false;
     }

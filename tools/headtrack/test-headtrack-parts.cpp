@@ -107,14 +107,16 @@ namespace
         void release()                  { opened = false; }
         bool set (int, double)          { return true; }
         double get (int) const          { return 30.0; }
-        bool read (cv::Mat& out)
+        // As OpenCV's with DirectShow: unplugged, it still "grabs", and the
+        // picture has its size although none has come
+        bool grab()                     { return opened; }
+        bool retrieve (cv::Mat& out)
         {
-            if (! plugged.load())
-                return false;
-            std::this_thread::sleep_for (std::chrono::milliseconds (2));
             out.create (48, 64, CV_8UC3);
-            return true;
+            std::this_thread::sleep_for (std::chrono::milliseconds (2));
+            return plugged.load();
         }
+        bool read (cv::Mat& out)        { return grab() && (retrieve (out), ! out.empty()); }
     };
 
     void cameraThatGoes()

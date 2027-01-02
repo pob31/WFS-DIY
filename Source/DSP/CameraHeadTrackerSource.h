@@ -139,7 +139,7 @@ private:
                 continue;
             }
 
-            pauseMs = kFirstPauseMs;
+            const auto openedMs = juce::Time::getMillisecondCounter();
             while (wanted.load() && ! threadShouldExit() && sinceLastPose() < kGoneMs)
                 wait (200);
 
@@ -147,7 +147,18 @@ private:
             opened.store (false, std::memory_order_release);
             close();
             if (gone)
-                WFSLogger::getInstance().logWarning ("Head tracker: the webcam sends no pictures any more, opening it again");
+            {
+                // By its number in the list: with another camera there, that one
+                // can have it until the first is plugged in again
+                WFSLogger::getInstance().logWarning ("Head tracker: the webcam sends no pictures any more, opening camera "
+                                                     + juce::String (AppSettings::getHeadtrackCameraIndex()) + " again");
+                // One that stops each time just after it has started is not
+                // switched on and off without a pause
+                if (juce::Time::getMillisecondCounter() - openedMs > 20000)
+                    pauseMs = kFirstPauseMs;
+                wait (pauseMs);
+                pauseMs = juce::jmin (pauseMs * 2, kLongestPauseMs);
+            }
         }
     }
 
