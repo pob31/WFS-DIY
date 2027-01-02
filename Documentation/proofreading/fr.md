@@ -1,6 +1,6 @@
 # Proofreading checklist — French (Français)
 
-Locale: `fr`  |  Total keys: 1309  |  Source: `Resources/lang/en.json` vs `Resources/lang/fr.json`
+Locale: `fr`  |  Total keys: 1310  |  Source: `Resources/lang/en.json` vs `Resources/lang/fr.json`
 
 ## How to use this file
 
@@ -6589,6 +6589,11 @@ Walk through each section. For every entry:
 - **`noFile`**
   - EN: No file is open.
   - FR: Aucun fichier ouvert.
+  - [ ] OK    Fix: 
+
+- **`tiltHelp`**
+  - EN: An output plays the sources behind it. Level suits arrays in front of a stage: with the tilt of a speaker that looks down, the front of the stage would be left out. As hung suits a dome, where the speakers look at one point from all around.
+  - FR: Une sortie diffuse les sources qui sont derrière elle. L'inclinaison nulle convient aux systèmes devant une scène : avec celle d'une enceinte orientée vers le bas, l'avant-scène ne serait pas couverte. L'inclinaison réelle convient à un dôme, où les enceintes visent un même point de tous côtés.
   - [ ] OK    Fix: 
 
 - **`windowTitle`**

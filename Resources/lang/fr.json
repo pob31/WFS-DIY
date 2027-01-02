@@ -1448,6 +1448,7 @@
     "windowTitle": "Importer un système de diffusion",
     "noFile": "Aucun fichier ouvert.",
     "hint": "Chaque groupe devient un groupe de sorties, et chacune de ses lignes une sortie. Décochez ce qui ne sert pas, glissez des lignes vers une autre place ou un autre groupe, double-cliquez sur un nom pour le changer.",
+    "tiltHelp": "Une sortie diffuse les sources qui sont derrière elle. L'inclinaison nulle convient aux systèmes devant une scène : avec celle d'une enceinte orientée vers le bas, l'avant-scène ne serait pas couverte. L'inclinaison réelle convient à un dôme, où les enceintes visent un même point de tous côtés.",
     "status": {
       "formats": "Ouvre les projets d&b ArrayCalc (.dbpr), les rapports L-Acoustics Soundvision (.pdf) et les presets Holophonix (.hol).",
       "range": "{count} enceintes, pour les sorties {first} à {last} : nom, groupe, position, orientation et inclinaison seront remplacés.",

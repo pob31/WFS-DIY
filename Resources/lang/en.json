@@ -3858,6 +3858,9 @@
     "firstOutput": "First output:",
     "groupCount": "{ticked} of {count}",
     "otherSpeakers": "Other speakers",
+    "tiltLevel": "Tilt: level",
+    "tiltAsHung": "Tilt: as hung",
+    "tiltHelp": "An output plays the sources behind it. Level suits arrays in front of a stage: with the tilt of a speaker that looks down, the front of the stage would be left out. As hung suits a dome, where the speakers look at one point from all around.",
     "status": {
       "formats": "Opens d&b ArrayCalc projects (.dbpr), L-Acoustics Soundvision reports (.pdf) and Holophonix presets (.hol).",
       "range": "{count} speakers, for outputs {first} to {last}: name, array, position, orientation and pitch will be replaced.",

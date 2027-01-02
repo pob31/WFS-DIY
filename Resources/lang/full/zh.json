@@ -3585,6 +3585,9 @@
     "firstOutput": "第一个输出:",
     "groupCount": "{ticked} / {count}",
     "otherSpeakers": "其他扬声器",
+    "tiltLevel": "俯仰：水平",
+    "tiltAsHung": "俯仰：按实际安装",
+    "tiltHelp": "一个输出播放位于其后方的声源。水平适合舞台前方的阵列：若采用朝下扬声器的俯仰角，舞台前部会被排除在外。按实际安装适合穹顶布置，其中扬声器从四周指向同一点。",
     "status": {
       "formats": "可打开 d&b ArrayCalc 工程 (.dbpr)、L-Acoustics Soundvision 报告 (.pdf) 和 Holophonix 预设 (.hol)。",
       "range": "{count} 只扬声器，对应输出 {first} 至 {last}：名称、阵列、位置、朝向和俯仰角将被替换。",

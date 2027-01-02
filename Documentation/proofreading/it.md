@@ -1,6 +1,6 @@
 # Proofreading checklist — Italian (Italiano)
 
-Locale: `it`  |  Total keys: 1309  |  Source: `Resources/lang/en.json` vs `Resources/lang/it.json`
+Locale: `it`  |  Total keys: 1310  |  Source: `Resources/lang/en.json` vs `Resources/lang/it.json`
 
 ## How to use this file
 
@@ -6589,6 +6589,11 @@ Walk through each section. For every entry:
 - **`noFile`**
   - EN: No file is open.
   - IT: Nessun file aperto.
+  - [ ] OK    Fix: 
+
+- **`tiltHelp`**
+  - EN: An output plays the sources behind it. Level suits arrays in front of a stage: with the tilt of a speaker that looks down, the front of the stage would be left out. As hung suits a dome, where the speakers look at one point from all around.
+  - IT: Un'uscita riproduce le sorgenti che stanno dietro di essa. L'inclinazione nulla è adatta ai sistemi davanti a un palco: con quella di un altoparlante rivolto verso il basso, la parte anteriore del palco resterebbe esclusa. L'inclinazione reale è adatta a una cupola, dove gli altoparlanti puntano a uno stesso punto da ogni lato.
   - [ ] OK    Fix: 
 
 - **`windowTitle`**

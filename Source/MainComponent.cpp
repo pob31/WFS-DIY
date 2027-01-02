@@ -8708,11 +8708,16 @@ void MainComponent::runSystemImportSelfTest (const juce::String& file)
                    && value (4, outputArray).getIntValue() == 2 && value (2, outputArray).getIntValue() == 0, "W3: names and arrays");
         check (std::abs (value (0, outputPositionX).getFloatValue() + 3.2f) < 0.001f && std::abs (value (0, outputPositionY).getFloatValue() + 1.95f) < 0.001f
                    && std::abs (value (0, outputPositionZ).getFloatValue() - 6.59f) < 0.001f && value (0, outputOrientation).getIntValue() == 10
-                   && value (0, outputPitch).getIntValue() == -6, "W4: position and aim");
+                   && value (0, outputPitch).getIntValue() == 0, "W4: position and aim, level");
 
         auto* um = vts.getUndoManagerForDomain (UndoDomain::Output);
         check (um->undo() && value (0, outputName) != "Cluster 1" && value (4, outputName) != "Front Fill 2", "W5: taken back as one step");
         check (um->redo() && value (4, outputName) == "Front Fill 2", "W6: and done again");
+
+        window.tiltForTest (system.groups[0].id, true);
+        window.writeForTest();
+        check (value (0, outputPitch).getIntValue() == -6 && value (3, outputPitch).getIntValue() == 0, "W14: a group written as hung");
+        window.undoForTest();
 
         // The list as it is used. Rows: Main, Cluster 1, Cluster 2, SUB array 1 (group), ...
         const auto start = Test::outline (system);

@@ -1,6 +1,6 @@
 # Proofreading checklist — Chinese (中文)
 
-Locale: `zh`  |  Total keys: 1309  |  Source: `Resources/lang/en.json` vs `Resources/lang/zh.json`
+Locale: `zh`  |  Total keys: 1310  |  Source: `Resources/lang/en.json` vs `Resources/lang/zh.json`
 
 ## How to use this file
 
@@ -6589,6 +6589,11 @@ Walk through each section. For every entry:
 - **`noFile`**
   - EN: No file is open.
   - ZH: 未打开文件。
+  - [ ] OK    Fix: 
+
+- **`tiltHelp`**
+  - EN: An output plays the sources behind it. Level suits arrays in front of a stage: with the tilt of a speaker that looks down, the front of the stage would be left out. As hung suits a dome, where the speakers look at one point from all around.
+  - ZH: 一个输出播放位于其后方的声源。水平适合舞台前方的阵列：若采用朝下扬声器的俯仰角，舞台前部会被排除在外。按实际安装适合穹顶布置，其中扬声器从四周指向同一点。
   - [ ] OK    Fix: 
 
 - **`windowTitle`**

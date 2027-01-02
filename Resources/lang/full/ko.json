@@ -3532,6 +3532,9 @@
     "firstOutput": "첫 출력:",
     "groupCount": "{ticked} / {count}",
     "otherSpeakers": "기타 스피커",
+    "tiltLevel": "기울기: 수평",
+    "tiltAsHung": "기울기: 설치 그대로",
+    "tiltHelp": "출력은 그 뒤에 있는 음원을 재생합니다. 무대 앞의 어레이에는 수평이 맞습니다. 아래를 향한 스피커의 기울기를 그대로 쓰면 무대 앞부분이 빠집니다. 스피커가 사방에서 한 점을 향하는 돔에는 설치 그대로가 맞습니다.",
     "status": {
       "formats": "d&b ArrayCalc 프로젝트(.dbpr), L-Acoustics Soundvision 보고서(.pdf), Holophonix 프리셋(.hol)을 엽니다.",
       "range": "스피커 {count}개, 출력 {first}~{last}: 이름, 어레이, 위치, 방향, 피치가 바뀝니다.",

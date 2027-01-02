@@ -1506,6 +1506,7 @@
     "windowTitle": "Importar un sistema de altavoces",
     "noFile": "No hay ningún archivo abierto.",
     "hint": "Cada grupo se convierte en un grupo de salidas, y cada una de sus filas en una salida. Desmarque lo que no necesite, arrastre filas a otro lugar o grupo, haga doble clic en un nombre para cambiarlo.",
+    "tiltHelp": "Una salida reproduce las fuentes que están detrás de ella. La inclinación nula conviene a los sistemas delante de un escenario: con la de un altavoz orientado hacia abajo, la parte delantera del escenario quedaría fuera. La inclinación real conviene a una cúpula, donde los altavoces apuntan a un mismo punto desde todos los lados.",
     "status": {
       "formats": "Abre proyectos d&b ArrayCalc (.dbpr), informes L-Acoustics Soundvision (.pdf) y presets Holophonix (.hol).",
       "range": "{count} altavoces, para las salidas {first} a {last}: se reemplazarán nombre, grupo, posición, orientación e inclinación.",

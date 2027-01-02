@@ -1,6 +1,6 @@
 # Proofreading checklist — Korean (한국어)
 
-Locale: `ko`  |  Total keys: 1309  |  Source: `Resources/lang/en.json` vs `Resources/lang/ko.json`
+Locale: `ko`  |  Total keys: 1310  |  Source: `Resources/lang/en.json` vs `Resources/lang/ko.json`
 
 ## How to use this file
 
@@ -6589,6 +6589,11 @@ Walk through each section. For every entry:
 - **`noFile`**
   - EN: No file is open.
   - KO: 열린 파일이 없습니다.
+  - [ ] OK    Fix: 
+
+- **`tiltHelp`**
+  - EN: An output plays the sources behind it. Level suits arrays in front of a stage: with the tilt of a speaker that looks down, the front of the stage would be left out. As hung suits a dome, where the speakers look at one point from all around.
+  - KO: 출력은 그 뒤에 있는 음원을 재생합니다. 무대 앞의 어레이에는 수평이 맞습니다. 아래를 향한 스피커의 기울기를 그대로 쓰면 무대 앞부분이 빠집니다. 스피커가 사방에서 한 점을 향하는 돔에는 설치 그대로가 맞습니다.
   - [ ] OK    Fix: 
 
 - **`windowTitle`**

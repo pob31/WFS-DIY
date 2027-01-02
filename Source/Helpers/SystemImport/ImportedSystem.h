@@ -5,6 +5,7 @@
 #include <cmath>
 #include <functional>
 #include <optional>
+#include <utility>
 #include <vector>
 
 /**
@@ -73,6 +74,12 @@ struct Group
     int id = 0;
     juce::String name;
     int array = 0;                  ///< 0 = single outputs, 1-10 = the output array they become
+    /** The pitch of an output is not how its speaker hangs: it turns the field of
+        the sources that the output plays, which lies behind it. A flown array
+        that looks down at the audience would lose the front of the stage by it, so
+        its outputs are level; in a dome, which looks at one point from all around,
+        the two are the same. */
+    bool asHung = false;
     std::vector<Output> outputs;
 };
 
@@ -139,6 +146,15 @@ inline Pose commonPose (const std::vector<Box>& boxes)
 inline Pose poseOf (const Output& output)
 {
     return output.given ? *output.given : commonPose (output.boxes);
+}
+
+/** As the output is to have it: level, unless its group is as hung. */
+inline Pose poseIn (const Group& group, const Output& output)
+{
+    auto pose = poseOf (output);
+    if (! group.asHung)
+        pose.pitch = 0.0;
+    return pose;
 }
 
 /** "8 x CCL8, CCL12", or the model alone for one box. */
@@ -238,6 +254,40 @@ struct System
         return (int) std::count_if (g.outputs.begin(), g.outputs.end(), [] (const Output& o) { return o.included; });
     }
 
+    /** What a reader ends with. */
+    void setDefaults()
+    {
+        numberArrays();
+        chooseTilts();
+    }
+
+    /** A dome has speakers overhead, that look (almost) straight down. In one, all
+        is as hung but what looks one way, as the arrays in front do. Without one,
+        all is level. */
+    void chooseTilts()
+    {
+        constexpr double overhead = -60.0;
+        bool dome = false;
+        for (const auto& g : groups)
+            for (const auto& o : g.outputs)
+                dome = dome || poseOf (o).pitch <= overhead;
+
+        for (auto& g : groups)
+        {
+            bool overheadHere = false;
+            double east = 0.0, north = 0.0;
+            for (const auto& o : g.outputs)
+            {
+                const auto pose = poseOf (o);
+                overheadHere = overheadHere || pose.pitch <= overhead;
+                east  += std::sin (juce::degreesToRadians (pose.orientation)) / (double) g.outputs.size();
+                north += std::cos (juce::degreesToRadians (pose.orientation)) / (double) g.outputs.size();
+            }
+            const bool oneWay = std::hypot (east, north) > 0.8;
+            g.asHung = dome && (overheadHere || ! oneWay);
+        }
+    }
+
     /** Arrays 1 to 10 for the groups that have several outputs to write; single
         outputs for the others, for what comes after the tenth, and for speakers
         that were in no group at all (a group without a name). */
@@ -295,6 +345,16 @@ struct System
             return false;
         g->array = array;
         return true;
+    }
+
+    /** The groups among `ids`: level, or as hung. */
+    bool setAsHung (const std::vector<int>& ids, bool asHung)
+    {
+        bool changed = false;
+        for (auto& g : groups)
+            if (contains (ids, g.id))
+                changed = std::exchange (g.asHung, asHung) != asHung || changed;
+        return changed;
     }
 
     /** All their boxes on one output, in the place of the first of them. */
@@ -387,6 +447,7 @@ struct System
         gathered.id = grows ? first.id : newId();
         gathered.name = grows ? first.name : findOutput (moving.front())->name;
         gathered.array = grows ? first.array : 0;
+        gathered.asHung = first.asHung;
         if (gathered.array == 0 && moving.size() > 1)
             gathered.array = freeArray();
         // What stays of the first group keeps its place if it begins with an output that stays

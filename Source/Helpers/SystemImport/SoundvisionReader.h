@@ -189,7 +189,7 @@ inline ReadResult readSoundvisionReport (const juce::MemoryBlock& file)
 
     if (system.groups.empty())
         result.problem = Problem::noSpeakers;
-    system.numberArrays();
+    system.setDefaults();
     return result;
 }
 

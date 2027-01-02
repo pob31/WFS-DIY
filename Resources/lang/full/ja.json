@@ -3532,6 +3532,9 @@
     "firstOutput": "最初の出力:",
     "groupCount": "{ticked} / {count}",
     "otherSpeakers": "その他のスピーカー",
+    "tiltLevel": "傾き: 水平",
+    "tiltAsHung": "傾き: 設置どおり",
+    "tiltHelp": "出力は、その後ろにある音源を再生します。ステージ前方のアレイには水平が適しています。下向きのスピーカーの傾きのままでは、ステージ前部が範囲から外れます。スピーカーが周囲から一点に向くドームには、設置どおりが適しています。",
     "status": {
       "formats": "d&b ArrayCalcプロジェクト (.dbpr)、L-Acoustics Soundvisionレポート (.pdf)、Holophonixプリセット (.hol) を開きます。",
       "range": "スピーカー{count}台、出力{first}～{last}: 名前、アレイ、位置、向き、ピッチが置き換えられます。",

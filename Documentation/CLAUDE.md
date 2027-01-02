@@ -2634,6 +2634,8 @@ Outputs tab, right end of the sub-tab row: "Import System...". Opens a file of a
 | `Source/gui/SystemImportWindow.h` | List, plan view, placement |
 | `Source/SelfTests/SystemImportSelfTest.h` | `WFS_TEST_SYSTEM_IMPORT=1`, or a file path to have its content listed in the log too |
 
+**An output's pitch is not its speaker's tilt.** It turns the field of the sources the output plays (the cone behind it), so a flown array written as it hangs leaves out the front of the stage. `Group::asHung` decides: level (0) by default; as hung in a dome, which is a system with a speaker that looks 60 degrees down or more, for every group but those that look one way (`System::chooseTilts`). The readers keep the real tilt; `poseIn` is what is written and drawn.
+
 Readers deliver our axes (+X house right, +Y upstage, orientation 0 = facing the audience, pitch up positive):
 
 - **ArrayCalc**: `x = Y, y = -X, z = Z`, orientation = horizontal angle, pitch = vertical angle. House right as +Y was concluded from a project with "Jardin" and "Cour" patch devices, not from d&b documentation; it agrees with what the ArrayCAD project found (right-handed, Z up, +X into the audience: https://github.com/stoatworks-labs/arraycad). `SourceGroups.Type`: 1 line array, 2 point sources, 3 sub array, 5 unused amplifier channels. With a DS100, `MatrixOutputs` are the outputs, with d&b's own centre of audio; what it does not feed comes unticked. Without one, a line array is heard from its middle box (within 3 cm of d&b's centre on the project at hand).

@@ -1,6 +1,6 @@
 # Proofreading checklist — Japanese (日本語)
 
-Locale: `ja`  |  Total keys: 1309  |  Source: `Resources/lang/en.json` vs `Resources/lang/ja.json`
+Locale: `ja`  |  Total keys: 1310  |  Source: `Resources/lang/en.json` vs `Resources/lang/ja.json`
 
 ## How to use this file
 
@@ -6589,6 +6589,11 @@ Walk through each section. For every entry:
 - **`noFile`**
   - EN: No file is open.
   - JA: ファイルが開かれていません。
+  - [ ] OK    Fix: 
+
+- **`tiltHelp`**
+  - EN: An output plays the sources behind it. Level suits arrays in front of a stage: with the tilt of a speaker that looks down, the front of the stage would be left out. As hung suits a dome, where the speakers look at one point from all around.
+  - JA: 出力は、その後ろにある音源を再生します。ステージ前方のアレイには水平が適しています。下向きのスピーカーの傾きのままでは、ステージ前部が範囲から外れます。スピーカーが周囲から一点に向くドームには、設置どおりが適しています。
   - [ ] OK    Fix: 
 
 - **`windowTitle`**

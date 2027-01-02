@@ -430,6 +430,7 @@ public:
     void selectForTest (const std::vector<int>& ids)    { selected = ids; showSelection(); refresh(); }
     void writeForTest()                                 { write(); }
     void mergeForTest()                                 { mergeButton.onClick(); }
+    void tiltForTest (int groupId, bool asHung)         { chooseTilt (groupId, asHung); }
     void undoForTest()                                  { undoButton.onClick(); }
     /** As a click on the tick of a row. */
     void tickForTest (int row)
@@ -518,6 +519,11 @@ private:
                 arrayBox.addItem (LOC ("outputs.arrayModes.array") + " " + juce::String (n), n + 1);
             arrayBox.onChange = [this] { owner.edit ([this] (auto& s) { return s.setArray (item.group, arrayBox.getSelectedId() - 1); }); };
             addChildComponent (arrayBox);
+            tiltBox.addItem (LOC ("systemImport.tiltLevel"), 1);
+            tiltBox.addItem (LOC ("systemImport.tiltAsHung"), 2);
+            tiltBox.setTooltip (LOC ("systemImport.tiltHelp"));
+            tiltBox.onChange = [this] { owner.chooseTilt (item.group, tiltBox.getSelectedId() == 2); };
+            addChildComponent (tiltBox);
         }
 
         void show (int rowNumber, bool isSelected)
@@ -545,6 +551,8 @@ private:
                 label->setAlpha (on ? 1.0f : 0.45f);
             detailLabel.setColour (juce::Label::textColourId, cs.textSecondary);
             arrayBox.setVisible (o == nullptr);
+            tiltBox.setVisible (o == nullptr);
+            tiltBox.setSelectedId (g->asHung ? 2 : 1, juce::dontSendNotification);
             if (o == nullptr)
             {
                 arrayBox.setSelectedId (g->array + 1, juce::dontSendNotification);
@@ -580,7 +588,10 @@ private:
             if (item.output != 0)
                 numberLabel.setBounds (area.removeFromLeft (38));
             else
+            {
                 arrayBox.setBounds (area.removeFromRight (120));
+                tiltBox.setBounds (area.removeFromRight (150));
+            }
             detailLabel.setBounds (area.removeFromRight (juce::jmin (item.output != 0 ? 250 : 90, area.getWidth() / 2)));
             nameLabel.setBounds (area);
         }
@@ -625,7 +636,7 @@ private:
         bool selected = false, dragging = false, selectOnUp = false;
         juce::ToggleButton tick;
         juce::Label numberLabel, nameLabel, detailLabel;
-        juce::ComboBox arrayBox;
+        juce::ComboBox arrayBox, tiltBox;
     };
 
     //==========================================================================
@@ -674,6 +685,13 @@ private:
         const bool on = std::none_of (outputs.begin(), outputs.end(), [this] (int o) { return system.findOutput (o)->included; });
         edit ([&] (auto& s) { return s.setIncluded (ids, on); });
         refresh();
+    }
+
+    /** The tilt of a group; with it the other selected groups when it is one of them. */
+    void chooseTilt (int groupId, bool asHung)
+    {
+        const auto ids = SystemImport::System::contains (selected, groupId) ? selected : std::vector<int> { groupId };
+        edit ([&] (auto& s) { return s.setAsHung (ids, asHung); });
     }
 
     void openOrClose (int groupId)
@@ -796,7 +814,7 @@ private:
                 m.number = o.included ? numberOf (o.id) : juce::String();
                 m.colour = g.array > 0 ? WfsColorUtilities::getArrayColor (g.array) : ColorScheme::get().textSecondary;
                 m.selected = SystemImport::System::contains (chosen, o.id);
-                m.pose = placement.apply (SystemImport::poseOf (o));
+                m.pose = placement.apply (SystemImport::poseIn (g, o));
                 if (o.boxes.size() > 1)
                     for (const auto& b : o.boxes)
                     {

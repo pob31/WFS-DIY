@@ -1451,6 +1451,7 @@
     "windowTitle": "Importa un sistema di altoparlanti",
     "noFile": "Nessun file aperto.",
     "hint": "Ogni gruppo diventa un array di uscite e ogni sua riga un'uscita. Deselezionare ciò che non serve, trascinare le righe in un altro posto o gruppo, fare doppio clic su un nome per cambiarlo.",
+    "tiltHelp": "Un'uscita riproduce le sorgenti che stanno dietro di essa. L'inclinazione nulla è adatta ai sistemi davanti a un palco: con quella di un altoparlante rivolto verso il basso, la parte anteriore del palco resterebbe esclusa. L'inclinazione reale è adatta a una cupola, dove gli altoparlanti puntano a uno stesso punto da ogni lato.",
     "status": {
       "formats": "Apre progetti d&b ArrayCalc (.dbpr), report L-Acoustics Soundvision (.pdf) e preset Holophonix (.hol).",
       "range": "{count} altoparlanti, per le uscite da {first} a {last}: nome, array, posizione, orientamento e inclinazione saranno sostituiti.",

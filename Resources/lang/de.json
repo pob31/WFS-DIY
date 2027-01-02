@@ -1579,6 +1579,7 @@
     "windowTitle": "Lautsprechersystem importieren",
     "noFile": "Keine Datei geöffnet.",
     "hint": "Jede Gruppe wird ein Ausgangs-Array und jede Zeile darin ein Ausgang. Nicht Benötigtes abwählen, Zeilen an eine andere Stelle oder in eine andere Gruppe ziehen, einen Namen zum Ändern doppelklicken.",
+    "tiltHelp": "Ein Ausgang gibt die Quellen wieder, die hinter ihm liegen. Ohne Neigung passt es für Arrays vor einer Bühne: Mit der Neigung eines nach unten gerichteten Lautsprechers fiele der vordere Teil der Bühne weg. Wie gehängt passt für eine Kuppel, in der die Lautsprecher von allen Seiten auf einen Punkt zielen.",
     "status": {
       "formats": "Öffnet d&b ArrayCalc-Projekte (.dbpr), L-Acoustics Soundvision-Berichte (.pdf) und Holophonix-Presets (.hol).",
       "range": "{count} Lautsprecher für die Ausgänge {first} bis {last}: Name, Array, Position, Ausrichtung und Neigung werden ersetzt.",

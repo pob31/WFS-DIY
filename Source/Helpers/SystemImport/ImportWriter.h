@@ -34,7 +34,7 @@ inline std::vector<PlannedOutput> planOutputs (const System& system, const Place
             p.id = o.id;
             p.name = o.name;
             p.array = g.array;
-            p.pose = placement.apply (poseOf (o));
+            p.pose = placement.apply (poseIn (g, o));
             for (auto* v : { &p.pose.x, &p.pose.y, &p.pose.z })
             {
                 const double held = juce::jlimit ((double) outputPositionMin, (double) outputPositionMax, toMillimetre (*v));

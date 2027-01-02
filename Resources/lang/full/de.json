@@ -3569,6 +3569,9 @@
     "firstOutput": "Erster Ausgang:",
     "groupCount": "{ticked} von {count}",
     "otherSpeakers": "Weitere Lautsprecher",
+    "tiltLevel": "Neigung: keine",
+    "tiltAsHung": "Neigung: wie gehängt",
+    "tiltHelp": "Ein Ausgang gibt die Quellen wieder, die hinter ihm liegen. Ohne Neigung passt es für Arrays vor einer Bühne: Mit der Neigung eines nach unten gerichteten Lautsprechers fiele der vordere Teil der Bühne weg. Wie gehängt passt für eine Kuppel, in der die Lautsprecher von allen Seiten auf einen Punkt zielen.",
     "status": {
       "formats": "Öffnet d&b ArrayCalc-Projekte (.dbpr), L-Acoustics Soundvision-Berichte (.pdf) und Holophonix-Presets (.hol).",
       "range": "{count} Lautsprecher für die Ausgänge {first} bis {last}: Name, Array, Position, Ausrichtung und Neigung werden ersetzt.",

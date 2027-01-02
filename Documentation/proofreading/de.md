@@ -1,6 +1,6 @@
 # Proofreading checklist — German (Deutsch)
 
-Locale: `de`  |  Total keys: 1309  |  Source: `Resources/lang/en.json` vs `Resources/lang/de.json`
+Locale: `de`  |  Total keys: 1310  |  Source: `Resources/lang/en.json` vs `Resources/lang/de.json`
 
 ## How to use this file
 
@@ -6589,6 +6589,11 @@ Walk through each section. For every entry:
 - **`noFile`**
   - EN: No file is open.
   - DE: Keine Datei geöffnet.
+  - [ ] OK    Fix: 
+
+- **`tiltHelp`**
+  - EN: An output plays the sources behind it. Level suits arrays in front of a stage: with the tilt of a speaker that looks down, the front of the stage would be left out. As hung suits a dome, where the speakers look at one point from all around.
+  - DE: Ein Ausgang gibt die Quellen wieder, die hinter ihm liegen. Ohne Neigung passt es für Arrays vor einer Bühne: Mit der Neigung eines nach unten gerichteten Lautsprechers fiele der vordere Teil der Bühne weg. Wie gehängt passt für eine Kuppel, in der die Lautsprecher von allen Seiten auf einen Punkt zielen.
   - [ ] OK    Fix: 
 
 - **`windowTitle`**

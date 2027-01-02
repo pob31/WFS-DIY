@@ -1587,6 +1587,7 @@
     "windowTitle": "Importar um sistema de altifalantes",
     "noFile": "Nenhum ficheiro aberto.",
     "hint": "Cada grupo torna-se um array de saídas, e cada uma das suas linhas uma saída. Desmarque o que não precisa, arraste linhas para outro lugar ou grupo, faça duplo clique num nome para o mudar.",
+    "tiltHelp": "Uma saída reproduz as fontes que estão atrás dela. A inclinação nula convém aos sistemas à frente de um palco: com a de um altifalante virado para baixo, a frente do palco ficaria de fora. A inclinação real convém a uma cúpula, onde os altifalantes apontam para um mesmo ponto de todos os lados.",
     "status": {
       "formats": "Abre projetos d&b ArrayCalc (.dbpr), relatórios L-Acoustics Soundvision (.pdf) e presets Holophonix (.hol).",
       "range": "{count} altifalantes, para as saídas {first} a {last}: nome, array, posição, orientação e inclinação serão substituídos.",

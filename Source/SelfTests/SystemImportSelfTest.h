@@ -196,6 +196,7 @@ inline void holophonix (const Check& check)
     expect (text (poseNamed (r.system, "Top")), "0.00 0.00 8.00 @ 0.00 / -90.00", "H6: tilted straight down");
     expect (r.system.groups[1].outputs[0].boxes[0].model, "C 15", "H7: the model its picture is of");
 
+    check (r.system.groups[0].asHung && r.system.groups[2].asHung && ! r.system.groups[1].asHung, "H14: with a speaker overhead it is a dome: as hung, but for what looks one way");
     check (readData (bytesOf (preset.dropLastCharacters (20))).problem == Problem::damaged, "H8: a preset that is cut off");
     check (readData (bytesOf ("{ \"hol\": {} }")).problem == Problem::noSpeakers, "H9: a preset without speakers");
     check (readData (bytesOf ("{ \"other\": 1 }")).problem == Problem::notRecognised, "H10: another JSON file");
@@ -352,6 +353,12 @@ inline void editing (const Check& check)
     for (const auto& [name, wanted] : { std::pair { "X8 1", "X8" }, std::pair { "K2", "K2" }, std::pair { "Cluster12", "Cluster" }, std::pair { "Left - 3", "Left" }, std::pair { "7", "7" } })
         check (withoutCount (name) == wanted, "E22: " + juce::String (name) + " without its count is " + withoutCount (name));
 
+    s = start;
+    check (std::none_of (s.groups.begin(), s.groups.end(), [] (const Group& g) { return g.asHung; }), "E23: without a dome the outputs are level");
+    check (poseOf (s.groups[0].outputs[0]).pitch < -5.0 && poseIn (s.groups[0], s.groups[0].outputs[0]).pitch == 0.0, "E24: whatever the speaker's tilt");
+    check (s.setAsHung ({ id ("Main") }, true) && ! s.setAsHung ({ id ("Main") }, true) && std::abs (poseIn (s.groups[0], s.groups[0].outputs[0]).pitch + 6.0) < 0.01,
+           "E25: as hung when it is asked for");
+
     Placement p;
     p.mirrored = true;
     check (text (p.apply ({ 2.0, -3.0, 1.0, 30.0, -5.0 })) == "-2.00 -3.00 1.00 @ -30.00 / -5.00", "E20: mirrored");
@@ -377,7 +384,7 @@ inline void list (const juce::File& file, const Say& say)
          + juce::String (r.system.countIncluded()) + " outputs, " + juce::String (r.system.notFed) + " not fed");
     for (const auto& g : r.system.groups)
     {
-        say ("  " + g.name + " -> array " + juce::String (g.array));
+        say ("  " + g.name + " -> array " + juce::String (g.array) + (g.asHung ? ", as hung" : ", level"));
         for (const auto& o : g.outputs)
             say (juce::String (o.included ? "    [x] " : "    [ ] ") + o.name + " | " + describeBoxes (o) + " | " + o.source + " | " + text (poseOf (o))
                  + (o.given ? " | by its boxes " + text (commonPose (o.boxes)) : juce::String()));

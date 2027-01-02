@@ -174,7 +174,7 @@ inline ReadResult readHolophonix (const juce::MemoryBlock& file)
             made[from] = system.addGroup (from != nullptr ? from->name : juce::String()).id;
         system.findGroup (made[from])->outputs.push_back (std::move (output));
     }
-    system.numberArrays();
+    system.setDefaults();
     return result;
 }
 

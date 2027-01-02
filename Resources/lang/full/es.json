@@ -3523,6 +3523,9 @@
     "firstOutput": "Primera salida:",
     "groupCount": "{ticked} de {count}",
     "otherSpeakers": "Otros altavoces",
+    "tiltLevel": "Inclinación: nula",
+    "tiltAsHung": "Inclinación: real",
+    "tiltHelp": "Una salida reproduce las fuentes que están detrás de ella. La inclinación nula conviene a los sistemas delante de un escenario: con la de un altavoz orientado hacia abajo, la parte delantera del escenario quedaría fuera. La inclinación real conviene a una cúpula, donde los altavoces apuntan a un mismo punto desde todos los lados.",
     "status": {
       "formats": "Abre proyectos d&b ArrayCalc (.dbpr), informes L-Acoustics Soundvision (.pdf) y presets Holophonix (.hol).",
       "range": "{count} altavoces, para las salidas {first} a {last}: se reemplazarán nombre, grupo, posición, orientación e inclinación.",
