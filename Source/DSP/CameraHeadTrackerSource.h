@@ -10,6 +10,7 @@
 #include "../AppSettings.h"
 #include <atomic>
 #include <cstring>
+#include <utility>
 
 /**
  * CameraHeadTrackerSource
@@ -18,8 +19,8 @@
  * split as the GPU vendor plugins: OpenCV, the face detector and the pose
  * solve live in the plugin (built out of tree, tools/headtrack/), the app
  * dlopens it through the versioned C ABI and never links any of it. If the
- * plugin or a camera is absent, selection fails with a logged reason and the
- * renderer stays on manual orientation.
+ * plugin or a camera is absent, the reason is logged, the renderer stays on
+ * manual orientation, and the camera is tried again every few seconds.
  *
  * The plugin reports RAW attitude from its inference thread. That thread is
  * the ONE producer this source publishes from (RtSnapshot contract), and the
@@ -44,14 +45,19 @@
  * lost" keeps arriving as faceDetected=0 packets and is handled the same way,
  * but distinguishes a live tracker from a dead one in the logs.
  */
-class CameraHeadTrackerSource : public spatcore::binaural::SnapshotHeadOrientationSource
+class CameraHeadTrackerSource : public spatcore::binaural::SnapshotHeadOrientationSource,
+                                private juce::Thread
 {
 public:
-    CameraHeadTrackerSource() = default;
+    CameraHeadTrackerSource() : juce::Thread ("WFS-DIY webcam") {}
 
     ~CameraHeadTrackerSource() override
     {
-        stop();
+        wanted.store (false);
+        // A driver that hangs holds this thread in the plugin. JUCE kills a
+        // thread that overruns its time, and it may hold a lock then: so it has
+        // longer than any of OpenCV's own waits.
+        stopThread (15000);
         // The library handle is deliberately never closed (vtable-free C ABI,
         // but the plugin owns running threads' code) — same policy as the GPU
         // plugin loader.
@@ -62,35 +68,93 @@ public:
 
     bool isConnected() const override
     {
-        return handle != nullptr
-            && juce::Time::getMillisecondCounter() - lastPoseMs.load (std::memory_order_acquire) < kStaleMs;
+        return isLive() && sinceLastPose() < kStaleMs;
     }
 
     spatcore::binaural::HeadOrientation getOrientation() const noexcept override
     {
-        auto o = SnapshotHeadOrientationSource::getOrientation();
-        if (juce::Time::getMillisecondCounter() - lastPoseMs.load (std::memory_order_acquire) > kStaleMs)
-            o.valid = false;   // covers plugin death — no thread would ever publish invalid
-        return o;
+        // The last pose stays in the snapshot, which only the tracker's own
+        // thread writes to, after the camera is switched off or has gone
+        if (! isLive() || sinceLastPose() > kStaleMs)
+            return {};
+        return SnapshotHeadOrientationSource::getOrientation();
     }
 
+    /** With no face in the picture there is nothing to call zero: the request is
+        kept for a moment, for a detection that failed, and not until a face
+        comes back at whatever pose. As the USB tracker does. */
     void setZero() override
     {
-        zeroRequested.store (true, std::memory_order_release);
+        zeroRequestedMs.store (juce::jmax (juce::uint32 (1), juce::Time::getMillisecondCounter()), std::memory_order_release);
     }
 
     /** The camera is an EXCLUSIVE device: it is held only while selected, so
-        deselecting hands it straight back to any other application. */
-    bool activate() override { return start(); }
-    void deactivate() override { stop(); }
+        deselecting hands it straight back to any other application.
 
-    /** Message thread. Loads the plugin (first time), opens the camera and
-        starts the pose stream. Returns false with the reason logged. */
-    bool start()
+        Both return at once. Opening a camera can take ten seconds, one that
+        sends no picture among them, and closing it as long: a thread of its own
+        does it, tries again for as long as the camera is selected, and opens it
+        anew when its pictures stop (a cable pulled out). Until it works there is
+        no valid orientation, and the manual one is used. */
+    bool activate() override
     {
-        if (handle != nullptr)
-            return true;   // already running
+        if (! wanted.exchange (true))
+            zeroForgotten.store (true);
+        if (! isThreadRunning())
+            startThread();
+        notify();
+        return true;
+    }
 
+    void deactivate() override
+    {
+        wanted.store (false);
+        notify();
+    }
+
+private:
+    bool isLive() const noexcept { return wanted.load (std::memory_order_acquire) && opened.load (std::memory_order_acquire); }
+
+    //==========================================================================
+    // The camera's thread: everything that can wait for a driver
+
+    void run() override
+    {
+        int pauseMs = kFirstPauseMs;
+        while (! threadShouldExit())
+        {
+            if (! wanted.load())
+            {
+                pauseMs = kFirstPauseMs;
+                lastReason.clear();
+                wait (-1);
+                continue;
+            }
+
+            if (! open())
+            {
+                // Counted from here: the try itself may have taken longer
+                wait (pauseMs);
+                pauseMs = juce::jmin (pauseMs * 2, kLongestPauseMs);
+                continue;
+            }
+
+            pauseMs = kFirstPauseMs;
+            while (wanted.load() && ! threadShouldExit() && sinceLastPose() < kGoneMs)
+                wait (200);
+
+            const bool gone = wanted.load() && ! threadShouldExit();
+            opened.store (false, std::memory_order_release);
+            close();
+            if (gone)
+                WFSLogger::getInstance().logWarning ("Head tracker: the webcam sends no pictures any more, opening it again");
+        }
+    }
+
+    /** Loads the plugin (first time), opens the camera and starts the pose
+        stream. False with the reason logged, once for as long as it stays the same. */
+    bool open()
+    {
         if (! loadPlugin())
             return false;
 
@@ -100,50 +164,57 @@ public:
 
         handle = api.create (&config);
         if (handle == nullptr)
-        {
-            WFSLogger::getInstance().logWarning ("Head tracker: create failed - "
-                                                 + juce::String (api.lastError (nullptr)));
-            return false;
-        }
+            return refuse ("create failed - " + juce::String::fromUTF8 (api.lastError (nullptr)));
 
-        resetPublishState();
+        // No callback runs now: what belongs to the tracker's thread can be set here
+        pipeline.reset();
+        face = 0;
+        zeroRequestedMs.store (0, std::memory_order_release);
+        publishOrientation ({});
+        lastPoseMs.store (juce::Time::getMillisecondCounter(), std::memory_order_release);
 
         if (api.start (handle, &poseTrampoline, this) == 0)
         {
-            WFSLogger::getInstance().logWarning ("Head tracker: could not start webcam tracking - "
-                                                 + juce::String (api.lastError (handle))
-                                                 + " (camera index " + juce::String (config.cameraIndex)
-                                                 + "; change it with the 'headtrackCameraIndex' entry"
-                                                   " in WFS-DIY.settings)");
+            const auto why = juce::String::fromUTF8 (api.lastError (handle));
             api.destroy (handle);
             handle = nullptr;
-            return false;
+            return refuse ("could not start webcam tracking - " + why
+                           + " (camera index " + juce::String (config.cameraIndex)
+                           + "; change it with the 'headtrackCameraIndex' entry in WFS-DIY.settings)");
         }
 
+        lastPoseMs.store (juce::Time::getMillisecondCounter(), std::memory_order_release);
+        opened.store (true, std::memory_order_release);
+        lastReason.clear();
         WFSLogger::getInstance().logInfo ("Head tracker: webcam tracking started ("
                                           + juce::String (api.name()) + ", camera index "
                                           + juce::String (config.cameraIndex) + ")");
         return true;
     }
 
-    /** Message thread. Stops the stream and releases the camera. After this
-        returns no callback is in flight (the plugin joins its worker). */
-    void stop()
+    /** After this no callback is in flight (the plugin joins its worker). */
+    void close()
     {
-        if (handle == nullptr)
-            return;
-
         api.stop (handle);
         api.destroy (handle);
         handle = nullptr;
-
-        // Publish one last invalid orientation so the renderer doesn't hold
-        // the final pose while "manual" takes over.
-        publishOrientation ({});
-        lastPoseMs.store (0, std::memory_order_release);
     }
 
-private:
+    bool refuse (const juce::String& reason)
+    {
+        if (reason != lastReason)
+            WFSLogger::getInstance().logWarning ("Head tracker: " + reason);
+        lastReason = reason;
+        return false;
+    }
+
+    juce::uint32 sinceLastPose() const noexcept
+    {
+        // In this order: a pose that comes between the two would be from the future
+        const auto last = lastPoseMs.load (std::memory_order_acquire);
+        return juce::Time::getMillisecondCounter() - last;
+    }
+
     //==========================================================================
     // Plugin loading (once per process; PlatformDynLib policy: exe dir first,
     // then the loader's default search path; handles never closed)
@@ -172,20 +243,30 @@ private:
         namespace dyn = spatcore::gpu::wfsdyn;
         const std::string so = dyn::pluginName ("headtrack");
 
+        // The reason of the first try is the one that counts: the second, by the
+        // name alone, only says that it is in none of the system's folders
         dyn::LibHandle lib = nullptr;
+        juce::String why;
+        bool isThere = false;
         if (const std::string beside = dyn::exeDir(); ! beside.empty())
-            lib = dyn::openLib ((beside + "/" + so).c_str());
+        {
+            const auto path = beside + "/" + so;
+            lib = dyn::openLib (path.c_str());
+            if (lib == nullptr)
+            {
+                why = juce::String::fromUTF8 (dyn::openError().c_str());
+                isThere = juce::File (juce::String::fromUTF8 (path.c_str())).existsAsFile();
+            }
+        }
         if (lib == nullptr)
             lib = dyn::openLib (so.c_str());
 
         if (lib == nullptr)
-        {
-            WFSLogger::getInstance().logWarning ("Head tracker: " + juce::String (so)
-                                                 + " not found next to the application - webcam tracking"
-                                                   " unavailable (build it with tools/headtrack/"
-                                                   "build-headtrack-plugin)");
-            return false;
-        }
+            return refuse (juce::String (so)
+                           + (isThere ? " is next to the application and could not be loaded: " + why
+                                          + " - a library that it needs, OpenCV's for one, may be missing"
+                                      : juce::String (" not found next to the application - webcam tracking unavailable"
+                                                      " (build it with tools/headtrack/build-headtrack-plugin)")));
 
         Api fresh;
         fresh.abiVersion = (int32_t (*)(void))                           dyn::sym (lib, "wfs_headtrack_abi_version");
@@ -197,20 +278,11 @@ private:
         fresh.lastError  = (const char* (*)(void*))                      dyn::sym (lib, "wfs_headtrack_last_error");
 
         if (! fresh.complete())
-        {
-            WFSLogger::getInstance().logWarning ("Head tracker: " + juce::String (so)
-                                                 + " is missing exports - rebuild the plugin");
-            return false;
-        }
+            return refuse (juce::String (so) + " is missing exports - rebuild the plugin");
 
         if (const auto abi = fresh.abiVersion(); abi != WFS_HEADTRACK_ABI)
-        {
-            WFSLogger::getInstance().logWarning ("Head tracker: " + juce::String (so)
-                                                 + " ABI " + juce::String (abi) + " != expected "
-                                                 + juce::String (WFS_HEADTRACK_ABI)
-                                                 + " - rebuild the plugin against this app version");
-            return false;
-        }
+            return refuse (juce::String (so) + " ABI " + juce::String (abi) + " != expected "
+                           + juce::String (WFS_HEADTRACK_ABI) + " - rebuild the plugin against this app version");
 
         api = fresh;
         return true;
@@ -248,12 +320,22 @@ private:
             return;
         }
 
+        // Another person's head: from there at once, not gliding from the last one's
+        static_assert (sizeof (WfsHeadtrackPose) == 40, "as before faceNumber: an older plugin's poses are still taken");
+        if (std::exchange (face, pose.faceNumber) != pose.faceNumber)
+            pipeline.reset();
+
         namespace hf = spatcore::binaural::headframe;
 
         float rRaw[9];
         hf::yawPitchRollToMatrix (pose.yawRad, pose.pitchRad, pose.rollRad, rRaw);
 
-        if (zeroRequested.exchange (false, std::memory_order_acq_rel))
+        // Selected anew. A camera that was only unplugged is where it was: its zero stays.
+        if (zeroForgotten.exchange (false, std::memory_order_acq_rel))
+            hasZero = false;
+
+        if (const auto requested = zeroRequestedMs.exchange (0, std::memory_order_acq_rel);
+            requested != 0 && juce::Time::getMillisecondCounter() - requested < kZeroRequestWindowMs)
         {
             hf::transpose (rRaw, rZeroInv);
             hasZero = true;
@@ -273,15 +355,6 @@ private:
                                               juce::Time::getMillisecondCounterHiRes() * 0.001));
     }
 
-    void resetPublishState()
-    {
-        hasZero = false;
-        pipeline.reset();
-        zeroRequested.store (false, std::memory_order_release);
-        lastPoseMs.store (0, std::memory_order_release);
-        publishOrientation ({});
-    }
-
     //==========================================================================
 
     // 1-Euro tuning, radian-scaled (beta multiplies rad/s — head turns reach
@@ -293,17 +366,26 @@ private:
     static constexpr float kBeta          = 3.0f;
     static constexpr float kDerivCutoffHz = 1.0f;
     static constexpr uint32_t kStaleMs    = 300;
+    static constexpr uint32_t kGoneMs     = 3000;   // without a pose, with a face or without: after the plugin's own 2 s
+    static constexpr uint32_t kZeroRequestWindowMs = 2000;
+    static constexpr int kFirstPauseMs = 500, kLongestPauseMs = 5000;
 
+    // The camera's thread
     Api api;
     void* handle = nullptr;
+    juce::String lastReason;
 
-    std::atomic<bool> zeroRequested { false };
+    std::atomic<bool> wanted { false };             // selected
+    std::atomic<bool> opened { false };             // and its poses come
+    std::atomic<bool> zeroForgotten { false };
+    std::atomic<juce::uint32> zeroRequestedMs { 0 };
     std::atomic<juce::uint32> lastPoseMs { 0 };
 
-    // Producer-thread-only state (the plugin guarantees one callback thread
+    // The tracker's thread only (the plugin guarantees one callback thread
     // per start/stop pair, and start/stop bracket its lifetime).
     float rZeroInv[9] = {};
     bool hasZero = false;
+    uint32_t face = 0;
     spatcore::binaural::HeadAttitudePipeline pipeline {
         spatcore::binaural::HeadAttitudeTuning { kMinCutoffHz, kBeta, kDerivCutoffHz } };
 };

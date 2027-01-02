@@ -53,6 +53,8 @@ jobs:
       - name: Build plugin
         shell: pwsh
         run: tools\headtrack\build-headtrack-plugin.ps1 -Config Release
+      - name: Test its parts (no camera needed)
+        run: tools\headtrack\build\Release\test-headtrack-parts.exe
 
   macos:
     name: plugin (macOS)
@@ -65,6 +67,8 @@ jobs:
         run: brew install opencv
       - name: Build plugin
         run: bash tools/headtrack/build-headtrack-plugin.sh Release
+      - name: Test its parts (no camera needed)
+        run: tools/headtrack/build/test-headtrack-parts
 
   # What the release builds, and the job above does not: OpenCV from source,
   # inside the plugin, for both processor types.
@@ -129,3 +133,5 @@ jobs:
           sudo apt-get install -y libopencv-dev
       - name: Build plugin
         run: bash tools/headtrack/build-headtrack-plugin.sh Release
+      - name: Test its parts (no camera needed)
+        run: tools/headtrack/build/test-headtrack-parts

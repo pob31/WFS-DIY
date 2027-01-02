@@ -23,9 +23,11 @@
 #include <chrono>
 #include <cstring>
 #include <fstream>
+#include <iterator>
 #include <new>
 #include <string>
 #include <thread>
+#include <vector>
 
 #if defined(_WIN32)
   #include <windows.h>
@@ -40,26 +42,31 @@ namespace
     relocatable and needs no configuration. In a macOS app the model is in
     Contents/Resources: codesign takes every file in Contents/MacOS for code
     and refuses to sign the app with a data file there. */
+#if defined(_WIN32)
+/** The model's bytes. Its folder may have a name outside the system's code page,
+    and OpenCV takes a path as a narrow string: so the file is read here. */
+std::vector<uchar> modelBesideThisLibrary()
+{
+    std::wstring path = L"face_detection_yunet_2023mar.onnx";       // last resort: current working directory
+    HMODULE self = nullptr;
+    if (GetModuleHandleExW (GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS
+                                | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                            reinterpret_cast<LPCWSTR> (&modelBesideThisLibrary), &self))
+    {
+        std::wstring own (32768, L'\0');
+        own.resize (GetModuleFileNameW (self, own.data(), (DWORD) own.size()));
+        if (const auto slash = own.find_last_of (L"\\/"); slash != std::wstring::npos)
+            path = own.substr (0, slash + 1) + path;
+    }
+
+    std::ifstream file (path.c_str(), std::ios::binary);
+    return { std::istreambuf_iterator<char> (file), std::istreambuf_iterator<char>() };
+}
+#else
 std::string modelPathBesideThisLibrary()
 {
     const char* kModelName = "face_detection_yunet_2023mar.onnx";
 
-#if defined(_WIN32)
-    HMODULE self = nullptr;
-    if (GetModuleHandleExA (GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS
-                                | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
-                            reinterpret_cast<LPCSTR> (&modelPathBesideThisLibrary), &self))
-    {
-        char path[MAX_PATH] = {};
-        if (GetModuleFileNameA (self, path, MAX_PATH) > 0)
-        {
-            std::string dir (path);
-            const auto slash = dir.find_last_of ("\\/");
-            if (slash != std::string::npos)
-                return dir.substr (0, slash + 1) + kModelName;
-        }
-    }
-#else
     Dl_info info {};
     if (dladdr (reinterpret_cast<void*> (&modelPathBesideThisLibrary), &info) != 0
         && info.dli_fname != nullptr)
@@ -77,10 +84,10 @@ std::string modelPathBesideThisLibrary()
             return dir + kModelName;
         }
     }
-#endif
 
     return kModelName;   // last resort: current working directory
 }
+#endif
 
 struct Instance
 {
@@ -96,7 +103,15 @@ struct Instance
     int cameraIndex = 0, width = 640, height = 480, fps = 60;
     std::string lastError;
 
+    /** Ends when the camera does, or when something fails: no pose comes any
+        more, not even one without a face, and the app starts it again. */
     void inferenceLoop()
+    {
+        try { followFaces(); }
+        catch (...) {}      // one that left the thread would end the app
+    }
+
+    void followFaces()
     {
         cv::Mat frame;
         uint64_t seen = 0;
@@ -107,17 +122,18 @@ struct Instance
             if (! capture.waitForFrame (frame, seen))
                 break;
 
-            const auto pose = tracker.process (frame);
+            const auto now = [epoch] { return std::chrono::duration<double> (std::chrono::steady_clock::now() - epoch).count(); };
+            const auto pose = tracker.process (frame, now());
 
             WfsHeadtrackPose out {};
             out.structSize = static_cast<uint32_t> (sizeof (WfsHeadtrackPose));
-            out.timestampMs = std::chrono::duration<double, std::milli> (
-                                  std::chrono::steady_clock::now() - epoch).count();
+            out.timestampMs = now() * 1000.0;
             out.yawRad = pose.yawRad;
             out.pitchRad = pose.pitchRad;
             out.rollRad = pose.rollRad;
             out.confidence = pose.confidence;
             out.faceDetected = pose.valid ? 1 : 0;
+            out.faceNumber = pose.faceNumber;
 
             // Deliver every frame, face or not: the "no face" packets are what
             // tell the app the tracker is alive but has nothing to report,
@@ -176,7 +192,19 @@ int32_t wfs_headtrack_start (void* handle, WfsHeadtrackPoseCb cb, void* userData
     if (instance->running.load (std::memory_order_acquire))
         return 1;   // idempotent
 
-    if (! instance->tracker.load (modelPathBesideThisLibrary(), instance->width, instance->height))
+#if defined(_WIN32)
+    const std::string modelPath;
+    const auto model = modelBesideThisLibrary();
+    if (model.empty())
+    {
+        instance->lastError = "The face detector's model is not beside the plugin";
+        return 0;
+    }
+#else
+    const auto modelPath = modelPathBesideThisLibrary();
+    const std::vector<uchar> model;
+#endif
+    if (! instance->tracker.load (modelPath, model, instance->width, instance->height))
     {
         instance->lastError = instance->tracker.getLastError();
         return 0;

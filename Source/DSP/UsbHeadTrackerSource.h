@@ -148,7 +148,9 @@ public:
         The Stabilizer's learned level is deliberately KEPT: it took minutes of
         wear to earn, its wear gate already distrusts it after a large gravity
         step (pick-up/put-down), and discarding it on every dropout would mean
-        never converging on a flaky link.  */
+        never converging on a flaky link.
+
+        Reader thread, like onOrient: both use the smoothing filters. */
     void onLinkDown() noexcept
     {
         zeroRequestedMs.store (0, std::memory_order_release);
