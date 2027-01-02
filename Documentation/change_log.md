@@ -20,7 +20,7 @@ Most of what follows comes from two audits of 2027-01-02: of the fixes of beta79
 - SDN reverb, processor and GPU: two blocks were wrong, 5 to 18 dB below the signal, while a path of more than about 57 m (14 m at scale 4) changed its length.
 - GPU convolution reverb: an impulse response at a higher rate than the show's is converted with a low-pass filter, as on the processor. What lay above the show's range was folded into the sound.
 - While the show plays on another output in place of an interface that is gone, that output is watched too: one that stops asking for sound is noticed.
-- GPU, output buffer algorithm on AMD: the first block after Start took up to 22 ms with 64 inputs and outputs, longer than the cushion for it.
+- GPU, output buffer algorithm on AMD: the first block after Start took 22 ms with 48 inputs and outputs under Windows, longer than the cushion for it; 11 now.
 - Webcam tracker: a camera that is unplugged is opened again when it is back, with its zero. Opening and closing it no longer holds up the app, which a camera without a picture did for seconds at each try. It uses one or two processor cores and not all of them, also with a camera that sends large pictures. Set Zero without a face in the picture is forgotten after two seconds.
 - Windows: installed in a folder whose name has letters outside the system's code page, the app found neither the GPU plugins nor the webcam tracker. When the tracker's plugin is there and cannot be loaded, the log says why.
 - USB head tracker: a dongle of another protocol version is no longer opened again every two seconds, and a short break can no longer disturb the connection after it. On macOS and Linux a dongle that hangs no longer keeps the app from quitting.
