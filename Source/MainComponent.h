@@ -307,9 +307,10 @@ private:
     struct LostDevice
     {
         juce::String type, name;            // the one that is gone; empty: nothing is lost
-        juce::String output;                // the output that was chosen: the same one, or what `name` was the input to
+        juce::String output, input;         // the two that were chosen; input only when it is an interface of its own
         std::unique_ptr<juce::XmlElement> state;
         bool playOn = false;                // the operator agreed to the substitute, or to go on without the input
+        bool stillOpen = false;             // the input went and the device did not stop: it is opened anew when that is back
         bool listed = false;                // at the last look: there, whether or not it opens
         int triesInVain = 0;                // since it was listed
         int secondsToNextLook = 0;
@@ -328,6 +329,10 @@ private:
     /** The devices the operator chose; `input` only when it is an interface of its own. */
     struct ChosenDevice { juce::String type, name, input; bool isCurrent = false; };     // isCurrent: no other is in its place, open or not
     ChosenDevice getChosenDevice();
+    struct Listed { bool output = false, input = true; };
+    Listed whatIsListed (const juce::String& type, const juce::String& output, const juce::String& input) const;
+    void noteLostDevice (const ChosenDevice& chosen, const juce::String& name);
+    juce::String openWithoutInput();        // the chosen output alone; what was wrong, if something was
     bool isAgreedSubstitute() const;        // what is open in its place may be heard
     void playOnWithoutLostDevice();         // the operator's word
     bool isADeviceOpen() const;             // and not only there: a driver that reset itself in vain is there

@@ -23,8 +23,9 @@ public:
         bool separate = false;      // inputs and outputs are chosen apart, and the microphone exists
         bool microphoneListed = true;
         int tries = 0;              // to open it
-        std::atomic<juce::AudioIODeviceCallback*> showCallback { nullptr };
-        juce::AudioIODevice* showDevice = nullptr;
+        // What each of the two calls back, while it plays: [0] the show's, [1] the laptop's
+        std::atomic<juce::AudioIODeviceCallback*> callbacks[2] {};
+        juce::AudioIODevice* devices[2] {};
     };
 
     explicit FakeAudioDevices (Behaviour& b) : juce::AudioIODeviceType (typeName), behaviour (b) {}
@@ -52,23 +53,31 @@ public:
     /** What the system says when a device comes or goes. */
     void listChanged() { callDeviceChangeListeners(); }
 
-    /** The interface asks for some blocks, if it still does. */
+    /** Whichever plays asks for some blocks; the show's only if it still does. */
     static void pump (Behaviour& b, int blocks = 2)
     {
-        auto* callback = b.showCallback.load();
-        if (callback == nullptr || ! b.keepsAsking)
+        for (const int which : { 0, 1 })
+            if (which == 1 || b.keepsAsking)
+                pump (b, which, blocks);
+    }
+
+private:
+    static void pump (Behaviour& b, int which, int blocks)
+    {
+        auto* callback = b.callbacks[which].load();
+        auto* device = b.devices[which];
+        if (callback == nullptr || device == nullptr)
             return;
         // As a driver does: the channels it was opened with, and no others
-        const int size = b.showDevice->getCurrentBufferSizeSamples();
-        const int ins = b.showDevice->getActiveInputChannels().countNumberOfSetBits(),
-                  outs = b.showDevice->getActiveOutputChannels().countNumberOfSetBits();
+        const int size = device->getCurrentBufferSizeSamples();
+        const int ins = device->getActiveInputChannels().countNumberOfSetBits(),
+                  outs = device->getActiveOutputChannels().countNumberOfSetBits();
         juce::AudioBuffer<float> in (ins, size), out (outs, size);
         in.clear();
         for (int i = 0; i < blocks; ++i)
             callback->audioDeviceIOCallbackWithContext (in.getArrayOfReadPointers(), ins, out.getArrayOfWritePointers(), outs, size, {});
     }
 
-private:
     static constexpr int channels = 8;
 
     class Device : public juce::AudioIODevice
@@ -76,14 +85,13 @@ private:
     public:
         Device (const juce::String& called, Behaviour& b) : juce::AudioIODevice (called, FakeAudioDevices::typeName), behaviour (b), isTheShows (called == FakeAudioDevices::show)
         {
-            if (isTheShows)
-                behaviour.showDevice = this;
+            behaviour.devices[isTheShows ? 0 : 1] = this;
         }
         ~Device() override
         {
             close();
-            if (behaviour.showDevice == this)
-                behaviour.showDevice = nullptr;
+            if (auto& mine = behaviour.devices[isTheShows ? 0 : 1]; mine == this)
+                mine = nullptr;
         }
 
         juce::StringArray getOutputChannelNames() override { return names(); }
@@ -121,13 +129,11 @@ private:
                 return;
             wanted->audioDeviceAboutToStart (this);
             callback = wanted;
-            if (isTheShows)
-                behaviour.showCallback = wanted;
+            behaviour.callbacks[isTheShows ? 0 : 1] = wanted;
         }
         void stop() override
         {
-            if (isTheShows)
-                behaviour.showCallback = nullptr;
+            behaviour.callbacks[isTheShows ? 0 : 1] = nullptr;
             if (auto* last = std::exchange (callback, nullptr))
                 last->audioDeviceStopped();
         }

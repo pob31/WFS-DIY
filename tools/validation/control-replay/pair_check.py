@@ -1944,6 +1944,13 @@ def main() -> int:
                 check(run.wait("Pair: " + gone, 3.0) and alarm() == gone, f"processing (silent backup): then it is, with the interface's name ({alarm()})")
                 verdicts(1.0, 0, "off", "")
                 check(run.wait("Pair: Processing was switched off on the other computer", 3.0), "processing (silent backup): switched off by hand there: said in other words")
+                # Shows that differ as well: that is said beside it, not hidden by it
+                until = time.monotonic() + 8.0
+                while time.monotonic() < until:
+                    peer.send("/pair/verdict", 0, 1, "Inputs", 0, 1, "Laptop", 0, 12, "", "off", "")
+                    time.sleep(0.5)
+                check("switched off" in alarm() and "do not hold the same show: Inputs" in alarm(),
+                      f"processing (silent backup): and that the shows differ ({alarm()})")
                 verdicts(1.0, 1, "", "")
                 check(run.wait("Pair: no more to say of the other computer's sound", 3.0) and alarm() == "", "processing (silent backup): it makes sound, and the alarm goes")
             finally:
@@ -2024,6 +2031,10 @@ def main() -> int:
                 with p.lock:
                     return [args[1:] for a, args in p.frames if a == "/pair/cmd" and len(args) > 1 and args[1] == "recall"]
 
+            def answers(p):
+                with p.lock:
+                    return [args[2] for a, args in p.frames if a == "/pair/cmd" and len(args) > 2 and args[1] == "noteTaken"]
+
             # As MAIN, without a MIDI input and then with one: the backup's note
             try:
                 import vmidi
@@ -2067,6 +2078,11 @@ def main() -> int:
                         peer.send("/pair/cmd", 2, "recall", "golden-project", "Pair Note", 1, 0)
                     check(wait_value("/wfs/input/1/positionX", 2.75, 6.0),
                           f"{how}: " + ("recalled at the backup's screen, it still is here" if own_input else "the backup's note recalls the snapshot"))
+                    if not own_input:
+                        deadline = time.monotonic() + 5.0
+                        while not answers(peer) and time.monotonic() < deadline:
+                            time.sleep(0.1)
+                        check(answers(peer) == ["Pair Note"], f"{how}: and it says that it did ({answers(peer)})")
                     snapshot = (wfs_note.parent / "snapshots" / "inputs" / "Pair Note.xml").read_bytes()
                 finally:
                     run.end()
@@ -2258,7 +2274,7 @@ def main() -> int:
                     # It asked for the main's show when it linked: nothing is compared before that has come
                     say(summary_before, 6)
                     v = verdict()
-                    check(v is not None and v[0] == -1, f"step (backup): nothing is said while the show it asked for has not come ({v})")
+                    check(v is not None and v[0] == -1 and v[9] == "busy", f"step (backup): nothing is said while the show it asked for has not come ({v})")
 
                     # The main's show after the move: taken, one value
                     send_show(show_after)

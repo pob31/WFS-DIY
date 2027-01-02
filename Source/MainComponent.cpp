@@ -8446,6 +8446,59 @@ void MainComponent::runDeviceLossSelfTest()
         messages (3);
         seconds (31);
         check (isPlaying() && inputNow() == FakeAudioDevices::microphone, "DL7: both back, both are open" + state());
+
+        // DL8: without the input, the output is watched as any other
+        lose();
+        deviceLossStrip->onPlayOn();
+        messages();
+        auto other = deviceManager.getAudioDeviceSetup();
+        other.bufferSize = 128;                     // as the Audio Interface window does it
+        spatcore::io::DeviceHost::changeFormat (deviceManager, other);
+        messages();
+        check (openNow() == FakeAudioDevices::show && lostDevice.name == FakeAudioDevices::microphone && ! substituteHeldSilent
+                   && deviceManager.getAudioDeviceSetup().bufferSize == 128, "DL8: another block size is no choice of another device" + state());
+        fake.keepsAsking = false;
+        seconds (6);
+        fake.keepsAsking = true;
+        seconds (6);
+        check (openNow() == FakeAudioDevices::show && inputNow().isEmpty() && ! substituteHeldSilent,
+               "DL8: it stops asking for sound, and is opened again, still without the input" + state());
+        fake.microphoneListed = true;
+        devices.listChanged();
+        messages (3);
+        check (isPlaying() && inputNow() == FakeAudioDevices::microphone && deviceManager.getAudioDeviceSetup().bufferSize == 128,
+               "DL8: the input back, the two are open with that block size" + state());
+
+        // DL9: both go, the show plays on the laptop's, and the output is back alone
+        fake.listed = fake.microphoneListed = false;
+        devices.listChanged();
+        messages (3);
+        deviceLossStrip->onPlayOn();
+        seconds (10);
+        const int tries = fake.tries;
+        fake.listed = true;
+        devices.listChanged();
+        messages (3);
+        seconds (40);
+        check (openNow() == FakeAudioDevices::laptop && ! substituteHeldSilent && fake.tries == tries,
+               "DL9: the output back without its input: the show is left where the operator let it play" + state());
+        fake.microphoneListed = true;
+        devices.listChanged();
+        messages (3);
+        check (isPlaying() && inputNow() == FakeAudioDevices::microphone, "DL9: the input back too, both are open" + state());
+
+        // DL10: the input goes and the device does not stop, as with Core Audio
+        const int before10 = fake.tries;
+        fake.microphoneListed = false;
+        devices.listChanged();
+        messages (3);
+        seconds (20);
+        check (openNow() == FakeAudioDevices::show && lostDevice.name == FakeAudioDevices::microphone && ! substituteHeldSilent && fake.tries == before10,
+               "DL10: it is said, and the output is not interrupted" + state());
+        fake.microphoneListed = true;
+        devices.listChanged();
+        messages (3);
+        check (isPlaying() && inputNow() == FakeAudioDevices::microphone && fake.tries == before10 + 1, "DL10: back, the two are opened anew" + state());
         fake.separate = false;
     }
 
@@ -17276,8 +17329,10 @@ void MainComponent::applyPairStepFrame (const juce::OSCMessage& message)
         const int showMatch = showDiffers.isNotEmpty() ? 0 : inStep == -1 ? -1 : (number (1) != 0 ? 1 : 0);
         pairManager.setPeerStep (inStep, differs, showMatch, showDiffers, number (3) != 0 ? 1 : 0);
 
-        // (a follower of beta79 or before gives no reason)
-        const auto why = message.size() > 9 ? text (9) : juce::String ("engine");
+        // (a follower of beta79 or before gives no reason, which may be that it
+        // is taking the show: that has longer)
+        const bool saysWhy = message.size() > 9;
+        const auto why = saysWhy ? text (9) : juce::String ("engine");
         const bool silent = processingEnabled.load() && number (3) == 0 && why != "busy";
         const auto now = juce::Time::getMillisecondCounter();
         if (! silent)
@@ -17287,7 +17342,7 @@ void MainComponent::applyPairStepFrame (const juce::OSCMessage& message)
 
         using Silence = Pair::PeerSilence;
         const auto before = pairManager.getStatus().peerSilence;
-        const auto is = ! silent || (before == Silence::none && now - pairPeerSilentSinceMs < 3000) ? Silence::none
+        const auto is = ! silent || (before == Silence::none && now - pairPeerSilentSinceMs < (saysWhy ? 3000u : 20000u)) ? Silence::none
                       : why == "off"                                                               ? Silence::switchedOff
                       : why == "device" && text (10).isNotEmpty()                                  ? Silence::deviceGone
                                                                                                    : Silence::noSound;
@@ -17886,7 +17941,9 @@ void MainComponent::pollPairStep()
     // Why it makes no sound when the leader's processing is on: the other one
     // tells its operator. "busy": a show is on its way, or the engine starts.
     juce::String silent, goneDevice;
-    if (pairLeaderProcessing == 1 && ! isProcessingHeard())
+    if (pairLeaderProcessing < 0)
+        silent = "busy";            // its show, which says so, has not come yet
+    else if (pairLeaderProcessing == 1 && ! isProcessingHeard())
     {
         const bool noDevice = ! isADeviceOpen() || substituteHeldSilent;
         silent = pairProcessingKeptHere ? "off"
@@ -18143,7 +18200,20 @@ void MainComponent::applyPairCommand (const juce::OSCMessage& message)
                 safe->recallSnapshotByName (snapshotName, fromMidi);
             else if (safe->snapshotSession != nullptr)
                 safe->snapshotSession->loadWithoutScope (snapshotName);
+
+            // Done: the other one need not do it itself if this one dies now
+            if (fromMidi)
+                safe->pairManager.sendCommand ("/pair/cmd", [&snapshotName] (juce::OSCMessage& m)
+                {
+                    m.addString ("noteTaken");
+                    m.addString (snapshotName);
+                });
         });
+    }
+    else if (name == "noteTaken")
+    {
+        if (pairNoteSentUp.snapshot == text (2))
+            pairNoteSentUp = {};
     }
     else if (name == "store")
     {
@@ -18529,9 +18599,11 @@ bool MainComponent::pairPassRecallUp (const juce::String& snapshotName, bool wit
 
 void MainComponent::pairRecallNoteSentUp (juce::uint32 otherActedAtMs)
 {
-    // As the OSC cues that reached this computer since the other one last acted
+    // As the OSC cues that reached this computer since the other one last acted,
+    // and with their allowance: it acts a little after a message has come. (One
+    // that it has recalled is forgotten here: "noteTaken".)
     const auto note = std::exchange (pairNoteSentUp, {});
-    if (note.snapshot.isEmpty() || static_cast<juce::int32> (note.atMs - otherActedAtMs) < 0)
+    if (note.snapshot.isEmpty() || static_cast<juce::int32> (note.atMs + WFSNetwork::OSCManager::pairReplayAllowanceMs - otherActedAtMs) < 0)
         return;
     WFSLogger::getInstance().logInfo ("Pair: the snapshot \"" + note.snapshot + "\", whose MIDI note came while the other computer fell silent, is recalled here");
     recallSnapshotByName (note.snapshot, /*fromMidi*/ true);
@@ -19575,13 +19647,65 @@ bool MainComponent::isAgreedSubstitute() const
                                  || deviceManager.getAudioDeviceSetup().outputDeviceName == lostDevice.output);
 }
 
+MainComponent::Listed MainComponent::whatIsListed (const juce::String& type, const juce::String& output, const juce::String& input) const
+{
+    Listed listed { false, input.isEmpty() };
+    for (auto* t : const_cast<juce::AudioDeviceManager&> (deviceManager).getAvailableDeviceTypes())
+        if (t != nullptr && t->getTypeName() == type)
+        {
+            const auto outputs = t->getDeviceNames (false), inputs = t->getDeviceNames (true);
+            listed.output = outputs.contains (output, true) || (input.isEmpty() && inputs.contains (output, true));
+            listed.input = input.isEmpty() || inputs.contains (input, true);
+        }
+    return listed;
+}
+
+void MainComponent::noteLostDevice (const ChosenDevice& chosen, const juce::String& name)
+{
+    lostDevice = {};
+    lostDevice.type = chosen.type;
+    lostDevice.name = name;
+    lostDevice.output = chosen.name;
+    lostDevice.input = chosen.input;
+    lostDevice.state = deviceManager.createStateXml();
+}
+
 void MainComponent::followAudioDevice()
 {
     const auto chosen = getChosenDevice();
+    const auto listed = whatIsListed (chosen.type, chosen.name, chosen.input);
+
     if (chosen.isCurrent && isADeviceOpen())
     {
         chosenDeviceWasOpen = true;
         substituteHeldSilent = false;
+
+        if (! listed.input)
+        {
+            // Core Audio makes one device of the two, which runs on the output's
+            // clock: the input can go and the output play on, and the device
+            // says nothing of it. Not interrupted; it is said.
+            if (lostDevice.name != chosen.input)
+            {
+                noteLostDevice (chosen, chosen.input);
+                lostDevice.playOn = lostDevice.stillOpen = true;
+                WFSLogger::getInstance().logWarning ("Audio device: " + chosen.input + " has gone. " + chosen.name + " plays on without that input");
+            }
+            showLostDevice();
+            return;
+        }
+
+        if (lostDevice.stillOpen)
+        {
+            // Listed again, and no part yet of the device that is open
+            juce::MessageManager::callAsync ([safe = juce::Component::SafePointer<MainComponent> (this)]
+            {
+                if (safe != nullptr)
+                    safe->reopenLostDevice (false);
+            });
+            return;
+        }
+
         if (lostDevice.name.isNotEmpty())
         {
             const auto name = lostDevice.name == chosen.input ? chosen.input : chosen.name;
@@ -19608,28 +19732,19 @@ void MainComponent::followAudioDevice()
 
     // Two interfaces close together. The input is the one that has gone when it
     // is not in the list and the output is.
-    auto name = chosen.name;
-    if (chosen.input.isNotEmpty())
-        for (auto* type : deviceManager.getAvailableDeviceTypes())
-            if (type != nullptr && type->getTypeName() == chosen.type
-                && type->getDeviceNames (false).contains (chosen.name) && ! type->getDeviceNames (true).contains (chosen.input))
-                name = chosen.input;
+    auto name = listed.output && ! listed.input ? chosen.input : chosen.name;
 
-    // Both are in the list again, or never left it, and do not open: what was
-    // said of them, and what the operator has agreed to, still holds
-    const bool known = lostDevice.name.isNotEmpty() && lostDevice.type == chosen.type && lostDevice.output == chosen.name;
-    if (known && name == chosen.name)
-        for (auto* type : deviceManager.getAvailableDeviceTypes())
-            if (type != nullptr && type->getTypeName() == chosen.type && type->getDeviceNames (false).contains (chosen.name))
-                name = lostDevice.name;
+    // What was said before still holds when both are in the list and do not
+    // open, and while the show plays on what the operator agreed to: one of two
+    // that comes back alone is no reason to take that away
+    const bool known = lostDevice.name.isNotEmpty() && lostDevice.type == chosen.type
+                       && lostDevice.output == chosen.name && lostDevice.input == chosen.input;
+    if (known && ((name == chosen.name && listed.output) || (isAgreedSubstitute() && isADeviceOpen())))
+        name = lostDevice.name;
 
     if (! known || lostDevice.name != name)
     {
-        lostDevice = {};
-        lostDevice.type = chosen.type;
-        lostDevice.name = name;
-        lostDevice.output = chosen.name;
-        lostDevice.state = deviceManager.createStateXml();
+        noteLostDevice (chosen, name);
         WFSLogger::getInstance().logWarning ("Audio device: " + name + " is not open any more. "
                                              + (name != chosen.name ? "It was the input to " + chosen.name + ", which can play on without it if the operator agrees. "
                                                                     : juce::String())
@@ -19638,6 +19753,16 @@ void MainComponent::followAudioDevice()
                                                           + " in its place, which is held silent until the interface is back or the operator agrees to it"
                                                     : juce::String ("No other output is open")));
     }
+    lostDevice.stillOpen = false;
+
+    // Another rate or block size, chosen while the output plays alone, is the
+    // one the two are opened with again
+    if (lostDevice.name != lostDevice.output && isAgreedSubstitute() && isADeviceOpen() && lostDevice.state != nullptr)
+        if (const auto format = getDeviceFormat(); format.usable)
+        {
+            lostDevice.state->setAttribute ("audioDeviceRate", format.sampleRate);
+            lostDevice.state->setAttribute ("audioDeviceBufferSize", format.blockSize);
+        }
 
     // Silent already, from prepareToPlay(): this message comes a moment after
     // the substitute has started
@@ -19666,7 +19791,20 @@ void MainComponent::watchAudioDevice()
                        && deviceHost.getNumActiveInputs() + deviceHost.getNumActiveOutputs() > 0;
     secondsWithoutABlock = still ? secondsWithoutABlock + 1 : 0;
 
-    if (lostDevice.name.isNotEmpty())
+    // What the show plays on: the chosen one, what the operator agreed to in
+    // its place, or the output without its input
+    if (chosenDeviceWasOpen && secondsWithoutABlock >= 5 && (lostDevice.name.isEmpty() || isAgreedSubstitute()))
+    {
+        secondsWithoutABlock = 0;
+        WFSLogger::getInstance().logWarning ("Audio device: " + device->getName() + " has asked for no sound for 5 s, closing it");
+        deviceManager.closeAudioDevice();
+        deviceManager.sendChangeMessage();
+    }
+    else if (chosenDeviceWasOpen && ! isADeviceOpen() && (lostDevice.name.isEmpty() || device != nullptr))
+    {
+        followAudioDevice();
+    }
+    else if (lostDevice.name.isNotEmpty())
     {
         if (--lostDevice.secondsToNextLook <= 0 && ! choosing)
         {
@@ -19678,17 +19816,6 @@ void MainComponent::watchAudioDevice()
                         type->scanForDevices();
             reopenLostDevice (true);
         }
-    }
-    else if (chosenDeviceWasOpen && secondsWithoutABlock >= 5)
-    {
-        secondsWithoutABlock = 0;
-        WFSLogger::getInstance().logWarning ("Audio device: " + device->getName() + " has asked for no sound for 5 s, closing it");
-        deviceManager.closeAudioDevice();
-        deviceManager.sendChangeMessage();
-    }
-    else if (chosenDeviceWasOpen && ! isADeviceOpen())
-    {
-        followAudioDevice();
     }
 }
 
@@ -19719,28 +19846,32 @@ void MainComponent::playOnWithoutLostDevice()
                                                : "Audio device: the operator lets the show play on through the output that took the place of " + lostDevice.name);
     lostDevice.playOn = true;
 
-    if (input && lostDevice.state != nullptr)
-    {
-        // As it was open, but for the input. Not the operator's choice of a
-        // device: the one with the input stays that, and is opened again
-        // when it is back.
-        juce::AudioDeviceManager::AudioDeviceSetup setup;
-        setup.outputDeviceName = lostDevice.output;
-        setup.sampleRate = lostDevice.state->getDoubleAttribute ("audioDeviceRate", 0.0);
-        setup.bufferSize = lostDevice.state->getIntAttribute ("audioDeviceBufferSize", 0);
-        setup.useDefaultInputChannels = setup.useDefaultOutputChannels = false;
-        setup.outputChannels.parseString (lostDevice.state->getStringAttribute ("audioDeviceOutChans", "11"), 2);
-        deviceManager.setCurrentAudioDeviceType (lostDevice.type, false);
-        if (const auto error = deviceManager.setAudioDeviceSetup (setup, false); error.isNotEmpty())
-        {
-            WFSLogger::getInstance().logWarning ("Audio device: " + lostDevice.output + " did not open without its input: " + error);
-            lostDevice.playOn = false;
-        }
-        deviceManager.sendChangeMessage();
-    }
+    if (input && openWithoutInput().isNotEmpty())
+        lostDevice.playOn = false;
 
     substituteHeldSilent = ! isAgreedSubstitute() && deviceManager.getCurrentAudioDevice() != nullptr;
     showLostDevice();
+}
+
+juce::String MainComponent::openWithoutInput()
+{
+    // As it was open, but for the input. Not the operator's choice of a device:
+    // the one with the input stays that, and is opened again when it is back.
+    juce::AudioDeviceManager::AudioDeviceSetup setup;
+    setup.outputDeviceName = lostDevice.output;
+    setup.useDefaultInputChannels = setup.useDefaultOutputChannels = false;
+    if (lostDevice.state != nullptr)
+    {
+        setup.sampleRate = lostDevice.state->getDoubleAttribute ("audioDeviceRate", 0.0);
+        setup.bufferSize = lostDevice.state->getIntAttribute ("audioDeviceBufferSize", 0);
+        setup.outputChannels.parseString (lostDevice.state->getStringAttribute ("audioDeviceOutChans", "11"), 2);
+    }
+    deviceManager.setCurrentAudioDeviceType (lostDevice.type, false);
+    const auto error = deviceManager.setAudioDeviceSetup (setup, false);
+    if (error.isNotEmpty())
+        WFSLogger::getInstance().logWarning ("Audio device: " + lostDevice.output + " did not open without its input: " + error);
+    deviceManager.sendChangeMessage();
+    return error;
 }
 
 void MainComponent::reopenLostDevice (bool onTheClock)
@@ -19748,11 +19879,16 @@ void MainComponent::reopenLostDevice (bool onTheClock)
     if (lostDevice.name.isEmpty() || lostDevice.state == nullptr)
         return;
 
-    bool listed = false;
-    for (auto* type : deviceManager.getAvailableDeviceTypes())
-        if (type != nullptr && type->getTypeName() == lostDevice.type)
-            listed = listed || type->getDeviceNames (true).contains (lostDevice.name)
-                  || (type->getDeviceNames (false).contains (lostDevice.name) && lostDevice.name == lostDevice.output);
+    // All that was chosen: one of two that is back alone opens nothing
+    const auto there = whatIsListed (lostDevice.type, lostDevice.output, lostDevice.input);
+    const bool listed = there.output && there.input;
+
+    // The output that played without its input stopped as well, and is there
+    if (! listed && there.output && onTheClock && lostDevice.playOn && lostDevice.name != lostDevice.output && ! isADeviceOpen())
+    {
+        lostDevice.triesInVain = openWithoutInput().isEmpty() ? 0 : lostDevice.triesInVain + 1;
+        lostDevice.secondsToNextLook = juce::jmin (30, 5 << juce::jlimit (0, 3, lostDevice.triesInVain - 1));
+    }
 
     const bool newlyListed = listed && ! lostDevice.listed;
     lostDevice.listed = listed;
@@ -19775,6 +19911,9 @@ void MainComponent::reopenLostDevice (bool onTheClock)
     const auto substituteType = deviceManager.getCurrentAudioDeviceType();
     const auto substitute = deviceManager.getAudioDeviceSetup();
     const bool hadSubstitute = isADeviceOpen();
+    const bool onlyTheInputWasGone = std::exchange (lostDevice.stillOpen, false);
+    if (onlyTheInputWasGone)
+        deviceManager.closeAudioDevice();       // or JUCE takes the same setup for one that is open already
 
     // From the state, not by the name: at the rate and the block size
     // of the show, which openNamedDevice would leave to the device
@@ -19792,7 +19931,11 @@ void MainComponent::reopenLostDevice (bool onTheClock)
     WFSLogger::getInstance().logWarning ("Audio device: " + lostDevice.name + " did not open: "
                                          + (error.isNotEmpty() ? error : juce::String ("no reason given")));
 
-    if (hadSubstitute)
+    if (hadSubstitute && onlyTheInputWasGone)
+    {
+        openWithoutInput();
+    }
+    else if (hadSubstitute)
     {
         deviceManager.setCurrentAudioDeviceType (substituteType, false);
         error = deviceManager.setAudioDeviceSetup (substitute, false);      // not the operator's choice

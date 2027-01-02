@@ -178,6 +178,7 @@ struct Status
     int peerProcessing = -1;        // the other machine's audio engine runs: 1, 0, -1 not known
     PeerSilence peerSilence = PeerSilence::none;    // for some seconds now
     juce::String peerSilentDevice;  // the interface it has lost, for deviceGone
+    bool differsToo = false;        // the alarm is about that, and the shows have differed for long enough for one as well
 
     // Where the other machine takes its control messages (stage R7): for the
     // controllers that are told where both processors are
@@ -1139,6 +1140,7 @@ private:
     {
         auto set = [this] (Alarm kind, const juce::String& text) { status.alarmKind = kind; status.alarm = text; };
 
+        status.differsToo = false;
         if (status.role == Role::none)                  set (Alarm::none, {});
         else if (status.state == State::bothSending)    set (Alarm::twoMains, "Two mains! Both computers are sending.");
         else if (refusal != Alarm::none && ! status.linked)
@@ -1153,11 +1155,17 @@ private:
                                                         set (Alarm::peerLost, "The other computer is lost. This one is sending.");
         else if (status.linked && peerStalledSaid)      set (Alarm::peerStalled, "The other computer is there but acts on nothing.");
         else if (status.state == State::leading && status.linked && status.peerSilence != PeerSilence::none)
-                                                        set (Alarm::peerSilent, describe (status.peerSilence, status.peerSilentDevice));
+        {
+            status.differsToo = differsAlarmed && status.whatDiffers().isNotEmpty();
+            set (Alarm::peerSilent, describe (status.peerSilence, status.peerSilentDevice)
+                                        + (status.differsToo ? " " + differsInWords() : juce::String()));
+        }
         else if (status.linked && differsAlarmed && status.whatDiffers().isNotEmpty())
-                                                        set (Alarm::differs, "The two computers do not hold the same show: " + status.whatDiffers());
+                                                        set (Alarm::differs, differsInWords());
         else                                            set (Alarm::none, {});
     }
+
+    juce::String differsInWords() const { return "The two computers do not hold the same show: " + status.whatDiffers(); }
 
     /** After the two were compared: since when they differ, if they do. */
     void noteDiffering()

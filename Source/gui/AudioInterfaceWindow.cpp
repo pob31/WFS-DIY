@@ -165,7 +165,7 @@ DeviceSettingsPanel::DeviceSettingsPanel(juce::AudioDeviceManager& devManager,
         // Try to reopen with the saved configuration
         if (savedSetup.outputDeviceName.isNotEmpty() || savedSetup.inputDeviceName.isNotEmpty())
         {
-            auto error = deviceManager.setAudioDeviceSetup(savedSetup, true);
+            auto error = spatcore::io::DeviceHost::changeFormat(deviceManager, savedSetup);
             if (error.isNotEmpty())
             {
                 DBG("Reset audio device failed: " + error);
@@ -647,7 +647,7 @@ void DeviceSettingsPanel::sampleRateChanged()
         deviceManager.getAudioDeviceSetup(setup);
         setup.sampleRate = rates[index];
 
-        auto error = deviceManager.setAudioDeviceSetup(setup, true);
+        auto error = spatcore::io::DeviceHost::changeFormat(deviceManager, setup);
         if (!error.isEmpty())
         {
             DBG("Sample rate change error: " + error);
@@ -677,7 +677,7 @@ void DeviceSettingsPanel::bufferSizeChanged()
         deviceManager.getAudioDeviceSetup(setup);
         setup.bufferSize = sizes[index];
 
-        auto error = deviceManager.setAudioDeviceSetup(setup, true);
+        auto error = spatcore::io::DeviceHost::changeFormat(deviceManager, setup);
         if (!error.isEmpty())
         {
             DBG("Buffer size change error: " + error);
