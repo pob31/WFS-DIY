@@ -24,7 +24,7 @@ Security findings are not in this file. They are reported to the maintainer sepa
 
 ### Status: what has been fixed since
 
-2027-01-02, branch `fix/audit-2027-01-02` in the app, in spatcore and in headtracker_v1. **All 24 are fixed**, gpu-D2 by another cure than the one proposed. What changed for a user is in the change log. **The firmware (headtrack-D5, D6, D9, D10, D11, D19) is built and has not run on a unit.**
+2027-01-02, branch `fix/audit-2027-01-02` in the app, in spatcore and in headtracker_v1. **All 24 are fixed**, gpu-D2 by another cure than the one proposed. What changed for a user is in the change log. **The firmware (headtrack-D5, D6, D9, D10, D11, D19) runs on the dongle and two head units since 2027-01-02:** the pause of D6 is gone and the battery field of D9 is empty. D5, D10, D11 and D19 were not provoked on the units. The same session led to firmware 0.3, with a stronger radio link (see the change log).
 
 - **Decided by the maintainer, headtrack-D4:** the face tracked so far, and the largest one after it has been gone for a second.
 - **Taken as suggested:** headtrack-D6, headtrack-D7 (2 s), gpu-D2 (measured first).
@@ -40,7 +40,7 @@ Security findings are not in this file. They are reported to the maintainer sepa
 - **headtrack-D8:** two threads, one on a computer with fewer than 8 logical cores.
 - **headtrack-D15:** also for paths of more than 260 letters.
 - **New checks:** `tools/headtrack/test-headtrack-parts.cpp` (angles, whose face, a camera that goes), `host/tests/test_listen.cpp` in headtracker_v1 (when the unit listens, its sample rate), two in spatcore's tests.
-- **Not tried by hand:** a real webcam and real people, the new firmware, listening.
+- **Not tried by hand:** a real webcam and real people, listening, and the new firmware together with the app.
 
 ## 2. Order of work
 
